@@ -16,9 +16,11 @@ Set these values when creating the service.
 |---|---|
 | `EHR_CATALOGUES` | Choose `sample` for the public teaching version or `full` for authorised use of the imported data. |
 | `EHR_DEMO_PASSWORD` | Choose a unique password of at least eight characters for the fictional staff accounts. |
-| `EHR_CATALOGUE_PASSWORD` | Render generates this separate access password. In full mode, retrieve it from the service's Environment settings and share it only with approved participants. |
+| `EHR_CATALOGUE_PASSWORD` | Optional in a hosted demo with a private staff password. Set a separate password of at least 12 characters to add a site-wide browser prompt in full mode. |
 
-For **full** mode, open the HTTPS URL and enter username `demo` and the generated catalogue password in the browser prompt. Then sign in to EHIS with a demo account and the staff password. The first prompt covers the entire site except the readiness check at `/healthz`. The catalogue API also requires a signed-in EHIS staff session. Patients and signed-out visitors receive no catalogue search results. The full snapshot remains on the server in both modes.
+For **full** mode, share the staff password only with approved participants. With `EHR_ENVIRONMENT=demo` and a private `EHR_DEMO_PASSWORD`, visitors can sign in directly to EHIS over HTTPS. Catalogue searches require a signed-in staff session. Patients and signed-out visitors receive no catalogue search results. The full snapshot stays on the server.
+
+If you set `EHR_CATALOGUE_PASSWORD`, the browser first asks for username `demo` and that password. The prompt covers the entire site, including the patient portal, except `/healthz`. To switch an existing shared demo to one sign-in, remove this variable and redeploy after updating the server. Review who can reach the sign-in page and portal before removing the prompt.
 
 ### What the browser receives
 
@@ -50,7 +52,7 @@ npm run references:refresh
 EHR_CATALOGUES=full npm run dev
 ```
 
-On Windows use `python -m pip install openpyxl==3.1.5`, then `npm run references:refresh`, then `$env:EHR_CATALOGUES='full'` and `npm run dev` in PowerShell. Use `$env:EHR_CATALOGUES='sample'` to switch back before restarting. The importer accepts a `PYTHON` executable override. Loopback-only local previews can omit the catalogue password. A full network deployment requires at least 12 characters for that password and HTTPS at the server or its reverse proxy.
+On Windows use `python -m pip install openpyxl==3.1.5`, then `npm run references:refresh`, then `$env:EHR_CATALOGUES='full'` and `npm run dev` in PowerShell. Use `$env:EHR_CATALOGUES='sample'` to switch back before restarting. The importer accepts a `PYTHON` executable override. Loopback-only local previews can omit the catalogue password. Network deployments in full mode require HTTPS and either the shared demo settings above or the separate catalogue password.
 
 `npm run references:refresh` refreshes the rolling exports and reuses pinned sources. Add `-- --cached` to reuse all cached inputs, as Render does. Add `-- --cached --check` to validate without replacing the snapshot. On success a normal refresh replaces `.local-data/ehis-catalogues.json`. Restart the server and reload open tabs. Use a separate demo database when switching to smaller lists because previously saved orders may refer to absent codes.
 
@@ -70,4 +72,4 @@ The [reference guide](ehr/reference/README.md) records the historical counts. Ra
 
 ## Release checks
 
-Run `npm run build` and `npm run build:check`. The release excludes generated files even if old copies remain under `ehr/`. For a packaged browser check with Microsoft Edge installed, use `node scripts/browser-ehr-catalogues.mjs` and, with the snapshot available, `node scripts/browser-ehr-catalogues.mjs --full`.
+Run `npm run build` and `npm run build:check`. The release excludes generated files even if old copies remain under `ehr/`. For a packaged browser check with Microsoft Edge installed, use `node scripts/browser-ehr-catalogues.mjs` and, with the snapshot available, `node scripts/browser-ehr-catalogues.mjs --full`. Add `--prompt` to the full check to exercise the optional browser prompt.

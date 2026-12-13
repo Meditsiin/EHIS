@@ -9,12 +9,13 @@ import path from 'node:path';
 import { createTestSite, removeTestSite } from './test-site.mjs';
 
 const full = process.argv.includes('--full');
+const prompt = full && process.argv.includes('--prompt');
 const directory = await createTestSite(path.join(tmpdir(), 'ehr-catalogues-'));
 const password = randomBytes(24).toString('hex');
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name === 'EHR_POSTGRES_URL' || !/^EHR_/i.test(name)));
 const server = spawn(process.execPath, ['scripts/serve.mjs', '--dist', '--port', '0'], {
   env: { ...env, HOST: '127.0.0.1', EHR_ENVIRONMENT: 'demo', EHR_DB_PATH: path.join(directory, 'ehr'),
-    EHR_DEMO_PASSWORD: password, EHR_CATALOGUES: full ? 'full' : 'sample', EHR_CATALOGUE_PASSWORD: password },
+    EHR_DEMO_PASSWORD: password, EHR_CATALOGUES: full ? 'full' : 'sample', ...(prompt && { EHR_CATALOGUE_PASSWORD: password }) },
   windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
 });
 let browser;
@@ -26,9 +27,11 @@ try {
   }
   assert.ok(address, 'Demo did not start');
   assert.equal((await fetch(address + '/healthz')).status, 200);
-  assert.equal((await fetch(address + '/catalogues.json')).status, full ? 401 : 404);
+  assert.equal((await fetch(address)).status, prompt ? 401 : 200);
+  assert.equal((await fetch(address + '/portal/')).status, prompt ? 401 : 200);
+  assert.equal((await fetch(address + '/catalogues.json')).status, prompt ? 401 : 404);
   browser = await chromium.launch({ channel: 'msedge' });
-  const context = await browser.newContext({ httpCredentials: { username: 'demo', password } });
+  const context = await browser.newContext(prompt ? { httpCredentials: { username: 'demo', password } } : {});
   const page = await context.newPage();
   const errors = [], requests = [];
   page.setDefaultTimeout(30000);
@@ -278,7 +281,7 @@ try {
     assert.ok(layout.arrowOffset <= 2 && layout.noteLast && layout.fullWidth && layout.overflow <= 2, JSON.stringify({ width, ...layout }));
   }
   assert.deepEqual(errors, []);
-  console.log('Packaged browser checks passed', { full, references: first.total, products: products.total });
+  console.log('Packaged browser checks passed', { full, prompt, references: first.total, products: products.total });
 } finally {
   await browser?.close();
   if (server.exitCode === null) {

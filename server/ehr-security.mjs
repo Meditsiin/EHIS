@@ -13,8 +13,20 @@ import { chatModels, chatEfforts } from '../ehr/settings.js';
 
 // Preset accounts sign in with this password until the person sets their own. Shown on the sign-in page in development and
 // test; the shared demo does not show it, and a hosted one sets EHR_DEMO_PASSWORD because the default is public.
-export const demoPassword = process.env.EHR_DEMO_PASSWORD || 'ehr-demo';
+const publicDemoPassword = 'ehr-demo';
+export const demoPassword = process.env.EHR_DEMO_PASSWORD || publicDemoPassword;
 if (demoPassword.length < 8) throw new Error('EHR_DEMO_PASSWORD must have at least 8 characters.');
+
+// Among environments with preset accounts, only the shared demo hides the password.
+export function checkHostedCatalogueAccess(environment, staffPassword, cataloguePassword) {
+  if (cataloguePassword) {
+    if (cataloguePassword.length < 12) throw new Error('EHR_CATALOGUE_PASSWORD must have at least 12 characters.');
+    return;
+  }
+  const staff = staffPassword?.trim();
+  if (environment !== 'demo' || !staff || staff.length < 8 || staff === publicDemoPassword)
+    throw new Error('Hosted full catalogues require EHR_CATALOGUE_PASSWORD or EHR_ENVIRONMENT=demo with a private EHR_DEMO_PASSWORD.');
+}
 
 // EHR_TRUSTED_PROXIES: comma-separated addresses or ranges (10.0.0.0/8). A mistyped entry stops the server: ignoring it
 // would silently put every visitor behind the proxy's one address.

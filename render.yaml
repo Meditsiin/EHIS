@@ -36,8 +36,6 @@ services:
       # Bump only for a deliberate refresh of the unversioned exports.
       - key: EHR_CATALOGUE_REVISION
         value: "1"
-      - key: EHR_CATALOGUE_PASSWORD
-        generateValue: true
 
 databases:
   - name: ehis-demo-db

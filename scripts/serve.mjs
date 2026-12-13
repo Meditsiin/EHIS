@@ -8,15 +8,13 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { createEhrApi } from '../server/ehr-api.mjs';
-import { securityHeaders, tlsOptions } from '../server/ehr-security.mjs';
+import { checkHostedCatalogueAccess, demoPassword, securityHeaders, tlsOptions } from '../server/ehr-security.mjs';
 
 const project = fileURLToPath(new URL('..', import.meta.url));
 const host = process.env.HOST || '127.0.0.1';
 const loopback = ['127.0.0.1', '::1', 'localhost'].includes(host);
-// Keep the separate audience password for the hosted full demo.
 const password = process.env.EHR_CATALOGUE_PASSWORD;
-if (!sample && !loopback && !(password?.length >= 12))
-  throw new Error('Hosted full catalogues require EHR_CATALOGUE_PASSWORD (at least 12 characters).');
+if (!sample && !loopback) checkHostedCatalogueAccess(process.env.EHR_ENVIRONMENT, demoPassword, password);
 const access = !sample && password && Buffer.from('Basic ' + Buffer.from('demo:' + password).toString('base64'));
 const built = process.argv.includes('--dist');
 const root = path.resolve(project, built ? 'dist' : '.');

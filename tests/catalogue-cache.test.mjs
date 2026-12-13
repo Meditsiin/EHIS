@@ -5,6 +5,19 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { sourceCache } from '../scripts/catalogue-cache.mjs';
 import { readCatalogues, validate } from '../server/ehr-catalogues.mjs';
+import { checkHostedCatalogueAccess } from '../server/ehr-security.mjs';
+
+test('hosted full catalogues can rely on a private staff login only in the shared demo', () => {
+  const staff = 'fictional staff password';
+  checkHostedCatalogueAccess('demo', staff);
+  checkHostedCatalogueAccess('demo', staff, 'separate audience');
+  checkHostedCatalogueAccess('development', 'ehr-demo', 'separate audience');
+  for (const password of [undefined, '', 'short', '        ', 'ehr-demo', ' ehr-demo '])
+    assert.throws(() => checkHostedCatalogueAccess('demo', password), /EHR_DEMO_PASSWORD/);
+  for (const environment of [undefined, 'development', 'test', 'production'])
+    assert.throws(() => checkHostedCatalogueAccess(environment, staff), /EHR_CATALOGUE_PASSWORD/);
+  assert.throws(() => checkHostedCatalogueAccess('demo', staff, 'short'), /12 characters/);
+});
 
 test('ordinary builds reuse every export and an explicit refresh keeps pinned sources', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'ehis-reference-cache-'));
