@@ -210,11 +210,14 @@ function exchangeForm(typeId) {
   footer('ix-exchange-form', 'Send'), 'External systems');
 }
 async function post(path, body, onDone) {
+  const card = app.dialog.querySelector('.dialog-body');
   const button = app.dialog.querySelector('button[type="submit"]');
   if (button) button.disabled = true;
   try { app.applyWorkspace(await app.api(path, body)); }
   catch (error) { if (button) button.disabled = false; showError(error.message); return; }
   app.render();
+  if (!card.isConnected) return;
+  app.closeDialog();
   onDone();
 }
 function submitExchange(form) {

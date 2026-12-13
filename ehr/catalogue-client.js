@@ -20,18 +20,21 @@ export function queueSearch(element, params, receive, failed, delay = 140) {
   cancelSearch(element);
   const controller = new AbortController();
   pending.set(element, controller);
-  controller.timer = setTimeout(async () => {
-    const current = () => element.isConnected && pending.get(element) === controller;
-    if (!current()) return;
+  // A nested form can cover the catalogue during the debounce or the request.
+  // Resume only the still-current field when its own card is mounted again.
+  function whenActive(run) {
+    if (pending.get(element) !== controller) return;
+    if (element.isConnected) return run();
+    element.closest?.('.dialog-body')?.addEventListener('dialogrestore', () => whenActive(run), { once: true });
+  }
+  controller.timer = setTimeout(() => whenActive(async () => {
     try {
       const result = await queryCatalogue(params, controller.signal);
-      if (current()) receive(result);
+      whenActive(() => { pending.delete(element); receive(result); });
     } catch (error) {
-      if (current()) failed?.(error);
-    } finally {
-      if (current()) pending.delete(element);
+      whenActive(() => { pending.delete(element); failed?.(error); });
     }
-  }, delay);
+  }), delay);
 }
 
 // Only the first page is debounced. A continuation is offered while the

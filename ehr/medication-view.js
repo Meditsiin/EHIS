@@ -908,7 +908,7 @@ function bloodDialog(id, panel = '') {
   const messages = `<details><summary>${h(t('Interface messages ({count}) · demo, not sent', { count: order.messages.length }))}</summary>${order.messages.map(message => `<p class="small"><strong>${h(message.type)}</strong> → ${h(t(message.system))} · ${app.stamp(message.at)}</p><pre class="imaging-hl7">${h(message.text)}</pre>`).join('')}</details>`;
   const form = panel && allowed[panel] ? `<form id="mc-blood-action" class="note-form mc-action" data-order="${h(order.id)}" data-action-name="${panel}"><h3>${h(t(labels[panel]))}</h3>${forms[panel]()}${errorBox('mc-error')}<div class="row"><button type="submit" class="primary-button">${h(t(panel === 'check' ? 'Confirm check' : 'Save'))}</button></div></form>` : '';
   const buttons = Object.entries(allowed).filter(([, can]) => can).map(([key]) => `<button class="secondary-button" data-mc-blood-panel="${key}" data-mc-blood-order="${h(order.id)}">${h(t(labels[key]))}</button>`).join('');
-  app.openDialog('Blood product order', `${details}${units}${form}${messages}`, `<button class="secondary-button" data-epi-print>${h(t('Print'))}</button>${buttons}`, 'Blood products');
+  app.openDialog('Blood product order', `${details}${units}${form}${messages}`, `<button class="secondary-button" data-epi-print>${h(t('Print'))}</button>${buttons}`, 'Blood products', 'blood:' + id);
   if (panel === 'crossmatch') previewCrossmatch(order);
 }
 function previewCrossmatch(order) {
@@ -1024,7 +1024,7 @@ function fixHome(target) {
   if (target.dataset.homeFix === 'stop') return app.saveChange(`${path}/stop`, { reason: value(`mc-home-reason-${home.id}`) }, 'Home medicine stopped.', again);
   if (target.dataset.homeFix === 'hold') return app.saveChange(`${path}/hold`, { reason: value(`mc-home-reason-${home.id}`) }, 'Home medicine withheld in hospital.', again);
   // Continue in hospital: the prescription form opens with the home dose, to check and prescribe.
-  if (target.dataset.homeFix === 'continue') { app.closeDialog(); return app.showPrescription(listedDrug(home), null, false, false, { route: home.route, dose: home.dose, frequency: home.frequency, indication: home.indication || '', afterSave: () => showHomeReview() }); }
+  if (target.dataset.homeFix === 'continue') { return app.showPrescription(listedDrug(home), null, false, false, { route: home.route, dose: home.dose, frequency: home.frequency, indication: home.indication || '', afterSave: () => showHomeReview() }); }
   // The hospital dose replaces the home dose; when, until when and who gives it stay as recorded.
   const { drugId, dose, route, frequency } = medication, details = Object.fromEntries(homeDetailKeys.filter(key => home[key] !== undefined).map(key => [key, home[key]]));
   return app.saveChange(path, { patientId: record.patient.id, drugId, dose, route, frequency, indication: home.indication || medication.indication || '', source: home.source, ...details, changeReason: t('Changed in hospital') }, 'Home medication list updated.', { ...again, method: 'PUT' });

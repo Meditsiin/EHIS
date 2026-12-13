@@ -24,7 +24,7 @@ export async function showReferences(app) {
     <div id="reference-page"></div>
     <small class="muted">${h(t('Reference lists include categories. Available orders, prices and medicines depend on local settings.'))}</small>
     <small><a target="_blank" rel="noopener noreferrer" href="/THIRD_PARTY_DATA.md">${h(t('Data sources and terms'))}</a></small>
-    </div>`);
+    </div>`, undefined, undefined, 'reference');
   const root = app.dialog.querySelector('#reference-browser');
   const picker = root.querySelector('#reference-system'), query = root.querySelector('#reference-query');
   const page = root.querySelector('#reference-page');

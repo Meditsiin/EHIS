@@ -187,6 +187,18 @@ await withEhrBrowser(async ({ browser, url }) => {
   await row.click();
   assert.match(await resident.locator('#detail-dialog').innerText(), /Draft/i);
   await dialogActions(resident, [`[data-edit-note="${draft.id}"]`, `[data-note-history="${draft.id}"]`]);
+  const back = resident.locator('#detail-dialog [data-action="dialog-back"]');
+  await resident.locator(`[data-note-history="${draft.id}"]`).click();
+  await resident.locator('.revision-list').waitFor();
+  await back.click();
+  assert.equal(await back.count(), 0, 'Loaded revisions replace the loading card');
+  await resident.locator(`[data-edit-note="${draft.id}"]`).click();
+  await surface.fill('Unsaved edit before going back.');
+  await back.click();
+  assert.match(await resident.locator('#note-error').innerText(), /unsaved text/i);
+  await back.click();
+  assert.equal(await back.count(), 0);
+  assert.ok(await resident.locator(`[data-edit-note="${draft.id}"]`).isVisible());
   for (const page of [doctor, student, nurse]) {
     await page.reload();
     row = await openNote(page, draft.id);

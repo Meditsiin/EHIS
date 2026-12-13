@@ -8,6 +8,7 @@
 3. Ava **Radioloogia**, **Endoskoopia**, **Uuringud ja teenused** või **Operatsioonid** ja vali sobiv rühm. Haigla ja riikliku kataloogi valikud on samas loendis.
 4. Paneeli sisu nägemiseks vali analüüside arv. **Juhised** avab ettevalmistusjuhised, mida saab printida või lisada demo saatmisjärjekorda.
 5. Vormi avamiseks klõpsa tellimuse nimel. Otsinguväljal saab tulemust valida ka nooleklahvide ja sisestusklahviga.
+6. Kui avasid vale vormi, vali päises **←**, et naasta samasse kohta kataloogis. Otsing ja varasemad laborivalikud jäävad alles. **×** sulgeb kogu akna.
 
 ## Analüüsid ja proovide teekond
 

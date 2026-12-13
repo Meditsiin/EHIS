@@ -129,7 +129,7 @@ try {
       assert.ok(!preview.includes('{patient}'));
     }
     await snapshot(page, `${language}-${width}-template-preview`);
-    await page.locator(`button[data-order-detail="${key}"]`).click();
+    await page.locator('.dialog-footer [data-action="close-dialog"]').click();
     await sameOrder(page, order.id);
     assert.equal((await call('workspace')).orderGuides.length, before.length, 'Cancel returns to the same order without creating a guide');
 
@@ -154,7 +154,7 @@ try {
       reviewed += '\nA colleague saved this current revision.';
       data = await call(`order-instructions/${guide.id}/update`, { patientId, expectedVersion: guide.version, instructions: reviewed });
       reviewedVersion = data.orderGuides.find(item => item.id === guide.id).version;
-      const cancel = page.locator(`button[data-order-detail="${key}"]`);
+      const cancel = page.locator('.dialog-footer [data-action="close-dialog"]');
       let lockedDuringRefresh;
       await page.route('**/api/ehr/workspace', async route => {
         lockedDuringRefresh = await cancel.isDisabled();
@@ -180,7 +180,7 @@ try {
     assert.equal(updated.instructions, edited); assert.equal(updated.version, reviewedVersion + 1);
     await sameOrder(page, order.id); await snapshot(page, `${language}-${width}-edited-guide`);
     await page.locator(`[data-order-guide-remove="${guide.id}"]`).click();
-    await page.locator(`button[data-order-detail="${key}"]`).click();
+    await page.locator('[data-action="dialog-back"]').click();
     await sameOrder(page, order.id);
     assert.equal(await page.locator(`[data-order-guide-id="${guide.id}"]`).isVisible(), true, 'Cancel removal keeps the attached guide');
     await page.locator(`[data-order-guide-remove="${guide.id}"]`).click();
@@ -199,7 +199,7 @@ try {
         const current = (await call('workspace')).orderGuides.find(item => item.id === guide.id);
         assert.equal(current.version, currentVersion); assert.ok(!current.removedAt, 'A repeated stale confirmation cannot remove the newer guide');
       }
-      await page.locator(`button[data-order-detail="${key}"]`).click();
+      await page.locator('[data-action="dialog-back"]').click();
       await sameOrder(page, order.id);
       assert.ok((await page.locator(`[data-order-guide-id="${guide.id}"]`).innerText()).includes(currentText.split('\n').at(-1)));
       await page.locator(`[data-order-guide-remove="${guide.id}"]`).click();

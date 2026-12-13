@@ -318,6 +318,9 @@ function holdClinicalSubmission(panel, message) {
     notice.dataset.submissionHeld = '';
     panel.prepend(notice);
   }
+  // An unconfirmed submission must be checked in the chart before starting over.
+  const back = dialog.querySelector('.dialog-back');
+  if (back) back.disabled = true;
   notice.textContent = t(message);
   notice.scrollIntoView({ block: 'center' });
 }
@@ -1537,14 +1540,64 @@ function saveTeam() {
 }
 
 let dialogGeneration = 0;
+// Keep only the active card mounted. Detached cards retain their controls, event
+// listeners and picker state without sharing IDs or form submissions with a child.
+const dialogParents = [];
+let currentDialog;
+const dialogContext = () => JSON.stringify([state.currentUser?.id, state.patientId, historyKey()]);
+function suspendDialog() {
+  const focused = document.activeElement;
+  const menu = focused.closest('.action-menu-list[popover]');
+  const focus = menu ? dialog.querySelector(`[popovertarget="${menu.id}"]`) : focused;
+  const scroll = [dialog, ...dialog.querySelectorAll('*')]
+    .filter(node => node.scrollTop || node.scrollLeft)
+    .map(node => [node, node.scrollTop, node.scrollLeft]);
+  const content = document.createDocumentFragment();
+  content.append(...dialog.childNodes);
+  dialogParents.push({ card: currentDialog, content, focus, scroll, pendingNote, pendingEventId, pendingStaffItem,
+    lab: content.querySelector('.order-composer') && { orderSelection, orderCito, orderTab, orderQuery,
+      pendingDraft, pendingSeries, pendingGroups, pendingEditOrderId, pendingEditOrderVersion } });
+  pendingNote = null;
+}
+function backDialog(cancelled = false) {
+  if (saving || !dialogParents.length || warnUnsavedNote()) return;
+  if (currentDialog.context !== dialogContext()) return closeDialog(true);
+  if (!cancelled && currentDialog.changed && !dialog.querySelector('#note-form') &&
+      !window.confirm(t('Discard changes to this form and go back?'))) return;
+  if (pendingNote) noteDrafts.delete(noteDraftKey(pendingNote));
+  const parent = dialogParents.pop();
+  dialogGeneration++;
+  currentDialog = parent.card;
+  ({ pendingNote, pendingEventId, pendingStaffItem } = parent);
+  if (parent.lab) ({ orderSelection, orderCito, orderTab, orderQuery, pendingDraft, pendingSeries,
+    pendingGroups, pendingEditOrderId, pendingEditOrderVersion } = parent.lab);
+  dialog.replaceChildren(parent.content);
+  dialog.querySelector('.dialog-body').dispatchEvent(new Event('dialogrestore'));
+  dialog.scrollTop = dialog.scrollLeft = 0;
+  for (const [node, top, left] of parent.scroll) { node.scrollTop = top; node.scrollLeft = left; }
+  if (dialog.contains(parent.focus) && parent.focus !== dialog) parent.focus.focus({ preventScroll: true });
+  if (!dialog.contains(document.activeElement) || document.activeElement === dialog) {
+    dialog.querySelector('.dialog-back, .close-button').focus({ preventScroll: true });
+  }
+}
+dialog.addEventListener('input', event => {
+  if (currentDialog && event.isTrusted && !event.target.matches('input[type="search"]')) currentDialog.changed = true;
+}, true);
 // No caption unless the caller names one ("Source record" is only for chart source records).
-function openDialog(title, body, footer = '', eyebrow = '') {
+// A stable view key identifies redraws (filters, inline edits and loading states).
+function openDialog(title, body, footer = '', eyebrow = '', view = null) {
+  const context = dialogContext();
+  if (!dialog.open || currentDialog?.context !== context) dialogParents.length = 0;
+  else if (!view || view !== currentDialog.view) suspendDialog();
+  currentDialog = { context, view };
   dialogGeneration++;
   dialog.dataset.chartPatient = chartPatientId() || '';
   // A message from an earlier action is stale once another dialog opens; one from the save that reopened this dialog stays.
   if (state.feedback && Date.now() - (state.feedback.at || 0) > 1000) dismissFeedback();
   const heading = `<h2 id="dialog-title">${r(title)}</h2>`;
-  dialog.innerHTML = `<div class="dialog-header ${eyebrow ? '' : 'compact-dialog-header'}"><div class="spread">${eyebrow ? `<span class="eyebrow">${r(eyebrow)}</span>` : heading}<button class="close-button" data-action="close-dialog" aria-label="${h(t("Close dialog"))}">${icon('close')}</button></div>${eyebrow ? heading : ''}</div><div class="dialog-body">${body}</div>${footer ? `<div class="dialog-footer">${footer}</div>` : ''}`;
+  const parent = dialogParents.at(-1);
+  const back = parent ? `<button type="button" class="dialog-back" data-action="dialog-back" aria-label="${h(t('Go back'))}" title="${h(t('Back to {title}', { title: parent.content.querySelector('#dialog-title').textContent }))}">${icon('arrowLeft')}</button>` : '';
+  dialog.innerHTML = `<div class="dialog-header ${eyebrow ? '' : 'compact-dialog-header'}"><div class="spread">${back}${eyebrow ? `<span class="eyebrow">${r(eyebrow)}</span>` : heading}<button class="close-button" data-action="close-dialog" aria-label="${h(t("Close dialog"))}">${icon('close')}</button></div>${eyebrow ? heading : ''}</div><div class="dialog-body">${body}</div>${footer ? `<div class="dialog-footer">${footer}</div>` : ''}`;
   // The modal hides the chart header on phones. Keep the patient attached to high-impact actions while scrolling.
   if (dialog.dataset.chartPatient && dialog.querySelector('#rx-form,#dose-form,#give-form,#prn-form,#infusion-form,.order-composer,#service-form,#img-form,#set-form') && !dialog.querySelector('.dialog-patient')) {
     dialog.querySelector('.dialog-header').insertAdjacentHTML('beforeend', `<div class="small" data-submission-patient="${h(state.patientId)}"><strong>${h(person().name)}</strong> · ${ageSexCode(person())}</div>`);
@@ -1552,10 +1605,22 @@ function openDialog(title, body, footer = '', eyebrow = '') {
   upgradeRichTextEditors(dialog);
   upgradeSearchSelects(dialog);
   if (!dialog.open) dialog.showModal();
-  else dialog.querySelector('.close-button').focus({ preventScroll: true });
+  else dialog.querySelector('.dialog-back, .close-button').focus({ preventScroll: true });
   dialog.scrollTop = 0;
 }
-function closeDialog(preserveDraft = false) { if (saving && !preserveDraft) return; if (!preserveDraft && pendingNote) noteDrafts.delete(noteDraftKey(pendingNote)); dialogGeneration++; dialog.close(); dialog.innerHTML = ''; pendingDraft = null; pendingEditOrderId = null; pendingEventId = null; pendingStaffItem = null; pendingNote = null; }
+function clearDialog(preserveDraft = false) {
+  if (!preserveDraft && pendingNote) noteDrafts.delete(noteDraftKey(pendingNote));
+  dialogParents.length = 0;
+  currentDialog = null;
+  dialog.replaceChildren();
+  pendingDraft = pendingEditOrderId = pendingEventId = pendingStaffItem = pendingNote = null;
+}
+function closeDialog(preserveDraft = false) {
+  if (saving && !preserveDraft) return;
+  dialogGeneration++;
+  dialog.close();
+  clearDialog(preserveDraft);
+}
 // Medication and task dialogs opened inside the chart already show the patient; the task list spans patients.
 // The care setting has its own colour, so order dialogs show at a glance whether the patient is an inpatient, outpatient or in the ER.
 // The top bar names the chart patient in clinical views; lists, Tasks, boards and staff worklists do not.
@@ -1655,7 +1720,7 @@ function showPatientDetails(editing = null, focusKey = null, scrollTop = null) {
     row('Location', `${r(patient.location.setting)} · ${h(locationText(patient))}`, ['Inpatient', 'Outpatient'].includes(patient.location.setting) ? 'location' : null),
     row('Care profile', record().restricted ? notRecorded() : r(patient.careProfile || careProfiles[0]), !record().restricted && canDocumentTheatre(state.currentUser) ? 'careProfile' : null),
     ...caseDetailRows(patient, row),
-  ].join('')}</dl>`, `${!record().restricted && ['doctor', 'resident'].includes(state.currentUser?.role) ? `<button class="secondary-button" data-action="grant-access">${h(t('Temporary access'))}</button>` : ''}${state.currentUser?.admin ? `<button class="secondary-button" data-access-log="${h(patient.id)}">${h(t('Access log'))}</button>` : ''}<button class="secondary-button" data-history="${patientDetailTypes.map(type => h(`${patient.id}-${type}`)).join(' ')}">${h(t("Revision history"))}</button>${record().restricted ? '' : `<button class="secondary-button" data-security-action="export-record" data-patient="${h(patient.id)}">${h(t('Export record'))}</button>`}`, 'Patient details');
+  ].join('')}</dl>`, `${!record().restricted && ['doctor', 'resident'].includes(state.currentUser?.role) ? `<button class="secondary-button" data-action="grant-access">${h(t('Temporary access'))}</button>` : ''}${state.currentUser?.admin ? `<button class="secondary-button" data-access-log="${h(patient.id)}">${h(t('Access log'))}</button>` : ''}<button class="secondary-button" data-history="${patientDetailTypes.map(type => h(`${patient.id}-${type}`)).join(' ')}">${h(t("Revision history"))}</button>${record().restricted ? '' : `<button class="secondary-button" data-security-action="export-record" data-patient="${h(patient.id)}">${h(t('Export record'))}</button>`}`, 'Patient details', showPatientDetails);
   if (editing) dialog.querySelector('#detail-form').querySelector('input, select, button')?.focus({ preventScroll: true });
   else if (focusKey) dialog.querySelector(`[data-edit-detail="${focusKey}"]`)?.focus({ preventScroll: true });
   dialog.scrollTop = scroll;
@@ -1678,7 +1743,7 @@ function showAllergies() {
   const canEdit = canEditPatient() && access === 'write';
   const entries = allergyEntries(patient, { includeRefuted: true });
   const content = canEdit ? `<form id="allergy-form">${caseDetailEditor('allergyDetails', { ...patient, allergyDetails: entries })}${errorBox('allergy-error')}</form>` : entries.map((entry, index) => `<details class="pc-row pc-allergy-row" ${index === 0 ? 'open' : ''}><summary>${h(entry.allergen)}</summary><p class="small">${caseDetailHtml('allergyDetails', [entry])}</p></details>`).join('') || `<p class="empty">${h(t('No active allergies recorded'))}</p>`;
-  openDialog('Allergies and drug reactions', `<section class="allergy-editor"><p class="small muted">${h(patient.name)} · ${h(allergyCountText(patient))}</p>${content}</section>`, `<button type="button" class="secondary-button" data-allergies-cancel>${h(t(allergyParentScroll === null ? 'Cancel' : 'Back to patient details'))}</button>${canEdit ? `<button type="submit" form="allergy-form" class="primary-button">${h(t('Save'))}</button>` : ''}`);
+  openDialog('Allergies and drug reactions', `<section class="allergy-editor"><p class="small muted">${h(patient.name)} · ${h(allergyCountText(patient))}</p>${content}</section>`, `<button type="button" class="secondary-button" data-allergies-cancel>${h(t('Cancel'))}</button>${canEdit ? `<button type="submit" form="allergy-form" class="primary-button">${h(t('Save'))}</button>` : ''}`);
 }
 function finishAllergyEdit() {
   const scroll = allergyParentScroll;
@@ -1756,7 +1821,6 @@ function showCareEvent(id) {
   let content = `${patientIdentity()}<div class="spread"><span class="small muted">${r(encounter?.label || '')}</span><span class="badge ${event.status === 'Done' ? 'teal' : 'amber'}">${r(event.status)}</span></div>`;
   let footer = '';
   if (event.editable) {
-    pendingEventId = event.id;
     content += `<label class="field">${h(t("Event status"))}<span class="select-wrap"><select id="event-status" aria-label="${h(t("Event status"))}">${model.careEventStatuses.map(status => `<option value="${h(status)}" ${event.status === status ? 'selected' : ''}>${r(status)}</option>`).join('')}</select></span></label>${timeField('event-planned', 'Planned time', event.plannedAt)}<label class="field">${h(t("Indication"))}<textarea data-rich-text id="event-indication" aria-label="${h(t("Indication"))}" maxlength="2000" rows="3">${h(event.indication)}</textarea></label>${errorBox('event-error')}<p class="small muted">${r(event.result || 'No procedure report recorded. Changing the workflow status does not create a report.')}</p>`;
     footer = `<button class="secondary-button" data-history="${h(event.id)}">${h(t("Revision history"))}</button>${cancel()}<button class="primary-button" data-action="save-event">${h(t("Save changes"))}</button>`;
   } else if (event.reportId) {
@@ -1779,6 +1843,7 @@ function showCareEvent(id) {
   if (collection) footer += `<button class="primary-button" data-collect="${h(collection.id)}">${h(t(isPointOfCare(collection, state) ? 'Record result' : 'Collect specimen'))}</button>`;
   content += `<p class="disclaimer">${h(t("Recorded"))} ${date(event.time, { year: 'numeric' })} · ${time(event.time)}</p>`;
   openDialog(event.label, content, footer, event.type === 'procedure' ? 'Procedure event' : event.type === 'laboratory' ? 'Lab order event' : 'Care event');
+  if (event.editable) pendingEventId = event.id;
 }
 function saveEvent() {
   try {
@@ -1835,7 +1900,6 @@ async function applyUnit() {
 function showStaffItem(id, patientId) {
   const item = getStaffItems({ role: state.role, records, orders: state.orders, staffUpdates: state.staffUpdates }).find(item => item.id === id && item.patientId === patientId);
   if (!item || state.role === 'clinician') return;
-  pendingStaffItem = item;
   const source = records.find(record => record.patient.id === item.patientId);
   const canRelease = item.results.length || item.report;
   const statuses = staffStatuses[state.role].filter(status => (!item.untimed || ['Scheduled', 'Cancelled'].includes(status)) && (status !== 'Released' || canRelease));
@@ -1855,6 +1919,7 @@ function showStaffItem(id, patientId) {
   if (state.role === 'radiology') content += imagingWorkItem(item);
   content += `<label class="field">${h(t("Workflow status"))}<span class="select-wrap"><select id="staff-status" aria-label="${h(t("Workflow status"))}" ${readOnly ? 'disabled' : ''}>${(readOnly ? [item.status] : statuses).map(status => `<option value="${h(status)}" ${item.status === status ? 'selected' : ''}>${r(status)}</option>`).join('')}</select></span></label>${readOnly ? '' : timeField('staff-at', state.role === 'radiology' ? 'Time performed (change if not now)' : 'Actual time (collected, received or performed)', model.getDemoNow())}${readOnly ? '' : `${state.role === 'laboratory' && !item.collectedAt ? `<label class="field">${h(t('Collected by (name of who drew the sample)'))}<input id="staff-collected-by" maxlength="120" autocomplete="off"/></label>` : ''}<label class="field">${h(t('Late-entry reason (needed for a time more than 24 hours back)'))}<input id="staff-late-reason" maxlength="200" autocomplete="off" value="${h(item.history?.findLast(step => step.lateReason)?.lateReason || '')}"/></label><p class="small muted">${h(t('Allowed: not in the future, not before the previous step; up to 24 hours back, or up to 30 days back with a late-entry reason.'))}</p>`}${errorBox('staff-error')}`;
   openDialog(item.label, content, `${state.role === 'radiology' ? `<button class="secondary-button" data-patient="${h(item.patientId)}">${h(t('Open chart'))}</button>` : ''}<button class="secondary-button" data-history="${h(item.id)}" data-history-patient="${h(item.patientId)}">${h(t("Revision history"))}</button>${!readOnly ? `<button class="primary-button" data-action="save-staff">${h(t("Save workflow status"))}</button>` : ''}`, t('{department} staff', { department: moduleName() }));
+  pendingStaffItem = item;
   if (item.labRoute === 'external' && ['Awaiting collection', 'Collected'].includes(item.status)) {
     const workflow = dialog.querySelector('#staff-status');
     workflow.closest('label').insertAdjacentHTML('afterend',
@@ -2060,10 +2125,11 @@ function showNoteComposer(kind = null, note = null, referral = null) {
   const encounterId = note?.encounterId || referral?.encounterId || (record().encounters.some(item => item.id === selectedEncounter) ? selectedEncounter : currentEncounterId());
   const preferred = kind || (activeDocumentKind() !== 'all' ? activeDocumentKind() : lastNoteKind.get(noteKindKey(encounterId)) || firstNoteKind(encounterId, types) || defaultDocumentationType(workingRoleFor(state.currentUser)));
   const selectedKind = types.some(type => type.id === preferred) ? preferred : types[0].id;
-  pendingNote = { id: note?.id, patientId: state.patientId, kind: note?.kind || selectedKind, encounterId, version: note?.version, referralId: referral?.id };
-  const savedDraft = noteDrafts.get(noteDraftKey(pendingNote));
+  const composer = { id: note?.id, patientId: state.patientId, kind: note?.kind || selectedKind, encounterId, version: note?.version, referralId: referral?.id };
+  const savedDraft = noteDrafts.get(noteDraftKey(composer));
   const draft = savedDraft && documentAccessLevel(state.currentUser, savedDraft.note.kind) === 'write' ? savedDraft : null;
-  openDialog(note ? 'Edit entry' : 'New entry', `<form id="note-form" class="note-form">${patientIdentity()}<div class="note-author-line"><span>${h(t('Patient'))}</span><strong>${h(person().name)}</strong><span>${h(t('Author'))}</span><strong>${h(state.currentUser.name)}</strong>${noteTimeField(note)}</div><div class="field-grid"><label class="field">${h(t('Document type'))}<span class="select-wrap"><select id="note-kind" aria-label="${h(t('Document type'))}" ${note ? 'disabled' : ''}>${types.map(type => `<option value="${type.id}" ${pendingNote.kind === type.id ? 'selected' : ''}>${r(type.label)}</option>`).join('')}</select></span></label>${record().encounters.length ? `<label class="field">${h(t('Encounter'))}<span class="select-wrap"><select data-searchable id="note-encounter" aria-label="${h(t('Encounter'))}" ${note ? 'disabled' : ''}>${record().encounters.map(item => `<option value="${h(item.id)}" ${item.id === encounterId ? 'selected' : ''}>${r(item.label)}</option>`).join('')}</select></span></label>` : `<div class="field"><span>${h(t('Encounter'))}</span><p class="small">${h(t('This patient has no visit or stay yet. A note is written in a visit or stay.'))}</p>${canAdmit(state.currentUser) ? `<button type="button" class="secondary-button" data-note-start-visit>${h(t('Start an outpatient visit'))}</button>` : ''}</div>`}</div><label class="field">${h(t('Note text'))}<textarea data-rich-text id="note-body" aria-label="${h(t('Note text'))}" maxlength="20000" rows="9" spellcheck="true" lang="${getLanguage()}" required>${h(draft?.values['note-body']?.value ?? note?.body ?? noteTemplate(record(), encounterId, pendingNote.kind, t))}</textarea></label>${dictationButton('note-body')}${aiFormatButton('note-body')}${note ? '' : templatePicker(pendingNote.kind)}${noteAudienceFields(note, state.demoUsers, state.currentUser)}${noteTools(note)}${referral || pendingNote.kind === 'consultation' ? notePicker(encounterId) : ''}${errorBox('note-error')}<div id="note-conflict"></div></form>`, `${cancel()}<button type="button" class="secondary-button" data-note-save-draft>${h(t('Save draft'))}</button><button type="submit" form="note-form" class="primary-button" data-note-save-final name="status" value="Signed">${h(t(signLabel(note)))}</button>`, note ? 'Revise entry' : 'Documentation');
+  openDialog(note ? 'Edit entry' : 'New entry', `<form id="note-form" class="note-form">${patientIdentity()}<div class="note-author-line"><span>${h(t('Patient'))}</span><strong>${h(person().name)}</strong><span>${h(t('Author'))}</span><strong>${h(state.currentUser.name)}</strong>${noteTimeField(note)}</div><div class="field-grid"><label class="field">${h(t('Document type'))}<span class="select-wrap"><select id="note-kind" aria-label="${h(t('Document type'))}" ${note ? 'disabled' : ''}>${types.map(type => `<option value="${type.id}" ${composer.kind === type.id ? 'selected' : ''}>${r(type.label)}</option>`).join('')}</select></span></label>${record().encounters.length ? `<label class="field">${h(t('Encounter'))}<span class="select-wrap"><select data-searchable id="note-encounter" aria-label="${h(t('Encounter'))}" ${note ? 'disabled' : ''}>${record().encounters.map(item => `<option value="${h(item.id)}" ${item.id === encounterId ? 'selected' : ''}>${r(item.label)}</option>`).join('')}</select></span></label>` : `<div class="field"><span>${h(t('Encounter'))}</span><p class="small">${h(t('This patient has no visit or stay yet. A note is written in a visit or stay.'))}</p>${canAdmit(state.currentUser) ? `<button type="button" class="secondary-button" data-note-start-visit>${h(t('Start an outpatient visit'))}</button>` : ''}</div>`}</div><label class="field">${h(t('Note text'))}<textarea data-rich-text id="note-body" aria-label="${h(t('Note text'))}" maxlength="20000" rows="9" spellcheck="true" lang="${getLanguage()}" required>${h(draft?.values['note-body']?.value ?? note?.body ?? noteTemplate(record(), encounterId, composer.kind, t))}</textarea></label>${dictationButton('note-body')}${aiFormatButton('note-body')}${note ? '' : templatePicker(composer.kind)}${noteAudienceFields(note, state.demoUsers, state.currentUser)}${noteTools(note)}${referral || composer.kind === 'consultation' ? notePicker(encounterId) : ''}${errorBox('note-error')}<div id="note-conflict"></div></form>`, `${cancel()}<button type="button" class="secondary-button" data-note-save-draft>${h(t('Save draft'))}</button><button type="submit" form="note-form" class="primary-button" data-note-save-final name="status" value="Signed">${h(t(signLabel(note)))}</button>`, note ? 'Revise entry' : 'Documentation');
+  pendingNote = composer;
   if (note?.status === 'Signed') {
     changeReasonField();
     const reason = dialog.querySelector('#change-reason');
@@ -2505,7 +2571,7 @@ function showProfile(draft = null) {
     </fieldset>` : ''}
     ${controls.display}
     ${errorBox('profile-error')}</form>`,
-  `<button class="secondary-button" data-action="sign-out">${h(t('Sign out'))}</button>${cancel()}<button class="primary-button" type="submit" form="profile-form">${h(t("Save profile"))}</button>`);
+  `<button class="secondary-button" data-action="sign-out">${h(t('Sign out'))}</button>${cancel()}<button class="primary-button" type="submit" form="profile-form">${h(t("Save profile"))}</button>`, undefined, showProfile);
   updateWardModeField();
   if (draft) {
     for (const input of dialog.querySelectorAll('input[type="password"]')) input.value = values[input.id] || '';
@@ -2640,7 +2706,7 @@ function saveNote(status = 'Signed') {
 const historyEntries = new Map();
 const infusionRevision = entry => { const medication = record().medications.find(item => item.id === entry.medicationId); return medication?.infusion ? `${recordText(medication.name)} · ${stamp(entry.time)} · ${infusionEntryLabel(entry, medication)}${entry.status === 'Entered in error' ? ' · ' + t('Entered in error') : ''}` : ''; };
 async function showNoteHistory(noteId, kind = 'note', patientId = state.patientId) {
-  openDialog('Revision history', `<p class="small muted">${h(t("Loading saved revisions…"))}</p>`, undefined, 'Patient record history');
+  openDialog('Revision history', `<p class="small muted">${h(t("Loading saved revisions…"))}</p>`, undefined, 'Patient record history', showNoteHistory);
   const generation = dialogGeneration;
   try {
     const data = await api('patients/' + encodeURIComponent(patientId) + '/history');
@@ -2650,8 +2716,8 @@ async function showNoteHistory(noteId, kind = 'note', patientId = state.patientI
     const revisions = data.history.filter(item => ids.includes(item.entityId) && (kind !== 'note' || item.entityType === 'note'));
     historyEntries.clear();
     for (const revision of revisions) historyEntries.set(revision.id, revision);
-    openDialog('Revision history', `<p class="small muted">${h(t("Earlier versions remain in the audit history. Reversing a change creates another revision."))}</p><div class="revision-list">${revisions.map(item => item.entityType === 'note' ? `<article class="revision-item" data-revision="${h(item.id)}"><div class="spread"><h3>${revisionTitle(item)}</h3><span class="badge neutral">${h(item.id)}</span></div>${noteRevisionDetails(item, stamp)}${item.canRevert ? `<button class="text-button" data-revert-revision="${h(item.id)}">${h(t('Reverse change'))}</button>` : ''}</article>` : `<article class="revision-item" data-revision="${h(item.id)}"><div class="spread"><h3>${revisionTitle(item)}</h3><span class="badge neutral">${h(item.id)}</span></div><p class="small muted">${stamp(item.time)} · ${r(item.userName || item.after?.author || item.role)}${item.reverts ? ' · ' + t('Reverses') + ' ' + h(item.reverts) : ''}</p>${typeof item.before?.body === 'string' && typeof item.after?.body === 'string' && item.before.body !== item.after.body ? `<div class="note-diff" aria-label="${h(t('Changes from the previous version'))}">${wordDiff(item.before.body, item.after.body).map(part => part.type === 'same' ? h(part.text) : `<${part.type === 'added' ? 'ins' : 'del'}>${h(part.text)}</${part.type === 'added' ? 'ins' : 'del'}>`).join('')}</div>` : ''}${item.after ? `<details><summary>${h(t("View saved content"))}</summary>${patientDetailTypes.includes(item.entityType) ? `<p>${patientDetailHtml(item.entityType, item.after)}</p>` : `<strong>${r(item.after.title || item.after.label || (item.after.drugId ? medicationLine(item.after) + ' · ' + recordText(item.after.status) : item.entityType === 'infusion' ? infusionRevision(item.after) : ''))}</strong>${item.after.body ? richText(item.after.body) : `<p>${h(item.after.drugId || item.entityType === 'infusion' ? '' : JSON.stringify(item.after, null, 2))}</p>`}`}</details>` : ''}${item.canRevert ? `<button class="text-button" data-revert-revision="${h(item.id)}">${h(t("Reverse change"))}</button>` : ''}</article>`).join('') || `<p class="empty">${h(t("No revisions recorded."))}</p>`}</div>`, `${kind === 'note' ? `<button class="secondary-button" data-note="${h(ids[0])}">${h(t("Back to note"))}</button>` : ''}`, 'Patient record history');
-  } catch (error) { if (dialog.open && generation === dialogGeneration) openDialog('Revision history', `<p class="dialog-error" role="alert">${h(t(error.message))}</p>`); }
+    openDialog('Revision history', `<p class="small muted">${h(t("Earlier versions remain in the audit history. Reversing a change creates another revision."))}</p><div class="revision-list">${revisions.map(item => item.entityType === 'note' ? `<article class="revision-item" data-revision="${h(item.id)}"><div class="spread"><h3>${revisionTitle(item)}</h3><span class="badge neutral">${h(item.id)}</span></div>${noteRevisionDetails(item, stamp)}${item.canRevert ? `<button class="text-button" data-revert-revision="${h(item.id)}">${h(t('Reverse change'))}</button>` : ''}</article>` : `<article class="revision-item" data-revision="${h(item.id)}"><div class="spread"><h3>${revisionTitle(item)}</h3><span class="badge neutral">${h(item.id)}</span></div><p class="small muted">${stamp(item.time)} · ${r(item.userName || item.after?.author || item.role)}${item.reverts ? ' · ' + t('Reverses') + ' ' + h(item.reverts) : ''}</p>${typeof item.before?.body === 'string' && typeof item.after?.body === 'string' && item.before.body !== item.after.body ? `<div class="note-diff" aria-label="${h(t('Changes from the previous version'))}">${wordDiff(item.before.body, item.after.body).map(part => part.type === 'same' ? h(part.text) : `<${part.type === 'added' ? 'ins' : 'del'}>${h(part.text)}</${part.type === 'added' ? 'ins' : 'del'}>`).join('')}</div>` : ''}${item.after ? `<details><summary>${h(t("View saved content"))}</summary>${patientDetailTypes.includes(item.entityType) ? `<p>${patientDetailHtml(item.entityType, item.after)}</p>` : `<strong>${r(item.after.title || item.after.label || (item.after.drugId ? medicationLine(item.after) + ' · ' + recordText(item.after.status) : item.entityType === 'infusion' ? infusionRevision(item.after) : ''))}</strong>${item.after.body ? richText(item.after.body) : `<p>${h(item.after.drugId || item.entityType === 'infusion' ? '' : JSON.stringify(item.after, null, 2))}</p>`}`}</details>` : ''}${item.canRevert ? `<button class="text-button" data-revert-revision="${h(item.id)}">${h(t("Reverse change"))}</button>` : ''}</article>`).join('') || `<p class="empty">${h(t("No revisions recorded."))}</p>`}</div>`, `${kind === 'note' && !dialogParents.length ? `<button class="secondary-button" data-note="${h(ids[0])}">${h(t("Open entry"))}</button>` : ''}`, 'Patient record history', showNoteHistory);
+  } catch (error) { if (dialog.open && generation === dialogGeneration) openDialog('Revision history', `<p class="dialog-error" role="alert">${h(t(error.message))}</p>`, undefined, undefined, showNoteHistory); }
 }
 
 const doseTimesText = item => (model.scheduledTimes(item) ? ' · ' + h(`${item.frequency === 'Once weekly' && !item.weekdays ? date(item.start, { weekday: 'long', day: undefined, month: undefined }) + ' ' : ''}${model.scheduledTimes(item).join(', ')}`) : '') + medicationChart.prescriptionExtras(item).map(text => ' · ' + h(text)).join('');
@@ -2694,7 +2760,7 @@ function showMedication(id) {
   // Paused prescriptions are resumed before changing, so a change never silently ends a pause.
   const canEdit = canChange && item.status !== 'Paused';
   const cell = (value, field) => canEdit && field ? `<button class="inline-edit" data-edit-med-field="${field}" aria-label="${h(t('Change {field}', { field: t(({ dose: 'Dose', frequency: 'Frequency', rate: 'Infusion', start: 'Starts', indication: 'Indication' })[field]) }))}">${value}${icon('edit')}</button>` : value;
-  openDialog(item.name, `<dl class="source-details" data-med-detail="${h(item.id)}">${rows.map(([label, value, field]) => `<dt>${h(t(label))}</dt><dd data-field-cell="${field || ''}">${cell(value, field)}</dd>`).join('')}</dl>${canChange ? `<div id="rx-action" hidden><label class="field">${h(t("Reason"))}<textarea id="rx-stop-reason" rows="2" aria-label="${h(t("Reason"))}" maxlength="200"></textarea></label>${item.status === 'Paused' ? '' : timeField('rx-resume-at', 'Resume at (optional)', null, 'Resume at')}</div>${errorBox('rx-stop-error')}` : ''}`, `${item.patientId ? `<button class="secondary-button" data-history="${h(item.id)}" data-history-type="medication">${h(t("Revision history"))}</button>` : ''}${pump ? `<button class="secondary-button" data-infusion="${h(item.id)}">${h(t('Infusion entries'))}</button>` : ''}${canChange ? `<button class="secondary-button" ${item.status === 'Paused' ? `data-resume-med="${h(item.id)}">${h(t("Resume"))}` : `data-pause-med="${h(item.id)}">${h(t("Pause"))}`}</button>` : ''}${medicationChart.prescriptionActions(item)}${canChange && item.end && Date.parse(item.end) > nowMs() ? `<button class="secondary-button" data-follow-on="${h(item.id)}">${h(t('Follow-on order'))}</button>` : ''}${canChange ? `<button class="secondary-button" data-stop-med="${h(item.id)}">${h(t("Stop prescription"))}</button><button class="primary-button" data-change-med="${h(item.id)}">${icon('edit')}${h(t("Change prescription"))}</button>` : ''}`, 'Medication record');
+  openDialog(item.name, `<dl class="source-details" data-med-detail="${h(item.id)}">${rows.map(([label, value, field]) => `<dt>${h(t(label))}</dt><dd data-field-cell="${field || ''}">${cell(value, field)}</dd>`).join('')}</dl>${canChange ? `<div id="rx-action" hidden><label class="field">${h(t("Reason"))}<textarea id="rx-stop-reason" rows="2" aria-label="${h(t("Reason"))}" maxlength="200"></textarea></label>${item.status === 'Paused' ? '' : timeField('rx-resume-at', 'Resume at (optional)', null, 'Resume at')}</div>${errorBox('rx-stop-error')}` : ''}`, `${item.patientId ? `<button class="secondary-button" data-history="${h(item.id)}" data-history-type="medication">${h(t("Revision history"))}</button>` : ''}${pump ? `<button class="secondary-button" data-infusion="${h(item.id)}">${h(t('Infusion entries'))}</button>` : ''}${canChange ? `<button class="secondary-button" ${item.status === 'Paused' ? `data-resume-med="${h(item.id)}">${h(t("Resume"))}` : `data-pause-med="${h(item.id)}">${h(t("Pause"))}`}</button>` : ''}${medicationChart.prescriptionActions(item)}${canChange && item.end && Date.parse(item.end) > nowMs() ? `<button class="secondary-button" data-follow-on="${h(item.id)}">${h(t('Follow-on order'))}</button>` : ''}${canChange ? `<button class="secondary-button" data-stop-med="${h(item.id)}">${h(t("Stop prescription"))}</button><button class="primary-button" data-change-med="${h(item.id)}">${icon('edit')}${h(t("Change prescription"))}</button>` : ''}`, 'Medication record', 'medication:' + id);
 }
 // Pause and stop ask for their reason only once chosen; the second press confirms. Returns true when confirming.
 // In-place change of one prescription detail. Saving replaces the prescription (as Change prescription does) and reopens the new one.
@@ -3215,7 +3281,7 @@ function showImport(target, source) {
     ${field('Warning override reason', '<input id="import-override" name="supportOverride" maxlength="200"/>')}
     ${field('Restricted medicine justification', '<input id="import-justification" name="approvalReason" maxlength="200"/>')}
     ${timeField('import-end', 'End of selected restricted orders', null)}` : '';
-  openDialog(target === 'hospital' ? 'Import into hospital prescriptions' : 'Import onto the home list', `<form id="import-form" class="note-form" data-target="${target}"><label class="field">${h(t('From'))}<span class="select-wrap"><select data-searchable id="import-source" aria-label="${h(t('From'))}">${sources.map(item => `<option value="${h(item.id)}" ${item.id === source ? 'selected' : ''}>${r(item.label)}</option>`).join('')}</select></span></label><fieldset class="give-list"><legend>${h(t('Medicines'))}</legend>${candidates.filter(candidate => !candidate.error).length > 1 ? `<label class="check-row"><input type="checkbox" id="import-all"/><strong>${h(t('Select all'))}</strong></label>` : ''}${candidates.map(option).join('') || `<p class="empty">${h(t('No medicines to import from this list.'))}</p>`}</fieldset><p class="small muted">${h(t(target === 'hospital' ? 'Imported medicines start now at the standard administration times. Medicines already prescribed or conflicting with an allergy are prescribed individually.' : 'Imported medicines are recorded on the home list as new prescriptions.'))}</p>${reasons}${errorBox('import-error')}</form>`, footer('import-form', 'Import selected'), 'Medication reconciliation');
+  openDialog(target === 'hospital' ? 'Import into hospital prescriptions' : 'Import onto the home list', `<form id="import-form" class="note-form" data-target="${target}"><label class="field">${h(t('From'))}<span class="select-wrap"><select data-searchable id="import-source" aria-label="${h(t('From'))}">${sources.map(item => `<option value="${h(item.id)}" ${item.id === source ? 'selected' : ''}>${r(item.label)}</option>`).join('')}</select></span></label><fieldset class="give-list"><legend>${h(t('Medicines'))}</legend>${candidates.filter(candidate => !candidate.error).length > 1 ? `<label class="check-row"><input type="checkbox" id="import-all"/><strong>${h(t('Select all'))}</strong></label>` : ''}${candidates.map(option).join('') || `<p class="empty">${h(t('No medicines to import from this list.'))}</p>`}</fieldset><p class="small muted">${h(t(target === 'hospital' ? 'Imported medicines start now at the standard administration times. Medicines already prescribed or conflicting with an allergy are prescribed individually.' : 'Imported medicines are recorded on the home list as new prescriptions.'))}</p>${reasons}${errorBox('import-error')}</form>`, footer('import-form', 'Import selected'), 'Medication reconciliation', showImport);
   const form = dialog.querySelector('#import-form'), all = form.querySelector('#import-all');
   const boxes = [...form.querySelectorAll('input[name="import-med"]:enabled')];
   function syncSelection() {
@@ -3703,7 +3769,7 @@ async function showAccessLog(patientId) {
   const patient = records.find(item => item.patient.id === patientId)?.patient;
   if (!patient) return;
   const identity = patientIdentity(patient);
-  openDialog('Access log', `${identity}<p class="empty">${h(t('Loading the access log…'))}</p>`, `<button class="secondary-button" data-action="patient-details">${h(t('Patient details'))}</button>`, 'Patient details');
+  openDialog('Access log', `${identity}<p class="empty">${h(t('Loading the access log…'))}</p>`, undefined, 'Patient details');
   const generation = dialogGeneration;
   let body;
   try { const data = await api('admin/audit?' + new URLSearchParams({ patient: patientId, types: 'access' })); body = accessLogTable(data.entries, stamp, data.next); }
@@ -3809,7 +3875,7 @@ function handleClick(event) {
   if (target.dataset.note) { showNote(target.dataset.note); return; }
   if (target.hasAttribute('data-note-save-draft')) { saveNote('Draft'); return; }
   // SIM12 0O7: a patient with no visit yet: keep the typed note, start the visit, then reopen the note in it.
-  if (target.hasAttribute('data-note-start-visit')) { const kind = dialog.querySelector('#note-kind').value; preserveNoteDraft(); pendingNote = null; showVisit(() => showNoteComposer(kind)); return; }
+  if (target.hasAttribute('data-note-start-visit')) { const kind = dialog.querySelector('#note-kind').value; preserveNoteDraft(); showVisit(() => showNoteComposer(kind)); return; }
   // The first press asks what needs correcting; the second sends the note back to its author as a draft.
   if (target.dataset.returnNote) {
     const note = record().notes.find(item => item.id === target.dataset.returnNote), field = dialog.querySelector('#note-return-field'), reason = dialog.querySelector('#note-return-reason');
@@ -3824,7 +3890,7 @@ function handleClick(event) {
     if (note?.canSign && documentAccessLevel(state.currentUser, note.kind) === 'write') saveChange('notes/' + encodeURIComponent(note.id) + '/sign', { expectedVersion: note.version }, 'Entry signed.', { errorId: 'note-sign-error', afterSave: () => showNote(note.id) });
     return;
   }
-  if (target.dataset.taskConsult) { closeDialog(); showNoteComposer('consultation'); return; }
+  if (target.dataset.taskConsult) { showNoteComposer('consultation'); return; }
   // An own draft is finished as written or deleted (voided) from the note view; editing stays one click away.
   if (target.dataset.noteFinish || target.dataset.noteVoid) {
     const note = record().notes.find(item => item.id === (target.dataset.noteFinish || target.dataset.noteVoid));
@@ -3835,7 +3901,7 @@ function handleClick(event) {
   }
   if (target.dataset.editNote || target.dataset.noteCorrect) {
     const note = record().notes.find(item => item.id === (target.dataset.editNote || target.dataset.noteCorrect));
-    if (note?.canEdit) { closeDialog(); showNoteComposer(note.kind, note); }
+    if (note?.canEdit) showNoteComposer(note.kind, note);
     return;
   }
   if (target.dataset.noteMove) { showNoteMove(target.dataset.noteMove); return; }
@@ -3849,7 +3915,7 @@ function handleClick(event) {
   if (target.dataset.noteHistory || target.dataset.noteReview) { showNoteHistory(target.dataset.noteHistory || target.dataset.noteReview); return; }
   if (target.dataset.history) { showNoteHistory(target.dataset.history, target.dataset.historyType || 'event', target.dataset.historyPatient || state.patientId); return; }
   if (target.dataset.editDetail) { if (target.dataset.editDetail === 'allergies') showAllergies(); else showPatientDetails(target.dataset.editDetail); return; }
-  if (target.dataset.allergiesCancel !== undefined) { finishAllergyEdit(); return; }
+  if (target.dataset.allergiesCancel !== undefined) { if (dialogParents.length) backDialog(true); else closeDialog(); return; }
   if (target.dataset.detailCancel) { showPatientDetails(null, target.dataset.detailCancel); return; }
   if (target.dataset.addRow) {
     const list = dialog.querySelector(`[data-list="${target.dataset.addRow}"]`);
@@ -3899,7 +3965,7 @@ function handleClick(event) {
     if (!order) return;
     const workflow = patientLabWorkflow(record(), state).byOrder.get(order.id);
     if (workflow?.status !== 'Awaiting collection') return;
-    closeDialog(); showOrder(order, order); return;
+    showOrder(order, order); return;
   }
   if (target.dataset.action === 'liver-trends') { showChatView({ view: 'liver' }); return; }
   if (target.dataset.textResult) {
@@ -3951,7 +4017,7 @@ function handleClick(event) {
     const item = record().homeMedications.find(entry => entry.id === target.dataset.changeHome);
     // An entry typed outside the formulary changes in place, or becomes the formulary medicine of the same name.
     const listed = item?.drugId || model.formulary.find(drug => drug.name.toLowerCase() === item?.name.toLowerCase())?.id;
-    if (item?.status === 'Taking') { closeDialog(); if (listed) showPrescription(listed, item, true); else medicationChart.otherHomeDialog(item); }
+    if (item?.status === 'Taking') { if (listed) showPrescription(listed, item, true); else medicationChart.otherHomeDialog(item); }
     return;
   }
   if (target.dataset.editMedField) { editMedicationField(target.dataset.editMedField); return; }
@@ -3980,7 +4046,7 @@ function handleClick(event) {
   if (target.dataset.stopMed) { if (revealMedicationAction('stop', target)) stopMedication(target.dataset.stopMed); return; }
   if (target.dataset.changeMed) {
     const item = record().medications.find(entry => entry.id === target.dataset.changeMed);
-    if (item && model.isCurrentMedication(item)) { closeDialog(); if (item.nonFormulary) medicationChart.editNonFormulary(item); else showPrescription(item.drugId, item); }
+    if (item && model.isCurrentMedication(item)) { if (item.nonFormulary) medicationChart.editNonFormulary(item); else showPrescription(item.drugId, item); }
     return;
   }
   if (target.dataset.event) {
@@ -4054,7 +4120,11 @@ function handleClick(event) {
       api('workspace').then(data => { if (generation === dialogGeneration && !dialog.open) { applyWorkspace(data); render(); } }).catch(error => feedback(error.message, true));
       break;
     }
-    case 'close-dialog': if (!warnUnsavedNote()) closeDialog(); break;
+    case 'dialog-back': backDialog(); break;
+    case 'close-dialog':
+      if (dialogParents.length && target.closest('.dialog-footer') && !dialog.querySelector('[data-submission-held]')) backDialog(true);
+      else if (!warnUnsavedNote()) closeDialog();
+      break;
     case 'confirm-order': confirmOrder(); break;
     case 'save-favorite': saveFavorite(); break;
     case 'new-prescription': showPrescription(); break;
@@ -4205,7 +4275,8 @@ function unsavedNote(form) {
 function hasUnsavedDocumentation() {
   if (!dialog.open) return false;
   if (unsavedNote(dialog.querySelector('#note-form'))) return true;
-  return [...dialog.querySelectorAll('textarea:not([readonly])')].some(input => !input.closest('#note-form') && input.value !== input.defaultValue);
+  const edited = card => [...card.querySelectorAll('textarea:not([readonly])')].some(input => !input.closest('#note-form') && input.value !== input.defaultValue);
+  return edited(dialog) || dialogParents.some(parent => edited(parent.content) || (parent.pendingNote && parent.card.changed));
 }
 // History navigation and leaving this page never reuse the dialog's second-click discard consent.
 function allowClinicalNavigation() {
@@ -4234,7 +4305,7 @@ dialog.addEventListener('cancel', event => {
   if (saving) return event.preventDefault();
   if (warnUnsavedNote()) event.preventDefault();
 });
-dialog.addEventListener('close', () => { if (!dialog.open) { if (pendingNote) noteDrafts.delete(noteDraftKey(pendingNote)); pendingDraft = null; pendingEditOrderId = null; pendingEventId = null; pendingStaffItem = null; pendingNote = null; dialog.innerHTML = ''; } });
+dialog.addEventListener('close', () => { if (!dialog.open) clearDialog(); });
 root.addEventListener('keydown', event => {
   const source = event.target.closest('[data-source]');
   if (source && source.tagName.toLowerCase() !== 'button' && ['Enter', ' '].includes(event.key)) { event.preventDefault(); showSource(source.dataset.source); }
@@ -4307,7 +4378,7 @@ installPatientCase({ scopedTasks, patientIdentity, chartPatientId, root, dialog,
 installSpecialties({ root, dialog, state, records: () => records, record, h, r, icon, date, time, stamp, heading, openDialog, closeDialog, render, saveChange, timeField, readInputTime, patientIdentity, api });
 installAdminView({ root, dialog, state, records: () => records, record, h, r, icon, stamp, openDialog, saveChange, render, timeField, readInputTime, patientIdentity });
 installBillingView({ root, dialog, state, records: () => records, record, h, r, icon, stamp, openDialog, saveChange, render, patientIdentity });
-installInterop({ root, dialog, state, record, records: () => records, h, r, icon, stamp, num, heading, openDialog, saveChange, api, fetchExport, applyWorkspace, render, feedback, patientIdentity });
+installInterop({ root, dialog, closeDialog, state, record, records: () => records, h, r, icon, stamp, num, heading, openDialog, saveChange, api, fetchExport, applyWorkspace, render, feedback, patientIdentity });
 const ordersContext = { quickChange, root, dialog, state, records: () => records, record, h, r, icon, date, time, num, stamp, openDialog, saveChange, render, timeField, readInputTime, patientIdentity, ageSexCode, showOrder, showLabOrder, addLabTests, openChart, showStaffItem, api, applyWorkspace, feedback };
 installOrders(ordersContext);
 installStudyScheduling(ordersContext);

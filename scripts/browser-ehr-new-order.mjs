@@ -18,6 +18,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     const open = () => clickChartControl(page.locator('[data-orders="new"]').first());
     const close = () => page.locator('dialog[open] .close-button').first().click();
     const dialog = page.locator('dialog[open]'), search = page.locator('#catalogue-search');
+    const back = dialog.locator('.dialog-header [data-action="dialog-back"]');
     const section = name => page.locator('[data-order-section="' + name + '"]').click();
     const item = id => page.locator('[data-catalogue-item="' + id + '"]');
     async function checkLayout(name) {
@@ -28,6 +29,7 @@ await withEhrBrowser(async ({ browser, url }) => {
       assert.doesNotMatch(await dialog.innerText(), /National catalogue|Riiklik kataloog/);
     }
     await open();
+    assert.equal(await back.count(), 0);
     for (const width of [1440, 820, 390]) {
       await page.setViewportSize({ width, height: 800 });
       await section('all');
@@ -43,6 +45,18 @@ await withEhrBrowser(async ({ browser, url }) => {
       await section('consultations');
       for (const specialty of referralSpecialties) assert.ok(await item('consultation:' + specialty.id).isVisible());
       await checkLayout('consultations-' + width);
+      if (width !== 1440) page.once('dialog', message => message.accept());
+      const cardiology = item('consultation:cardiology');
+      await cardiology.click();
+      assert.equal(await back.innerText(), '', 'The back arrow has no visible text');
+      assert.ok(await back.locator('svg').isVisible());
+      assert.equal(await back.getAttribute('aria-label'), language === 'et' ? 'Tagasi' : 'Go back');
+      assert.ok((await back.getAttribute('title')).includes(language === 'et' ? 'Uus tellimus' : 'New order'));
+      assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 2));
+      await back.click();
+      assert.equal(await back.count(), 0);
+      assert.equal(await page.locator('[data-order-section="consultations"]').getAttribute('aria-pressed'), 'true');
+      assert.ok(await cardiology.evaluate(el => document.activeElement === el));
       await section('radiology');
       const group = page.locator('[data-order-branch="Interventional radiology"]');
       await group.locator('[data-catalogue-item="imaging:imaging-ct-biopsy"]').waitFor();
@@ -90,12 +104,24 @@ await withEhrBrowser(async ({ browser, url }) => {
     page.once('dialog', message => message.accept());
     await item('consultation:cardiology').click();
     assert.equal(await page.locator('#referral-target').inputValue(), 'specialty:cardiology');
+    await page.locator('.rich-text-editor:has(#referral-question) .rich-text-surface').fill('Demo question');
+    page.once('dialog', message => message.dismiss());
+    await back.click();
+    assert.equal(await page.locator('#referral-question').inputValue(), 'Demo question');
+    page.once('dialog', message => message.accept());
+    await back.click();
+    await section('laboratory');
+    assert.equal(await page.locator('#draft-indication').inputValue(), 'Routine review');
+    assert.ok(await page.locator('[data-cito-test~="hb"]').isChecked());
     await close();
     await open();
     await search.fill(language === 'et' ? 'gastroskoopia' : 'gastroscopy');
     await search.press('ArrowDown');
     await search.press('Enter');
     assert.equal(await page.locator('#service-id').inputValue(), 'services-gastroscopy');
+    await dialog.locator('.dialog-footer [data-action="close-dialog"]').click();
+    assert.equal(await search.inputValue(), language === 'et' ? 'gastroskoopia' : 'gastroscopy');
+    await search.press('Enter');
     assert.equal(await page.locator('#service-every, #service-count, [name="service-weekday"]').count(), 0);
     await page.locator('#service-id-search').fill('6301');
     await page.locator('[data-choice-value="tk-6301"]').click();
@@ -142,6 +168,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     assert.ok(await page.locator('#referral-target-colleague-search').isVisible());
     await close();
     await open();
+    assert.equal(await back.count(), 0, 'Closing a child clears its parents');
     await section('sets');
     await page.locator('[data-order-set]').first().click();
     await page.locator('#set-form').waitFor();

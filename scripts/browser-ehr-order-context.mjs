@@ -79,6 +79,19 @@ await withEhrBrowser(async ({ browser, url }) => {
 
   await clickChartControl(page.locator('[data-orders="list"]').first());
   assert.equal(await page.locator('#orders-open').inputValue(), 'all', 'Requester orders retain cancellations by default');
+  const back = page.locator('#detail-dialog [data-action="dialog-back"]');
+  await page.locator('#orders-kind').selectOption('laboratory');
+  assert.equal(await back.count(), 0, 'Changing filters does not create a parent card');
+  await page.locator(`[data-order-detail="laboratory|${original.id}"]`).click();
+  await page.locator('#order-comment').fill('Unsubmitted comment');
+  await page.locator(`[data-order-again="laboratory|${original.id}"]`).click();
+  await back.click();
+  assert.equal(await page.locator('#order-comment').inputValue(), 'Unsubmitted comment');
+  page.once('dialog', message => message.accept());
+  await back.click();
+  assert.equal(await back.count(), 0);
+  assert.equal(await page.locator('#orders-kind').inputValue(), 'laboratory');
+  await page.locator('#orders-kind').selectOption('');
   await page.locator(`[data-order-detail="laboratory|${original.id}"]`).click();
   const lifecycle = page.locator('[data-order-lifecycle]');
   const text = await lifecycle.innerText();
@@ -137,8 +150,9 @@ await withEhrBrowser(async ({ browser, url }) => {
   assert.equal(await page.locator('#img-new-priority').inputValue(), 'Urgent', 'Comment save preserves other edits');
   assert.equal(await page.locator('#order-comment').inputValue(), '');
   await detail.locator('[data-order-guide]').click();
-  await page.locator(`[data-order-detail="${key}"]`).click();
+  await back.click();
   await checkImagingOrder();
+  assert.equal(await page.locator('#img-new-priority').inputValue(), 'Urgent', 'Returning from a guide preserves pending priority');
   await clickChartControl(page.locator(`[data-label-print="order|${key}"]`));
   assert.ok((await page.locator('.label-sticker').innerText()).includes(xray.id));
   await close();

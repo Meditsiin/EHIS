@@ -119,6 +119,18 @@ try {
     await forms.locator('[data-form-view]').filter({ hasText: /Refusal of treatment|Ravist keeld/i }).click();
     assert.match(await forms.innerText(), /Refusal of treatment|Ravist keeld/i);
     assert.match(await forms.innerText(), /Maya Bennett/);
+    await forms.locator('.dialog-back').press('Enter');
+    assert.ok(await forms.locator('[data-form-view]').first().isVisible());
+    assert.equal(await forms.locator('.dialog-back').count(), 0);
+    await forms.locator('[data-form-new]').first().click();
+    await forms.locator('.dialog-back').click();
+    assert.ok(await forms.locator('[data-form-new]').first().isVisible());
+    await close(page);
+    await clickChartControl(page.locator('[data-pc-scores]').first());
+    await page.locator('#pc-score-search').fill('NEWS2');
+    await page.locator('[data-pc-score="news2"]').click();
+    await page.locator('#detail-dialog .dialog-back').click();
+    assert.equal(await page.locator('#pc-score-search').inputValue(), 'NEWS2');
     await close(page);
     await page.locator(`.care-nav [data-care="${previousView}"]`).click();
   }
@@ -184,6 +196,7 @@ try {
     const beforeEdit = await dialog.evaluate(element => element.scrollTop);
     assert.ok(beforeEdit > 0, 'The pencil regression exercises a scrolled patient-info card');
     const capturedEdit = await clickAtDialogScroll(page, pencil);
+    assert.equal(await dialog.locator('.dialog-back').count(), 0, 'Inline editing stays in the same card');
     await sameDialogScroll(page, capturedEdit, 'Opening an inline editor keeps the parent card position');
     assert.equal(await dialog.locator('#detail-weight').evaluate(element => element === document.activeElement), true, 'The editor still receives keyboard focus');
     const cancel = dialog.locator('[data-detail-cancel="weightKg"]');

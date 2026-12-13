@@ -36,6 +36,8 @@ Type is Inter or the system sans-serif. Sizes are in `rem`, so they follow the b
 
 ## Dialogs
 
+Opening another card in the same context adds a back arrow to the sticky header. Back and Cancel restore the previous card, including its inputs and scroll position. The close icon dismisses the entire dialog. For a redraw such as a filter change, pass the same stable fifth argument to `openDialog` on each render (for example, the rendering function). Distinguish different records with their IDs. Close the dialog on save before opening a fresh record.
+
 `openDialog(title, body, footer, eyebrow)` builds every dialog: an eyebrow naming the area, the title, the body, and a footer with the secondary actions first and the primary action last. Forms inside dialogs have an id and the submit button points at it with `form="…"`. Errors appear in a `.dialog-error` box (`role="alert"`) above the footer and keep the user's input. A dialog about one patient starts with the patient identity line only when the top bar does not already name that patient (Tasks, lists, boards, staff worklists). Always call `patientIdentity(patient)`: it leaves the line out by itself when the header shows the same patient.
 
 ## Forms

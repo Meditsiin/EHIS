@@ -1,7 +1,7 @@
 // Round 2 (r5): orders, order catalogue, beds, labels, scanning and forms (Estonian version) and messages.
 export default {
   'Unknown order section.': 'Tundmatu tellimuse jaotis.',
-  'Discard changes to the lab order and open another form?': 'Kas loobuda analüüsitellimuse muudatustest ja avada teine vorm?',
+  'Open another form? You can go back to your lab order before saving or closing.': 'Kas avada teine vorm? Enne salvestamist või sulgemist saad analüüsitellimuse juurde tagasi minna.',
   'Gastrointestinal endoscopy': 'Seedetrakti endoskoopia',
   'Airway endoscopy': 'Hingamisteede endoskoopia',
   'Gynaecological endoscopy': 'Günekoloogiline endoskoopia',

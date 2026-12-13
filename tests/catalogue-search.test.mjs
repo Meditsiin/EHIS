@@ -275,3 +275,23 @@ test('a late response cannot overwrite a newer query or reopen a closed picker',
   await setImmediate();
   assert.deepEqual(seen, ['current']);
 });
+
+test('a pending search resumes only on return to its own catalogue card', async () => {
+  const body = new EventTarget(), seen = [];
+  const field = { isConnected: true, closest: () => body };
+  let resolveSearch;
+  const started = new Promise(ready => installCatalogueApi(() => new Promise(resolve => {
+    resolveSearch = resolve;
+    ready();
+  })));
+  queueSearch(field, { kind: 'orders', query: 'demo' }, result => seen.push(result), undefined, 0);
+  await started;
+  field.isConnected = false;
+  resolveSearch('matches');
+  await setImmediate();
+  assert.deepEqual(seen, []);
+  field.isConnected = true;
+  body.dispatchEvent(new Event('dialogrestore'));
+  body.dispatchEvent(new Event('dialogrestore'));
+  assert.deepEqual(seen, ['matches']);
+});

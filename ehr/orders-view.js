@@ -19,7 +19,7 @@ import {
   closedServiceStatuses, functionalMeasurements, servicePriorities, formFields, listOf, fillTemplate, stayPlaceholders, bedCatalogueKeys, bookOf, studiesOf, imagingStudyOf, orderSetPlan, orderSetStudies, prerequisites, isEcg, ecgRhythms, isEcho, sedationLevels, isProcedure, isProcedureStudy,
 } from './orders.js';
 import { imagingModalities, imagingRegions, showImagingComposer, asksPregnancy, pregnancyStatuses, showImagingOrder } from './radiology.js';
-import { richText, h, r, icon, addButton, field, scanField, select, searchableSelect, footer, errorBox, showError, value, decimal, decimalInput, surgicalSpecimenText } from './views.js';
+import { richText, h, r, icon, addButton, field, scanField, select, searchableSelect, cancel, footer, errorBox, showError, value, decimal, decimalInput, surgicalSpecimenText } from './views.js';
 import { studyTimeFields, readStudyTime, studyAnswerRows, prerequisiteFields, readPrerequisites, studySchedulingButton } from './study-scheduling.js';
 import { hospitals } from './wards.js';
 import { allows, fieldAccessLevel } from './permissions.js';
@@ -68,7 +68,7 @@ function showOrderList() {
   const requesters = [...new Set(all.map(item => item.requester).filter(Boolean))].map(name => ({ ...(people().find(person => person.name === name) || { roles: [] }), id: name, name }));
   const shown = all.filter(item => (!filter.kind || item.kind === filter.kind) && (filter.open === 'all' || item.open) && (!filter.requester || item.requester === filter.requester));
   const rows = shown.map(item => `<tr><td><span class="badge neutral">${h(t(orderKindLabels[item.kind]))}</span></td><td><button class="text-button" data-order-detail="${h(item.kind)}|${h(item.id)}">${r(item.label)}</button>${item.labRoute === 'external' ? ` <span class="badge neutral">${h(labDestination(item))}</span>` : ''}${item.priority && !['Routine', 'Elective'].includes(item.priority) ? ` <span class="badge amber">${r(item.priority)}</span>` : ''}<p class="muted small">${h(item.id)}${item.kind === 'laboratory' && state().orders.find(order => order.id === item.id)?.surgicalSpecimen ? `<br>${surgicalSpecimenText(state().orders.find(order => order.id === item.id).surgicalSpecimen)}` : ''}${item.destination ? ` · ${r(item.destination)}` : ''}</p></td><td>${item.time ? app.stamp(item.time) : '–'}</td><td>${statusBadge(item.status)}</td><td>${h(item.requester || '–')}</td></tr>`).join('');
-  app.openDialog('Orders', `${app.patientIdentity()}<div class="row wrap orders-filters">${field('Order type', select('orders-kind', 'Order type', [['', h(t('All order types'))], ...orderKinds.map(kind => [kind, h(t(orderKindLabels[kind]))])], filter.kind))}${field('Show', select('orders-open', 'Show', [['open', h(t('Open orders'))], ['all', h(t('All orders'))]], filter.open))}${staffPicker('orders-requester', 'Ordered by', requesters, filter.requester)}<button class="secondary-button" data-scan-open>${h(t('Scan barcode'))}</button></div>${rows ? `<div class="table-scroll"><table><thead><tr><th>${h(t('Type'))}</th><th>${h(t('Order'))}</th><th>${h(t('Time'))}</th><th>${h(t('Status'))}</th><th>${h(t('Ordered by'))}</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="empty">${h(t('No orders match these filters.'))}</p>`}`, canOrderServices(user()) ? addButton('New order', 'data-orders="new"') : '', 'All order types');
+  app.openDialog('Orders', `${app.patientIdentity()}<div class="row wrap orders-filters">${field('Order type', select('orders-kind', 'Order type', [['', h(t('All order types'))], ...orderKinds.map(kind => [kind, h(t(orderKindLabels[kind]))])], filter.kind))}${field('Show', select('orders-open', 'Show', [['open', h(t('Open orders'))], ['all', h(t('All orders'))]], filter.open))}${staffPicker('orders-requester', 'Ordered by', requesters, filter.requester)}<button class="secondary-button" data-scan-open>${h(t('Scan barcode'))}</button></div>${rows ? `<div class="table-scroll"><table><thead><tr><th>${h(t('Type'))}</th><th>${h(t('Order'))}</th><th>${h(t('Time'))}</th><th>${h(t('Status'))}</th><th>${h(t('Ordered by'))}</th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="empty">${h(t('No orders match these filters.'))}</p>`}`, canOrderServices(user()) ? addButton('New order', 'data-orders="new"') : '', 'All order types', showOrderList);
 }
 
 // A compatible add-on retains the specimen and work item; stale specimens offer no add-on choices.
@@ -104,7 +104,16 @@ export function commentThread(kind, id, patientId = state().patientId) {
 }
 
 const attachedGuide = id => (state().orderGuides || []).find(item => item.id === id && item.patientId === state().patientId && !item.removedAt);
-const guideBack = (kind, id) => `<button type="button" class="secondary-button" data-order-detail="${h(kind)}|${h(id)}">${h(t('Cancel'))}</button>`;
+// A version conflict may have reloaded the workspace while the guide was open.
+// Refresh only the guides on return, keeping the order's other edits intact.
+function guideBack(kind, id) {
+  const section = app.dialog.querySelector('[data-order-guide]')?.closest('section');
+  const guides = state().orderGuides;
+  section?.closest('.dialog-body').addEventListener('dialogrestore', () => {
+    if (guides !== state().orderGuides) section.outerHTML = orderGuides(kind, id);
+  }, { once: true });
+  return cancel();
+}
 export function orderGuides(kind, id) {
   const guides = (state().orderGuides || []).filter(item => item.patientId === state().patientId && item.kind === kind && item.orderId === id && !item.removedAt);
   return `<section class="stack"><h3>${h(t('Preparation guides'))}</h3>${guides.map(item => `<article class="reversal-preview" data-order-guide-id="${h(item.id)}"><strong>${r(item.guideLabel)}</strong><p class="order-guide-text">${h(item.instructions)}</p><p class="small muted">${h(item.to || '')} · ${app.stamp(item.updatedAt || item.at)} · ${r(item.status)}</p>${canOrderServices(user()) ? `<div class="row"><button type="button" class="text-button" data-order-guide-edit="${h(item.id)}">${app.icon('edit')}${h(t('Edit guide'))}</button><button type="button" class="text-button" data-order-guide-remove="${h(item.id)}">${h(t('Remove guide'))}</button></div>` : ''}</article>`).join('')}${canOrderServices(user()) ? `<button class="secondary-button" data-order-guide="${h(kind)}|${h(id)}">${h(t('Attach preparation guide'))}</button>` : ''}</section>`;
@@ -256,7 +265,7 @@ export function showNewOrder(labCommand = null) {
     if (!lab.dataset.changed) return;
     const action = event.target.closest('[data-catalogue-item], [data-order-saved], [data-order-set], [data-order-again], [data-orders="settings"], [data-instructions-print]');
     if (!action || action.dataset.catalogueItem?.startsWith('lab:')) return;
-    if (!window.confirm(t('Discard changes to the lab order and open another form?'))) {
+    if (!window.confirm(t('Open another form? You can go back to your lab order before saving or closing.'))) {
       event.preventDefault();
       event.stopPropagation();
     }
@@ -420,6 +429,7 @@ function trigger(attributes) {
   button.hidden = true;
   app.dialog.querySelector('.dialog-body').append(button);
   button.click();
+  button.remove();
 }
 const setValue = (selector, content) => {
   const element = app.dialog.querySelector(selector);

@@ -39,6 +39,7 @@ const paths = {
   pill: '<path d="m9 4-5 5a5 5 0 0 0 7 7l5-5a5 5 0 0 0-7-7ZM7 7l7 7" transform="translate(2 2)"/>',
   note: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  arrowLeft: '<path d="M20 12H4m7-7-7 7 7 7"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
   refresh: '<path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5"/><path d="M20 3.5v5h-5"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',

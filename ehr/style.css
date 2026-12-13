@@ -1160,7 +1160,21 @@ dialog::backdrop {
   font-size:1.25rem;
   margin-top:7px
 }
-.close-button {
+.dialog-back + :is(h2,.eyebrow) {
+  margin-right:auto;
+  min-width:0;
+  overflow-wrap:anywhere
+}
+@media (max-width:600px) {
+  .dialog-header .spread:has(.dialog-back) {gap:8px}
+  .dialog-header .spread:has(.dialog-back ~ .order-for) {flex-wrap:wrap}
+  .dialog-back ~ .order-for {order:1;flex-basis:100%}
+}
+@media print {
+  .dialog-header .dialog-back {display:none}
+}
+.dialog-back,.close-button {
+  flex:none;
   width:28px;
   height:28px;
   border-radius:5px;
@@ -1168,7 +1182,7 @@ dialog::backdrop {
   place-items:center;
   color:var(--muted)
 }
-.close-button:hover {
+.dialog-back:hover,.close-button:hover {
   background:var(--accent-soft)
 }
 .dialog-body {
@@ -2132,7 +2146,6 @@ button.document-row:hover {background:#f4faff}
 @media(max-width:780px) {.sidebar-footer .user-switch{padding-top:0;border-top:0;text-align:right;font-size:.75rem}.user-caption{display:none}}
 .compact-dialog-header {padding:14px 20px;border-bottom:0}
 .compact-dialog-header h2 {min-width:0;margin:0;font-size:1rem;line-height:1.4;overflow-wrap:anywhere}
-.compact-dialog-header .close-button {flex-shrink:0}
 .dialog-body:has(.note-source-body) {padding:0 20px 20px;gap:12px}
 .note-source-meta {color:var(--muted);font-size:.8125rem;line-height:1.5}
 .note-source-body {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;font-size:1rem}
