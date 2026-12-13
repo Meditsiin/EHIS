@@ -1,0 +1,191 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fixture } from './ehr-fixture.mjs';
+import { consultationRoute, initialCoverage, onDuty, effectiveHead, dutyWindow } from '../ehr/consultation-coverage.js';
+import { staff } from '../ehr/care-teams.js';
+
+const period = {start:'2026-12-01T00:00:00Z',end:'2026-12-21T10:00:00Z'};
+const now = '2026-12-04T08:30:00Z';
+const unitId = 'medicine', primary = 'demo-eleri', senior = 'demo-siim', resident = 'demo-rasmus', head = 'demo-helen';
+const request = { patientId:'DEMO-2048',encounterId:'current',targetType:'specialty',targetId:'internal-medicine',priority:'Urgent',question:'Fictional ward consultation' };
+const appointment = {kind:'leadership',unitId,wardId:'4b',userId:head,acting:false,...period};
+const cover = {kind:'cover',unitId,dutyId:'IM-WARD-DUTY',userId:primary,replacementId:senior,...period};
+const absence = {unitId,userId:primary,reason:'Fictional absence',...period};
+const ok = response => { assert.equal(response.status,200,response.data.error); return response.data; };
+const schedule = (who,body) => who('/teamwork/coverage','POST',body);
+const item = row => ({id:row.id,expectedVersion:row.version});
+const assign = (who,rows,userId,action='assign',reason) => who('/referrals/assign','POST',{items:rows.map(item),action,userId,reason});
+const accept = (who,row) => who('/referrals/' + row.id + '/accept','POST',{expectedVersion:row.version});
+const get = (data,row) => data.referrals.find(ref => ref.id === row.id);
+
+test('the requesting ward wins, night duties span Tallinn midnight, dated appointments and cover expire', () => {
+  const overnight = {...initialCoverage[3],id:'night',source:'ward:3a',from:'21:00',until:'07:00',days:[4],userId:senior};
+  assert.ok(onDuty(overnight,'2026-12-03T23:30:00Z'));
+  assert.ok(!onDuty(overnight,'2026-12-04T05:00:00Z'));
+  const route = (rows,at=now) => consultationRoute({...request,origin:{wardId:'3a',unitId:'surgery'}},[...initialCoverage,...rows],staff,at);
+  assert.deepEqual(route([overnight],'2026-12-03T23:30:00Z').recipientIds,[senior]);
+  assert.deepEqual(route([cover]).recipientIds,[senior]);
+  assert.deepEqual(route([cover],cover.end).recipientIds,[primary]);
+  const absent = {...absence,kind:'absence'};
+  assert.deepEqual(route([absent,appointment]).allocatorIds,[head]);
+  assert.deepEqual(route([absent,appointment,{...absent,userId:head}]).allocatorIds,[senior]);
+  const acting = {...appointment,wardId:null,acting:true};
+  assert.equal(effectiveHead({id:senior,headOf:unitId},[acting],now).headOf,null);
+  assert.equal(effectiveHead({id:head},[acting],now).headOf,unitId);
+  assert.equal(effectiveHead({id:senior,headOf:unitId},[acting],period.end).headOf,unitId);
+});
+
+test('ED uses the first line while the second line covers nights and weekends using the shift start date', () => {
+  const line = {kind:'consultSlot', dutyId:'IM-CALL', date:'2026-12-04',userId:primary,phone:'4108'};
+  const route = (time, emergency = false) => consultationRoute({...request,origin:{emergency}},[...initialCoverage,line],staff,time + '+02:00');
+  assert.deepEqual(route('2026-12-05T05:30',true).phones,['4101']);
+  assert.deepEqual(route('2026-12-05T05:30').phones,['4108']);
+  assert.deepEqual(route('2026-12-05T05:30').recipientIds,[primary]);
+  assert.equal(route('2026-12-05T08:00').dutyId,'IM-WARD-DUTY');
+  assert.equal(route('2026-12-05T09:00').dutyId,'IM-WEEKEND');
+  assert.equal(route('2026-12-06T16:59').dutyId,'IM-WEEKEND');
+  assert.equal(route('2026-12-06T17:00').dutyId,'IM-WARD-DUTY');
+  assert.equal(route('2026-12-07T20:00').dutyId,'IM-CALL');
+});
+
+test('parallel positions retain the claimed line, phone and substitute. Escalation avoids the owner', () => {
+  const second = {...initialCoverage[3],id:'additional',userId:senior,phone:'4102',start:now};
+  const slot = {kind:'consultSlot', dutyId:second.id, date:'2026-12-04',userId:senior,phone:'4444'};
+  assert.equal(dutyWindow(second,slot.date).start,now);
+  const rows = [...initialCoverage,second,slot];
+  const open = {...request,origin:{},status:'Requested'};
+  const routing = consultationRoute(open,rows,staff,now);
+  const accepted = {...open,routing,status:'Accepted',handledById:senior,dueAt:period.start};
+  const result = consultationRoute(accepted,[...rows,appointment,{...cover,dutyId:second.id,userId:senior,replacementId:primary}],staff,now);
+  assert.equal(result.dutyId,second.id);
+  assert.deepEqual(result.phones,['4444']);
+  assert.equal(result.handoverTo,primary);
+  assert.deepEqual(result.allocatorIds,[head]);
+  const none = consultationRoute(open,[...initialCoverage,...[primary,senior].map(userId => ({kind:'absence',...period,userId}))],staff,now);
+  assert.equal(none.unallocated,true);
+  assert.deepEqual(none.recipientIds,[]);
+  assert.deepEqual(none.allocatorIds,[]);
+});
+
+test('acting department head and standing access remain separate. Only admins establish specialty ownership', async () => {
+  const app = await fixture();
+  try {
+    const admin = await app.as(), acting = await app.as(head), chief = await app.as(senior);
+    const appointed = ok(await schedule(admin,{...appointment,wardId:null,acting:true}));
+    const person = (data,id) => data.demoUsers.find(row => row.id === id);
+    assert.equal(person(appointed,head).standingHeadOf,null);
+    assert.equal(person(appointed,senior).standingHeadOf,unitId);
+    assert.equal(ok(await chief('/workspace')).currentUser.headOf,null);
+    const changed = ok(await admin('/admin/users/' + head,'PUT',{role:'doctor',admin:false,headOf:person(appointed,head).standingHeadOf,idleMinutes:45}));
+    assert.equal(person(changed,head).standingHeadOf,null);
+    assert.equal(person(changed,head).headOf,unitId);
+    assert.equal((await schedule(acting,{kind:'consultTeam',unitId,wardId:null,specialtyId:'cardiology',memberIds:[head],supervisorId:head,name:'Fictional rota'})).status,403);
+    assert.equal((await schedule(admin,{...appointment,wardId:null,userId:'demo-mart'})).status,409);
+    assert.equal((await schedule(admin,{...appointment,wardId:null,unitId:'surgery',userId:senior})).status,409);
+    const ref = ok(await admin('/referrals','POST',request)).referrals.at(-1);
+    const advance = async now => ok(await admin('/admin/clock','PUT',{now,mode:'fixed',expectedVersion:ok(await admin('/clock')).version}));
+    const night = await advance('2026-12-04T20:01');
+    assert.equal(get(night,ref).routing.dutyId,'IM-CALL');
+    const changes = ok(await admin('/patients/' + request.patientId + '/history')).history;
+    assert.ok(changes.some(entry => entry.entityId === ref.id && entry.action === 'referral.rerouted' && entry.after.dutyId === 'IM-CALL'));
+    const expired = await advance('2026-12-22T11:00');
+    assert.equal(person(expired,head).headOf,null);
+    assert.equal(person(expired,senior).headOf,unitId);
+  } finally { await app.close(); }
+});
+
+test('a calendar assignment affects routing and can be restored. A coordinator allocates without accepting', async () => {
+  const app = await fixture();
+  try {
+    const admin = await app.as(), coordinator = await app.as('demo-toomas');
+    assert.ok(ok(await coordinator('/workspace')).records.find(row => row.patient.id === request.patientId).restricted);
+    const slot = {kind:'consultSlot',unitId,dutyId:'IM-WARD-DUTY',date:'2026-12-04',userId:senior,phone:'4123'};
+    assert.equal((await schedule(coordinator,slot)).status,403);
+    assert.equal((await schedule(admin,{...slot,phone:'bad'})).status,400);
+    const saved = ok(await schedule(admin,slot)).teamwork.coverage.find(row => row.kind === 'consultSlot');
+    assert.equal((await schedule(admin,slot)).status,409);
+    const ref = ok(await admin('/referrals','POST',request)).referrals.at(-1);
+    assert.deepEqual(ref.routing.recipientIds,[senior]);
+    assert.deepEqual(ref.routing.phones,['4123']);
+    assert.deepEqual(get(ok(await schedule(admin,{...slot,...item(saved),restore:true})),ref).routing.recipientIds,[primary]);
+    const duty = {kind:'consultDuty',unitId,teamId:'IM-WARD',source:'ward:4b',userId:null,coordinatorId:'demo-toomas',days:[0,1,2,3,4,5,6],from:'',until:'',...period};
+    ok(await schedule(admin,duty));
+    assert.equal((await accept(coordinator,ref)).status,403);
+    assert.equal((await assign(coordinator,[ref],'demo-toomas','take')).status,403);
+    assert.ok(get(ok(await coordinator('/workspace')),ref));
+    const allocated = ok(await assign(coordinator,[ref],senior));
+    assert.ok(allocated.records.find(row => row.patient.id === request.patientId).restricted);
+    assert.equal(get(allocated,ref),undefined);
+    assert.deepEqual(get(ok(await admin('/workspace')),ref).routing.recipientIds,[senior]);
+  } finally { await app.close(); }
+});
+
+test('acting ward head allocates unclaimed work atomically, hands over accepted work and keeps deadlines and drafts', async () => {
+  const app = await fixture();
+  try {
+    const admin = await app.as(), doctor = await app.as(primary), chief = await app.as(senior), acting = await app.as(head);
+    assert.equal((await schedule(doctor,appointment)).status,403);
+    assert.equal((await schedule(chief,{...appointment,wardId:null})).status,403);
+    ok(await schedule(chief,{...appointment,userId:'demo-anu'}));
+    assert.equal((await schedule(admin,appointment)).status,409);
+    ok(await schedule(admin,{...appointment,acting:true}));
+    const first = ok(await admin('/referrals','POST',request)).referrals.at(-1);
+    assert.deepEqual(first.routing.recipientIds,[primary]);
+    assert.equal((await accept(chief,first)).status,403);
+    const accepted = get(ok(await accept(doctor,first)),first);
+    ok(await doctor('/notes','POST',{patientId:request.patientId,encounterId:'current',kind:'consultation',referralId:first.id,status:'Draft',body:'Fictional unfinished review'}));
+    const second = ok(await admin('/referrals','POST',request)).referrals.at(-1);
+    ok(await doctor('/teamwork/absences','POST',absence));
+    const third = ok(await admin('/referrals','POST',request)).referrals.at(-1);
+    const data = ok(await acting('/workspace'));
+    assert.ok(data.teamwork.notices.some(n => n.label === 'Review consultation coverage'));
+    assert.deepEqual(get(data,second).routing.allocatorIds,[head]);
+    assert.deepEqual(third.routing.allocatorIds,[head]);
+    assert.equal(get(data,accepted).routing.reason,'Handover required');
+    assert.equal((await assign(chief,[second],senior)).status,403);
+    assert.equal((await assign(acting,[second],primary)).status,400);
+    assert.equal((await assign(acting,[second,{...third,version:99}],senior)).status,409);
+    const allocated = ok(await assign(acting,[second,third],senior));
+    assert.equal(get(allocated,second).dueAt,second.dueAt);
+    assert.deepEqual(get(allocated,third).routing.recipientIds,[senior]);
+    assert.equal((await assign(acting,[accepted],senior,'override')).status,400);
+    ok(await assign(acting,[accepted],senior,'offer'));
+    const offered = get(ok(await chief('/workspace')),first);
+    const taken = get(ok(await assign(chief,[offered],senior,'take')),first);
+    assert.equal(taken.handledById,senior);
+    assert.equal(taken.dueAt,first.dueAt);
+    assert.equal(taken.allocations.length,2);
+    const draft = ok(await doctor('/workspace')).records.find(r => r.patient.id === first.patientId).notes.find(n => n.pendingReferralId === first.id && n.authorId === primary);
+    assert.equal(draft.canEdit,false);
+    assert.equal((await doctor('/notes/' + draft.id,'PUT',{expectedVersion:draft.version,status:'Draft',body:'Stale revision'})).status,403);
+    assert.equal((await schedule(acting,{...cover,replacementId:primary})).status,400);
+    ok(await schedule(acting,cover));
+    assert.equal((await schedule(acting,cover)).status,409);
+    assert.equal(ok(await admin('/referrals','POST',request)).referrals.at(-1).routing.covering,true);
+  } finally { await app.close(); }
+});
+
+test('rotation and shared duty support a single claim and the designated resident countersigner', async () => {
+  const app = await fixture();
+  try {
+    const admin = await app.as(), junior = await app.as(resident), supervisor = await app.as(senior), other = await app.as(primary);
+    const teamId = 'IM-WARD';
+    ok(await schedule(admin,{kind:'rotation',unitId,teamId,userId:resident,...period}));
+    const duty = {kind:'consultDuty',unitId,teamId,source:'ward:4b',userId:null,days:[0,1,2,3,4,5,6],from:'',until:'',...period};
+    ok(await schedule(admin,duty));
+    assert.equal((await schedule(admin,duty)).status,409);
+    const first = ok(await admin('/referrals','POST',request)).referrals.at(-1);
+    assert.ok(first.routing.shared,JSON.stringify(first.origin));
+    assert.ok(first.routing.recipientIds.includes(resident));
+    const accepted = get(ok(await accept(junior,first)),first);
+    assert.deepEqual(accepted.routing.recipientIds,[resident]);
+    assert.equal(accepted.routing.supervisorId,senior);
+    assert.equal((await accept(other,first)).status,403);
+    assert.equal((await junior('/notes','POST',{patientId:first.patientId,encounterId:'current',kind:'consultation',referralId:first.id,body:'Fictional private opinion',audience:'author-and-named',allowedUserIds:[]})).status,400);
+    const response = ok(await junior('/notes','POST',{patientId:first.patientId,encounterId:'current',kind:'consultation',referralId:first.id,body:'Fictional resident opinion'}));
+    const note = response.records.find(r => r.patient.id === first.patientId).notes.find(n => n.pendingReferralId === first.id);
+    const sign = who => who('/notes/' + note.id + '/sign','POST',{expectedVersion:note.version});
+    assert.equal((await sign(other)).status,403);
+    assert.equal(get(ok(await sign(supervisor)),first).status,'Answered');
+  } finally { await app.close(); }
+});

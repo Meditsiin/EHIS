@@ -281,6 +281,10 @@ test('the shared demo starts with twelve ER cases, preserves work on reopen and 
     else process.env.EHR_ENVIRONMENT = previous;
   }
   function checkBoard(workspace) {
+    for (const [ward, count] of [['Ward 4A', 16], ['Ward 4B', 24], ['Ward 3A', 6], ['Hospice', 2]]) {
+      const occupied = workspace.wardRecords.filter(({ patient }) => patient.location.ward === ward && patient.location.bed);
+      assert.equal(occupied.length, count, ward + ' occupied beds');
+    }
     const board = emergencyPatients(workspace.records).sort((a, b) => a.visit.number.localeCompare(b.visit.number));
     assert.deepEqual(board.map(({ record, visit }) => [record.patient.name, visit.status, record.patient.location.bay, visit.triage?.level]), [
       ['Helmi Lumelaid', 'In treatment', 'M1', 3],

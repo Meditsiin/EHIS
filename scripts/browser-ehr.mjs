@@ -368,7 +368,6 @@ await withEhrBrowser(async ({ browser, url: baseURL, directory: testDirectory })
   await page.request.post(`${baseURL}/api/ehr/session`, { data: { userId: 'demo-jaana', password: 'ehr-demo' } });
   await openAsSignedInUser();
   await page.locator('.workarea-nav [data-care="ward"]').click();
-  await page.locator('#department-filter').selectOption('medicine');
   await page.locator('#ward-filter').selectOption('4b');
   await page.getByRole('heading', { name: 'Voodikohta ootavad patsiendid', exact: true }).waitFor();
   assert.ok((await page.locator('#workspace').textContent()).includes(transferredRecord.patient.name), 'The ward nurse sees the patient awaiting a bed');
@@ -392,13 +391,15 @@ await withEhrBrowser(async ({ browser, url: baseURL, directory: testDirectory })
   assert.deepEqual(transferredRecord.patient.location, originalEmergencyLocation, 'Cancelling returns the patient to the original ER location');
   assert.equal(transferredRecord.encounters.find(encounter => encounter.id === transferEncounterId).status, 'Active');
   assert.ok(transferredRecord.encounters.some(encounter => encounter.type === 'Inpatient' && encounter.status === 'Cancelled'));
-  await page.locator('.workarea-nav [data-care="emergency"]').click();
+  await page.locator('.workarea-nav [data-care="ward"]').click();
+  if (await page.locator('#ward-filter').inputValue() !== 'ed') await page.locator('#ward-filter').selectOption('ed');
   await departToWard('Ward 4A');
   transferredRecord = (await workspace()).records.find(record => record.patient.id === transferPatientId);
   assert.deepEqual(transferredRecord.patient.location, { setting: 'Inpatient', ward: 'Ward 4A', bed: null }, 'The reopened ER visit can select the corrected receiving ward');
   await openPatient(transferPatientId);
   await cancelWardTransfer();
-  await page.locator('.workarea-nav [data-care="emergency"]').click();
+  await page.locator('.workarea-nav [data-care="ward"]').click();
+  if (await page.locator('#ward-filter').inputValue() !== 'ed') await page.locator('#ward-filter').selectOption('ed');
 
   // A busy queue stays dense and searchable; room placement remains available as a separate view.
   const arrivedAt = '2026-12-04T07:30:00.000Z';
@@ -408,6 +409,7 @@ await withEhrBrowser(async ({ browser, url: baseURL, directory: testDirectory })
   }
   await page.reload();
   await page.locator('.ed-list tbody tr').nth(44).waitFor();
+  assert.ok(await page.locator('.ed-queue').evaluate(el => el.scrollHeight <= el.clientHeight + 1), 'All 45 rows fit without an inner scrollbar');
   assert.equal(await page.locator('.metric-card').count(), 0, 'No oversized metric cards');
   assert.equal(await page.locator('.ed-display').getAttribute('open'), null, 'Call-screen demo starts collapsed');
   const bounds = await page.locator('.ed-list tbody tr').first().boundingBox();

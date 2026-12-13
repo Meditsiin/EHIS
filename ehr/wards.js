@@ -1,6 +1,6 @@
 import { t, recordText } from './i18n.js';
 import { canManageBeds } from './care-teams.js';
-import { addButton, icon } from './views.js';
+import { addButton, h, icon, r, selectOptions } from './views.js';
 
 // Fictional sites; a profile setting only, the wards below are shared.
 export const hospitals = [
@@ -188,6 +188,32 @@ export function getWardBeds(wardId, records, overrides = {}) {
 // Beds a patient may move to: free and ready for admission, or the bed the patient already occupies.
 export const bedChoices = (wardId, records, patientId, overrides = {}) => getWardBeds(wardId, records, overrides).filter(bed => bed.patient ? bed.patient.id === patientId : bed.status === 'Available');
 
+// The ward identifies its department. Keep both names searchable in one list.
+export function wardPicker(id, wardId, label = 'Ward') {
+  const groups = departments.map(department => {
+    const alias = department.emergency ? ` (${h(t('ED'))})` : '';
+    return `<optgroup label="${r(department.label)}${alias}">${selectOptions(department.wards.map(ward => [ward.id, ward.label]), wardId, r)}</optgroup>`;
+  }).join('');
+  return `<span class="select-wrap"><select id="${h(id)}" aria-label="${h(t(label))}" data-searchable required ${id === 'ward-filter' ? 'data-revert-on-blur' : ''}>${groups}</select></span>`;
+}
+
+export function wardHeading(wardId, { occupied, total, patients }, actions = '') {
+  const patientCount = patients == null ? '' : `<span><strong>${patients}</strong> ${h(t(patients === 1 ? 'patient' : 'patients'))} · </span>`;
+  const label = wardId === 'ed' ? t('bays occupied') : t('beds occupied');
+  return `<div class="workspace-heading spread ward-heading">
+    <div class="row wrap">
+      <h1>${h(t('Ward beds'))}</h1>
+      <div class="ward-switch">${wardPicker('ward-filter', wardId)}${icon('chevronDown')}</div>
+      <div class="ward-occupancy">${patientCount}<span><strong>${occupied}/${total}</strong> ${h(label)}</span></div>
+    </div>
+    ${actions ? `<div class="row wrap">${actions}</div>` : ''}
+  </div>`;
+}
+
+export const inpatientHeading = (wardId, beds) => wardHeading(wardId, {
+  occupied: beds.filter(bed => bed.status === 'Occupied').length, total: beds.length,
+});
+
 // The ward's floor plan or its patient list. Everyone may look at every ward; a patient outside the person's care (the
 // server withholds that chart, `restricted`) shows only as an occupied bed. decorate(bed, ward, masked) gives a bed's
 // marks and details (r5 bed profiles, bookings, planned discharge); extraModes adds view buttons; canOpen is false in
@@ -204,10 +230,9 @@ export function renderWardWorkspace({ records, patientId, departmentId, wardId, 
   const ageSex = patient => t('{age} years · {sex}', { age: patient.age, sex: recordText(patient.sex) });
   const openMasked = bed => `data-patient="${h(bed.patient.id)}" data-anonymous aria-label="${h(t('Open the chart of the patient in {bed}', { bed: recordText(bed.label) }))}"`;
   const counts = Object.fromEntries(statuses.map(status => [status, beds.filter(bed => bed.status === status).length]));
-  const capacity = beds.length - counts.Closed;
   const awaiting = records.filter(({ patient }) => patient.location.setting === 'Inpatient' && locatedIn(patient.location.ward, ward) && !beds.some(bed => bed.number === bedKey(patient.location.bed))).map(({ patient }) => ({ patient, label: 'Awaiting bed allocation' }));
   const inpatientBeds = [...beds.filter(bed => bed.patient), ...awaiting];
-  const filters = `<div class="ward-filters row wrap"><label class="field">${t('Department')}<span class="select-wrap"><select data-searchable id="department-filter" aria-label="${t('Department')}">${departments.map(item => `<option value="${h(item.id)}" ${item.id === department.id ? 'selected' : ''}>${h(recordText(item.label))}</option>`).join('')}</select></span></label><label class="field">${t('Ward')}<span class="select-wrap"><select data-searchable id="ward-filter" aria-label="${t('Ward')}">${department.wards.map(item => `<option value="${h(item.id)}" ${item.id === ward.id ? 'selected' : ''}>${h(recordText(item.label))}</option>`).join('')}</select></span></label>${manage && !department.emergency && mode !== 'list' ? `<button class="secondary-button" data-plan-edit aria-pressed="${editing}">${icon(editing ? 'check' : 'edit')}${h(t(editing ? 'Finish editing' : 'Edit plan'))}</button>` : ''}${editing && mode !== 'list' ? `${addButton('Add room', `data-room-add="${h(ward.id)}"`)}${addButton('Add bed', `data-bed-add="${h(ward.id)}"`)}` : ''}</div>`;
+  const planActions = `${manage && !department.emergency && mode !== 'list' ? `<button class="secondary-button" data-plan-edit aria-pressed="${editing}">${icon(editing ? 'check' : 'edit')}${h(t(editing ? 'Finish editing' : 'Edit plan'))}</button>` : ''}${editing && mode !== 'list' ? `${addButton('Add room', `data-room-add="${h(ward.id)}"`)}${addButton('Add bed', `data-bed-add="${h(ward.id)}"`)}` : ''}`;
   const counters = `<div class="ward-counters row wrap" aria-label="${t('Bed availability')}">${statuses.map(status => `<span class="badge ${status === 'Available' ? 'teal' : status === 'Occupied' ? '' : 'neutral'}">${t(status)} ${counts[status]}</span>`).join('')}</div>`;
   const marker = bed => {
     const hide = masked(bed), shown = bed.patient && !hide, selected = shown && bed.patient.id === patientId;
@@ -242,5 +267,5 @@ export function renderWardWorkspace({ records, patientId, departmentId, wardId, 
   const chooseBed = bed => canOpen && wardVisible && !masked(bed) && ['doctor', 'resident', 'nurse'].includes(user?.role) ? ` <button class="text-button" data-bed-choose="${h(`${ward.id}|${bed.patient.id}`)}">${h(t(bed.id ? 'Move to another bed' : 'Choose bed'))}</button>` : '';
   const list = inpatientBeds.length ? `<div class="table-scroll"><table><thead><tr><th>${t('Bed')}</th><th>${t('Patient')}</th><th>${t('Status')}</th><th>${t('Responsible clinician')}</th><th>${t('Record')}</th></tr></thead><tbody>${inpatientBeds.map(bed => `<tr class="patient-row"><td>${bed.id ? `<button class="text-button" data-bed-info="${h(bed.id)}" aria-label="${h(t('Details of {bed}', { bed: recordText(bed.label) }))}">${h(recordText(bed.label))}</button>` : '?'}</td><td>${patientCell(bed)}</td><td><span class="badge">${t(bed.id ? 'Occupied' : 'Awaiting bed allocation')}</span>${chooseBed(bed)}</td><td>${masked(bed) ? '—' : h(bed.patient.clinician)}</td><td>${masked(bed) ? '—' : h(bed.patient.id)}</td></tr>`).join('')}</tbody></table></div>`
     : `<p class="empty">${h(t('No patients are currently assigned to {ward}.', { ward: recordText(ward.label) }))}</p>`;
-  return `<section class="panel"><div class="panel-header wrap"><div><h2>${h(recordText(ward.label))}</h2><p>${h(recordText(department.label))} · ${h(t('{occupied} occupied / {capacity} usable beds · {available} available', { occupied: counts.Occupied, capacity, available: counts.Available }))}</p></div><div class="segmented"><button data-ward="map" aria-pressed="${mode !== 'list'}">${t('Ward layout')}</button><button data-ward="list" aria-pressed="${mode === 'list'}">${t('Patient list')}</button>${extraModes}</div></div><div class="panel-body stack">${filters}${counters}</div>${mode === 'list' ? list : map + (awaiting.length ? `<div class="panel-body stack"><h3>${h(t('Patients awaiting bed allocation'))}</h3>${awaiting.map(bed => `<div class="row spread">${patientCell(bed)}<span><span class="badge">${h(t('Awaiting bed allocation'))}</span>${chooseBed(bed)}</span></div>`).join('')}</div>` : '')}<div class="patient-list-note spread wrap"><span>${h(recordText(department.label))} · ${h(recordText(ward.label))}. ${t('Closed beds are excluded from usable capacity.')}${manage ? ' ' + h(t('You can change the status of free beds in this department.')) : ''}</span>${canOpen ? `<button class="text-button" data-action="all-patients">${t('All patients')}</button>` : ''}</div></section>`;
+  return `${inpatientHeading(ward.id, beds)}<section class="panel"><div class="panel-header wrap">${counters}<div class="segmented"><button data-ward="map" aria-pressed="${mode !== 'list'}">${t('Ward layout')}</button><button data-ward="list" aria-pressed="${mode === 'list'}">${t('Patient list')}</button>${extraModes}</div></div>${planActions ? `<div class="panel-body row wrap">${planActions}</div>` : ''}${mode === 'list' ? list : map + (awaiting.length ? `<div class="panel-body stack"><h3>${h(t('Patients awaiting bed allocation'))}</h3>${awaiting.map(bed => `<div class="row spread">${patientCell(bed)}<span><span class="badge">${h(t('Awaiting bed allocation'))}</span>${chooseBed(bed)}</span></div>`).join('')}</div>` : '')}<div class="patient-list-note spread wrap"><span>${h(recordText(department.label))} · ${h(recordText(ward.label))}.${manage ? ' ' + h(t('You can change the status of free beds in this department.')) : ''}</span>${canOpen ? `<button class="text-button" data-action="all-patients">${t('All patients')}</button>` : ''}</div></section>`;
 }

@@ -2,7 +2,7 @@ import http from 'node:http';
 import https from 'node:https';
 import { timingSafeEqual } from 'node:crypto';
 import { sample } from '../ehr/catalogue-data.js';
-import { isCatalogueExtract } from './release-files.mjs';
+import { browserAssets, isCatalogueExtract } from './release-files.mjs';
 import { readFileSync } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -42,6 +42,8 @@ const plain = { ...securityHeaders(), ...hsts, 'Content-Type': 'text/plain; char
 // Resolves a request path to a real file inside its public folder, or null. Decoding can turn %2f or %5c into separators
 // after URL normalisation, and Windows short names (LOCAL-~1) or links can point elsewhere, so the path on disk is what is checked.
 async function publicFile(base, pathname) {
+  const asset = browserAssets.get('ehr' + pathname);
+  if (!built && asset) return realpath(path.join(base, asset));
   if (rootFiles[pathname]) return realpath(path.join(base, rootFiles[pathname]));
   if (pathname.split(/[\\/]/).some(part => part.startsWith('.'))) return null;
   const docs = pathname === '/docs' || pathname.startsWith('/docs/');
@@ -75,7 +77,8 @@ const server = createServer(async (req, res) => {
     // Keep HTML out of the HTTP cache. Unchanged scripts and styles can be revalidated.
     const info = await stat(target), etag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
     const html = path.extname(target) === '.html';
-    const headers = { ...securityHeaders(), ...hsts, 'Content-Type': types[path.extname(target)] || 'application/octet-stream', 'Cache-Control': html ? 'no-store' : 'no-cache', ...(html ? {} : { ETag: etag }) };
+    const staffPage = target === path.join(root, 'ehr', 'index.html');
+    const headers = { ...securityHeaders(true, staffPage), ...hsts, 'Content-Type': types[path.extname(target)] || 'application/octet-stream', 'Cache-Control': html ? 'no-store' : 'no-cache', ...(html ? {} : { ETag: etag }) };
     if (url.pathname === '/docs' || url.pathname.startsWith('/docs/')) {
       headers['Content-Security-Policy'] = "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
       headers['Permissions-Policy'] = 'camera=(), microphone=(), geolocation=()';

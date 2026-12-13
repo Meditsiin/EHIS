@@ -4,15 +4,19 @@
 <!-- 173,180,185,187 | login sign in account profile switch role language logout session lukustus töökoht profiil logi keel seanss -->
 
 1. Vali sisselogimisviis ja harjutuskonto. Kontrolli päisest kasutajat, asutust, töövaadet ja demokella. Kasuta ainult väljamõeldud andmeid.
-2. Ava oma nimelt profiil ja seaded. Vali keel ja pakutavate töörollide seast vajalik roll, salvesta ning kontrolli külgriba. Õe töövaade muudab tööloendit ja dokumentatsiooni vaikevalikut. Õigused ja autor jäävad samaks.
-3. Ühises arvutis logi välja ja oota sisselogimisvaadet. Patsiendiportaalist logi eraldi välja. Lukustunud seansis tuvasta end uuesti ja kontrolli avatud patsienti.
+2. Ava oma nime alt **Profiil ja seaded**. Vali keel ja võimalusel tööroll. Õe töövaade muudab tööloendit ja dokumentatsiooni vaikevalikut. Õigused ja autor jäävad samaks.
+3. Vali **Avavaade sisselogimisel → Voodikohad**, **Vaikimisi osakond** ja **Vaikevaade** ning **Salvesta profiil**. EMOs avaneb alati EMO töölaud. Osakonnavalik ei muuda ligipääsuõigusi.
+4. Jaotises **Töövaated** saad valida ka patsiendiloendi, haigusloo avavaate, tööloendi ulatuse ja vastuvõtukalendri ajavahemiku. **Osakonna ülesanded** näitab ka kolleegide ülesandeid. Nende muutmiseks peab ülesanne olema sulle määratud.
+5. Ava **Halda kiirtekste**, et lisada, muuta või kustutada isiklikke kiirtekste. Jaotises **Kuvamine ja teavitused** saad muuta kuva tihedust, teksti suurust ja teavitusi. Kinnita muudatused nupuga **Salvesta profiil**.
+6. Ühises arvutis logi välja ja oota sisselogimisvaadet. Patsiendiportaalist logi eraldi välja. Lukustunud seansis tuvasta end uuesti ja kontrolli avatud patsienti.
 
 ### Õige patsiendi leidmine, vahetamine ja lemmikud
-<!-- 1,3,140 | search patient list switch charts multiple open favourites ward team patsiendid otsing vaheta lemmik -->
+<!-- 1,3,140 | search patient list switch charts multiple open favourites recent patients ward team patsiendid otsing vaheta lemmik viimati vaadatud -->
 
 1. Ava **Patsiendiloend**. Alusta oma patsientide või meeskonna loendist. Osakonna tööks vali oma osakond. Kui patsient puudub, kontrolli filtrit ja vali vajaduse korral **Kõik patsiendid**.
 2. Otsi isikukoodi või nime ja sünniaja järgi. Võrdle sarnaste nimede korral vähemalt kahte tunnust. Kui küsitakse avamise põhjust, vali tegelik tööülesanne. Piiratud kirje võib vajada täpsemat otsingut ja eraldi õigust.
-3. Enne patsiendi vahetamist salvesta pooleliolev kanne mustandina. Naase loendisse või kasuta varasema patsiendi otseteed, kui see on kuvatud. Kontrolli uuesti nime, asukohta ja raviepisoodi. Lemmikuks lisamine ei anna ligipääsu.
+3. Enne patsiendi vahetamist salvesta pooleliolev kanne mustandina. Vali külgribal **Lemmikud ja viimati vaadatud**. Noolenuppudega saad sirvida kuni 100 viimati vaadatud patsiendikaarti, 20 kaupa. Igas haiglas on sul oma loend, mis säilib ka pärast väljalogimist.
+4. Püsiva otsetee lisamiseks vali patsiendi nime kõrval tärn. **Lemmikpatsiendid** ja **Viimati vaadatud** avanevad samas aknas. Lemmikuks lisamine ei anna ligipääsu. Patsiendi vahetamisel kontrolli uuesti nime, asukohta ja raviepisoodi.
 
 ### Ligipääsu põhjus, ajutine ligipääs ja vaatamiste logi
 <!-- 153,172 | access denied break glass audit temporary grant privacy log ligipääs juurdepääs vaatamine logi -->
@@ -98,9 +102,12 @@
 ### EMO eelteade, saabumine ja triaaž
 <!-- 18,23 | emergency ambulance prealert arrival triage ED EMO kiirabi triaaž eelteade -->
 
-1. Ava **EMO**. Kiirabi eelteate korral lisa **Oodatav saabuja**. Saabumisel kasuta olemasolevat eelteadet ja **Registreeri saabumine**, otsi patsienti või registreeri tundmatu isik.
-2. Sisesta saabumisviis, pöördumise põhjus ja vajalikud tunnused. Ava patsiendi real **Triaaž**, vali süsteem, kaebus, nõutud eristaja ja kategooria. Sisesta mõõtmised tegeliku ajaga ning vali **Salvesta triaaž**.
-3. Kontrolli tahvlilt kategooriat, ooteaega ja asukohta. Kui patsient puudub, tühjenda ala, oleku ja raviarsti filtrid.
+1. Vaates **Voodikohad** vali vasakul ülal **Erakorralise meditsiini osakond**. Otsi lühendi **EMO** või keskuse nime järgi. Samast vaheta osakonda.
+2. Kontrolli päisest hõivatud ja kõigi kohtade arvu. Patsientide arv sisaldab üleviimise ootajaid, oodatavaid saabujaid alles saabumisel. Otsing ja filtrid arve ei muuda.
+3. Ligipääsuta arstid ja residendid näevad asukohta, olekut, kiireloomulisust, raviarsti, õde ja ooteaega. Nimi ja kaebus on peidetud. Otsi ravikohta (nt **M1**), vali tähis ja põhjenda ligipääsu. Konsultant näeb nime kohe.
+4. Kiirabi eelteatel lisa **Oodatav saabuja**. Saabumisel vali eelteade ja **Registreeri saabumine**, otsi patsienti või registreeri tundmatu isik.
+5. Sisesta saabumisviis, põhjus ja tunnused. Ava **Triaaž**, vali süsteem, kaebus, eristaja ja kategooria. Sisesta mõõtmised tegeliku ajaga ning **Salvesta triaaž**.
+6. Kontrolli kategooriat, ooteaega ja asukohta. Vajadusel tühjenda ala, oleku ja raviarsti filtrid.
 
 ### EMO ruum, elustamise või trauma protokoll ja lahkumine
 <!-- 19,20,22 | emergency resuscitation trauma tracking disposition admission ED EMO elustamine trauma ruum lahkumine -->

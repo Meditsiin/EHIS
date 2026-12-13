@@ -3,7 +3,7 @@ import { h } from './views.js';
 import { t, recordText } from './i18n.js';
 import { roleLabels } from './permissions.js';
 import { departments } from './wards.js';
-import { bindPickerKeys, installSearchPopups, openSearchPopup, closeSearchPopup, renderSearchPages } from './search-popup.js';
+import { bindPickerKeys, installSearchPopups, openSearchPopup, closeSearchPopup, renderSearchPages, restorePickerFocus, isRestoringPickerFocus } from './search-popup.js';
 
 const pickers = new Map(), installed = new WeakSet(), resultLimit = 10;
 const rolesOf = person => (person.roles || [person.role]).map(role => t(roleLabels[role] || role)).join(' · ');
@@ -71,9 +71,7 @@ function choose(control, id) {
   value.value = writeIds(picker, selected);
   input.value = picker.multiple ? '' : picker.people.find(person => person.id === id).name;
   renderResults(control, picker.multiple);
-  picker.restoringFocus = true;
-  input.focus();
-  picker.restoringFocus = false;
+  restorePickerFocus(input);
   value.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
@@ -121,7 +119,7 @@ export function installStaffPickers(surfaces) {
     surface.addEventListener('focusin', event => {
       if (!event.target.matches?.('[data-staff-search]')) return;
       const control = parts(event.target);
-      if (control && !control.picker.restoringFocus) {
+      if (control && !isRestoringPickerFocus(control.input)) {
         if (!control.picker.multiple && control.value.value) control.input.select();
         renderResults(control, true);
       }
@@ -161,10 +159,8 @@ export function installStaffPickers(surfaces) {
     });
     bindPickerKeys(surface, parts, control => renderResults(control, true), (control, handled) => {
       if (handled) return;
-      control.picker.restoringFocus = true;
       closeResults(control);
-      control.input.focus();
-      control.picker.restoringFocus = false;
+      restorePickerFocus(control.input);
     });
   }
 }

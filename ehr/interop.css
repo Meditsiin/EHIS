@@ -51,6 +51,11 @@
 .ix-file.voided {opacity:.6}
 .ix-file.voided strong {text-decoration:line-through}
 .ix-preview {max-width:100%;max-height:60vh;border-radius:8px;display:block;margin:8px auto}
+#ix-attach-form,.dialog-body:has(#ix-attach-form) {grid-template-columns:minmax(0,1fr)}
+.ix-file-choice {display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+.ix-file-choice .field {flex:1 1 200px;min-width:0}
+#ix-file {min-width:0}
+#ix-photo {max-height:28dvh;max-width:100%;border-radius:8px;justify-self:center}
 .ix-pre {white-space:pre-wrap;overflow-wrap:anywhere;font-family:ui-monospace,Consolas,monospace;font-size:.8rem;background:#f4faff;border-radius:8px;padding:8px;max-height:320px;overflow:auto;width:100%;box-sizing:border-box}
 .ix-list {margin:0;padding-left:1.1rem;display:grid;gap:6px}
 .ix-thread {list-style:none;margin:0;padding:0;display:grid;gap:6px}

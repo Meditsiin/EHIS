@@ -38,7 +38,14 @@ export function createDischarge({ db, fail, fields, change, currentTime, nextId,
     ];
   }
 
+  function checkCaseNotifications(user, body) {
+    writer(user);
+    const kinds = noticeKinds.map(([kind]) => kind);
+    fields(body, kinds);
+    if (kinds.some(kind => typeof body[kind] !== 'boolean')) fail(400, 'Choose on or off for each notification.');
+  }
   return {
+    checkCaseNotifications,
     // Adds documents (with other providers' summaries), case closures, certificates, transports and their chart events.
     attach(records) {
       const [documents, closures, certificates, transports, externalDocs, externalCerts] =
@@ -158,10 +165,8 @@ export function createDischarge({ db, fail, fields, change, currentTime, nextId,
         return change(`transport.${body.status.toLowerCase()}`, 'transport', after.id, after.patientId, current, after);
       }
       if (method === 'PUT' && route === '/case-notifications') {
-        roleRequired(role, 'clinician'); writer(user);
-        const kinds = noticeKinds.map(([kind]) => kind);
-        fields(body, kinds);
-        if (kinds.some(kind => typeof body[kind] !== 'boolean')) fail(400, 'Choose on or off for each notification.');
+        roleRequired(role, 'clinician');
+        checkCaseNotifications(user, body);
         const profile = JSON.parse(readProfile.get(user.id)?.data || '{}'), before = profile.caseNotifications || null;
         saveProfile.run(user.id, JSON.stringify({ ...profile, caseNotifications: body }));
         // The response presents this request's user, read before the change.

@@ -175,7 +175,7 @@ try {
     if (selector !== '[data-adt="register"]') await page.locator('[data-adt="register"]').click();
     await open(selector, name); await close();
   }
-  await api('session', { userId: 'demo-mari', password: demoPassword }); await page.reload(); await page.locator('.user-menu').waitFor(); await work('emergency');
+  await api('session', { userId: 'demo-mari', password: demoPassword }); await page.reload(); await page.locator('.user-menu').waitFor(); await work('ward');
   for (const [selector, name] of [['[data-ed-arrival="arrived"]', 'Emergency arrival'], ['[data-ed-arrival="expected"]', 'Expected emergency arrival']]) { await open(selector, name); await close(); }
   await page.locator('[data-ed-arrival="arrived"]').click();
   await page.locator('#ed-age').fill('40'); await page.locator('#ed-complaint').fill('Adversarial emergency visit');

@@ -3,7 +3,7 @@ import { cancelSearch } from './catalogue-client.js';
 import { h } from './views.js';
 import { t } from './i18n.js';
 import { foldSearch, textMatches } from './search.js';
-import { bindPickerKeys, bindResultSearch, installSearchPopups, openSearchPopup, closeSearchPopup, renderSearchPages } from './search-popup.js';
+import { bindPickerKeys, bindResultSearch, installSearchPopups, openSearchPopup, closeSearchPopup, renderSearchPages, restorePickerFocus, isRestoringPickerFocus } from './search-popup.js';
 import { patientPages } from './patient-search.js';
 
 const controls = new WeakMap(), installed = new WeakSet();
@@ -131,9 +131,7 @@ function choose(control, index, remove = false) {
   if (select.multiple) option.selected = !remove;
   else select.selectedIndex = index;
   sync(control);
-  control.restoringFocus = true;
-  input.focus();
-  control.restoringFocus = false;
+  restorePickerFocus(input);
   if (select.multiple) render(control);
   else close(control);
   if (!unchanged) select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -266,9 +264,9 @@ export function installSearchSelects(surfaces, referenceLookup) {
     }, true);
     surface.addEventListener('focusin', event => {
       const canonical = controls.get(event.target);
-      if (canonical) { canonical.restoringFocus = true; canonical.input.focus(); canonical.restoringFocus = false; return; }
+      if (canonical) return restorePickerFocus(canonical.input);
       const control = find(event.target);
-      if (control && event.target === control.input && !control.restoringFocus) {
+      if (control && event.target === control.input && !isRestoringPickerFocus(control.input)) {
         if (!control.pending && !control.select.multiple) control.input.select();
         render(control, control.pending ? control.input.value : '');
       }
@@ -276,6 +274,11 @@ export function installSearchSelects(surfaces, referenceLookup) {
     surface.addEventListener('focusout', event => {
       const control = find(event.target);
       if (!control || control.wrapper.contains(event.relatedTarget)) return;
+      // A navigation field must continue to name the displayed view after an abandoned search.
+      if (control.pending && control.select.hasAttribute('data-revert-on-blur')) {
+        control.select.value = control.committed[0];
+        sync(control);
+      }
       close(control);
     });
     // The patient filter replaces its options during input. Mark the query
@@ -311,7 +314,7 @@ export function installSearchSelects(surfaces, referenceLookup) {
       } else if (control.committed.length) control.select.value = control.committed[0];
       else control.select.selectedIndex = -1;
       sync(control); close(control);
-      control.restoringFocus = true; control.input.focus(); control.restoringFocus = false;
+      restorePickerFocus(control.input);
     });
     surface.addEventListener('invalid', event => {
       const control = controls.get(event.target);

@@ -18,13 +18,13 @@ const workspaces = {
   radiology: { id: 'radiology', label: 'Radiology' },
 };
 const destinations = {
+  consultants: { id: 'consultants', label: 'Consultants', description: 'Hospital consultant schedule', icon: 'dutyPhone' },
   teamwork: { id: 'teamwork', label: 'Teamwork', description: 'Teamwork and staff', icon: 'people' },
   patients: { id: 'patients', label: 'Patient list', description: 'Assigned, team and all patients', icon: 'people' },
   ward: { id: 'ward', label: 'Ward beds', description: 'Ward beds and patients', icon: 'bed' },
   schedule: { id: 'schedule', label: 'Appointment times', description: 'Appointment and procedure scheduling', icon: 'calendar' },
   tasks: { id: 'tasks', label: 'Care tasks', description: 'Clinical tasks', icon: 'clipboard' },
   worklist: { id: 'worklist', label: 'Worklist', icon: 'list' },
-  emergency: { id: 'emergency', label: 'ED patients', description: 'Emergency department patients', icon: 'emergency' },
   theatre: { id: 'theatre', label: 'Operations', description: 'Operations and theatre plan', icon: 'scalpel' },
   infection: { id: 'infection', label: 'Infection control', icon: 'microbe' },
   oncology: { id: 'oncology', label: 'Oncology', description: 'Oncology care', icon: 'ribbon' },
@@ -69,8 +69,6 @@ export function navigationFor(user, workspace = 'clinician') {
     : role === 'pharmacist' ? ['medicines', 'tasks', 'patients', 'ward', 'oncology']
     : role === 'nurse' ? ['tasks', 'patients', 'ward', 'schedule', 'theatre', 'infection', 'oncology', 'medicines']
     : role === 'physiotherapist' ? ['worklist', 'patients', 'ward'] : ['patients', 'ward', 'schedule', 'tasks', 'theatre', 'infection', 'oncology', 'medicines'];
-  // Staff working in the emergency department start on its tracking board.
-  const emergency = workspace === 'clinician' && user.wardId === 'ed' && ['doctor', 'resident', 'nurse', 'student'].includes(role) ? ['emergency'] : [];
   const labels = {
     schedule: workspace === 'radiology' ? { label: 'Imaging times', description: 'Imaging schedule' } : null,
     worklist: workspace === 'laboratory' ? { label: 'Lab tests', description: 'Laboratory worklist' }
@@ -78,7 +76,25 @@ export function navigationFor(user, workspace = 'clinician') {
         : role === 'physiotherapist' ? { label: 'Physiotherapy', description: 'Physiotherapy tasks' } : null,
   };
   const shown = workspace === 'clinician' ? ids.filter(id => showsDestination(user, id, role)) : ids;
-  return [...emergency, ...shown, ...(workspace === 'clinician' && !student && role !== 'radiologist' ? ['teamwork'] : [])].map(id => labels[id] ? { ...destinations[id], ...labels[id] } : destinations[id]);
+  // ED staff start in their own unit through the same Ward beds destination.
+  if (workspace === 'clinician' && user.wardId === 'ed' && ['doctor', 'resident', 'nurse', 'student'].includes(role))
+    shown.unshift(...shown.splice(shown.indexOf('ward'), 1));
+  return [...shown, ...(workspace === 'clinician' && !student && role !== 'radiologist' ? ['consultants', 'teamwork'] : [])].map(id => labels[id] ? { ...destinations[id], ...labels[id] } : destinations[id]);
 }
 
 export const defaultDestination = (user, workspace = workspacesFor(user)[0]?.id) => navigationFor(user, workspace)[0]?.id ?? null;
+
+export const signInAreas = user => navigationFor(user, workspacesFor(user)[0]?.id);
+export function signInDestination(user) {
+  const areas = signInAreas(user);
+  return areas.find(area => area.id === user?.preferences?.startArea)?.id ?? areas[0]?.id ?? null;
+}
+
+// Resolve this hospital's saved shortcuts and new openings against the current workspace.
+export function recentChartIds(previous, openedId, recordsById) {
+  const ids = openedId ? [openedId, ...previous.filter(id => id !== openedId)] : previous;
+  return ids.filter(id => {
+    const record = recordsById.get(id);
+    return record && !record.restricted;
+  }).slice(0, 100);
+}

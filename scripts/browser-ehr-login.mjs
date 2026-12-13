@@ -22,7 +22,9 @@ await withEhrBrowser(async ({ browser, url }) => {
   await mkdir(profileScreenshots, { recursive: true });
   async function open(language = 'en', width = 1440) {
     const context = await browser.newContext({ locale: language === 'et' ? 'et-EE' : 'en-GB', timezoneId: 'Europe/Tallinn', viewport: { width, height: 1000 } });
-    await context.addInitScript(language => localStorage.setItem('ehis.language', language), language);
+    await context.addInitScript(language => {
+      if (!localStorage.getItem('ehis.language')) localStorage.setItem('ehis.language', language);
+    }, language);
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
     page.on('pageerror', error => errors.push(error.message));
@@ -30,7 +32,10 @@ await withEhrBrowser(async ({ browser, url }) => {
       if (request.method() === 'POST' && /\/api\/ehr\/session(?:\/(?:smart-id|mobile-id|id-card))?$/.test(request.url())) requests.push({ url: request.url(), data: request.postDataJSON() });
     });
     await page.goto(url + '/');
-    await page.locator('#signin-form').waitFor();
+    await page.locator('#signin-form').waitFor({ timeout: 30000 }).catch(error => {
+      assert.deepEqual(errors, [], 'No script errors before sign-in');
+      throw error;
+    });
     return page;
   }
   const choose = (page, method) => page.locator(`[data-signin-method="${method}"]`).click();
@@ -119,13 +124,32 @@ await withEhrBrowser(async ({ browser, url }) => {
   assert.equal(await page.locator('#profile-language').inputValue(), 'en');
   const otherHospital = await page.locator('#profile-hospital').evaluate(select => [...select.options].find(option => option.value !== select.value).value);
   await page.locator('#profile-hospital').selectOption(otherHospital);
+  await page.locator('#profile-start-area').selectOption('ward');
+  await page.locator('#profile-ward-search').fill('4A');
+  await page.locator('[data-choice-value="4a"]').click();
+  await page.locator('#profile-ward-mode').selectOption('list');
+  await page.locator('#profile-chartTab').selectOption('documentation');
+  await page.locator('#profile-patientBadges').uncheck();
+  await page.locator('#profile-phrases summary').click();
+  await page.locator('[data-profile-add-phrase]').click();
+  await page.locator('.profile-phrase input').fill('demo');
+  await page.locator('.profile-phrase textarea').fill('Fictional note.');
+  await page.locator('.profile-password summary').click();
   await page.locator('#profile-new').fill('Unsaved profile password');
   await page.locator('#profile-repeat').fill('Unsaved profile password');
-  for (const language of ['en', 'et']) for (const width of [1440, 390]) {
+  for (const language of ['en', 'et']) for (const width of [1440, 768, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.locator('#profile-language').selectOption(language);
     assert.equal(await page.locator('html').getAttribute('lang'), language);
     assert.equal(await page.locator('#profile-language').inputValue(), language);
+    assert.ok((await page.locator('#profile-language').boundingBox()).width <= 160);
+    assert.equal(await page.locator('#profile-start-area').inputValue(), 'ward');
+    assert.equal(await page.locator('#profile-ward').inputValue(), '4a');
+    assert.equal(await page.locator('#profile-ward-search').inputValue(), await page.locator('#profile-ward option:checked').innerText());
+    assert.equal(await page.locator('#profile-ward-mode').inputValue(), 'list');
+    assert.equal(await page.locator('#profile-chartTab').inputValue(), 'documentation');
+    assert.equal(await page.locator('#profile-patientBadges').isChecked(), false);
+    assert.equal(await page.locator('.profile-phrase textarea').inputValue(), 'Fictional note.');
     if (language === 'et') assert.equal(await page.locator('#profile-language').evaluate(select => select === document.activeElement), true, 'Language selection keeps keyboard focus');
     assert.equal(await page.locator('#profile-hospital').inputValue(), otherHospital, 'Language selection preserves the unsaved hospital');
     assert.equal(await page.locator('#profile-new').inputValue(), 'Unsaved profile password', 'Language selection preserves the unsaved password');
@@ -135,7 +159,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     assert.ok(lines[1].top > lines[0].bottom && lines[2].top > lines[1].bottom, 'Role label, access and administrator note occupy separate lines');
     assert.equal(await page.locator('dialog[open]').evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth), true, 'Profile fits the viewport');
     await page.locator('dialog[open]').evaluate(dialog => { dialog.scrollTop = 0; });
-    await page.screenshot({ path: path.join(profileScreenshots, `${language}-${width === 390 ? 'mobile' : 'desktop'}.png`), fullPage: false });
+    await page.screenshot({ path: path.join(profileScreenshots, `${language}-${width === 390 ? 'mobile' : width === 768 ? 'tablet' : 'desktop'}.png`), fullPage: false });
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('#profile-language').selectOption('en');
@@ -163,6 +187,28 @@ await withEhrBrowser(async ({ browser, url }) => {
   await challenge(mobile);
   await mobile.locator('[data-phone-confirm]').click();
   await signedIn(mobile, 'demo-piret');
+  await mobile.locator('.user-menu').click();
+  assert.notEqual(await mobile.locator('#profile-start-area').inputValue(), 'ward', 'Signing out discards unsaved defaults');
+  assert.equal(await mobile.locator('.profile-phrase').count(), 0);
+  await mobile.locator('#profile-start-area').selectOption('ward');
+  await mobile.locator('#profile-ward').selectOption('ed');
+  assert.equal(await mobile.locator('#profile-ward-mode').isVisible(), false);
+  await mobile.locator('#profile-ward').selectOption('4a');
+  await mobile.locator('#profile-ward-mode').selectOption('list');
+  await mobile.locator('button[form="profile-form"]').click();
+  await mobile.locator('#profile-form').waitFor({ state: 'hidden' });
+  await mobile.locator('.workarea-nav [data-care="ward"]').click();
+  assert.equal(await mobile.locator('#ward-filter').inputValue(), '4a');
+  await mobile.locator('#ward-filter').selectOption('4b');
+  await mobile.locator('.user-menu').click();
+  await mobile.locator('button[form="profile-form"]').click();
+  await mobile.locator('#profile-form').waitFor({ state: 'hidden' });
+  assert.equal(await mobile.locator('#ward-filter').inputValue(), '4b', 'Unchanged defaults keep a temporary ward selection');
+  await mobile.reload();
+  await mobile.locator('.workarea-nav [data-care="ward"][aria-current="page"]').waitFor();
+  assert.equal(await mobile.locator('#ward-filter').inputValue(), '4a');
+  await mobile.locator('[data-ward="list"][aria-pressed="true"]').waitFor();
+  assert.equal(await mobile.locator('[data-action="administration"]').count(), 0);
   assert.equal(requests.at(-1).data.phone, '+37255550000');
   assert.equal('password' in requests.at(-1).data, false);
   assert.equal('userId' in requests.at(-1).data, false);
@@ -173,6 +219,68 @@ await withEhrBrowser(async ({ browser, url }) => {
   await checkFields(password, methods.password);
   await password.locator('#signin-password').press('Enter');
   await signedIn(password, 'demo-andres');
+  await password.locator('.user-menu').click();
+  assert.equal(await password.locator('dialog .developer-tools').count(), 0);
+  await password.locator('#profile-start-area').selectOption('ward');
+  await password.locator('#profile-working-role').selectOption('nurse');
+  await password.locator('#profile-language').selectOption('et');
+  assert.equal(await password.locator('#profile-start-area').inputValue(), 'ward');
+  assert.equal(await password.locator('#profile-working-role').inputValue(), 'nurse');
+  await password.screenshot({ path: path.join(profileScreenshots, 'et-doctor.png') });
+  await password.locator('dialog .close-button').click();
+  await password.locator('.user-menu').click();
+  for (const [key, value] of Object.entries({ patientScope: 'all', chartTab: 'lab', taskScope: 'ward', calendarRange: 'month', density: 'compact', textSize: 'large', messageDuration: 'brief' })) {
+    await password.locator('#profile-' + key).selectOption(value);
+  }
+  await password.locator('#profile-teamBadges').uncheck();
+  await password.locator('#profile-notices summary').click();
+  await password.locator('[data-notice="longOutpatient"]').uncheck();
+  await password.locator('#profile-phrases summary').click();
+  await password.locator('[data-profile-add-phrase]').click();
+  await password.locator('.profile-phrase input').fill('demo');
+  await password.locator('.profile-phrase textarea').fill('Fictional <visit>.');
+  const save = async () => {
+    await password.locator('button[form="profile-form"]').click();
+    await password.locator('#profile-form').waitFor({ state: 'hidden' });
+  };
+  await save();
+  await password.reload();
+  await password.locator('html[data-density="compact"][data-text-size="large"]').waitFor();
+  assert.equal(await password.locator('#patient-scope').inputValue(), 'all');
+  await password.locator('#workspace [data-patient="DEMO-2048"]').first().click();
+  await password.locator('.care-nav [data-care="lab"][aria-current="page"]').waitFor();
+  await password.locator('.workarea-nav [data-care="tasks"]').click();
+  await password.locator('[data-task-scope="ward"][aria-pressed="true"]').waitFor();
+  assert.equal(await password.locator('[data-pc-task="ward"]').inputValue(), 'Ward 4B');
+  await password.locator('[data-task-scope="assigned"]').click();
+  await password.locator('[data-case-settings]').click();
+  assert.equal(await password.locator('[data-notice="longOutpatient"]').isChecked(), false);
+  await password.locator('dialog .close-button').click();
+  await password.locator('.workarea-nav [data-care="schedule"]').click();
+  await password.locator('[data-scheduling-prefix="outpatient"] [data-scheduling-view="month"][aria-pressed="true"]').waitFor();
+  await password.locator('.user-menu').click();
+  assert.equal(await password.locator('#profile-teamBadges').isChecked(), false);
+  await password.locator('#profile-phrases summary').click();
+  assert.equal(await password.locator('.profile-phrase textarea').inputValue(), 'Fictional <visit>.');
+  await password.locator('.profile-phrase textarea').fill('Updated fictional visit.');
+  await save();
+  await password.locator('.user-menu').click();
+  await password.locator('#profile-phrases summary').click();
+  assert.equal(await password.locator('.profile-phrase textarea').inputValue(), 'Updated fictional visit.');
+  await password.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await password.locator('dialog[open]').evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth));
+  await password.setViewportSize({ width: 1440, height: 1000 });
+  password.once('dialog', dialog => dialog.accept());
+  await password.locator('[data-profile-delete-phrase]').click();
+  await save();
+  assert.deepEqual((await (await password.request.get(url + '/api/ehr/workspace')).json()).currentUser.phrases, []);
+  await password.locator('[data-action="administration"]').click();
+  await password.locator('[data-admin-view="settings"]').click();
+  assert.equal(await password.locator('.developer-tools summary').innerText(), 'Arendaja tööriistad');
+  await password.locator('.developer-tools summary').click();
+  await password.locator('[data-action="reset"]').click();
+  await password.locator('#reset-reason').waitFor();
+  await password.locator('dialog .close-button').click();
   const settings = await password.request.put(url + '/api/ehr/admin/settings/twoFactor', { data: { value: 'all' }, headers: { 'X-Demo-Role': 'clinician' } });
   assert.equal(settings.status(), 200);
   const otp = await open();

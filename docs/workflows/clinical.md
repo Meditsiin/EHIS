@@ -146,7 +146,7 @@
 
 1. Ava patsiendi **Kokkuvõte** vaate toimingute menüüst **Ekspordi haigusjuht**. Vali raviepisood ning vajalikud jaotised.
 2. Vali väljatrükk või JSON-andmefail, vajadusel märgi pseudonüümimine ja vali **Ekspordi**. PDF-i saab valida brauseri printimisaknas. Kontrolli vabateksti ja kuupäevi, sest pseudonüümimine ei taga täielikku anonüümsust.
-3. Välise faili lisamiseks ava **Andmevahetus → Lisa dokument või foto**. Vali fail ja kategooria, sisesta pealkiri, otsimiseks märksõnad ning seos raviepisoodiga.
+3. Ava **Andmevahetus → Lisa dokument või foto**. Vali fail või **Tee foto**. Kontrolli eelvaadet, kategooriat ja raviepisoodi ning sisesta pealkiri ja märksõnad. Vajadusel vali **Pildista uuesti**.
 4. Salvesta, ava manus uuesti ja kontrolli sisu ning leidmist. Skannimiseks kasuta oma seadme tarkvara ja lisa tekkinud fail.
 
 ## Õendus, jälgimisleht ja toitumine
@@ -198,7 +198,7 @@
 <!-- 81 | wound body diagram photo assessment trend remove pressure ulcer haav kehaskeem foto hindamine lamatis dünaamika -->
 
 1. Ava **Kehaskeem**, vali kehavaade ja paiguta märk haava asukohta. Klaviatuuriga vajuta skeemil Enter ja liiguta märki nooleklahvidega.
-2. Vali märgi liik, lisa kirjeldus ja salvesta. Foto lisamisel kontrolli patsiendi- ja haavaseost.
+2. Vali märgi liik, lisa kirjeldus ja salvesta. Vali haava juures **Lisa haavafoto → Tee foto** või vali pildifail. Kontrolli eelvaadet, patsienti ja haava ning lisa pealkiri. Kasuta ainult väljamõeldud õppematerjali.
 3. Ava järgmisel hindamisel sama haavamärk ning lisa mõõtmed, aeg ja märkus. Nii jäävad eri aegade hinnangud ühe haava juurde.
 4. Eksliku märgi eemaldamisel sisesta põhjus. Ajaloo kontrollimiseks lülita sisse eemaldatud märkide kuvamine.
 
@@ -260,12 +260,29 @@
 ### Konsultatsiooni tellimine, vastamine ja asendajale suunamine
 <!-- 40,145 | consultation referral response deadline forward substitute konsultatsioon saatekiri vastus tähtaeg suuna asendaja -->
 
-1. Ava **Uus tellimus → Konsultatsioonid**. Vali eriala või **Kindel kolleeg**. Kontrolli eeltäidetud sihtkohta ning vali teenus või kolleeg, episood, prioriteet ja küsimus. Teenuse nimetatud konsultandi korral jõuab taotlus ka teenuse teiste liikmeteni.
-2. Kontrolli sama sihtkoha avatud taotluste hoiatust ja saada taotlus, kui see ei dubleeri pooleliolevat tööd.
-3. Vastaja avab taotluse tööloendist, võtab vastu ja alustab vastust. Lisa vajalikud haigusloo väljad, uuenda tekst ning kontrolli õigekirja ja pikkusepiiri.
+1. Ava **Uus tellimus → Konsultatsioonid**. Vali eriala või **Kindel kolleeg**, episood, prioriteet ja küsimus. Kontrolli sihtkohta ning topelttaotluse hoiatust ja saada taotlus.
+2. EMOst hospitaliseerimise vajaduse hindamiseks vali **Konsultatsioon osakonnas → Sisehaigused**. Hospitaliseerimiseks vali eraldi **EMO lahkumine või hospitaliseerimine**.
+3. Ava **Raviülesanded** ja oma taotlus või **Meeskonna järjekord**. Võta taotlus vastu, lisa vastusesse haigusloo väljad ja kontrolli teksti.
 4. Pooleli vastusel vali **Salvesta mustand**. Jätka sama seotud vastust, sest mustand ei ole lõplik konsultatsioonivastus.
 5. Vali **Allkirjasta ja salvesta** või **Saada allkirjastamiseks**. Juhendaja kontrollib ootel kannet ning valib **Allkirjasta kanne** või tagastab parandamiseks. Tellija avab lõpliku vastuse ja kinnitab tutvumise.
 6. Hilinenud taotlus suuna sobivale asendajale koos põhjusega. Saaja võtab selle oma kontol vastu. Tellija saab ümber suunata veel vastu võtmata taotluse.
+
+### Haigla konsultantide kuugraafik
+<!-- - | consultants monthly roster phone on duty emergency consultant hospital specialist valvearst valvetelefon konsultandid graafik -->
+
+1. Ava **Konsultandid**. Vaikimisi on valitud **Erakorralise meditsiini osakond**. Vajadusel vali **Osakonnad** või **Kõik** ja täpsusta eriala. Vaates **Praegu valves** kontrolli valvearsti nime, valvetelefoni ja tööaega.
+2. Vali **Kuu**. Liigu nooltega järgmiste kuudeni. Öövalve on graafikus alguspäeva real. Sisehaiguste II ringi nädalavahetuse päevavalve ja öövalve on eri kirjed.
+3. Vali juhina kuupäeva ja valve ristumiskohal arst ning valvetelefon. Salvesta üksiku valve muudatus. Vaikegraafiku taastamiseks ava sama lahter ja vali **Taasta korduv valve**.
+4. Vali **Konsultatsioonide korraldus**, et hallata meeskondi ja korduvaid valveid. Vali **Koordinaator**, kui taotlusi jagab abiline. Sama eriala samaaegsetele valvetele anna erinevad nimetused.
+
+### Konsultatsioonide korraldus ja asendamine
+<!-- - | consultation coverage leadership assignment rotation consultation duty asendaja konsultatsioonigraafik juhataja -->
+
+1. Ava **Töökorraldus → Personali töögraafik → Konsultatsioonide korraldus** ja vali vastuvõttev keskus. Administraator määrab keskuse juhataja. Osakonna juhataja võib määrata ka keskuse juhataja. Kohusetäitja määramisel sisesta lõppaeg.
+2. Lisa eriala meeskond, vastuvõttev üksus, liikmed ja juhendaja. Ajutise liikme või residendi lisamiseks vali **Lisa rotatsioon**. Lisa kohustus, telliv üksus, nädalapäevad ja kellaajad. Ühise järjekorra jaoks jäta konsultant valimata. Valvearst vali nimeliselt.
+3. Puudumisest teata töögraafikus. Vali kohustuse juures **Määra asendaja**, märgi kohustused ning asendamise algus ja lõpp. Ootel taotlused järgivad graafikut, vastuvõetud töö tuleb üle anda.
+4. Asendajata osakonnakonsultatsioon jõuab vastuvõtva osakonna juhatajale, tema puudumisel keskuse juhatajale või valvearstile. Ava **Raviülesanded → Ootab määramist**, vali üks või mitu taotlust ja määra konsultant või võta taotlus ise vastu.
+5. Vastuvõetud töö puhul vali **Anna üle**. Uus konsultant kinnitab ülevõtmise. Vajadusel saab vastutav juht töö põhjendusega ümber määrata. Algne tähtaeg säilib.
 
 ### Konsiiliumi kavandamine ja MDT otsuse salvestamine
 <!-- 143 | MDT multidisciplinary consilium tumour board decision meeting konsiilium kasvajakonsiilium multidistsiplinaarne otsus koosolek -->

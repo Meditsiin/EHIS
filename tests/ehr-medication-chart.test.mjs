@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { patientRecords, hospitalStop, doseAllowed, formulary, checkAdministration } from '../ehr/model.js';
 import {
   administrationInstructions, advanceApproval, drugInfo, ckdEpi, renalFunction, decisionSupport, compatible, bedsideMismatches, medicationReport, effectiveStatus, doseDisplayTime, checkScan, register, chartOrder,
-  queryPrescriptionCentre, prescriptionCoverage, prescriptionDiscount, fhirMedicationBundle, checkVitals, checkMtpRatio, emergencyGroupAllowed,
+  queryPrescriptionCentre, prescriptionCoverage, prescriptionDiscount, fhirMedicationBundle, checkVitals, checkMtpRatio, emergencyGroupAllowed, doseWristband,
 } from '../ehr/medication-chart.js';
 import { demoPassword } from '../server/ehr-security.mjs';
 
@@ -12,6 +12,14 @@ const maya = 'DEMO-2048', leo = 'DEMO-2051';
 const at = clock => new Date(`2026-12-04T${clock}:00+02:00`).toISOString();
 
 const recordOf = (response, id) => response.data.records.find(item => item.patient.id === id);
+
+test('dose wristband checks distinguish missing, matching and mismatched codes', () => {
+  const patient = { id: leo, personalCode: '99000002051' };
+  assert.equal(doseWristband(patient, ''), '');
+  assert.equal(doseWristband(patient, ' PAT:demo-2051 '), leo);
+  assert.equal(doseWristband(patient, patient.personalCode), patient.personalCode);
+  assert.equal(doseWristband(patient, maya), null);
+});
 
 test('administration instructions respect the medication route', () => {
   const omeprazole = drugInfo('omeprazole');

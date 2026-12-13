@@ -16,9 +16,8 @@ try {
  browser = await chromium.launch({ channel: 'msedge', headless: true });
  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } }); page.setDefaultTimeout(7000);
  await page.goto(url + '/'); await page.locator('.signin-accounts [data-user="demo-toomas"]').click(); await page.locator('#signin-submit').click(); await page.locator('.user-menu').waitFor();
- await page.locator('.workarea-nav [data-care="emergency"]').click();
+ await page.locator('.workarea-nav [data-care="ward"]').click();
  await page.locator('[data-action="choose-unit"]').click();
- await page.locator('#unit-department').selectOption('palliative-care');
  await page.locator('#unit-ward').selectOption('hospice');
  await page.locator('[data-action="apply-unit"]').click();
  await page.locator('.workarea-nav [data-care="ward"][aria-current="page"]').waitFor();

@@ -98,11 +98,11 @@ export function ocspCheck(userId) {
 
 // HTTP security headers for EHR resources.
 const basePolicy = "frame-ancestors 'none'; base-uri 'none'; object-src 'none'";
-export const securityHeaders = (strict = true) => ({
+export const securityHeaders = (strict = true, staffPage = false) => ({
   'Content-Security-Policy': strict ? `default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; form-action 'self'; ${basePolicy}` : basePolicy,
   'Strict-Transport-Security': 'max-age=31536000',
   'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-  'Permissions-Policy': `camera=(), microphone=(${strict ? 'self' : ''}), geolocation=()`, 'Cross-Origin-Opener-Policy': 'same-origin',
+  'Permissions-Policy': `camera=(${strict && staffPage ? 'self' : ''}), microphone=(${strict ? 'self' : ''}), geolocation=()`, 'Cross-Origin-Opener-Policy': 'same-origin',
 });
 
 // Optional HTTPS: TLS 1.2 and 1.3 only, forward-secret AEAD suites, hybrid post-quantum key exchange first where OpenSSL offers it.

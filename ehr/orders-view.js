@@ -19,7 +19,7 @@ import {
   closedServiceStatuses, functionalMeasurements, servicePriorities, formFields, listOf, fillTemplate, stayPlaceholders, bedCatalogueKeys, bookOf, studiesOf, imagingStudyOf, orderSetPlan, orderSetStudies, prerequisites, isEcg, ecgRhythms, isEcho, sedationLevels, isProcedure, isProcedureStudy,
 } from './orders.js';
 import { imagingModalities, imagingRegions, showImagingComposer, asksPregnancy, pregnancyStatuses, showImagingOrder } from './radiology.js';
-import { richText, h, r, icon, addButton, field, select, searchableSelect, footer, errorBox, showError, value, decimal, decimalInput, surgicalSpecimenText } from './views.js';
+import { richText, h, r, icon, addButton, field, scanField, select, searchableSelect, footer, errorBox, showError, value, decimal, decimalInput, surgicalSpecimenText } from './views.js';
 import { studyTimeFields, readStudyTime, studyAnswerRows, prerequisiteFields, readPrerequisites, studySchedulingButton } from './study-scheduling.js';
 import { hospitals } from './wards.js';
 import { allows, fieldAccessLevel } from './permissions.js';
@@ -683,7 +683,7 @@ export const demoRfidTags = [
   { tag: 'E2801160600002084A1B0004', kind: 'product', id: 'IMP-HIP-7781', label: 'Hip prosthesis stem · lot 7781 · serial HS-55102' },
 ];
 function showScan() {
-  app.openDialog('Scan barcode', `<form id="scan-form" class="stack"><p class="small muted">${h(t('Scan a wristband, label or QR code with a scanner (it types like a keyboard), or type the code.'))}</p>${field('Code', `<input id="scan-code" aria-label="${h(t('Code'))}" autocomplete="off" maxlength="300" required/>`)}<details><summary>${h(t('Read RFID tag (demo)'))}</summary><div class="row wrap">${field('Tag near the reader', searchableSelect('rfid-tag', 'Tag near the reader', demoRfidTags.map(item => [item.tag, r(item.label)]), demoRfidTags[0].tag))}<button type="button" class="secondary-button" data-rfid-read>${h(t('Read tag'))}</button></div></details><div id="scan-result" aria-live="polite"></div>${errorBox()}</form>`, footer('scan-form', 'Open'), 'Barcode, QR and RFID');
+  app.openDialog('Scan barcode', `<form id="scan-form" class="stack"><p class="small muted">${h(t('Scan a wristband, label or QR code, or type the code.'))}</p>${scanField('scan-code', 'Code', { attributes: 'maxlength="300" required' })}<details><summary>${h(t('Read RFID tag (demo)'))}</summary><div class="row wrap">${field('Tag near the reader', searchableSelect('rfid-tag', 'Tag near the reader', demoRfidTags.map(item => [item.tag, r(item.label)]), demoRfidTags[0].tag))}<button type="button" class="secondary-button" data-rfid-read>${h(t('Read tag'))}</button></div></details><div id="scan-result" aria-live="polite"></div>${errorBox()}</form>`, footer('scan-form', 'Open'), 'Barcode, QR and RFID');
   app.dialog.querySelector('#scan-code').focus();
 }
 // Opens what a scanned code names: a patient (record number or personal code) or an order of any type.
@@ -808,7 +808,7 @@ export function installOrders(context) {
   // A keyboard-wedge scanner types a code in quick succession and ends with Enter; outside text fields that opens it.
   let buffer = '', last = 0;
   document.addEventListener('keydown', event => {
-    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable || event.ctrlKey || event.altKey || event.metaKey) { buffer = ''; return; }
+    if (document.activeElement?.closest('.camera-dialog') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable || event.ctrlKey || event.altKey || event.metaKey) { buffer = ''; return; }
     const now = performance.now();
     if (now - last > 500) buffer = '';
     last = now;

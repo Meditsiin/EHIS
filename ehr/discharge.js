@@ -639,9 +639,10 @@ export function caseNoticesBlock() {
     return `<article class="work-task"><div><strong>${h(t(labels[item.kind]))}</strong><p><button class="source-link" data-patient="${h(item.patientId)}">${h(record.patient.name)}</button> · ${h(encounterName(record, item.encounterId))} · ${app.stamp(item.time)}</p></div></article>`;
   }).join('') || `<p class="empty">${h(t('No case notifications.'))}</p>`}</div></section>`;
 }
+export const caseNoticeFields = settings => noticeKinds.map(([kind, label]) => `<label class="check-row"><input type="checkbox" data-notice="${kind}" ${settings[kind] === false ? '' : 'checked'}/>${h(t(label))}</label>`).join('');
 function showNoticeSettings() {
   const settings = app.state.currentUser.caseNotifications || {};
-  app.openDialog('Notification settings', `<form id="notice-form" class="stack">${noticeKinds.map(([kind, label]) => `<label class="check-row"><input type="checkbox" data-notice="${kind}" ${settings[kind] === false ? '' : 'checked'}/>${h(t(label))}</label>`).join('')}${errorBox('notice-error')}</form>`,
+  app.openDialog('Notification settings', `<form id="notice-form" class="stack">${caseNoticeFields(settings)}${errorBox('notice-error')}</form>`,
     footer('notice-form', 'Save settings'), 'Case notifications');
 }
 

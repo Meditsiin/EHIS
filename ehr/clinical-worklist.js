@@ -4,6 +4,7 @@ import { allows, documentAccessLevel } from './permissions.js';
 import { workingRoleFor } from './navigation.js';
 import { careTeamFor, patientIdsOf, staff } from './care-teams.js';
 import { isPointOfCare, isCritical, resultOwner, isAcknowledged, mayAcknowledge, releasedStatuses } from './lab-results.js';
+import { consultationRole } from './consultation-queue.js';
 import { referralLabel, referralRecipients, isReferralRecipient } from './referrals.js';
 import { noteReadable } from './note-access.js';
 import { documentationType } from './documents.js';
@@ -23,7 +24,7 @@ export function clinicalWorkItems({ records = [], state = {}, user = state.curre
   const nurse = workingRoleFor(user) === 'nurse', at = instant(now), today = tallinnDate(now);
   const context = { ...state, records, currentUser: user, teams: state.teams || [], assignments: state.assignments || [] };
   const mine = new Set(patientIdsOf(user.id, context));
-  const scope = state.taskScope || (mine.size ? 'mine' : 'all');
+  const scope = state.taskScope === 'ward' ? 'all' : state.taskScope || (mine.size ? 'mine' : 'all');
   const readable = records.filter(record => !record.restricted);
   const eligible = new Map(readable.map(record => [record.patient.id, record]));
   const nursesPatients = readable.filter(record => record.wardRestricted !== true && (!ward || record.patient.location?.ward === ward) && (scope === 'all' || mine.has(record.patient.id)) && record.patient.location?.setting === 'Inpatient');
@@ -81,15 +82,15 @@ export function clinicalWorkItems({ records = [], state = {}, user = state.curre
   }
   if (!nurse) for (const referral of state.referrals || []) {
     if (!eligible.has(referral.patientId)) continue;
-    const recipient = isReferralRecipient(referral, user), requester = referral.requesterId === user.id;
+    const recipient = isReferralRecipient(referral, user) || consultationRole(referral,user), requester = referral.requesterId === user.id;
     const open = openReferralStatuses.includes(referral.status), answer = ['Answered', 'Declined'].includes(referral.status) && !referral.acknowledgedAt;
     if (!(open && (recipient || requester)) && !(requester && answer)) continue;
-    const target = referral.handledBy || referralRecipients(referral).map(nameOf).filter(Boolean).join(', ') || 'External provider';
+    const target = referral.handledBy || (referral.routing?.allocatorIds.length ? referral.routing.allocatorIds : referralRecipients(referral)).map(nameOf).filter(Boolean).join(', ') || (referral.routing ? t('Unallocated') : 'External provider');
     add('referral', { ...referral, label: referralLabel(referral) }, { actionLabel: requester && answer ? 'Review answer' : recipient ? 'Review consultation' : 'Track consultation',
       owner: requester && open ? target : user.name, startedAt: requester && answer ? referral.answeredAt || referral.updatedAt || referral.createdAt : referral.createdAt });
   }
 
-  if (nurse) {
+  if (nurse && scope !== 'assigned') {
     if (allows(user, 'book')) for (const appointment of state.outpatient?.appointments || []) {
       if (ward || !eligible.has(appointment.patientId) || scope !== 'all' && !mine.has(appointment.patientId) || !['Booked', 'Arrived', 'Called in'].includes(appointment.status) || tallinnDate(appointment.start) !== today) continue;
       add('arrival', { ...appointment, label: appointment.visitType, encounterId: appointment.encounterId || null }, { actionLabel: appointment.status === 'Booked' ? 'Review arrival' : 'Open visit',

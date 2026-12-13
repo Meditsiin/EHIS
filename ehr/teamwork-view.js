@@ -1,4 +1,6 @@
 // Named patient messaging, ISBAR duty handover and the department staff calendar.
+import { consultantRoster, installConsultantRoster } from './consultant-roster.js';
+import { coverageView, installCoverage } from './coverage-view.js';
 import { t, recordText } from './i18n.js';
 import { roleLabels } from './permissions.js';
 import { getDemoNow, tallinnDate, formulary, news2, vitalSummary } from './model.js';
@@ -11,7 +13,7 @@ import { staffPicker, staffPickerValues } from './staff-search.js';
 import { calendarNavigation, handleCalendarNavigation } from './scheduling.js';
 let app;
 const data = () => app.state.teamwork || { messages: [], handovers: [], shifts: [], absences: [], swaps: [], events: [], notices: [], stock: [], stockOrders: [] };
-const ui = () => app.state.teamworkUi ||= { tab: 'messages', unitId: 'medicine', month: tallinnDate(getDemoNow()).slice(0, 7) };
+const ui = () => app.state.teamworkUi ||= { tab: 'messages', unitId: app.state.currentUser?.headOf || 'medicine', month: tallinnDate(getDemoNow()).slice(0, 7) };
 const people = () => (app.state.demoUsers || []).filter(canTeamwork);
 const personName = id => people().find(person => person.id === id)?.name || id;
 const user = () => app.state.currentUser;
@@ -21,11 +23,15 @@ const button = (label, attr) => `<button class="secondary-button" ${attr}>${h(t(
 const rowsOf = () => [...data().shifts, ...data().absences, ...data().events];
 function notes() {
   const unread = data().notices.filter(row => !row.readAt);
-  return unread.length ? panel('Staff notifications', unread.map(row => `<p>${h(t(row.label))} · ${app.stamp(row.at)} ${button('Mark read', `data-tw-notice="${h(row.id)}"`)}</p>`).join('')) : '';
+  return unread.length ? panel('Staff notifications', unread.map(row => `<p>${h(t(row.label))} · ${app.stamp(row.at)} ${row.label === 'Review consultation coverage' ? button('Consultation coverage',`data-coverage-view="coverage" data-cover-unit="${h(row.unitId)}"`) : ''}${button('Mark read', `data-tw-notice="${h(row.id)}"`)}</p>`).join('')) : '';
 }
 // Duty handover is medical work; the staff indicator report is for department heads; nurses and heads keep the department stock.
 export const teamworkTabs = me => [['messages', 'Messages to colleagues'], ['handovers', 'Medical duty handover'], ['roster', 'Staff schedule'], ['report', 'Staff indicator report'], ['stock', 'Department stock (demo)']]
   .filter(([id]) => me?.admin === true || Boolean(me?.headOf) || (id === 'handovers' ? ['doctor', 'resident'].includes(me?.role) : id === 'report' ? false : id === 'stock' ? ['nurse', 'pharmacist'].includes(me?.role) : true));
+export function renderConsultants() {
+  ui();
+  return consultantRoster(app);
+}
 export function renderTeamwork() {
   const view = ui(), tabs = teamworkTabs(user());
   if (!tabs.some(([id]) => id === view.tab)) view.tab = tabs[0][0];
@@ -70,13 +76,14 @@ function filters(extra = '') { const view = ui(); return `<div class="row wrap">
 // The user's own choice, kept in the profile on the server; holidays are shown until switched off.
 const showHolidays = () => user().preferences?.showHolidays !== false;
 function roster() {
+  if (ui().coverage) return coverageView(app);
   const view = ui(), own = data().shifts.filter(row => row.unitId === view.unitId && monthOf(row) === view.month), unit = departments.find(unit => unit.id === view.unitId), manager = managesRoster(user(), view.unitId);
   const members = people().filter(person => own.some(row => row.userId === person.id) || unit.wards.some(ward => ward.id === person.wardId));
   const count = new Date(Number(view.month.slice(0, 4)), Number(view.month.slice(5)), 0).getDate(), dates = Array.from({ length: count }, (_, index) => `${view.month}-${String(index + 1).padStart(2, '0')}`), warnings = restWarnings(own);
   const calendar = `<div class="table-scroll"><table><caption>${h(t('Published staff calendar; draft changes are shown to managers.'))}</caption><thead><tr><th>${h(t('Staff member'))}</th>${dates.map(date => { const holiday = showHolidays() && holidayOn(date); return `<th title="${h(holiday ? recordText(holiday) : date)}">${date.slice(-2)}${holiday ? ' ★' : ''}</th>`; }).join('')}</tr></thead><tbody>${members.map(person => `<tr><th>${h(person.name)}</th>${dates.map(date => { const shifts = own.filter(row => row.userId === person.id && tallinnDate(row.start) === date), absent = data().absences.some(row => row.userId === person.id && date >= tallinnDate(row.start) && date <= tallinnDate(new Date(Date.parse(row.end) - 1).toISOString())); return `<td>${shifts.map(row => `<button class="text-button" data-tw-shift="${h(row.id)}">${app.time(row.start)}–${app.time(row.end)}${row.status === 'Draft' ? ' *' : ''}</button>${warnings.has(row.id) ? `<small>${h(t('Rest below 11 hours (demo flag)'))}</small>` : ''}`).join('')}${absent ? `<span class="badge amber">${h(t('Absent'))}</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
   const events = data().events.filter(row => row.unitId === view.unitId && monthOf(row) === view.month).map(row => `<li>${app.stamp(row.start)} · ${h(row.label)} · ${row.participantIds.map(id => h(personName(id))).join(', ')}</li>`).join('');
   const swaps = data().swaps.filter(row => row.unitId === view.unitId).map(row => { const shift = data().shifts.find(shift => shift.id === row.shiftId), candidates = shift ? replacements(shift, rowsOf(), people()) : []; return `<article class="work-task"><div>${h(personName(row.userId))} · ${shift ? app.stamp(shift.start) : ''} · ${r(row.status)}${row.replacementId ? ` → ${h(personName(row.replacementId))}` : ''}</div>${['Requested', 'Proposed'].includes(row.status) && (row.userId === user().id || manager) ? `${staffPicker('tw-replacement-' + row.id, 'Choose replacement', candidates, null)}${button('Request substitution', `data-tw-swap-propose="${h(row.id)}"`)}` : ''}${row.status === 'Proposed' && row.replacementId === user().id ? button('Accept substitution', `data-tw-swap-accept="${h(row.id)}"`) : ''}</article>`; }).join('');
-  return filters(`<label class="check-row"><input id="tw-holidays" type="checkbox" ${showHolidays() ? 'checked' : ''}/><span>${h(t('Show public holidays'))}</span></label>`) + panel('Staff schedule', calendar, `${manager ? addButton('Add shift', 'data-tw-shift-new') + button('Publish schedule', 'data-tw-publish') + button('Department event', 'data-tw-event-new') : ''}${button('Report absence', 'data-tw-absence-new')}`) + panel('Department events', `<ul>${events || `<li>${h(t('No department events.'))}</li>`}</ul>`) + panel('Duty substitutions', swaps || `<p>${h(t('No duty substitutions.'))}</p>`);
+  return filters(`<label class="check-row"><input id="tw-holidays" type="checkbox" ${showHolidays() ? 'checked' : ''}/><span>${h(t('Show public holidays'))}</span></label>`) + panel('Staff schedule', calendar, `${button('Consultation coverage','data-coverage-view="coverage"')}${manager ? addButton('Add shift', 'data-tw-shift-new') + button('Publish schedule', 'data-tw-publish') + button('Department event', 'data-tw-event-new') : ''}${button('Report absence', 'data-tw-absence-new')}`) + panel('Department events', `<ul>${events || `<li>${h(t('No department events.'))}</li>`}</ul>`) + panel('Duty substitutions', swaps || `<p>${h(t('No duty substitutions.'))}</p>`);
 }
 function shiftDialog(id = '') {
   const row = data().shifts.find(row => row.id === id), editable = managesRoster(user(), row?.unitId || ui().unitId), start = row?.start || new Date(Date.parse(getDemoNow()) + 86400000).toISOString(), end = row?.end || new Date(Date.parse(start) + 8 * 3600000).toISOString();
@@ -111,12 +118,14 @@ function stockDialog() { app.openDialog('Order medicine for department', `<form 
 function exportReport() { const rows = staffReport(data().shifts, ui().unitId, ui().month), cells = row => row.map(value => `"${String(value).replace(/^[=+\-@\t\r\n]/, "'$&").replaceAll('"', '""')}"`).join(';'), csv = '\ufeff' + [cells(['Staff ID', 'Staff member', 'Department', 'Month', 'Planned hours', 'Actual hours', 'Overtime hours', 'Missing attendance']), ...rows.map(row => cells([row.userId, personName(row.userId), ui().unitId, ui().month, row.planned, row.actual, row.overtime, row.missingActual]))].join('\r\n'), url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' })), link = document.createElement('a'); link.href = url; link.download = `staff-${ui().unitId}-${ui().month}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000); }
 export function installTeamwork(context) {
   app = context;
+  installCoverage(app);
+  installConsultantRoster(app);
   const save = (route, body, message) => app.saveChange(route, body, message, { errorId: 'dialog-error' });
   document.addEventListener('click', event => {
     if (handleCalendarNavigation(event, 'staff-calendar', ({ date }) => { ui().month = date.slice(0, 7); app.render(); })) return;
     const target = event.target.closest('[data-tw-tab], [data-tw-notice], [data-tw-message-new], [data-tw-message-read], [data-tw-handover-new], [data-tw-handover-prepare], [data-tw-handover-accept], [data-tw-shift-new], [data-tw-shift], [data-tw-publish], [data-tw-absence-new], [data-tw-event-new], [data-tw-swap-propose], [data-tw-swap-accept], [data-tw-export], [data-tw-stock-new], [data-tw-stock-receive], [data-tw-stock-count], [data-tw-stock-reorder]'); if (!target) return;
     const d = target.dataset;
-    if (d.twTab) { ui().tab = d.twTab; return app.render(); }
+    if (d.twTab) { ui().coverage = false; if (ui().unitId === 'emergency') ui().unitId = 'medicine'; ui().tab = d.twTab; return app.render(); }
     if (d.twMessageNew !== undefined) return composeMessage(d.twMessageNew, d.twReplyPatient || '');
     if (d.twMessageRead) return save(`teamwork/messages/${d.twMessageRead}/read`, {}, 'Read receipt recorded.');
     if (d.twNotice) return save(`teamwork/notices/${d.twNotice}/read`, {}, 'Notification marked read.');

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { build, verifyBuild } from '../scripts/release-files.mjs';
+import { browserAssets, build, verifyBuild } from '../scripts/release-files.mjs';
 import { workflowFiles } from '../server/ehr-workflows.mjs';
 
 test('a packaged release matches its sources and API, excludes local reports and replaces stale files', async t => {
@@ -22,8 +22,13 @@ test('a packaged release matches its sources and API, excludes local reports and
   const extracts = ['ehr/ehis-snomed.json', 'ehr/ehis-lab-tariffs.json', 'ehr/reference/rhk10.json', 'ehr/national-services.js', 'ehr/national-products.js', '.local-data/ehis-catalogues.json'];
   for (const file of extracts) await put(file);
   await put('ehr/catalogue-samples.js');
+  for (const source of browserAssets.values()) {
+    await mkdir(path.join(root, path.dirname(source)), { recursive: true });
+    await put(source);
+  }
   await put('package.json', '{"name":"example","version":"0.1.0"}');
   const id = await build(root);
+  for (const [asset, source] of browserAssets) assert.equal(await readFile(path.join(root, 'dist', asset), 'utf8'), source);
   for (const file of workflowFiles) assert.equal(await readFile(path.join(root, 'dist', file), 'utf8'), file);
   await assert.rejects(readFile(path.join(root, 'dist/docs/workflows/local-review.md')), { code: 'ENOENT' });
   for (const file of ['LICENSE', 'LICENSE-SERVICES.md'])

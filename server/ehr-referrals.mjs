@@ -1,6 +1,8 @@
 // Referrals and consultation requests: storage, validation and status changes for the EHR API.
 // Requested → Accepted → Answered (by a linked consultation note), or Declined (recipient, with reason) / Cancelled (requester).
 import { canRefer, referralColleagues, referralSpecialties, referralPriorities, referralTargetTypes, referralDue, isReferralRecipient, canForwardReferral, externalInstitutions, referralRiskFactors, openReferrals, serviceConsultants } from '../ehr/referrals.js';
+import { getDemoNow } from '../ehr/model.js';
+import { consultationOrigin, consultationRoute, eligibleCoordinator, eligibleConsultant, isAllocator, isSupervisor, openConsultation, teamMembers, absent } from '../ehr/consultation-coverage.js';
 import { allows } from '../ehr/permissions.js';
 
 const transitions = {
@@ -9,17 +11,73 @@ const transitions = {
   cancel: { from: ['Requested', 'Accepted'], status: 'Cancelled' },
 };
 
-export function createReferrals(db, { fail, fields, text, change, currentTime, nextId, roleRequired, settings = () => ({}), consultationFields = () => ({}) }) {
+export function createReferrals(db, { fail, fields, text, change, currentTime, nextId, roleRequired, coverage, people, notice, settings = () => ({}), consultationFields = () => ({}) }) {
   const read = db.prepare('SELECT data FROM referrals ORDER BY rowid');
   const save = db.prepare('INSERT INTO referrals (id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data');
-  const list = () => read.all().map(row => JSON.parse(row.data));
+  function routeItem(item, rows, directory) {
+    if (!item.origin || !openConsultation(item)) return item;
+    const routing = consultationRoute(item, rows, directory);
+    if (routing) return { ...item, routing };
+    const { routing: previous, ...plain } = item;
+    return plain;
+  }
+  function list() {
+    const items = read.all().map(row => JSON.parse(row.data));
+    if (!items.some(item => item.origin && openConsultation(item))) return items;
+    const rows = coverage(), directory = people();
+    return items.map(item => routeItem(item, rows, directory));
+  }
+  // Store the last observed allocation for the audit trail without touching the
+  // clinical version or deadline. Access checks always recompute it on read.
+  function routingChanges() {
+    const open = read.all().map(row => JSON.parse(row.data)).filter(item => item.origin && openConsultation(item));
+    if (!open.length) return [];
+    const rows = coverage(), directory = people(), changes = [];
+    for (const before of open) {
+      const after = routeItem(before,rows,directory);
+      if (JSON.stringify(before.routing) === JSON.stringify(after.routing)) continue;
+      save.run(after.id,JSON.stringify(after));
+      changes.push(change('referral.rerouted','consultationRouting',after.id,after.patientId,before.routing || null,after.routing || null));
+    }
+    return changes;
+  }
+  const maySign = (item, user, note) => !!item && (item.routing ? item.status === 'Accepted' && item.handledById === note.authorId && isSupervisor(item, user) : isReferralRecipient(item, user) || isReferralRecipient(item, { id: note.authorId }));
+  function assignment(body, user, snapshot) {
+    fields(body, ['items','action','userId','reason']);
+    const { items, action, userId } = body;
+    if (!eligibleConsultant(user) && !(action === 'assign' && eligibleCoordinator(user))) fail(403, 'Only the responsible consultant or allocator can assign this consultation.');
+    if (!Array.isArray(items) || !items.length || items.length > 100 || items.some(item => !item?.id) || new Set(items.map(item => item.id)).size !== items.length || !['assign','offer','take','override'].includes(action)) fail(400, 'Choose current consultations and an assignment action.');
+    const rows = coverage(), directory = people(), now = getDemoNow();
+    const target = directory.find(person => person.id === userId);
+    return items.map(input => {
+      fields(input, ['id','expectedVersion']);
+      const item = snapshot.referrals.find(row => row.id === input.id);
+      if (!item?.routing || !openConsultation(item)) fail(409, 'Choose an open consultation.');
+      const accepted = item.status === 'Accepted', allocator = isAllocator(item, user);
+      const owner = accepted && isReferralRecipient(item, user);
+      const taking = action === 'take' && userId === user.id && (item.routing.handoverTo === user.id || allocator && !accepted);
+      if (!taking && !(action === 'assign' && allocator && !accepted || action === 'offer' && accepted && (allocator || owner) || action === 'override' && accepted && allocator)) fail(403, 'Only the responsible consultant or allocator can assign this consultation.');
+      checkVersion(item, input);
+      const team = rows.find(row => row.id === item.routing.teamId);
+      if (!eligibleConsultant(target) || absent(rows, userId, now) || item.handledById === userId || !(taking && allocator || teamMembers(team, rows, now).includes(userId))) fail(400, 'Choose an available consultation team member.');
+      const reason = action === 'override' ? text(body.reason, 'Reason', 500) : '';
+      const history = [...(item.allocations || []), { action, from: item.handledById || item.routing.intendedId, to: userId, by: user.name, at: currentTime(), reason }];
+      const changes = action === 'offer' ? { handoverTo: userId } : { handoverTo: null, assigneeId: userId,
+        status: taking ? 'Accepted' : 'Requested', acceptedAsHead: taking && allocator, handledById: taking ? user.id : undefined, handledBy: taking ? user.name : undefined };
+      const next = consultationRoute({ ...item, ...changes }, rows, directory, now);
+      if (action === 'offer' ? next.handoverTo !== userId : !next.recipientIds.includes(userId)) fail(409, 'Choose an available consultation team member.');
+      if (userId !== user.id) notice(userId, action === 'offer' ? 'Consultation handover offered' : 'Consultation assigned', item.id, team.unitId);
+      return update(item, action, { ...changes, allocations: history });
+    });
+  }
   function find(id) {
     const referral = list().find(item => item.id === id);
     if (!referral) fail(404, 'The referral was not found.');
     return referral;
   }
   function update(referral, action, changes) {
-    const after = { ...referral, ...changes, version: referral.version + 1, updatedAt: currentTime() };
+    const value = { ...referral, ...changes, version: referral.version + 1, updatedAt: currentTime() };
+    const after = value.origin ? routeItem(value, coverage(), people()) : value;
     save.run(after.id, JSON.stringify(after));
     return change(`referral.${action}`, 'referral', after.id, after.patientId, referral, after);
   }
@@ -44,6 +102,14 @@ export function createReferrals(db, { fail, fields, text, change, currentTime, n
     // r5: configured consultation fields (required ones checked) and the demo exchange for external institutions.
     const extra = consultationFields(body.fields);
     if (Object.keys(extra).length) referral.fields = extra;
+    if (body.targetType === 'specialty') {
+      referral.origin = consultationOrigin(record, body.encounterId, user);
+      const routing = consultationRoute(referral, coverage(), people());
+      if (routing) {
+        if (body.consultantId) fail(400, 'Choose a named colleague or use the consultation schedule.');
+        referral.routing = routing;
+      }
+    }
     if (body.consultantId) referral.consultantId = body.consultantId;
     if (procedure) referral.procedure = procedure;
     if (body.riskFactors?.length) referral.riskFactors = body.riskFactors;
@@ -72,6 +138,7 @@ export function createReferrals(db, { fail, fields, text, change, currentTime, n
   function mutate(method, route, body, role, user, snapshot) {
     if (method !== 'POST' || !route.startsWith('/referrals')) return null;
     roleRequired(role, 'clinician');
+    if (route === '/referrals/assign') return assignment(body, user, snapshot);
     if (route === '/referrals') return create(body, user, snapshot);
     const queue = route.match(/^\/referrals\/([^/]+)\/(reprioritise|remove)$/);
     if (queue) return waitingList(queue[1], queue[2], body, user);
@@ -92,7 +159,8 @@ export function createReferrals(db, { fail, fields, text, change, currentTime, n
     if (action === 'forward') {
       const known = body.targetType === 'colleague' ? referralColleagues(user).some(person => person.id === body.targetId) : body.targetType === 'specialty' && referralSpecialties.some(item => item.id === body.targetId);
       if (!known || (body.targetType === referral.targetType && body.targetId === referral.targetId)) fail(400, 'Choose another specialty or colleague.');
-      return update(referral, 'forwarded', { targetType: body.targetType, targetId: body.targetId, consultantId: undefined, status: 'Requested', forwards: [...(referral.forwards || []), { from: { targetType: referral.targetType, targetId: referral.targetId }, by: user.name, at: currentTime(), note: text(body.reason, 'Note', 500) }] });
+      const origin = referral.origin || consultationOrigin(snapshot.records.find(row => row.patient.id === referral.patientId), referral.encounterId, people().find(row => row.id === referral.requesterId) || user);
+      return update(referral, 'forwarded', { origin, routing: undefined, assigneeId: undefined, handoverTo: undefined, handledBy: undefined, handledById: undefined, targetType: body.targetType, targetId: body.targetId, consultantId: undefined, status: 'Requested', forwards: [...(referral.forwards || []), { from: { targetType: referral.targetType, targetId: referral.targetId }, by: user.name, at: currentTime(), note: text(body.reason, 'Note', 500) }] });
     }
     // Demo exchange: the requester records the answer an external institution sent back.
     if (action === 'external-answer') {
@@ -109,7 +177,7 @@ export function createReferrals(db, { fail, fields, text, change, currentTime, n
   function answer(referralId, note, user, reply = null) {
     const referral = find(referralId);
     // A resident's answer is countersigned by a supervising doctor, who need not be a recipient too.
-    if (!isReferralRecipient(referral, user) && !isReferralRecipient(referral, { id: note.authorId })) fail(403, 'Only a recipient of this referral can answer it.');
+    if (referral.routing ? referral.status !== 'Accepted' || (note.authorId === user.id ? !isReferralRecipient(referral, user) : !maySign(referral, user, note)) : !isReferralRecipient(referral, user) && !isReferralRecipient(referral, { id: note.authorId })) fail(403, 'Only a recipient of this referral can answer it.');
     if (note.patientId !== referral.patientId) fail(400, 'Answer the referral in the referred patient’s chart.');
     if (note.kind !== 'consultation') fail(400, 'Answer a referral with a consultation note.');
     if (!['Requested', 'Accepted'].includes(referral.status)) fail(409, 'This referral is closed and cannot be answered.');
@@ -123,5 +191,5 @@ export function createReferrals(db, { fail, fields, text, change, currentTime, n
     return referral?.appointmentId === appointmentId ? update(referral, 'unbooked', { appointmentId: null }) : null;
   }
 
-  return { list, mutate, answer, book, unbook, reset: () => db.exec('DELETE FROM referrals') };
+  return { list, mutate, answer, maySign, routingChanges, book, unbook, reset: () => db.exec('DELETE FROM referrals') };
 }

@@ -57,7 +57,42 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.goto(url + '/');
     await page.locator('.user-menu').waitFor();
 
+    await work('ward');
+    const ward = page.locator('#ward-filter-search');
+    const checkWard = async value => {
+      assert.equal(await page.locator('#ward-filter').inputValue(), value);
+      assert.equal(await ward.getAttribute('aria-expanded'), 'false', 'The ward picker stays closed after the workspace redraws');
+      assert.equal(await wrapper('ward-filter').locator('.search-popup').isVisible(), false);
+    };
+    await ward.fill(language === 'et' ? 'Üldkirurgia' : 'General surgery');
+    await wrapper('ward-filter').locator('[data-choice-value="3a"]').click();
+    await checkWard('3a');
+    assert.ok(await ward.evaluate(node => document.activeElement === node));
+    await ward.fill('no such ward');
+    await page.locator('.ward-counters').click();
+    await checkWard('3a');
+    await ward.fill('4a');
+    await ward.press('Enter');
+    await checkWard('4a');
+    await page.locator('[data-ward="list"]').click();
+    await ward.click();
+    await wrapper('ward-filter').locator('[data-choice-value="ed"]').click();
+    await page.locator('.ed-workspace').waitFor();
+    await checkWard('ed');
+    await ward.fill('4a');
+    await ward.press('Enter');
+    await checkWard('4a');
+    assert.equal(await page.locator('[data-ward="list"]').getAttribute('aria-pressed'), 'true');
+    await ward.fill('4b');
+    await ward.press('Tab');
+    await checkWard('4b');
+    assert.ok(await ward.evaluate(node => document.activeElement !== node));
+    console.log(language + ': the same ward picker switches to and from the emergency board');
+
     await work('schedule');
+    await page.locator('#op-id-search').click();
+    await page.locator('[data-staff-choice="demo-andres"]').click();
+    assert.equal(await page.locator('#op-id-search').getAttribute('aria-expanded'), 'false', 'Selecting a calendar owner closes the staff picker');
     await page.locator('#op-by').selectOption('room');
     await page.locator('#op-id-search').scrollIntoViewIfNeeded();
     const calendarSelectors = ['#op-by', '#op-id-search', '.op-main-calendar > .panel-body', '.op-main-calendar > .panel-body + *'];

@@ -16,6 +16,63 @@ const entryOf = (data, id) => board(data).find(entry => entry.record.patient.id 
 const unknownArrival = { unknown: { name: 'Unknown man, about 40', sex: 'Male', age: 40 }, expected: false, time: fortyMinutesAgo, arrivalMode: 'Ambulance', careLevel: 'General', complaint: 'Found collapsed in the street', flags: ['Foreigner'] };
 const visitRoute = (entry, action) => `/emergency/${entry.record.patient.id}/${entry.encounter.id}/${action}`;
 
+test('doctors see anonymous ER bays, recipients see their consultations and chart access follows the selected visit', async () => {
+  const app = await fixture();
+  try {
+    const er = await app.as('demo-mari'), consultant = await app.as('demo-siim'), ward = await app.as('demo-andres');
+    const nurse = await app.as('demo-jaana'), resident = await app.as('demo-rasmus');
+    const arrival = await er('/emergency/arrivals', 'POST', unknownArrival);
+    const entry = board(arrival.data)[0], id = entry.record.patient.id;
+    const move = (bay, expectedVersion) => er(visitRoute(entry, 'update'), 'POST', { bay, expectedVersion });
+    assert.equal((await move('M1', 1)).status, 200);
+    const before = (await ward('/workspace')).data;
+    const [row] = before.edOccupancy;
+    assert.deepEqual(Object.keys(row).sort(), ['arrivedAt', 'bay', 'doctor', 'expectedAt', 'nurse', 'ref', 'seenByDoctor', 'status', 'triage']);
+    assert.equal(row.arrivedAt, fortyMinutesAgo);
+    assert.equal(row.triage, null);
+    assert.equal(row.bay, 'M1');
+    assert.equal(recordOf(before, id).restricted, true);
+    assert.equal(board(before).length, 0);
+    assert.equal((await resident('/workspace')).data.edOccupancy[0].bay, 'M1');
+    assert.deepEqual((await nurse('/workspace')).data.edOccupancy, []);
+    const access = '/emergency/board-access', reason = { kind: 'consultation' };
+    assert.equal((await nurse(access, 'POST', { ref: row.ref, reason })).status, 403);
+    assert.equal((await resident(access, 'POST', { ref: row.ref, reason })).status, 409);
+    assert.equal((await ward(access, 'POST', { ref: row.ref })).status, 400);
+    assert.equal((await ward(access, 'POST', { ref: row.ref, reason: { kind: 'bad' } })).status, 400);
+    const referral = { patientId: id, encounterId: entry.encounter.id, targetType: 'specialty', targetId: 'internal-medicine', priority: 'Urgent', question: 'Review for admission.' };
+    const sent = await er('/referrals', 'POST', referral);
+    assert.equal(sent.status, 200, sent.data.error);
+    const received = (await consultant('/workspace')).data;
+    assert.equal(entryOf(received, id).record.patient.name, entry.record.patient.name);
+    assert.deepEqual(received.edOccupancy, []);
+    assert.equal((await ward('/workspace')).data.edOccupancy.length, 1);
+    const triaged = await er(visitRoute(entry, 'triage'), 'POST', { expectedVersion: 2, system: 'mts', level: 2, complaint: 'Test symptom', wristband: id });
+    assert.equal(triaged.status, 200, triaged.data.error);
+    const assigned = await er(visitRoute(entry, 'update'), 'POST', { expectedVersion: 3, doctorId: 'demo-mart', nurseId: 'demo-toomas' });
+    assert.equal(assigned.status, 200, assigned.data.error);
+    const treating = await app.as('demo-mart');
+    assert.equal(entryOf((await treating('/workspace')).data, id).record.patient.name, entry.record.patient.name);
+    const [updated] = (await ward('/workspace')).data.edOccupancy;
+    assert.deepEqual(updated.triage, { system: 'mts', level: 2 });
+    assert.equal(updated.doctor, staff.find(person => person.id === 'demo-mart').name);
+    assert.equal(updated.nurse, staff.find(person => person.id === 'demo-toomas').name);
+    assert.equal(updated.seenByDoctor, true);
+    assert.equal(waitState(updated).overdue, false);
+    assert.equal((await move('M2', 4)).status, 200);
+    assert.equal((await ward(access, 'POST', { ref: updated.ref, reason })).status, 409);
+    assert.equal((await ward(access, 'POST', { ref: row.ref, reason })).status, 409);
+    const current = (await ward('/workspace')).data;
+    assert.equal(recordOf(current, id).restricted, true);
+    const opened = await ward(access, 'POST', { ref: current.edOccupancy[0].ref, reason });
+    assert.equal(opened.status, 200, opened.data.error);
+    assert.equal(opened.data.openedPatientId, id);
+    assert.equal(entryOf(opened.data, id).record.patient.location.bay, 'M2');
+    assert.equal(recordOf(opened.data, id).accessGiven, true);
+    assert.deepEqual(opened.data.edOccupancy, []);
+  } finally { await app.close(); }
+});
+
 test('a transfer letter is recorded once at arrival and starts the arrival and admission notes (SIM12 1E5)', async () => {
   const app = await fixture();
   try {
@@ -186,7 +243,7 @@ test('triage systems colour every case in five categories; MTS and ESI have five
 
 test('emergency staff start on the tracking board and open emergency charts without a reason', () => {
   const edNurse = staff.find(person => person.id === 'demo-toomas'), wardNurse = staff.find(person => person.id === 'demo-jaana');
-  assert.equal(navigationFor(edNurse)[0].id, 'emergency');
+  assert.equal(navigationFor(edNurse)[0].id, 'ward');
   assert.ok(!navigationFor(wardNurse).some(item => item.id === 'emergency'));
   const context = { teams: seedTeams, assignments: seedAssignments };
   const edPatient = { patient: { id: 'REG-000009', location: { setting: 'Emergency', ward: 'Emergency department', bay: 'M2' } } };

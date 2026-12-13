@@ -19,7 +19,8 @@ import { alertOrganismTasks } from '../ehr/infection-oncology.js';
 import { departments, hospitals, clinics, getWardBeds, findBed, settableBedStatuses, useWardLayouts, useWardStructure, wardStructure, wardLayout, wardRooms, roomKinds, validBedName, canReadWard } from '../ehr/wards.js';
 import { bedLabel } from '../ehr/beds.js';
 import { documentationTypes, documentationType, authoredDocumentKinds } from '../ehr/documents.js';
-import { canUseWorkspace, workingRolesFor } from '../ehr/navigation.js';
+import { canUseWorkspace, signInAreas, workingRoleFor, workingRolesFor } from '../ehr/navigation.js';
+import { checkViewDefaults } from '../ehr/profile-settings.js';
 import { defaultSettings, settingDefinitions, settingError, demoSignInEnvironments, localAiEnvironments } from '../ehr/settings.js';
 import { activeEncounter, encounterObservationRecord, parsePersonalCode } from '../ehr/adt.js';
 import { news2Alert } from '../ehr/deterioration.js';
@@ -33,6 +34,7 @@ import { createLabResults } from './ehr-lab-results.mjs';
 import { createOutpatient } from './ehr-outpatient.mjs';
 import { createRadiology } from './ehr-radiology.mjs';
 import { createEmergency } from './ehr-emergency.mjs';
+import { emergencyVisit } from '../ehr/emergency.js';
 import { seedEmergencyDemo } from './ehr-demo-emergency.mjs';
 import { createOrIcu } from './ehr-or-icu.mjs';
 import { createNursing } from './ehr-nursing.mjs';
@@ -52,6 +54,7 @@ import { createMedication } from './ehr-medication.mjs';
 import { canSwitch, switchTime, draftOtherHomeMedicine, drugInfo, requiresWarningOverride } from '../ehr/medication-chart.js';
 import { createSecurity, openSecurity, demoPassword, hashPassword, passwordMatches, needsRehash, newTotpSecret, totp, totpStep, ocspCheck, securityHeaders, toCsv } from './ehr-security.mjs';
 import { needsAccessReason, stayIdOf } from '../ehr/access-log.js';
+import { effectiveHead, isAllocator, isSupervisor, openConsultation } from '../ehr/consultation-coverage.js';
 import { isReferralRecipient } from '../ehr/referrals.js';
 import { unitOfRecord } from '../ehr/teamwork.js';
 import { allows, permissionDefinitions, fieldAccessLevel, documentAccessLevel } from '../ehr/permissions.js';
@@ -340,9 +343,10 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   // The ward decides chart access, so administrators assign it; a ward once chosen in the profile applies until they do.
   // Another user's view preferences (favourite patients included), quick phrases and lab favourites are theirs alone.
   // The personal code links the account to the person (see the shared settings below); only administrators see a colleague's.
-  const withoutPersonal = ({ preferences, phrases, labFavorites, avatar, hasPassword, personalCode, ...person }, viewer) =>
+  const withoutPersonal = ({ preferences, caseNotifications, phrases, labFavorites, avatar, hasPassword, personalCode, ...person }, viewer) =>
     isAdmin(viewer) ? { ...person, hasPassword, ...(personalCode ? { personalCode } : {}) } : person;
-  const withProfile = user => resolveProfile(user, storedProfile(user.id), storedAccess(user.id), settings());
+  const leadershipRows = () => teamwork.appointments();
+  const withProfile = user => effectiveHead(resolveProfile(user, storedProfile(user.id), storedAccess(user.id), settings()), leadershipRows());
 
   // --- Settings that follow a person to the other hospitals where they work (server/ehr-sync.mjs carries them) ---
   // An administrator links the account to the person by personal code. Each section below keeps the time it last
@@ -430,8 +434,8 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   function allStaff() {
     const profiles = new Map(db.prepare('SELECT user_id,data FROM profiles').all().map(row => [row.user_id, JSON.parse(row.data)]));
     const permissions = new Map(db.prepare('SELECT user_id,data FROM staff_access').all().map(row => [row.user_id, JSON.parse(row.data)]));
-    const organisation = settings(), roles = security.roles();
-    return demoUsers.map(user => resolveProfile(user, profiles.get(user.id) || {}, permissions.get(user.id) || {}, organisation, roles));
+    const organisation = settings(), roles = security.roles(), appointments = leadershipRows();
+    return demoUsers.map(user => effectiveHead(resolveProfile(user, profiles.get(user.id) || {}, permissions.get(user.id) || {}, organisation, roles), appointments));
   }
   const resolveProfile = (user, saved, access, organisation, roles) => {
     // Credentials never leave the server: not to colleagues, and not to the person's own browser.
@@ -507,6 +511,14 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   const authorRole = note => note.authorRole || (staffById.has(note.authorId) ? accessOf(staffById.get(note.authorId)).role : undefined);
   // Trainee notes are countersigned by a doctor; a supervised student's (nursing student's) notes by a mentor of their base role.
   const needsCosign = note => trainee(authorRole(note)) || note.supervised === true;
+  const mayReviseAnswer = (note, user, snapshot) => {
+    const linked = note.pendingReferralId && snapshot.referrals.find(item => item.id === note.pendingReferralId);
+    return !linked?.routing || linked.status === 'Accepted' && isReferralRecipient(linked,user);
+  };
+  const requireAnswerAudience = (item, audience, user) => {
+    if (item?.routing && audience.audience === 'author-and-named' &&
+      [item.requesterId,item.routing.supervisorId].some(id => id && id !== user.id && !audience.allowedUserIds.includes(id))) fail(400, 'Include the requester and supervising doctor in the consultation audience.');
+  };
   const cosigner = (note, user) => !ownsNote(note, user) && (note.supervised ? user.role === authorRole(note) && !user.supervised : user.role === 'doctor');
   function createNote(patientId, encounterId, kind, content, user, extra = {}, time = currentTime()) {
     const status = extra.status || noteStatus(undefined, user.role);
@@ -527,7 +539,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   const security = createSecurity(db, { ...sealing, settings, syslog });
   if (security.keyPath) privateFiles.push(normalizePath(security.keyPath), normalizePath(security.headsPath));
   const diagnoses = createDiagnoses({ db, fail, fields, change, currentTime, nextId, orderConfig: () => orderBook.config() });
-  const referrals = createReferrals(db, { fail, fields, text, change, currentTime, nextId, roleRequired, settings, consultationFields: input => orderBook.consultationFields(input) });
+  const referrals = createReferrals(db, { coverage: () => teamwork.data(), people: allStaff, notice: (...args) => teamwork.notice(...args), fail, fields, text, change, currentTime, nextId, roleRequired, settings, consultationFields: input => orderBook.consultationFields(input) });
   const labResults = createLabResults({ db, fail, fields, text, change, currentTime, nextId, referenceRanges: () => infectionOncology.config().referenceRanges, settings: () => settings() });
   const discharge = createDischarge({ db, fail, fields, change, currentTime, nextId, roleRequired });
   const outpatient = createOutpatient(db, { mutateAdt, fail, fields, text, change, currentTime, nextId, roleRequired, adt, referrals, saveDetail, people: allStaff, vdr: (...args) => interop.vdrNotice(...args), audit: entry => appendAudit(entry, 'system', { id: 'system', name: 'EHIS' }, { ip: null, sessionId: null }) });
@@ -544,7 +556,8 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     const delta = (after?.action === 'given' && !after.elsewhere) - (previous?.action === 'given' && !previous.elsewhere), drugId = record.medications.find(item => item.id === medicationId)?.drugId;
     return delta && drugId ? teamwork.adjustStock(unitOfRecord(record), drugId, -delta, user) : [];
   };
-  const teamwork = createTeamwork(db, { fail, fields, text, change, currentTime, nextId, people: allStaff, saveTask });
+  const teamwork = createTeamwork(db, { fail, fields, text, change, currentTime, nextId, people: allStaff, saveTask,
+    standingHead: id => storedAccessOf(staffById.get(id)).headOf });
   const patientCase = createPatientCase(db, { fail, fields, text, change, currentTime, nextId, roleRequired, saveDetail, saveTask, notice: teamwork.notice, people: allStaff, post: (route, body, user) => mutate('POST', route, body, 'clinician', user) });
   // Newborn registration and dialysis series reuse the patient and appointment routes inside the same transaction.
   const specialties = createSpecialties(db, { fail, fields, change, currentTime, nextId, roleRequired, saveTask, labRows: () => labResults.rows(), people: allStaff, post: (route, body, user) => mutate('POST', route, body, 'clinician', user) });
@@ -553,6 +566,13 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   // change of the organisation structure may not rename or remove a ward or department that is in use.
   function checkStructure(beforeUnits, afterUnits, snapshot) {
     const before = wardStructure(beforeUnits), after = wardStructure(afterUnits), wardsAfter = after.flatMap(item => item.wards), staff = allStaff();
+    for (const row of snapshot.teamwork) {
+      if (!['consultTeam','leadership','consultDuty'].includes(row.kind) || Date.parse(row.end) <= Date.parse(getDemoNow())) continue;
+      const unit = after.find(item => item.id === row.unitId);
+      if (!unit || row.wardId && !unit.wards.some(ward => ward.id === row.wardId) ||
+        row.source?.startsWith('ward:') && !wardsAfter.some(ward => 'ward:' + ward.id === row.source) ||
+        row.source?.startsWith('unit:') && !after.some(item => 'unit:' + item.id === row.source)) fail(409, 'Update consultation coverage before removing this unit.');
+    }
     const inUse = ward => snapshot.records.some(record => record.patient.location?.setting === 'Inpatient' && record.patient.location.ward === ward.label) || beds.bookings().some(item => item.status === 'Booked' && item.ward === ward.label);
     for (const ward of before.flatMap(item => item.wards)) {
       const kept = wardsAfter.find(item => item.id === ward.id);
@@ -654,7 +674,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       return null;
     }
     const organisation = { ...defaultSettings, ...deploymentSettings, ...JSON.parse(session.settings || '{}') };
-    const user = resolveProfile(found, JSON.parse(session.profile || '{}'), access, organisation, security.roles(session.roles.map(value => JSON.parse(value))));
+    const user = effectiveHead(resolveProfile(found, JSON.parse(session.profile || '{}'), access, organisation, security.roles(session.roles.map(value => JSON.parse(value)))), leadershipRows());
     sessionSettings.set(user, organisation);
     context.sessionId = hash.slice(0, 16);
     const idle = idleMinutesOf(user) * 60000;
@@ -698,6 +718,9 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     const changeReason = entry.changeReason ?? reason;
     db.appendLog('audit', entry.patientId, JSON.stringify({ ...entry, role, userId: user.id, userName: user.name, time: currentTime(), recordedAt: Date.now(), ip: context.ip, sessionId: context.sessionId, ...(changeReason ? { changeReason } : {}) }));
   }
+  function recordRoutingChanges(user = {id:'system', name:'EHIS'}, context = {ip:null,sessionId:null}) {
+    for (const entry of referrals.routingChanges()) appendAudit(entry,'clinician',user,context);
+  }
   // Chart reading follows the care relationship: care team, ward, today's booking, a referral, the person's lab or imaging work,
   // or a reason logged in the access log (break-glass): within the configured hours, and for a patient in hospital until the end of
   // that stay. Staff without a clinical role read no charts.
@@ -705,7 +728,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   // One indexed query per check gives every chart the person has written in (per chart it was one query per patient).
   db.exec("CREATE INDEX IF NOT EXISTS audit_user ON audit(ehr_text(data,'$.userId'), patient_id)");
   const clinicalEntries = `FROM audit WHERE ehr_text(data,'$.userId')=?
-    AND ehr_text(data,'$.action') NOT IN ('workspace.reset', 'appointment.booked', 'appointment.moved', 'appointment.cancelled', 'appointment.no-show', 'referral.booked', 'referral.unbooked', 'bed.booked', 'bed.booking-cancelled')
+    AND ehr_text(data,'$.action') NOT IN ('referral.assign', 'referral.offer', 'referral.override', 'referral.rerouted', 'workspace.reset', 'appointment.booked', 'appointment.moved', 'appointment.cancelled', 'appointment.no-show', 'referral.booked', 'referral.unbooked', 'bed.booked', 'bed.booking-cancelled')
     AND NOT (coalesce(ehr_text(data,'$.entityType'),'') = 'interfaceMessage'
       AND coalesce(ehr_text(data,'$.after.system'),'') = 'vdr'
       AND coalesce(ehr_text(data,'$.after.exchange'),'') = 'appointment')`;
@@ -742,7 +765,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       const context = contextFor(id);
       if (!needsAccessReason(user, record, context)) return true;
       if (record.encounters.some(item => item.responsibleUserId === user.id && ['Active', 'Planned'].includes(item.status)) || wrote(id)) return true;
-      if (context.referrals.some(item => item.patientId === id && (item.requesterId === user.id || isReferralRecipient(item, user)))) return true;
+      if (context.referrals.some(item => item.patientId === id && (item.requesterId === user.id || (!item.routing && isReferralRecipient(item, user))))) return true;
       return logged(record);
     };
     return { readable, accessGiven: record => logged(record) && needsAccessReason(user, record, contextFor(record.patient.id)) };
@@ -750,6 +773,30 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   const readableBy = (user, snapshot) => chartRules(user, snapshot).readable;
   const canRead = (user, patientId, snapshot = workspace()) => { const record = chartRecord(snapshot, patientId); return !record || chartRules(user, snapshot, true).readable(record); };
   const recordWard = record => record.patient.location?.ward ? departments.flatMap(department => department.wards).find(ward => ward.label === record.patient.location.ward)?.id : undefined;
+  // No join key to the patient directory. A move, departure or change of user
+  // invalidates the selection before access can be recorded.
+  const canBrowseEd = user => !user.supervised && !user.studyIds && ['doctor', 'resident'].includes(workingRoleFor(user));
+  function* maskedEmergency(records, user, hidden) {
+    if (!canBrowseEd(user)) return;
+    for (const record of records) {
+      const { id, location } = record.patient;
+      if (!hidden.has(id)) continue;
+      const encounter = record.encounters.find(item => item.type === 'Emergency' && item.status === 'Active');
+      const admission = !encounter && location?.setting === 'Inpatient' && !location.bed && activeEncounter(record, 'Inpatient');
+      const visit = encounter ? emergencyVisit(record, encounter) :
+        admission && record.emergency.find(item => item.transfer?.admissionId === admission.id && !item.transfer.cancelledAt);
+      if (!visit) continue;
+      const place = encounter ? { bay: location?.bay ?? null, status: visit.status } : { ward: location.ward };
+      const ref = sealing.credentials.sign(['ed-board', user.id, id, encounter?.id ?? admission.id, visit.version, place]);
+      // Only the category belongs on the board. The rest of triage includes free text and clinical observations.
+      const { triage, doctor, nurse, arrivedAt, expectedAt, doctorAt } = visit;
+      const details = encounter ? {
+        triage: triage ? { system: triage.system, level: triage.level } : null,
+        doctor: doctor ?? null, nurse: nurse ?? null, arrivedAt, expectedAt, seenByDoctor: Boolean(doctorAt),
+      } : { departedAt: visit.departedAt };
+      yield { id, row: { ref, ...place, ...details } };
+    }
+  }
   function searchScope(user) {
     // Reports need care relationships and encounters, not every note, medicine and imaging report.
     const records = adt.records(), byId = new Map(records.map(record => [record.patient.id, record]));
@@ -779,7 +826,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   const workspaceVersion = () => revision.get().version;
   function watchWorkspaceTables() {
     // Session and audit traffic must not invalidate unrelated clinical reads.
-    const excluded = new Set(['sessions','security_events','chart_access','log_anchors','sequences','ops_alerts', ...syncTables]);
+    const excluded = new Set(['sessions','security_events','chart_access','recent_charts','log_anchors','sequences','ops_alerts', ...syncTables]);
     const triggers = [];
     for (const table of db.tables()) {
       if (excluded.has(table)) continue;
@@ -999,7 +1046,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     // A doctor's unsigned discharge summary is the medical team's working copy: staff who do not write summaries see it once signed.
     const summaries = allows(user, 'writeSummary') ? {} : { dischargeDocuments: (record.dischargeDocuments || []).filter(doc => doc.kind !== 'epicrisis' || doc.external || doc.status !== 'Draft') };
     return { ...record, ...summaries, ...(outsideIds?.has(record.patient.id) ? { hasOutsideSources: true } : {}), ...(accessGiven(record) ? { accessGiven: true } : {}), patient: doctors.length ? { ...record.patient, clinician: doctors.map(person => person.name).join(', ') } : record.patient,
-      notes: record.notes.map(note => ({ ...note, canEdit: documentAccessLevel(user, note.kind) === 'write' && ownsNote(note, user) && note.editable === true && note.status !== 'Voided', canSign: documentAccessLevel(user, note.kind) === 'write' && note.editable === true && cosigner(note, user) && needsCosign(note) && ['Awaiting signature', 'Signed'].includes(note.status) && !note.signedById && (!note.pendingReferralId || isReferralRecipient(snapshot.referrals.find(item => item.id === note.pendingReferralId), user)) })) };
+      notes: record.notes.map(note => ({ ...note, canEdit: documentAccessLevel(user, note.kind) === 'write' && ownsNote(note, user) && mayReviseAnswer(note,user,snapshot) && note.editable === true && note.status !== 'Voided', canSign: documentAccessLevel(user, note.kind) === 'write' && note.editable === true && cosigner(note, user) && needsCosign(note) && ['Awaiting signature', 'Signed'].includes(note.status) && !note.signedById && (!note.pendingReferralId || referrals.maySign(snapshot.referrals.find(item => item.id === note.pendingReferralId), user, note)) })) };
   }
   // Apply the same policies as the full workspace before hashing or returning
   // a chart. A version from a different audience cannot bypass this check.
@@ -1079,7 +1126,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     const source = workspace(), denied = deniedNotes(source, user);
     const base = scopeNotes(source, user, denied);
     // A minute rollover refreshes clinical calculations, but does not change any staff profiles.
-    const key = workspaceVersion();
+    const key = workspaceVersion() + ':' + clock.current().version + ':' + Math.floor(Date.parse(getDemoNow()) / 60000);
     const staffData = cachedDirectory?.key === key ? cachedDirectory : {
       key, version: randomBytes(12).toString('hex'),
       directory: new Map(allStaff().map(person => [person.id, person])),
@@ -1087,8 +1134,16 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     if (!db.isTransaction) cachedDirectory = staffData;
     const { directory, version } = staffData;
     const staffTag = version + '-' + user.id;
+    const leadership = source.teamwork.some(row => row.kind === 'leadership' && !row.wardId);
+    const standing = isAdmin(user) && leadership && knownStaffTag !== staffTag
+      ? new Map(db.prepare('SELECT user_id,data FROM staff_access').all().map(row => [row.user_id, JSON.parse(row.data)])) : null;
     const people = knownStaffTag === staffTag ? {} : {
-      demoUsers: Array.from(directory.values(), person => person.id === user.id ? person : withoutPersonal(person, user)),
+      demoUsers: Array.from(directory.values(), person => {
+        const profile = person.id === user.id ? person : withoutPersonal(person,user);
+        if (!standing) return profile;
+        const standingHeadOf = storedAccessOf(staffById.get(person.id),standing.get(person.id) || {}).headOf;
+        return standingHeadOf === person.headOf ? profile : { ...profile, standingHeadOf };
+      }),
     };
     // A note audience or field policy can give the viewer a different history.
     // Reuse only results for the same immutable snapshot.
@@ -1113,7 +1168,9 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     });
     // Browser clients can restore the same empty lists from a shared set of field names.
     const emptyLists = new Set();
-    const snapshot = { ...base, wardRecords, wardBookings, records: base.records.map(record => {
+    const edOccupancy = Array.from(maskedEmergency(base.records, user, hidden), item => item.row)
+      .sort((a, b) => a.ref.localeCompare(b.ref));
+    const snapshot = { ...base, wardRecords, wardBookings, edOccupancy, records: base.records.map(record => {
       const { id, name, initials, unknown, mergedInto } = record.patient;
       const previousCareUserIds = previousCare.get(id) || [];
       if (!hidden.has(id)) return { ...record, previousCareUserIds, wardRestricted: !canReadWard(user, recordWard(record)) };
@@ -1152,7 +1209,18 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     }
     if (!user.baseRoles?.length) snapshot.records = [];
     else if (emptyLists.size) snapshot.restrictedLists = [...emptyLists];
-    const clinical = scrub({ teamwork: teamwork.payload(user), ...patientCase.payload(user), billing: billing.payload(snapshot.billing, user), ...interop.payload(), ...orderBook.payload(user, base) });
+    const staffWork = teamwork.payload(user);
+    if (snapshot.referrals.some(item => item.routing && openConsultation(item) && (isAllocator(item,user) || isReferralRecipient(item,user)))) {
+      staffWork.consultationLoad = {};
+      for (const item of source.referrals) if (item.routing && !item.routing.shared && openConsultation(item)) {
+        for (const id of item.routing.recipientIds) {
+          const counts = staffWork.consultationLoad[id] ||= { open:0, urgent:0 };
+          counts.open++;
+          if (item.priority === 'Urgent') counts.urgent++;
+        }
+      }
+    }
+    const clinical = scrub({ teamwork: staffWork, ...patientCase.payload(user), billing: billing.payload(snapshot.billing, user), ...interop.payload(), ...orderBook.payload(user, base) });
     const visible = scopeNoteValues({ ...snapshot, now: getDemoNow(), clock: clock.current(), currentUser: user, environment: ops.environment, staffTag, ...people, settings: settings(), voiceModel: ai.voiceModel(), ...(isAdmin(user) ? { aiKeySet: ai.keySet() } : {}), roles: security.roles(), session: { idleMinutes: idleMinutesOf(user) }, ...departmental, ...clinical, careTransitions: { ...scrub(snapshot.careTransitions), flow: careTransitions.flow(snapshot, user) }, admin: snapshot.admin, ...scrub(beds.payload()) }, user, denied);
     visible.catalogueSelections = linkedCatalogues(visible);
     return visible;
@@ -1467,6 +1535,8 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       if (body.referralId !== undefined) {
         const referral = referrals.list().find(item => item.id === body.referralId);
         if (!referral) fail(404, 'The referral was not found.');
+        requireAnswerAudience(referral,audience,user);
+        if (referral.routing && referral.status !== 'Accepted') fail(409, 'Accept the consultation before answering.');
         if (!isReferralRecipient(referral, user)) fail(403, 'Only a recipient of this referral can answer it.');
         if (referral.patientId !== record.patient.id || body.kind !== 'consultation') fail(400, 'Answer the referral with a consultation note in the referred patient chart.');
         if (!['Requested', 'Accepted'].includes(referral.status)) fail(409, 'This referral is closed and cannot be answered.');
@@ -1518,7 +1588,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       if (!note) fail(404, 'The note was not found.');
       if (documentAccessLevel(user, note.kind) !== 'write') fail(403, 'Your role cannot change this document type.');
       if (!noteReadable(note, user)) fail(403, 'This note is not in your selected audience.');
-      if (!cosigner(note, user)) fail(403, 'Only another doctor can sign this note.');
+      if (!cosigner(note, user) || note.pendingReferralId && !referrals.maySign(snapshot.referrals.find(row => row.id === note.pendingReferralId), user, note)) fail(403, 'Only another doctor can sign this note.');
       const reason = text(body.reason, 'Reason', 500);
       if (body.expectedVersion !== note.version || !needsCosign(note) || note.status !== 'Awaiting signature') fail(409, 'This note cannot be signed or has changed in another session.', { code: 'version_conflict' });
       const updated = { ...note, status: 'Draft', returned: { byId: user.id, by: user.name, at: currentTime(), reason }, version: note.version + 1 };
@@ -1533,6 +1603,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       const note = noteById(match[1]);
       if (!note) fail(404, 'The note was not found.');
       if (!ownsNote(note, user)) fail(403, 'Only the note author can revise this note.');
+      if (!mayReviseAnswer(note,user,snapshot)) fail(403, 'Only a recipient of this referral can answer it.');
       if (body.expectedVersion !== note.version || note.status !== 'Draft') fail(409, 'Only an unfinished draft can be deleted.', { code: 'version_conflict' });
       const updated = { ...note, status: 'Voided', editable: false, version: note.version + 1, updatedAt: currentTime() };
       saveNote.run(JSON.stringify(updated), note.id);
@@ -1579,6 +1650,8 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       if (!Number.isInteger(body.expectedVersion) || body.expectedVersion < 1) fail(400, 'Include the note version being edited.');
       if (body.expectedVersion !== note.version || note.status === 'Voided') fail(409, note.status === 'Voided' ? 'This note has been voided. Its earlier content is retained in history.' : 'This note was changed in another session. Review the saved version before merging.', { code: 'version_conflict', current: { ...note, canEdit: note.editable === true && note.status !== 'Voided', canSign: false } });
       let audience; try { audience = checkNoteAudience({ audience: body.audience ?? note.audience, allowedUserIds: body.allowedUserIds ?? note.allowedUserIds }, isClinical); } catch (error) { fail(400, error.message); }
+      if (!mayReviseAnswer(note,user,snapshot)) fail(403, 'Only a recipient of this referral can answer it.');
+      if (note.pendingReferralId) requireAnswerAudience(snapshot.referrals.find(item => item.id === note.pendingReferralId),audience,user);
       const status = noteStatus(body.status, note.supervised ? 'student' : authorRole(note));
       const time = currentTime();
       const eventTime = body.eventTime === undefined || body.eventTime === note.eventTime ? note.eventTime : noteEventTime(body.eventTime, time);
@@ -2204,6 +2277,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       if (!Array.isArray(roleIds) || !roleIds.length || new Set(roleIds).size !== roleIds.length || roleIds.some(id => !known.some(role => role.id === id))) fail(400, 'Choose a known staff role.');
       if (typeof body.admin !== 'boolean') fail(400, 'Choose whether the account is an administrator.');
       if (body.headOf !== null && !departments.some(department => department.id === body.headOf)) fail(400, 'Choose a known department.');
+      if (body.headOf && body.headOf !== storedAccessOf(target).headOf && leadershipRows().some(row => !row.wardId && row.userId === target.id && row.unitId !== body.headOf && (!row.end || Date.parse(row.end) > Date.parse(getDemoNow())))) fail(409, 'Leadership appointments overlap.');
       if (body.wardId !== undefined && !departments.some(department => department.wards.some(ward => ward.id === body.wardId))) fail(400, 'Choose a known ward.');
       if (!rights(body.grants) || !rights(body.revokes)) fail(400, 'Choose rights from the list.');
       if (body.idleMinutes !== undefined && body.idleMinutes !== null && !(Number.isInteger(body.idleMinutes) && body.idleMinutes >= 1 && body.idleMinutes <= 720)) fail(400, 'Enter a whole number from 1 to 720, or leave it empty.');
@@ -2551,20 +2625,28 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     for (const [name, value] of Object.entries(securityHeaders())) res.setHeader(name, value);
     res.setHeader('Cache-Control', 'no-store');
     const context = security.context(req, url.pathname.slice('/api/ehr'.length));
-    function workspaceTag(person) {
+    // The sidebar hospital is navigation context only. Chart rights always use the authenticated profile.
+    const hospitalId = req.headers['x-ehr-hospital'];
+    function workspaceTag(person, recent) {
       // Read the watermark before assembling a response. A concurrent change
       // can force a refresh but cannot label an old snapshot as up to date.
       const current = revision.get(), session = sessionInfo(person, context);
       const since = Date.now() - settings().breakGlassHours * 3600000;
-      const inputs = [current, session.sessionId, session.accessVersion, person.id, clock.current().version,
+      const inputs = [current, session.sessionId, session.accessVersion, person.id, recent, clock.current().version,
         Math.floor(Date.now() / 60000), Math.floor(Date.parse(getDemoNow()) / 60000),
         accessLog.decisions(person.id, since), allows(person, 'exchangeData') ? [...sync.outsidePatientIds()] : null];
       return createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
     }
     const clientWorkspace = (person, known) => {
-      const tag = workspaceTag(person);
+      const hospital = person.hospitalId !== user?.hospitalId ? person.hospitalId : hospitalId ?? person.hospitalId;
+      const recent = accessLog.recentCharts(person.id, hospital);
+      const tag = workspaceTag(person, [hospital, recent]);
       if (tag && tag === known) return { unchanged: true, session: sessionInfo(person, context) };
       const result = presentedWorkspace(person, req.headers['x-ehr-diagnosis-catalogue'], req.headers['x-ehr-staff-directory'], req.headers['x-ehr-compact-directory'] === '1');
+      // Only include charts that passed the workspace's current care and role checks.
+      const readable = new Set(result.records.filter(record => !record.restricted).map(record => record.patient.id));
+      result.recentChartIds = recent.filter(id => readable.has(id));
+      result.recentHospitalId = hospital;
       accessLog.workspaceDelivery(result.records, person, context.sessionId);
       result.session = sessionInfo(person, context);
       if (tag) result.workspaceTag = tag;
@@ -2585,6 +2667,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       let route;
       try { route = decodeURIComponent(url.pathname.slice('/api/ehr'.length)); }
       catch { fail(400, 'The request path could not be read.'); }
+      if (hospitalId !== undefined && !hospitals.some(item => item.id === hospitalId)) fail(400, 'Choose a known hospital.');
       const activity = req.method === 'POST' && route === '/session/activity';
       const ending = req.method === 'POST' && route === '/session/end';
       if (activity || ending) {
@@ -2646,7 +2729,13 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         if (req.method === 'POST') {
           const body = await json(req);
           fields(body, ['now']);
-          const { before, after } = clock.advance(body.now);
+          db.exec('BEGIN');
+          let before, after;
+          try {
+            ({ before, after } = clock.advance(body.now));
+            recordRoutingChanges();
+            db.exec('COMMIT');
+          } catch (error) { db.exec('ROLLBACK'); clock.refresh(); throw error; }
           security.event('simulation.clock', context, { from: before.now, to: after.now });
           cachedWorkspace = null;
         } else if (req.method !== 'GET') fail(405, 'Use GET or POST for the simulation clock.');
@@ -2676,6 +2765,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         db.exec('BEGIN');
         try {
           const { before, after } = clock.update(body);
+          recordRoutingChanges();
           appendAudit(change('clock.updated', 'clock', 'demo', '', before, after), 'clinician', user, context);
           db.exec('COMMIT');
         } catch (error) { db.exec('ROLLBACK'); clock.refresh(); throw error; }
@@ -2735,6 +2825,26 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         send(res, 200, extract(patientExtract[1], user, recipient)); return true;
       }
       if (!['POST', 'PUT'].includes(req.method)) fail(405, 'This API supports GET, POST, and PUT on its defined endpoints.');
+      if (req.method === 'POST' && route === '/emergency/board-access') {
+        const body = await json(req);
+        fields(body, ['ref', 'reason']);
+        if (!body.reason || typeof body.ref !== 'string') fail(400, 'Choose a reason for access.');
+        const deadline = performance.now() + 10000;
+        while (!beginWrite(db.schema, 'clinical', deadline)) await delay(3);
+        let selection;
+        try {
+          refreshWriter();
+          if (!canBrowseEd(user) || !allows(user, 'breakGlass')) fail(403, 'Your role cannot open patient charts.');
+          const current = workspace(), { readable } = chartRules(user, current);
+          const hidden = new Set(current.records.filter(record => !readable(record)).map(record => record.patient.id));
+          selection = [...maskedEmergency(current.records, user, hidden)].find(item => item.row.ref === body.ref);
+          if (!selection) fail(409, 'The ED board changed. Refresh and select the patient again.');
+          accessLog.record(selection.id, { reason: body.reason }, user, current, Date.now() - settingsFor(user).breakGlassHours * 3600000, hospitalId);
+          db.exec('COMMIT');
+        } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
+        send(res, 200, { ...clientWorkspace(user), openedPatientId: selection.id });
+        return true;
+      }
       const chartAccess = route.match(/^\/patients\/([^/]+)\/access$/);
       if (req.method === 'POST' && chartAccess) {
         const body = await json(req);
@@ -2748,7 +2858,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         try {
           refreshWriter();
           if (!allows(user, 'breakGlass') && !canRead(user, id)) fail(403, 'Your role cannot open patient charts.');
-          access = accessLog.record(id, body, user, workspace(), Date.now() - settingsFor(user).breakGlassHours * 3600000);
+          access = accessLog.record(id, body, user, workspace(), Date.now() - settingsFor(user).breakGlassHours * 3600000, hospitalId);
           db.exec('COMMIT');
         } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
         send(res, 200, req.headers['x-ehr-chart-only'] === '1' ? { ...access, ...await loadChart(id) } : access);
@@ -2766,11 +2876,36 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       if (req.method === 'PUT' && route === '/profile') {
         const body = await json(req);
         // Working roles choose a presentation; assigned roles, rights and ward stay under administration.
-        fields(body, ['hospitalId', 'avatar', 'currentPassword', 'newPassword', 'workingRole']);
+        fields(body, ['hospitalId', 'avatar', 'currentPassword', 'newPassword', 'workingRole', 'startArea', 'defaultWardId', 'wardMode', 'viewDefaults', 'phrases', 'caseNotifications']);
         if (body.workingRole !== undefined && !workingRolesFor(user).includes(body.workingRole)) fail(400, 'Choose an available working role.');
         if (!hospitals.some(item => item.id === body.hospitalId)) fail(400, 'Choose a known hospital.');
         checkAvatar(body.avatar);
         const stored = storedProfile(user.id);
+        const proposed = { ...user, workingRole: body.workingRole ?? user.workingRole };
+        const areas = signInAreas(proposed);
+        const preferences = { ...stored.preferences };
+        if (body.viewDefaults !== undefined) Object.assign(preferences, checkViewDefaults(proposed, body.viewDefaults, fail));
+        if (body.caseNotifications !== undefined) discharge.checkCaseNotifications(user, body.caseNotifications);
+        const phrases = body.phrases === undefined ? undefined : checkPhrases(body.phrases);
+        if (body.startArea !== undefined) {
+          if (body.startArea !== '' && !areas.some(area => area.id === body.startArea)) fail(400, 'Choose an available work area.');
+          if (body.startArea) preferences.startArea = body.startArea;
+          else delete preferences.startArea;
+        }
+        if (body.defaultWardId !== undefined || body.wardMode !== undefined) {
+          if (!areas.some(area => area.id === 'ward')) fail(403, 'Ward beds is unavailable for this working role.');
+          // All wards are browsable. Selecting one here never changes wardId or the masking of occupants.
+          if (body.defaultWardId !== undefined) {
+            if (!departments.some(department => department.wards.some(ward => ward.id === body.defaultWardId))) fail(400, 'Choose a known ward.');
+            if (body.defaultWardId === user.wardId) delete preferences.defaultWardId;
+            else preferences.defaultWardId = body.defaultWardId;
+          }
+          if (body.wardMode !== undefined) {
+            if (!['map', 'list'].includes(body.wardMode)) fail(400, 'Choose a valid ward view.');
+            preferences.wardMode = body.wardMode;
+          }
+        }
+        const preferencesChanged = !isDeepStrictEqual(stored.preferences ?? {}, preferences);
         let { passwordHash } = stored;
         if (body.newPassword !== undefined && body.newPassword !== '') {
           if (ops.environment === 'demo') fail(403, 'Passwords cannot be changed in the demo environment.', { code: 'demo_locked' });
@@ -2782,7 +2917,16 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
           // Sessions opened with the old password end; this one stays.
           deleteOtherSessions.run(user.id, sessionHash(sessionToken(req) || ''));
         }
-        saveOwnProfile(user.id, { ...stored, hospitalId: body.hospitalId, avatar: body.avatar, ...(body.workingRole === undefined ? {} : { workingRole: body.workingRole }), ...(passwordHash ? { passwordHash } : {}) });
+        const profile = { ...stored, hospitalId: body.hospitalId, avatar: body.avatar };
+        if (preferencesChanged) profile.preferences = preferences;
+        if (phrases) profile.phrases = phrases;
+        if (body.caseNotifications) profile.caseNotifications = body.caseNotifications;
+        if (body.workingRole !== undefined) profile.workingRole = body.workingRole;
+        if (passwordHash) profile.passwordHash = passwordHash;
+        saveOwnProfile(user.id, profile);
+        if (body.caseNotifications) appendAudit(change('notifications.updated', 'notifications', user.id, 'admin', stored.caseNotifications || null, body.caseNotifications), 'clinician', user, context);
+        if (phrases) security.event('profile.phrasesChanged', context, { userId: user.id, userName: user.name });
+        if (preferencesChanged) security.event('profile.defaultsChanged', context, { userId: user.id, userName: user.name });
         send(res, 200, clientWorkspace(withProfile(user))); return true;
       }
       // Personal lab order sets: account settings like the rest of the profile, so Reset demo keeps them.
@@ -2854,6 +2998,8 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         }
         // Routes keyed by a record id (an entry, an answer, an invoice) are checked by the patients their changes touch, as before the change.
         if (before) for (const id of new Set(changes.map(entry => entry.patientId))) if (id && id !== patientId && !canRead(user, id, before)) fail(403, 'Open this patient’s chart with a reason for access first.');
+        // Log derived responsibility changes separately. Scheduling staff never receive the affected charts.
+        if (['/teamwork/coverage','/teamwork/absences'].includes(route) || route.startsWith('/admin/users/') || route.startsWith('/admin/roles/')) recordRoutingChanges(user,context);
         for (const entry of changes) appendAudit(entry, role, user, context, reason);
         if (beforeStart) for (const id of new Set(changes.map(entry => entry.patientId))) if (id && !canRead(user, id, beforeStart)) accessLog.disclose(id, user, 'careStarted');
         db.exec('COMMIT');
@@ -2917,12 +3063,29 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     try { security.forward(); } catch (error) { console.error('EHR syslog forwarding failed:', error); }
     try { sync.seal(); } catch (error) { console.error('EHR change log sealing failed:', error); }
   }
-  let timer;
+  // Live transitions need an audit even when nobody has the chart open.
+  // Use the same writer lock as clinical mutations and retry a busy tick.
+  let timer, routingTimer, observedMinute;
+  function checkDutyChanges() {
+    if (db.isTransaction) return;
+    try {
+      clock.run(() => {
+        const minute = Math.floor(Date.parse(getDemoNow()) / 60000);
+        if (clock.current().mode !== 'live' || observedMinute === minute || !beginWrite(db.schema,'clinical',Infinity)) return;
+        try {
+          recordRoutingChanges();
+          db.exec('COMMIT');
+          observedMinute = minute;
+        } catch (error) { db.exec('ROLLBACK'); throw error; }
+      });
+    } catch (error) { console.error('Consultation schedule refresh failed',error); }
+  }
   function start() {
     if (!background) return;
+    if (!routingTimer) routingTimer = setInterval(checkDutyChanges,15000).unref();
     sync.seal();
     if (deferStartup && !timer) timer = setInterval(flushLogs, 100).unref();
   }
   if (!deferStartup) start();
-  return { handle, start, integrity: () => ({ ...security.verify(), sync_events: sync.verify() }), workspace, history: (...args) => clock.run(() => history(...args)), ops, isDatabaseFile: filename => privateFiles.includes(normalizePath(filename)) || ops.privateFolders.some(folder => normalizePath(filename).startsWith(normalizePath(folder) + path.sep)), close: () => { clearInterval(timer); ops.close(); db.close(); } };
+  return { handle, start, integrity: () => ({ ...security.verify(), sync_events: sync.verify() }), workspace, history: (...args) => clock.run(() => history(...args)), ops, isDatabaseFile: filename => privateFiles.includes(normalizePath(filename)) || ops.privateFolders.some(folder => normalizePath(filename).startsWith(normalizePath(folder) + path.sep)), close: () => { clearInterval(timer); clearInterval(routingTimer); ops.close(); db.close(); } };
 }

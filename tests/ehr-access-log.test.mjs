@@ -33,8 +33,8 @@ async function fixture() {
   // One signed-in browser per demo user.
   async function as(userId) {
     let cookie;
-    const request = async (route, method = 'GET', body) => {
-      const response = await fetch(origin + '/api/ehr' + route, { method, headers: { 'Content-Type': 'application/json', 'X-Demo-Role': 'clinician', ...(cookie ? { Cookie: cookie } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+    const request = async (route, method = 'GET', body, headers = {}) => {
+      const response = await fetch(origin + '/api/ehr' + route, { method, headers: { 'Content-Type': 'application/json', 'X-Demo-Role': 'clinician', ...(cookie ? { Cookie: cookie } : {}), ...headers }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
       cookie = response.headers.get('set-cookie')?.split(';')[0] || cookie;
       return { status: response.status, data: await response.json() };
     };
@@ -47,6 +47,53 @@ async function fixture() {
     async close() { await new Promise(resolve => server.close(resolve)); api.close(); await rm(directory, { recursive: true, force: true }); },
   };
 }
+
+test('recent charts persist per account and selected hospital without sharing or granting access', async () => {
+  const app = await fixture();
+  try {
+    const nurse = await app.as('demo-piret'), admin = await app.as();
+    const at = hospital => ({ 'X-EHR-Hospital': hospital });
+    const read = async (request, hospital) => (await request('/workspace', 'GET', undefined, hospital ? at(hospital) : {})).data.recentChartIds;
+    const before = (await nurse('/workspace')).data;
+    assert.deepEqual(before.recentChartIds, []);
+    assert.equal((await nurse(`/patients/${maya}/access`, 'POST', {}, at('unknown'))).status, 400);
+    assert.equal((await app.open(nurse, nora)).status, 400);
+    assert.deepEqual(await read(nurse), []);
+    assert.equal((await app.open(nurse, maya)).status, 200);
+    const conditional = await nurse('/workspace', 'GET', undefined, { 'X-EHR-Workspace-Version': before.workspaceTag });
+    assert.deepEqual(conditional.data.recentChartIds, [maya]);
+    assert.deepEqual(await read(nurse, 'lakeside'), []);
+    assert.equal((await nurse(`/patients/${maya}/access`, 'POST', {}, at('lakeside'))).data.repeat, true);
+    assert.equal((await nurse(`/patients/${nora}/access`, 'POST', { reason: { kind: 'treatment' } }, at('lakeside'))).status, 200);
+    assert.deepEqual(await read(nurse, 'lakeside'), [nora, maya]);
+    assert.equal((await nurse(`/patients/${maya}/access`, 'POST', {}, at('lakeside'))).data.repeat, true);
+    assert.equal((await nurse('/session/end', 'POST', {})).status, 200);
+    const again = await app.as('demo-piret');
+    assert.deepEqual(await read(again), [maya]);
+    assert.deepEqual(await read(again, 'lakeside'), [maya, nora]);
+    const changed = await again('/profile', 'PUT', { hospitalId: 'lakeside', avatar: null }, at('central'));
+    assert.deepEqual(changed.data.recentChartIds, [maya, nora], 'Changing the profile hospital selects its saved list');
+    assert.deepEqual(await read(again), [maya, nora]);
+    assert.deepEqual(await read(again, 'central'), [maya]);
+    assert.deepEqual(await read(admin), []);
+    assert.deepEqual(await read(admin, 'lakeside'), []);
+    assert.equal((await admin('/admin/users/demo-piret', 'PUT', { role: 'nurse', admin: false, headOf: null, wardId: '3a' })).status, 200);
+    assert.deepEqual(await read(again, 'central'), [], 'A newly restricted chart is omitted');
+    assert.deepEqual(await read(again), [nora], 'Loss of access applies in every hospital');
+    assert.equal((await app.open(again, maya)).status, 400);
+  } finally { await app.close(); }
+});
+
+test('the hospital list keeps the latest 100 distinct openings even with a fixed clock', () => {
+  const db = logDatabase();
+  try {
+    const log = createAccessLog(db, () => '2026-01-01T00:00:00.000Z');
+    const user = { id: 'demo-andres', role: 'doctor', hospitalId: 'central' };
+    const records = Array.from({ length: 101 }, (_, i) => ({ patient: { id: `test-${i}`, location: {} }, encounters: [] }));
+    for (const { patient } of records) log.record(patient.id, { reason: { kind: 'treatment' } }, user, { records });
+    assert.deepEqual(log.recentCharts(user.id, user.hospitalId), records.map(item => item.patient.id).reverse().slice(0, 100));
+  } finally { db.close(); }
+});
 
 test('a reason is needed outside the care team and the current ward', () => {
   const context = { teams: seedTeams, assignments: seedAssignments };

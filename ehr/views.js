@@ -11,6 +11,7 @@ export const surgicalSpecimenText = specimen => specimen ? ['Container', 'Site',
 export const richText = value => `<div class="rich-text">${renderRichText(value)}</div>`;
 export const medicationStopBadge = (medication, stamp) => medication.status === 'Stopped' ? `<span class="badge neutral">${h(t('Stopped'))}${medication.stoppedAt || medication.end ? ` · ${h(stamp(medication.stoppedAt || medication.end))}` : ''}</span>` : '';
 const paths = {
+  camera: '<path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/>',
   chat: '<path d="M7 18H6a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-5l-6 4z"/><path d="M7 11h.01M12 11h.01M17 11h.01" stroke-width="2.6"/>',
   send: '<path d="M12 20V4m-7 7 7-7 7 7" stroke-width="2"/>',
   tuck: '<path d="m9 6 6 6-6 6M20 5v14"/>',
@@ -33,6 +34,7 @@ const paths = {
   search: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/>',
   location: '<path d="M19 10c0 5-7 11-7 11S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2.5"/>',
   compare: '<path d="M4 4v16m5-12h11M9 16h11"/><circle cx="13" cy="8" r="2"/><circle cx="17" cy="16" r="2"/>',
+  dutyPhone: '<path d="M6 3H4a2 2 0 0 0-2 2c1 9 8 16 17 17a2 2 0 0 0 2-2v-3l-5-2-2 2a16 16 0 0 1-7-7l2-2-2-5zM17 2v10m-5-5h10"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/>',
   pill: '<path d="m9 4-5 5a5 5 0 0 0 7 7l5-5a5 5 0 0 0-7-7ZM7 7l7 7" transform="translate(2 2)"/>',
   note: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/>',
@@ -41,6 +43,7 @@ const paths = {
   refresh: '<path d="M20 12a8 8 0 1 1-2.34-5.66L20 8.5"/><path d="M20 3.5v5h-5"/>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  star: '<path d="m12 2 3.1 6.4 7 1-5.1 5 1.2 7-6.2-3.3-6.2 3.3 1.2-7-5.1-5 7-1z"/>',
   bed: '<path d="M3 19V7m18 12v-8H3m0 5h18M6 11V7h5v4m3 0V7h5v4"/>',
   calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 11h18m-12 5h.01M15 16h.01"/>',
   menu: '<path d="M4 6h16M4 12h16M4 18h16"/>',
@@ -68,6 +71,13 @@ export const dictationButton = target => {
   return `<div data-dictation>${editorToolButton(target, 'mic', 'Dictate', `data-nu-dictate="${h(target)}" aria-pressed="false" aria-describedby="${h(target)}-dictation-status" ${supported ? '' : 'disabled'}`)}<span class="small muted" id="${h(target)}-dictation-status" data-dictation-status role="status">${supported ? '' : h(t('Dictation is unavailable in this browser. Use a supported browser over HTTPS or localhost.'))}</span></div>`;
 };
 export const field = (label, control) => `<label class="field">${h(t(label))}${control}</label>`;
+export function scanField(id, label, { placeholder, attributes = '', detail, hideLabel = false } = {}) {
+  const name = t(label) + (detail ? ' · ' + recordText(detail) : '');
+  const action = t('Scan with camera');
+  const camera = globalThis.navigator?.mediaDevices?.getUserMedia
+    ? `<button type="button" class="icon-button" data-scan-camera title="${h(action)}" aria-label="${h(action + ' · ' + name)}">${icon('camera')}</button>` : '';
+  return `<div class="field scan-field"><label for="${h(id)}"${hideLabel ? ' class="sr-only"' : ''}>${h(name)}</label><div class="scan-control"><input id="${h(id)}" autocomplete="off" spellcheck="false" autocapitalize="off" ${placeholder ? `placeholder="${h(t(placeholder))}"` : ''} ${attributes}/>${camera}</div></div>`;
+}
 // Standalone option lists take plain text. The select helpers accept preformatted labels.
 export const selectOptions = (options, selected, renderLabel = h) => options.map(([value, text, disabled]) => `<option value="${h(value)}" ${(Array.isArray(selected) ? selected.includes(value) : String(value) === String(selected ?? '')) ? 'selected' : ''} ${disabled ? 'disabled' : ''}>${renderLabel(text)}</option>`).join('');
 export const select = (id, label, options, selected, attributes = '') => `<span class="select-wrap"><select id="${id}" aria-label="${h(t(label))}" ${options.length >= 15 && !attributes.includes('data-searchable') && !attributes.includes('data-native-select') ? 'data-searchable' : ''} ${attributes}>${selectOptions(options, selected, text => text)}</select></span>`;

@@ -11,6 +11,13 @@ const manuals = ['cbom.json', 'sbom.cdx.json', 'security.md', 'ehr-database.md',
   'browser-restore.md', 'emr-mvp-plan.md', 'emr-round2-plan.md'];
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
+// Only these browser assets are public from installed packages. Ship the same bytes in dist.
+export const browserAssets = new Map([
+  ['ehr/vendor/zxing.js', 'node_modules/@zxing/library/umd/index.min.js'],
+  ['ehr/vendor/zxing-license.md', 'node_modules/@zxing/library/LICENSE'],
+  ['ehr/vendor/ts-custom-error-license.md', 'node_modules/ts-custom-error/LICENSE'],
+]);
+
 // Also reject extracts left over from the original in-tree importers.
 export function isCatalogueExtract(file) {
   if (/(?:^|\/)(?:ehis-lab-tariffs|ehis-snomed)\.json$/i.test(file)) return true;
@@ -29,10 +36,10 @@ async function files(dir, prefix = '') {
   return names;
 }
 
-async function hashes(root, names) {
+async function hashes(root, names, sources = new Map()) {
   const values = {};
   for (const name of names.sort()) {
-    const source = path.join(root, name);
+    const source = path.join(root, sources.get(name) ?? name);
     if (!(await lstat(source)).isFile()) throw new Error('Expected a file: ' + name);
     values[name] = digest(await readFile(source));
   }
@@ -46,7 +53,8 @@ async function manifest(root) {
   assets.push('LICENSE', 'LICENSE-SERVICES.md', 'THIRD_PARTY_DATA.md', 'CHANGELOG.md', ...manuals.map(file => 'docs/' + file), ...workflowFiles);
   const runtime = (await files(path.join(root, 'server'), 'server/')).filter(file => file.endsWith('.mjs') || file.endsWith('.sql'));
   runtime.push('package.json', 'package-lock.json', 'scripts/serve.mjs', 'scripts/serve-cluster.mjs', 'scripts/release-files.mjs', 'scripts/build.mjs');
-  const inputs = { name, version, assets: await hashes(root, assets), runtime: await hashes(root, runtime) };
+  assets.push(...browserAssets.keys());
+  const inputs = { name, version, assets: await hashes(root, assets, browserAssets), runtime: await hashes(root, runtime) };
   return { buildId: digest(JSON.stringify(inputs)), ...inputs };
 }
 
@@ -85,7 +93,7 @@ export async function build(root) {
     for (const name of Object.keys(expected.assets)) {
       const target = path.join(staged, name);
       await mkdir(path.dirname(target), { recursive: true });
-      await copyFile(path.join(root, name), target);
+      await copyFile(path.join(root, browserAssets.get(name) ?? name), target);
     }
     await writeFile(path.join(staged, 'build.json'), JSON.stringify(expected, null, 2) + '\n');
     await checkFolder(staged, expected);

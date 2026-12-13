@@ -294,6 +294,37 @@ test('the workspace omits only a matching staff directory and refreshes it after
   } finally { Date.now = realNow; await app.close(); }
 });
 
+test('personal sign-in and bed defaults persist without changing the assigned ward or access', async () => {
+  const app = await fixture();
+  try {
+    const nurse = app.client();
+    await nurse('/session', 'POST', { userId: 'demo-jaana', password: demoPassword });
+    const before = (await nurse()).data;
+    const profile = { hospitalId: before.currentUser.hospitalId, avatar: null };
+    const defaults = { defaultWardId: '3a', wardMode: 'list', startArea: 'ward' };
+    await nurse('/profile/preferences', 'PUT', { showHolidays: false });
+    const saved = await nurse('/profile', 'PUT', { ...profile, ...defaults });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.data.currentUser.wardId, before.currentUser.wardId);
+    assert.notEqual(saved.data.currentUser.wardId, defaults.defaultWardId);
+    assert.deepEqual(saved.data.wardRecords, before.wardRecords);
+    assert.deepEqual(saved.data.currentUser.preferences, { showHolidays: false, ...defaults });
+    assert.ok((await app.request('/admin/audit?types=security')).data.entries.some(entry => entry.action === 'profile.defaultsChanged' && entry.userId === 'demo-jaana'));
+    for (const bad of [{ wardId: '3a' }, { defaultWardId: '9z' }, { defaultWardId: ['4a'] }, { wardMode: 'all' }, { startArea: 'schedule' }, { startArea: null }]) {
+      assert.equal((await nurse('/profile', 'PUT', { ...profile, ...bad })).status, 400, JSON.stringify(bad));
+    }
+    await nurse('/profile', 'PUT', profile);
+    const again = app.client();
+    await again('/session', 'POST', { userId: 'demo-jaana', password: demoPassword });
+    assert.deepEqual((await again()).data.currentUser.preferences, saved.data.currentUser.preferences);
+    const cleared = await again('/profile', 'PUT', { ...profile, defaultWardId: before.currentUser.wardId, startArea: '' });
+    assert.deepEqual(cleared.data.currentUser.preferences, { showHolidays: false, wardMode: 'list' });
+    const lab = app.client();
+    await lab('/session', 'POST', { userId: 'demo-anneli', password: demoPassword });
+    assert.equal((await lab('/profile', 'PUT', { ...profile, defaultWardId: '4a' }, 'laboratory')).status, 403);
+  } finally { await app.close(); }
+});
+
 test('view preferences are kept in the profile: only the keys sent change, bad values are refused', async () => {
   const app = await fixture();
   try {

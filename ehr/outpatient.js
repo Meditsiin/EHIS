@@ -32,7 +32,7 @@ export const devices = [
   { id: 'linac-2', label: 'Linac 2', clinic: 'Radiotherapy', room: 'Linac 2' },
 ];
 export const calendarViews = ['doctor', 'clinic', 'room', 'device', 'patient'];
-export const initialSchedule = (user, date = today()) => ({ by: 'doctor', id: canAdmit(user) ? user.id : '', range: 'week', date });
+export const initialSchedule = (user, date = today()) => ({ by: 'doctor', id: canAdmit(user) ? user.id : '', range: user?.preferences?.calendarRange || 'week', date });
 
 // Estonian public holidays, stored per year. The calendar shows them as inactive days without slots.
 const fixedHolidays = { '01-01': 'New Year’s Day', '02-24': 'Independence Day', '05-01': 'Spring Day', '06-23': 'Victory Day', '06-24': 'Midsummer Day', '08-20': 'Day of Restoration of Independence', '12-24': 'Christmas Eve', '12-25': 'Christmas Day', '12-26': 'Boxing Day' };

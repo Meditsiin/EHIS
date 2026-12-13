@@ -2,7 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { staff } from '../ehr/care-teams.js';
 import { translate } from '../ehr/i18n.js';
-import { workspacesFor, canUseWorkspace, navigationFor, defaultDestination, workingRolesFor, workingRoleFor, showsReports } from '../ehr/navigation.js';
+import { workspacesFor, canUseWorkspace, navigationFor, defaultDestination, signInDestination, workingRolesFor, workingRoleFor, showsReports, recentChartIds } from '../ehr/navigation.js';
+
+test('sign-in keeps the role default when the preferred work area is unavailable', () => {
+  const doctor = { role: 'doctor', preferences: { startArea: 'schedule' } };
+  assert.equal(signInDestination(doctor), 'schedule');
+  assert.equal(signInDestination({ ...doctor, workingRole: 'nurse' }), 'tasks');
+  assert.equal(signInDestination({ ...doctor, wardId: 'ed' }), 'ward');
+  assert.equal(signInDestination({ role: 'itadmin', preferences: doctor.preferences }), null);
+});
+
+test('recent charts retain 100 distinct patients in visit order and drop missing or restricted charts', () => {
+  const records = new Map(Array.from({ length: 101 }, (_, i) => [`test-${i}`, {}]));
+  let ids = [];
+  for (const id of records.keys()) ids = recentChartIds(ids, id, records);
+  assert.deepEqual(ids, [...records.keys()].reverse().slice(0, 100));
+  ids = recentChartIds(ids, 'test-4', records);
+  assert.equal(ids.length, 100);
+  assert.deepEqual(ids.slice(0, 3), ['test-4', 'test-100', 'test-99']);
+  records.delete('test-4');
+  records.get('test-100').restricted = true;
+  assert.deepEqual(recentChartIds(ids, null, records), ids.slice(2));
+  assert.deepEqual(recentChartIds([], 'test-100', records), []);
+});
 
 // SIM12: every role sees the work areas it works in and nothing else (e.g. a ward doctor has no Infection control).
 test('staff roles determine available workspaces and starting destination', () => {
@@ -13,10 +35,10 @@ test('staff roles determine available workspaces and starting destination', () =
     'demo-sirje': { clinician: ['patients', 'ward', 'schedule', 'tasks', 'oncology', 'teamwork'] }, // oncologist
     'demo-mart': { clinician: ['patients', 'ward', 'schedule', 'tasks', 'theatre', 'medicines', 'teamwork'] }, // head of surgery
     'demo-liis': { clinician: ['patients', 'ward', 'schedule', 'tasks', 'theatre', 'teamwork'] }, // anaesthetist
-    'demo-mari': { clinician: ['emergency', 'patients', 'ward', 'tasks', 'teamwork'] }, // emergency doctor: no clinic calendar
+    'demo-mari': { clinician: ['ward', 'patients', 'tasks', 'teamwork'] }, // emergency doctor: no clinic calendar
     'demo-jaana': { clinician: ['tasks', 'patients', 'ward', 'medicines', 'teamwork'] }, // ward nurse
     'demo-piret': { clinician: ['tasks', 'patients', 'ward', 'schedule', 'oncology', 'medicines', 'teamwork'] }, // oncology day-unit nurse
-    'demo-toomas': { clinician: ['emergency', 'tasks', 'patients', 'ward', 'medicines', 'teamwork'] },
+    'demo-toomas': { clinician: ['ward', 'tasks', 'patients', 'medicines', 'teamwork'] },
     'demo-rasmus': { clinician: ['patients', 'ward', 'tasks', 'teamwork'] },
     'demo-kai': { clinician: ['patients', 'ward', 'tasks'] },
     'demo-katrin': { clinician: ['worklist', 'patients', 'ward', 'teamwork'] },
@@ -27,6 +49,7 @@ test('staff roles determine available workspaces and starting destination', () =
   for (const user of staff) {
     // Other ward doctors work in the ward and its clinics.
     const allowed = expected[user.id] || { clinician: ward };
+    if (allowed.clinician?.includes('teamwork')) allowed.clinician = allowed.clinician.flatMap(id => id === 'teamwork' ? ['consultants', 'teamwork'] : [id]);
     assert.deepEqual(workspacesFor(user).map(item => item.id), Object.keys(allowed), user.name);
     assert.equal(defaultDestination(user), Object.values(allowed)[0][0], user.name);
     for (const workspace of ['clinician', 'laboratory', 'radiology']) {
@@ -64,9 +87,9 @@ test('sidebar labels stay compact while descriptions and worklists explain their
     ward: ['Ward beds', 'Voodikohad', 'Ward beds and patients'],
     schedule: ['Appointment times', 'Vastuvõtuajad', 'Appointment and procedure scheduling'],
     tasks: ['Care tasks', 'Raviülesanded', 'Clinical tasks'],
-    emergency: ['ED patients', 'EMO', 'Emergency department patients'],
     theatre: ['Operations', 'Operatsioonid', 'Operations and theatre plan'],
     oncology: ['Oncology', 'Onkoloogia', 'Oncology care'],
+    consultants: ['Consultants', 'Konsultandid', 'Hospital consultant schedule'],
     teamwork: ['Teamwork', 'Töökorraldus', 'Teamwork and staff'],
     infection: ['Infection control', 'Infektsioonikontroll', 'Infection control'],
     medicines: ['Medicine management', 'Ravimihaldus', 'Medicine management'],
@@ -88,11 +111,11 @@ test('sidebar labels stay compact while descriptions and worklists explain their
   }
   const physician = staff.find(person => person.role === 'doctor' && person.wardId !== 'ed');
   assert.equal(navigationFor(physician).find(item => item.id === 'schedule').label, common.schedule[0], 'A radiology label never changes the clinician calendar title');
-  const emergencyStaff = staff.find(person => person.wardId === 'ed');
-  const emergency = navigationFor(emergencyStaff).find(item => item.id === 'emergency');
-  assert.equal(emergency.label, common.emergency[0]);
-  assert.equal(translate('et', emergency.label), common.emergency[1]);
-  assert.equal(emergency.description, common.emergency[2]);
+  for (const user of staff.filter(person => person.wardId === 'ed')) {
+    assert.equal(defaultDestination(user), 'ward');
+    assert.equal(navigationFor(user).filter(item => item.id === 'ward').length, 1);
+    assert.ok(!navigationFor(user).some(item => item.id === 'emergency'));
+  }
 });
 
 test('working roles change clinical defaults without adding roles or rights', () => {

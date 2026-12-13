@@ -295,7 +295,6 @@ await withEhrBrowser(async ({ browser, url }) => {
   async function remainingPatientPickers(page, language) {
     await page.locator('.workarea-nav [data-care="ward"]').click();
     await page.locator('[data-action="choose-unit"]').click();
-    await page.locator('#unit-department').selectOption('emergency');
     await page.locator('#unit-ward').selectOption('ed');
     await page.locator('[data-action="apply-unit"]').click();
     await page.locator('[data-ed-arrival="arrived"]').click();

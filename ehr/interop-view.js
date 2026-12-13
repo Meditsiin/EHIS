@@ -2,6 +2,7 @@
 // interface messages, FHIR and CDA links) and Administration · Interfaces (connections, device mapping, rules, test console, log).
 // `installInterop` receives the app's helpers once.
 import { t, recordText, getLanguage } from './i18n.js';
+import { openCamera } from './camera.js';
 import { tests, vitalSigns } from './model.js';
 import { getStaffItems } from './staff.js';
 import { workItemTestIds } from './lab-results.js';
@@ -111,15 +112,51 @@ function failedExchanges(patientId) {
 }
 
 // Attachments.
+// Encode the displayed frame locally. Bound the long edge and shrink noisy frames until they fit.
+function photoJpeg(video) {
+  const canvas = document.createElement('canvas');
+  const longest = Math.max(video.videoWidth, video.videoHeight);
+  for (let edge = Math.min(1920, longest); edge > 0; edge = Math.floor(edge * 0.8)) {
+    canvas.width = Math.round(video.videoWidth * edge / longest);
+    canvas.height = Math.round(video.videoHeight * edge / longest);
+    canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+    const url = canvas.toDataURL('image/jpeg', 0.9);
+    if (url.startsWith('data:image/jpeg;base64,') && url.length * 0.75 <= maximumAttachmentBytes) return url;
+  }
+  throw new Error('Camera unavailable. Check that the camera is connected and free to use.');
+}
+
 function showAttach(bodyMarkId = '') {
   const record = app.record();
   app.openDialog('Attach document or photo', `${app.patientIdentity()}<form id="ix-attach-form" class="stack" data-body-mark="${h(bodyMarkId)}">
-    ${field('File', `<input type="file" id="ix-file" accept="${Object.keys(attachmentTypes).join(',')}" aria-label="${h(t('File'))}"/>`)}
-    <p class="small muted">${h(t('PDF, JPEG, PNG, WebP, GIF or TIFF, up to 2 MB. Scan paper documents to one of these formats first.'))}</p>
+    <div class="ix-file-choice">
+      ${field('File', `<input type="file" id="ix-file" accept="${Object.keys(attachmentTypes).join(',')}" aria-label="${h(t('File'))}"/>`)}
+      ${navigator.mediaDevices?.getUserMedia ? `<button type="button" class="secondary-button" id="ix-camera">${icon('camera')}<span>${h(t('Take photo'))}</span></button>` : ''}
+      <button type="button" class="text-button" id="ix-remove-photo" hidden>${h(t('Remove photo'))}</button>
+    </div>
+    <img hidden id="ix-photo" alt="${h(t('Photo preview'))}"/>
+    <p class="small muted" id="ix-file-hint">${h(t('PDF, JPEG, PNG, WebP, GIF or TIFF, up to 2 MB.'))}</p>
     <div class="field-grid">${field('Title', `<input id="ix-title" maxlength="120" autocomplete="off"/>`)}${field('Category', select('ix-category', 'Category', attachmentCategories.map(item => [item, r(item)])))}</div>
     <div class="field-grid">${field('Encounter', searchableSelect('ix-encounter', 'Encounter', record.encounters.filter(item => item.status !== 'Cancelled').map(item => [item.id, r(item.label)]), app.state.encounterId === 'all' ? record.encounters[0]?.id : app.state.encounterId))}${field('Keywords', `<input id="ix-keywords" maxlength="300" placeholder="${h(t('Comma separated'))}" autocomplete="off"/>`)}</div>${operationChoice(record)}${errorBox()}</form>`,
   footer('ix-attach-form', 'Attach'), 'Documents and photos');
-  if (bodyMarkId) app.dialog.querySelector('#ix-category').value = 'Clinical photo';
+  const form = app.dialog.querySelector('#ix-attach-form'), category = form.querySelector('#ix-category');
+  if (bodyMarkId) category.value = 'Clinical photo';
+  const camera = form.querySelector('#ix-camera'), file = form.querySelector('#ix-file'), preview = form.querySelector('#ix-photo');
+  if (!camera) return;
+  const remove = form.querySelector('#ix-remove-photo');
+  let autoCategory = !bodyMarkId;
+  category.onchange = () => { autoCategory = false; };
+  function setPhoto(url) {
+    if (url) preview.src = url;
+    else preview.removeAttribute('src');
+    preview.hidden = remove.hidden = !url;
+    file.closest('.field').hidden = form.querySelector('#ix-file-hint').hidden = Boolean(url);
+    file.value = '';
+    if (autoCategory) category.value = url ? 'Clinical photo' : attachmentCategories[0];
+    camera.querySelector('span').textContent = url ? t('Retake photo') : t('Take photo');
+  }
+  camera.onclick = () => openCamera(camera, video => setPhoto(photoJpeg(video)));
+  remove.onclick = () => setPhoto(null);
 }
 // An attachment can belong to one of the patient's operations or procedures; the operation note lists it.
 function operationChoice(record) {
@@ -127,12 +164,17 @@ function operationChoice(record) {
   return operations.length ? field('Operation or procedure', searchableSelect('ix-operation', 'Operation or procedure', [['', h(t('None'))], ...operations.map(item => [item.id, `${r(item.label)} · ${item.start ? app.stamp(item.start) : h(t(item.status))}`])], '')) : '';
 }
 async function submitAttach() {
-  const file = app.dialog.querySelector('#ix-file').files[0], value = id => app.dialog.querySelector(id).value;
-  if (!file) return showError('Choose a file.');
-  if (!attachmentTypes[file.type]) return showError('Attach a PDF, JPEG, PNG, WebP, GIF or TIFF file.');
-  if (file.size > maximumAttachmentBytes) return showError('The file is larger than 2 MB.');
-  const data = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1] || ''); reader.onerror = reject; reader.readAsDataURL(file); });
-  app.saveChange('attachments', { patientId: app.state.patientId, encounterId: value('#ix-encounter'), title: value('#ix-title'), category: value('#ix-category'), keywords: value('#ix-keywords'), fileName: file.name, mime: file.type, data, ...(app.dialog.querySelector('#ix-attach-form').dataset.bodyMark ? { bodyMarkId: app.dialog.querySelector('#ix-attach-form').dataset.bodyMark } : {}), ...(app.dialog.querySelector('#ix-operation')?.value ? { operationId: app.dialog.querySelector('#ix-operation').value } : {}) }, 'Document attached.', { errorId: 'dialog-error' });
+  const form = app.dialog.querySelector('#ix-attach-form'), patientId = app.state.patientId;
+  const file = form.querySelector('#ix-file').files[0], value = id => form.querySelector(id)?.value;
+  let data = form.querySelector('#ix-photo').src.split(',')[1];
+  if (file) {
+    if (!attachmentTypes[file.type]) return showError('Attach a PDF, JPEG, PNG, WebP, GIF or TIFF file.');
+    if (file.size > maximumAttachmentBytes) return showError('The file is larger than 2 MB.');
+    data = await new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1] || ''); reader.onerror = reject; reader.readAsDataURL(file); });
+    if (!form.isConnected || patientId !== app.state.patientId || file !== form.querySelector('#ix-file').files[0]) return;
+  }
+  if (!data) return showError('Choose a file.');
+  app.saveChange('attachments', { patientId, encounterId: value('#ix-encounter'), title: value('#ix-title'), category: value('#ix-category'), keywords: value('#ix-keywords'), fileName: file?.name ?? 'photo.jpg', mime: file?.type ?? 'image/jpeg', data, ...(form.dataset.bodyMark ? { bodyMarkId: form.dataset.bodyMark } : {}), ...(value('#ix-operation') ? { operationId: value('#ix-operation') } : {}) }, 'Document attached.', { errorId: 'dialog-error' });
 }
 export function showAttachment(id) {
   const item = ix().attachments.find(entry => entry.id === id);

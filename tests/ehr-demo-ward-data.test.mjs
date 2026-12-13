@@ -3,21 +3,27 @@ import assert from 'node:assert/strict';
 import { patientRecords, demoNow } from '../ehr/model.js';
 import { sparseWardPatients } from '../ehr/demo-ward-data.js';
 import { staff, seedTeams, seedAssignments, careTeamFor } from '../ehr/care-teams.js';
-import { getWardBeds, wardRooms, wardLayout, useWardLayouts, renderWardWorkspace } from '../ehr/wards.js';
+import { departments, getWardBeds, wardRooms, wardLayout, useWardLayouts, renderWardWorkspace } from '../ehr/wards.js';
 import { parsePersonalCode, ageOn } from '../ehr/adt.js';
 import { bedLabel, profileOfBed, bedRestriction } from '../ehr/beds.js';
 import { defaultOrderConfig } from '../ehr/orders.js';
 
-test('internal medicine has twelve doctors and twenty-four admitted patients per ward', () => {
+test('the demo distributes 48 inpatients across medicine, surgery and hospice without sharing beds', () => {
   const doctors = staff.filter(person => person.role === 'doctor' && (!person.wardId || ['4a', '4b'].includes(person.wardId)) && person.headOf !== 'surgery' && person.specialty !== 'Anaesthesiology');
   assert.equal(doctors.length, 12);
-  for (const wardId of ['4a', '4b']) {
-    assert.equal(doctors.filter(person => (person.wardId || '4b') === wardId).length, 6);
+  for (const wardId of ['4a', '4b']) assert.equal(doctors.filter(person => (person.wardId || '4b') === wardId).length, 6);
+  for (const [wardId, expected] of [['4a', 16], ['4b', 24], ['3a', 6], ['hospice', 2]]) {
     const beds = getWardBeds(wardId, patientRecords);
-    assert.equal(beds.filter(bed => bed.patient).length, 24);
-    for (const status of ['Available', 'Cleaning', 'Reserved', 'Closed']) assert.ok(beds.some(bed => bed.status === status), `${wardId}: retains ${status} beds`);
-    const places = patientRecords.filter(record => record.patient.location.ward === `Ward ${wardId.toUpperCase()}`).map(record => record.patient.location.bed);
+    assert.equal(beds.filter(bed => bed.patient).length, expected);
+    if (wardId !== 'hospice') for (const status of ['Available', 'Cleaning', 'Reserved', 'Closed']) assert.ok(beds.some(bed => bed.status === status), `${wardId}: retains ${status} beds`);
+    const department = departments.find(item => item.wards.some(ward => ward.id === wardId));
+    const ward = department.wards.find(item => item.id === wardId);
+    const records = patientRecords.filter(record => record.patient.location.ward === ward.label);
+    const places = records.map(record => record.patient.location.bed);
+    assert.equal(places.length, expected);
     assert.equal(new Set(places).size, places.length, `${wardId}: no bed is shared by two patients`);
+    for (const record of records) if (record.patient.id.startsWith('DEMO-22'))
+      assert.equal(record.encounters[0].location, `${department.label} · ${ward.label}`);
   }
   assert.equal(patientRecords.length, 49);
   assert.equal(patientRecords.filter(record => record.patient.location.setting === 'Outpatient').length, 1);

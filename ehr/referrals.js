@@ -1,5 +1,7 @@
 import { footer, richText, dictationButton, decimal, decimalInput, errorBox } from './views.js';
 // Referrals and consultation requests, shared by the browser and the API.
+import { consultationOrigin, consultationRoute } from './consultation-coverage.js';
+import { allocationActions, consultationRole, routingText, supervisorNeedsAccess } from './consultation-queue.js';
 import { staff } from './care-teams.js';
 import { allows } from './permissions.js';
 import { activeEncounter, getDemoNow } from './model.js';
@@ -39,7 +41,7 @@ export const referralDue = (time, priority, settings = {}) => new Date(Date.pars
 const specialty = id => referralSpecialties.find(item => item.id === id);
 // SIM12 1G1/1D18: a service's requests reach its listed members and every doctor whose specialty is that service.
 const serviceMembers = id => { const service = specialty(id); return service ? [...new Set([...service.memberIds, ...staff.filter(person => ['doctor', 'resident'].includes(person.role) && person.specialty === service.label).map(person => person.id)])] : []; };
-export const referralRecipients = referral => referral.targetType === 'colleague' ? [referral.targetId] : referral.targetType === 'external' ? [] : serviceMembers(referral.targetId);
+export const referralRecipients = referral => referral.routing ? referral.routing.recipientIds : referral.targetType === 'colleague' ? [referral.targetId] : referral.targetType === 'external' ? [] : serviceMembers(referral.targetId);
 export const isReferralRecipient = (referral, user) => Boolean(user) && referralRecipients(referral).includes(user.id);
 // Recipients forward; the requester can also redirect a request nobody has accepted yet (an ignored consultation).
 export const canForwardReferral = (referral, user) => isReferralRecipient(referral, user) || Boolean(user) && referral.requesterId === user.id && referral.status === 'Requested';
@@ -74,7 +76,7 @@ export function referralWorkItems(referrals = [], user) {
     if (item.requesterId === user.id && ['Answered', 'Declined'].includes(item.status)) {
       return [{ ...base, label: referralLabel(item, item.status === 'Answered' ? 'Consultation answered' : 'Referral declined'), status: item.acknowledgedAt ? 'done' : 'open', body: item.status === 'Declined' ? item.reason : item.question }];
     }
-    return isReferralRecipient(item, user) ? [{ ...base, label: referralLabel(item), status: openStatuses.includes(item.status) ? 'open' : 'done' }] : [];
+    return (isReferralRecipient(item, user) || consultationRole(item,user)) ? [{ ...base, ...(item.routing ? {routedConsultation:true} : {}), label: referralLabel(item), status: openStatuses.includes(item.status) ? 'open' : 'done' }] : [];
   });
 }
 
@@ -117,10 +119,11 @@ function showReferralForm(ctx) {
   const encounterId = record.encounters.some(item => item.id === state.encounterId) ? state.encounterId : (activeEncounter(record) || record.encounters[0]).id;
   const group = (label, items) => `<optgroup label="${h(t(label))}">${items.map(([value, text]) => `<option value="${h(value)}">${text}</option>`).join('')}</optgroup>`;
   const targets = group('Ward consultation', referralSpecialties.map(item => [`specialty:${item.id}`, `${r(item.label)} · ${h(t('Ward consultation'))}`])) + `<option value="colleague">${h(t('Named colleague'))}</option>` + group('Outpatient clinic', referralSpecialties.map(item => [`outpatient:${item.id}`, `${r(item.label)} · ${h(t('Outpatient clinic'))}`])) + group('External institution (demo)', externalInstitutions.map(item => [`external:${item.id}`, r(item.label)]));
-  ctx.openDialog('New referral', `<form id="referral-form" class="note-form">${ctx.patientIdentity()}<div class="field-grid"><label class="field">${h(t('Send to'))}<span class="select-wrap"><select data-searchable id="referral-target" aria-label="${h(t('Send to'))}">${targets}</select></span></label>${staffPicker('referral-target-colleague', 'Named colleague', referralColleagues(state.currentUser), null, { required: true })}<label class="field">${h(t('Named consultant (optional)'))}<span class="select-wrap"><select id="referral-consultant" aria-label="${h(t('Named consultant (optional)'))}"></select></span></label><label class="field">${h(t('Priority'))}<span class="select-wrap"><select id="referral-priority" aria-label="${h(t('Priority'))}">${referralPriorities.map(item => `<option value="${h(item)}">${r(item)}</option>`).join('')}</select></span></label></div><div id="referral-duplicate"></div><label class="field">${h(t('Encounter'))}<span class="select-wrap"><select data-searchable id="referral-encounter" aria-label="${h(t('Encounter'))}">${record.encounters.map(item => `<option value="${h(item.id)}" ${item.id === encounterId ? 'selected' : ''}>${r(item.label)}</option>`).join('')}</select></span></label><label class="field">${h(t('Question'))}<textarea data-rich-text id="referral-question" aria-label="${h(t('Question'))}" maxlength="2000" rows="5" required></textarea></label>${dictationButton('referral-question')}<fieldset class="field"><legend>${h(t('Waiting list (outpatient clinic only)'))}</legend><label class="field">${h(t('Procedure'))}<input id="referral-procedure" aria-label="${h(t('Procedure'))}" maxlength="120" autocomplete="off"/></label><div class="choice-list">${referralRiskFactors.map(item => `<label><input type="checkbox" name="referral-risk" value="${h(item)}"/><span>${r(item)}</span></label>`).join('')}</div></fieldset>${consultationFieldInputs(ctx)}${errorBox('referral-error')}</form>`, footer('referral-form', 'Send referral'), 'Referral');
+  ctx.openDialog('New referral', `<form id="referral-form" class="note-form">${ctx.patientIdentity()}<div class="field-grid"><label class="field">${h(t('Send to'))}<span class="select-wrap"><select data-searchable id="referral-target" aria-label="${h(t('Send to'))}">${targets}</select></span></label>${staffPicker('referral-target-colleague', 'Named colleague', referralColleagues(state.currentUser), null, { required: true })}<label class="field">${h(t('Named consultant (optional)'))}<span class="select-wrap"><select id="referral-consultant" aria-label="${h(t('Named consultant (optional)'))}"></select></span></label><label class="field">${h(t('Priority'))}<span class="select-wrap"><select id="referral-priority" aria-label="${h(t('Priority'))}">${referralPriorities.map(item => `<option value="${h(item)}">${r(item)}</option>`).join('')}</select></span></label></div><div id="referral-routing" class="small"></div><div id="referral-duplicate"></div><label class="field">${h(t('Encounter'))}<span class="select-wrap"><select data-searchable id="referral-encounter" aria-label="${h(t('Encounter'))}">${record.encounters.map(item => `<option value="${h(item.id)}" ${item.id === encounterId ? 'selected' : ''}>${r(item.label)}</option>`).join('')}</select></span></label><label class="field">${h(t('Question'))}<textarea data-rich-text id="referral-question" aria-label="${h(t('Question'))}" maxlength="2000" rows="5" required></textarea></label>${dictationButton('referral-question')}<fieldset class="field"><legend>${h(t('Waiting list (outpatient clinic only)'))}</legend><label class="field">${h(t('Procedure'))}<input id="referral-procedure" aria-label="${h(t('Procedure'))}" maxlength="120" autocomplete="off"/></label><div class="choice-list">${referralRiskFactors.map(item => `<label><input type="checkbox" name="referral-risk" value="${h(item)}"/><span>${r(item)}</span></label>`).join('')}</div></fieldset>${consultationFieldInputs(ctx)}${errorBox('referral-error')}</form>`, footer('referral-form', 'Send referral'), 'Referral');
   installReferralTarget(ctx, 'referral-target');
   const target = ctx.dialog.querySelector('#referral-target'), sync = () => syncReferralForm(ctx);
   target.addEventListener('change', sync);
+  ctx.dialog.querySelector('#referral-encounter').addEventListener('change', sync);
   ctx.dialog.querySelector('[data-staff-value="referral-target-colleague"]')?.addEventListener('change', sync);
   sync();
   ctx.dialog.querySelector('#referral-question').focus();
@@ -128,7 +131,10 @@ function showReferralForm(ctx) {
 // The chosen service's doctors to name, and a warning (not a stop) when the patient already has an open request to it.
 function syncReferralForm(ctx) {
   const { state, h, t, r, stamp } = ctx, [type, id] = ctx.dialog.querySelector('#referral-target').value.split(':');
-  const select = ctx.dialog.querySelector('#referral-consultant'), members = serviceConsultants(type, id);
+  const origin = consultationOrigin(ctx.record(),ctx.dialog.querySelector('#referral-encounter').value,state.currentUser);
+  const route = consultationRoute({targetType:type,targetId:id,origin},[...(state.teamwork?.coverage || []), ...(state.teamwork?.absences || [])],state.demoUsers);
+  ctx.dialog.querySelector('#referral-routing').innerHTML = route ? routingText(route,state) : '';
+  const select = ctx.dialog.querySelector('#referral-consultant'), members = route ? [] : serviceConsultants(type, id);
   if (select.dataset.target !== `${type}:${id}`) {
     select.dataset.target = `${type}:${id}`;
     select.innerHTML = `<option value="">${h(t('Any doctor of the service'))}</option>${members.map(person => `<option value="${h(person.id)}">${h(person.name)}</option>`).join('')}`;
@@ -151,6 +157,7 @@ function showReferral(id, ctx) {
   const pending = pendingAnswer(referral, record.notes);
   const encounter = record.encounters.find(item => item.id === referral.encounterId);
   const rows = [
+    ...(referral.routing ? [['Consultation coverage',routingText(referral.routing,state)]] : []),
     ['Send to', referral.targetType === 'outpatient' ? r(`Outpatient clinic · ${targetName(referral)}`) : r(targetName(referral))],
     ['Priority', r(referral.priority)], ['Status', pending ? `${r(referral.status)} · ${h(pending.status === 'Draft' ? t('Answer saved as a draft, not sent yet') : t('Answer awaiting the supervisor’s signature'))}` : r(referral.status)], ['Due time', `${stamp(referral.dueAt)} ${overdueBadge(referral, ctx)}`],
     ['Requested by', `${h(referral.requester)} · ${stamp(referral.createdAt)}`],
@@ -170,12 +177,15 @@ function showReferral(id, ctx) {
   const external = requester && open && referral.targetType === 'external' ? `<label class="field">${h(t('Answer from the external institution'))}<textarea data-rich-text id="referral-external-answer" aria-label="${h(t('Answer from the external institution'))}" maxlength="2000" rows="3"></textarea></label><button class="secondary-button" data-referral-action="external-answer" data-referral-id="${h(referral.id)}">${h(t('Record external answer (demo)'))}</button>` : '';
   const reason = open && (recipient || requester) ? `<label class="field">${h(t(recipient ? 'Reason for declining' : 'Cancellation reason (optional)'))}<textarea id="referral-reason" aria-label="${h(t('Reason'))}" maxlength="500" rows="2"></textarea></label>` : '';
   const actions = [
+    allocationActions(referral,user),
+    supervisorNeedsAccess(referral,pending,user) ? `<button class="primary-button" data-edit-note="${h(pending.id)}">${ctx.icon('edit')}${h(t('Update note audience'))}</button>` : '',
+    pending?.canSign ? `<button class="primary-button" data-note="${h(pending.id)}">${h(t('Review answer'))}</button>` : '',
     recipient && referral.status === 'Requested' ? act('accept', 'Accept') : '',
     recipient && open ? act('decline', 'Decline') : '',
     requester && open ? act('cancel', 'Cancel referral') : '',
     requester && ['Answered', 'Declined'].includes(referral.status) && !referral.acknowledgedAt ? act('acknowledge', 'Acknowledge', true) : '',
     // A saved draft answer is reopened rather than started again; an answer awaiting countersignature needs nothing more here.
-    recipient && open && pending?.status !== 'Awaiting signature' ? `<button class="primary-button" data-referral-answer="${h(referral.id)}">${h(pending && pending.authorId === user?.id ? t('Continue answer') : t('Answer'))}</button>` : '',
+    recipient && open && (!referral.routing || referral.status === 'Accepted') && pending?.status !== 'Awaiting signature' ? `<button class="primary-button" data-referral-answer="${h(referral.id)}">${h(pending && pending.authorId === user?.id ? t('Continue answer') : t('Answer'))}</button>` : '',
     recipient || requester ? `<button class="secondary-button" data-spc-screening="${h(referral.id)}">${h(t('Register screening'))}</button>` : '',
   ].join('');
   ctx.openDialog(referralLabel(referral), `${ctx.patientIdentity()}<dl class="source-details">${rows.map(([label, value]) => `<dt>${h(t(label))}</dt><dd>${value}</dd>`).join('')}</dl>${forward}${external}${reason}${errorBox('referral-error')}`, `<button class="secondary-button" data-history="${h(referral.id)}" data-history-type="referral" data-history-patient="${h(referral.patientId)}">${h(t('Revision history'))}</button>${actions}`, 'Referral');
@@ -190,7 +200,7 @@ export function requestedReferralsPanel(ctx, patientName) {
 }
 
 // F145: a consultation note saved with the referral but not yet signed; the referral is answered when the note is signed.
-export const pendingAnswer = (referral, notes = []) => notes.find(note => note.pendingReferralId === referral.id && ['Draft', 'Awaiting signature'].includes(note.status)) || null;
+export const pendingAnswer = (referral, notes = []) => notes.find(note => note.pendingReferralId === referral.id && (!referral.routing || note.authorId === referral.handledById) && ['Draft', 'Awaiting signature'].includes(note.status)) || null;
 
 // Answering opens the documentation editor as a consultation note linked to the referral.
 function answerReferral(id, ctx) {

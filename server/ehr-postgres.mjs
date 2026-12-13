@@ -85,10 +85,15 @@ export class PostgresDatabase {
     if (!this.isOpen) throw Error('PostgreSQL database closed.');
     Atomics.store(this.wake, 0, 0);
     this.port.postMessage({ text, values, action });
-    if (Atomics.wait(this.wake, 0, 0, 135000) === 'timed-out') {
-      this.isOpen = false;
-      this.worker.terminate();
-      throw Error('PostgreSQL worker timeout.');
+    // We can observe the previous reply's store before its notify runs.
+    // That late notify can wake this wait, so only the flag confirms a reply.
+    const deadline = performance.now() + 135000;
+    while (Atomics.load(this.wake, 0) === 0) {
+      if (Atomics.wait(this.wake, 0, 0, deadline - performance.now()) === 'timed-out') {
+        this.isOpen = false;
+        this.worker.terminate();
+        throw Error('PostgreSQL worker timeout.');
+      }
     }
     const { error, result } = receiveMessageOnPort(this.port).message;
     if (error) {

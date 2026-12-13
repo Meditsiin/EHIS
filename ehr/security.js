@@ -38,6 +38,8 @@ export function showSignInPage(info, message = '') {
   if (context.dialog.open) context.closeDialog(true);
   signInInfo = info;
   state.currentUser = null;
+  delete document.documentElement.dataset.textSize;
+  delete document.documentElement.dataset.density;
   if (info.defaultLanguage) applyDefaultLanguage(info.defaultLanguage);
   root.innerHTML = `<main class="main signin-page"><section class="panel signin-panel"><div class="panel-header"><div><h1>${h(t('Sign in'))}</h1><p>${h(t('EHIS · Estonian Health Information System · local demo'))}</p></div></div>
     <div class="panel-body stack">${message ? `<p class="feedback" role="status">${h(t(message))}</p>` : ''}${signInForm(info)}<button type="submit" form="signin-form" id="signin-submit" class="primary-button" hidden>${h(t('Sign in'))}</button>${signInAccounts(info)}<p class="small muted">${h(t('We log sign-ins, chart access and changes with your account and network address for security and audit review. Ask your administrator about retention and access to your data.'))}</p></div></section></main>`;
@@ -211,6 +213,8 @@ function saveRole(form) {
 
 // Security events and unusual activity, shown in the audit log beside the saved changes.
 const securityTitles = {
+  'profile.defaultsChanged': 'Personal defaults changed',
+  'profile.phrasesChanged': 'Quick phrases changed',
   'signin.succeeded': 'Signed in', 'signin.failed': 'Sign-in failed', 'signin.locked': 'Sign-in locked', signout: 'Signed out', 'session.idleExpired': 'Signed out after inactivity',
   'request.refused': 'Request refused', 'server.error': 'Server error', 'client.error': 'Browser error', 'log.exported': 'Log exported', 'sync.unverified': 'Change log continued from an unsigned entry', 'sync.rewritten': 'A partner hospital’s change log was rewritten or shortened', 'sync.missing': 'The change log lacks entries a partner hospital saw', 'sync.settingsSent': 'Staff settings sent to a partner hospital', 'password.changed': 'Password changed', 'password.changeRefused': 'Password change refused',
 };

@@ -46,6 +46,7 @@ export function patientListRows(records, { scope = 'mine', status = 'all', staff
 
 // The list a person starts on: their own patients, else their unit's, else their teams' — never an empty list when the unit has patients.
 export function defaultPatientScope(records, user, context) {
+  if (user?.preferences?.patientScope) return user.preferences.patientScope;
   const any = scope => patientListRows(records, { scope, status: 'current', staffId: user?.id, user, wardId: user?.wardId }, context).length > 0;
   return ['mine', 'ward', 'team'].find(any) || 'mine';
 }

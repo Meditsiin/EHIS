@@ -34,8 +34,10 @@ test('standalone EHIS starts with its workspace, portal, modules and Help docume
     assert.equal(workspace.headers.get('cache-control'), 'no-store');
     assert.match(await workspace.text(), /<title>EHIS/);
     assert.match(workspace.headers.get('content-security-policy'), /script-src 'self'/);
-    for (const route of ['/app.js', '/i18n.js', '/language.js', '/style.css', '/portal/', '/portal.js']) {
+    assert.match(workspace.headers.get('permissions-policy'), /camera=\(self\)/);
+    for (const route of ['/app.js', '/i18n.js', '/language.js', '/style.css', '/portal/', '/portal.js', '/vendor/zxing.js']) {
       const response = await request(route);
+      assert.match(response.headers.get('permissions-policy'), /camera=\(\)/, route);
       assert.equal(response.status, 200, route);
       if (route === '/portal/') assert.equal(response.headers.get('cache-control'), 'no-store');
       assert.ok((await response.text()).length > 0, route);

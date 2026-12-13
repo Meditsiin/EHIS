@@ -473,6 +473,12 @@ export function pharmacyMessage(kind, medication, at) {
 }
 
 // ---------------------------------------------------------------- barcode scan at administration
+// Empty means the optional check was omitted. A supplied but mismatched code returns null.
+export function doseWristband(patient, code) {
+  const band = String(code || '').trim().toUpperCase().replace(/^PAT:/, '');
+  return !band || [patient.id, patient.personalCode].includes(band) ? band : null;
+}
+
 // Reads an EAN-13 / GTIN-14 or a GS1 DataMatrix string "(01)GTIN(17)expiry(10)lot". Returns the GTIN-14 or null.
 export function scannedGtin(code) {
   const text = String(code || '').replace(/[\s\u001d]/g, '');

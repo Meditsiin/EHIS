@@ -6,6 +6,7 @@ import { bookedWithToday } from './outpatient.js';
 import { h, errorBox } from './views.js';
 import { handoverActive } from './teamwork.js';
 import { activeEncounter } from './adt.js';
+import { isAllocator, isSupervisor } from './consultation-coverage.js';
 import { isReferralRecipient } from './referrals.js';
 
 // Restricted directory entries contain no clinical rows. Restore fresh empty
@@ -33,12 +34,15 @@ export function accessGrantExpiry(durationHours, now = Date.now()) {
 // for the whole department of their unit (the ward chosen in their profile) and needs no reason for any of its patients;
 // other staff only on the patient's own ward. A patient booked with the user today (outpatient schedule) or an open consultation request to the user counts as a care relationship.
 export function needsAccessReason(user, record, context) {
+  // ED assignments belong to the visit, including consultants from another unit.
+  if (user?.id && record.emergency?.some(visit => visit.doctorId === user.id &&
+    record.encounters?.some(encounter => encounter.id === visit.encounterId && encounter.type === 'Emergency' && encounter.status === 'Active'))) return false;
   const handovers = Array.isArray(context.teamwork) ? context.teamwork : context.teamwork?.handovers || [];
   if (handovers.some(row => row.recipientId === user?.id && handoverActive(row) && row.items.some(item => item.patientId === record.patient.id))) return false;
   if (context.tasks?.some(task => task.patientId === record.patient.id && task.assignedTo === user?.id && task.assignedById && task.status === 'open')) return false;
   if (bookedWithToday(user, record.patient.id, context.outpatient?.appointments)) return false;
   // An open consultation request addressed to the user is the reason for opening the chart.
-  if (context.referrals?.some(item => item.patientId === record.patient.id && ['Requested', 'Accepted'].includes(item.status) && isReferralRecipient(item, user))) return false;
+  if (user?.id && context.referrals?.some(item => item.patientId === record.patient.id && ['Requested', 'Accepted'].includes(item.status) && (isReferralRecipient(item,user) || isAllocator(item,user) || isSupervisor(item,user) || item.routing?.handoverTo === user.id))) return false;
   if (careTeamFor(record.patient.id, context).some(person => person.id === user?.id)) return false;
   if ((user?.baseRoles || [user?.role]).includes('radiologist')) {
     if (context.imagingOrders?.some(order => order.patientId === record.patient.id && !order.destinationId && order.status === 'ordered' && !context.staffUpdates?.some(update => update.role === 'radiology' && update.patientId === order.patientId && update.id === `event:${order.patientId}:imaging-${order.id}` && update.status === 'Cancelled'))) return false;

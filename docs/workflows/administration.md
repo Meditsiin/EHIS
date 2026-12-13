@@ -3,7 +3,7 @@
 ### Dokumendi, nõusoleku või foto lisamine ning haigusjuhu eksport
 <!-- 38,174 | attachment scanned external pdf photo upload print anonymise export consent lisa fail foto väljavõte dokument manus prindi -->
 
-1. Vali patsient ja **Andmevahetus → Dokumendid ja fotod → Lisa dokument või foto**. Vali raviepisood ning liik, sisesta pealkiri ja otsingusõnad. Vajadusel seosta fail operatsiooniga. Sobivad kuni 2 MB PDF-, JPEG-, PNG-, WebP-, GIF- või TIFF-failid.
+1. Vali patsient ja **Andmevahetus → Dokumendid ja fotod → Lisa dokument või foto**. Vali fail või **Tee foto**. Kontrolli eelvaadet, raviepisoodi ja liiki ning sisesta pealkiri ja otsingusõnad. Vajadusel seosta fail operatsiooniga. Sobivad kuni 2 MB PDF-, JPEG-, PNG-, WebP-, GIF- või TIFF-failid.
 2. Salvesta ja otsi lisatud dokumenti pealkirja või märksõna järgi. Ava see ja kontrolli sisu ning staatust. Nõusoleku fail ei muuda automaatselt uuringus osalemist ega ligipääsuõigusi.
 3. Väljavõtteks vali patsiendi haigusloos **Ekspordi haigusjuht**, raviepisood, jaotised ja vajadusel anonüümimine. Kontrolli eelvaadet ning vali printimine või JSON-väljavõte. Kontrolli ka vabateksti enne faili jagamist.
 

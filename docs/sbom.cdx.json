@@ -2,10 +2,10 @@
   "$schema": "http://cyclonedx.org/schema/bom-1.5.schema.json",
   "bomFormat": "CycloneDX",
   "specVersion": "1.5",
-  "serialNumber": "urn:uuid:09fa4a16-0298-4d4c-bbce-5507c96f8671",
+  "serialNumber": "urn:uuid:02dee6a2-08d9-447b-a1c4-858a56976a85",
   "version": 1,
   "metadata": {
-    "timestamp": "2026-12-12T07:46:57.851Z",
+    "timestamp": "2026-12-13T14:12:47.332Z",
     "lifecycles": [
       {
         "phase": "pre-build"
@@ -157,6 +157,60 @@
           "license": {
             "id": "MIT"
           }
+        }
+      ]
+    },
+    {
+      "bom-ref": "@zxing/library@0.21.3",
+      "type": "library",
+      "name": "@zxing/library",
+      "version": "0.21.3",
+      "scope": "required",
+      "purl": "pkg:npm/%40zxing/library@0.21.3",
+      "properties": [],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@zxing/library/-/library-0.21.3.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "8591ea15ed89c87fd9c6f889668b198d5fb6b3a103498d0edb847e1509a55990595cff48a8ca3b4b79dbdfed8b056c687494244aeadd4069ea13b297aab620a3"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
+      "bom-ref": "@zxing/text-encoding@0.9.0",
+      "type": "library",
+      "name": "@zxing/text-encoding",
+      "version": "0.9.0",
+      "scope": "optional",
+      "purl": "pkg:npm/%40zxing/text-encoding@0.9.0",
+      "properties": [],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/@zxing/text-encoding/-/text-encoding-0.9.0.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "53fe1a549da6c48d1a0cd23c52ad3012132063ebb808db446f4a26dfecb7fa788302ca1308e077dd4174b31a73ab376a5cbaa6bdcfaf67202de0ef293dd7e4c0"
+        }
+      ],
+      "licenses": [
+        {
+          "expression": "(Unlicense OR Apache-2.0)"
         }
       ]
     },
@@ -703,6 +757,34 @@
       ]
     },
     {
+      "bom-ref": "ts-custom-error@3.3.1",
+      "type": "library",
+      "name": "ts-custom-error",
+      "version": "3.3.1",
+      "scope": "required",
+      "purl": "pkg:npm/ts-custom-error@3.3.1",
+      "properties": [],
+      "externalReferences": [
+        {
+          "type": "distribution",
+          "url": "https://registry.npmjs.org/ts-custom-error/-/ts-custom-error-3.3.1.tgz"
+        }
+      ],
+      "hashes": [
+        {
+          "alg": "SHA-512",
+          "content": "e4e5f5b733a3c56120b2bfd8114592b8fad0d3475e28b87a0fb39359cbcd1e6d76ffb40fc9187c498a725af038219bfc1fff8641640487f930a3de50f4e556d4"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "id": "MIT"
+          }
+        }
+      ]
+    },
+    {
       "bom-ref": "xtend@4.0.2",
       "type": "library",
       "name": "xtend",
@@ -735,6 +817,7 @@
     {
       "ref": "ehis@0.1.0",
       "dependsOn": [
+        "@zxing/library@0.21.3",
         "pg@8.23.1",
         "@anthropic-ai/sdk@1.18.0",
         "playwright@1.64.1"
@@ -758,6 +841,17 @@
     },
     {
       "ref": "@stablelib/base64@1.0.1",
+      "dependsOn": []
+    },
+    {
+      "ref": "@zxing/library@0.21.3",
+      "dependsOn": [
+        "ts-custom-error@3.3.1",
+        "@zxing/text-encoding@0.9.0"
+      ]
+    },
+    {
+      "ref": "@zxing/text-encoding@0.9.0",
       "dependsOn": []
     },
     {
@@ -861,6 +955,10 @@
     },
     {
       "ref": "ts-algebra@2.0.0",
+      "dependsOn": []
+    },
+    {
+      "ref": "ts-custom-error@3.3.1",
       "dependsOn": []
     },
     {

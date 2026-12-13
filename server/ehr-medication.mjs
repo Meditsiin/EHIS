@@ -5,7 +5,7 @@ import { getDemoNow, tallinnDate, validDate, draftPrescription, isCurrentMedicat
 import { canPrescribe, canAdminister, canRecordHomeMedication, isAdmin, canManageBeds } from '../ehr/care-teams.js';
 import { departments } from '../ehr/wards.js';
 import {
-  drugInfo, checkFormularyConfig, checkChartSettings, decisionSupport, requiresWarningOverride, orderWorkflow, pharmacyMessage, effectiveStatus, verbalModes, supplyStatuses, checkScan,
+  drugInfo, checkFormularyConfig, checkChartSettings, decisionSupport, requiresWarningOverride, orderWorkflow, pharmacyMessage, effectiveStatus, verbalModes, supplyStatuses, checkScan, doseWristband,
   draftOtherHomeMedicine, queryPrescriptionCentre, draftEPrescription, prescriptionCoverage, prescriptionDiscount, fhirMedicationBundle, draftAdverseReaction, reactionAllergyText,
   draftBloodOrder, bedsideMismatches, bloodMessage, checkVitals, compatible, unitGroups, reactionTypes, reactionSeverities, bloodProducts,
   checkMtpRatio, emergencyGroupAllowed, painScored, interventionTypes, interventionDecisions, groupOf, formularyDrugNamed, advanceApproval, isInfectionSpecialist,
@@ -84,8 +84,8 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
     if (infusion && body.action === 'stopped') { if (body.quantity !== undefined && (!(body.quantity >= 0) || !Number.isFinite(body.quantity))) fail(400, 'Enter a valid administered quantity in mg.'); return body.quantity !== undefined ? { quantity: body.quantity } : {}; }
     if (body.action !== 'given' && !infusion) return {};
     try { checkAdministration(medication, body.time); } catch (error) { fail(409, error.message, { code: error.code }); }
-    const band = String(body.wristband || '').trim().toUpperCase().replace(/^PAT:/, '');
-    if (band && ![record.patient.id, record.patient.personalCode].includes(band)) fail(409, 'Wrong patient: the wristband does not match this chart.');
+    const band = doseWristband(record.patient, body.wristband);
+    if (band === null) fail(409, 'Wrong patient: the wristband does not match this chart.');
     const info = drugInfo(medication.drugId, config());
     let secondChecker;
     if (info?.highRisk || medication.infusion?.additives?.some(item => item.id === 'kcl')) {

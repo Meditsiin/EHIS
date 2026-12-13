@@ -6,25 +6,28 @@ import { doseDisplayTime, effectiveStatus, switchTime, drugInfo, prescriptionDef
 import { textMatches } from './search.js';
 import { plainText, wordDiff } from './rich-text.js';
 import { installRichTextEditors, upgradeRichTextEditors, insertRichText, expandRichTextPhrase } from './rich-text-editor.js';
-import { patientSearchField, matchingPatients, exactFirst, patientLabel, patientPicker, installPatientPickers } from './patient-search.js';
+import { patientSearchField, matchingPatients, exactFirst, patientLabelParts, patientPicker, installPatientPickers } from './patient-search.js';
 import { staffPicker, staffPickerValues, installStaffPickers } from './staff-search.js';
 import { installSearchSelects, upgradeSearchSelects } from './search-select.js';
-import { renderSearchPages, bindResultSearch, openSearchPopup, closeSearchPopup, reserveSearchHeight } from './search-popup.js';
+import { renderSearchPages, bindResultSearch, openSearchPopup, closeSearchPopup, reserveSearchHeight, restorePickerFocus } from './search-popup.js';
 import { installCatalogueApi, queueSearch, cancelSearch } from './catalogue-client.js';
 import { lookupOptions, restoreCatalogueSelections } from './catalogue-pickers.js';
 import { patientListRows, localDischargeSummary, defaultPatientScope, unseenPatients } from './patient-list.js';
-import { footer, h, r, richText, icon, addButton, actionMenu, installActionMenus, installDateInputs, inputValue, field, select, sectionHeader, decimal, decimalText, decimalInput, surgicalSpecimenText, medicationStopBadge, cancel, errorBox, selectOptions, searchableSelect } from './views.js';
+import { installCameraScans } from './camera.js';
+import { footer, scanField, h, r, richText, icon, addButton, actionMenu, installActionMenus, installDateInputs, inputValue, field, select, sectionHeader, decimal, decimalText, decimalInput, surgicalSpecimenText, medicationStopBadge, cancel, errorBox, selectOptions, searchableSelect } from './views.js';
 import { t, getLanguage, setLanguage, applyDefaultLanguage, localeTag, recordText, LANGUAGES } from './i18n.js';
 import { getStaffItems, patientLabWorkflow, renderStaffWorkspace, staffStatuses, labRouteFilter, labDestination, partnerLabs } from './staff.js';
 import { criticalBanner, acknowledgementTasks, resultEntry, resultDetail, resultForEvent, reviewSummary, changesSinceYesterday, qualitativeObservations, sampleColumns, resultReference, resultFlag, handleLabClick, labCellMark, isReportTest, isPointOfCare, labResultInput, actualTime, externalResultButton, releasedStatuses } from './lab-results.js';
-import { departments, hospitals, clinics, bedChoices, findBed, renderWardWorkspace, useWardLayouts, useWardStructure } from './wards.js';
+import { departments, hospitals, clinics, bedChoices, findBed, renderWardWorkspace, wardById, wardPicker, getWardBeds, inpatientHeading, useWardLayouts, useWardStructure } from './wards.js';
 import { staff, staffRoles, assignmentFor, careTeamFor, patientIdsOf, canViewPatientsOf, canManageCare, canPrescribe, canRecordHomeMedication, canAdminister } from './care-teams.js';
 import { documentationTypes, documentationType, defaultDocumentationType, caseForm, todaysVitalsText, todaysResultsText, previousEntry, outsideEncounter } from './documents.js';
 import { settingDefinitions, settingGroups, demoSignInEnvironments } from './settings.js';
 import { installChat } from './chat.js';
 import { writableTypes } from './chat-actions.js';
 import { installAi, aiSummaryBlock, aiFormatButton, recheckSummaries } from './ai.js';
-import { workspacesFor, canUseWorkspace, navigationFor, defaultDestination, workingRolesFor, workingRoleFor } from './navigation.js';
+import { workspacesFor, canUseWorkspace, navigationFor, defaultDestination, signInAreas, signInDestination, workingRolesFor, workingRoleFor, recentChartIds } from './navigation.js';
+import { profileControls, profileDraft, profileUpdates, editProfilePhrases } from './profile-view.js';
+import { taskScopes } from './profile-settings.js';
 import { expandDirectory, needsAccessReason, accessReasonForm, readAccessReason, accessLogTable, accessGrantExpiry } from './access-log.js';
 import { diagnosesBlock, bindDiagnoses, newDiagnosis, indicationChoices } from './diagnoses.js';
 import { bindRadiology, imagingControls, imagingOrdersPanel, imagingTrends, filterImaging, imagingReportExtras, imagingWorkItem, imagingSources, showImagingOrder, modalityCode } from './radiology.js';
@@ -37,8 +40,9 @@ import { installEmergency, emergencyWorkspace, bayLabel, noteTemplate } from './
 import { installOrIcu, renderTheatre, renderIcu, theatreActions, openCase } from './or-icu-view.js';
 import { hasIntensiveCare, canDocumentTheatre } from './or-icu.js';
 import { installNursing, renderNursingCare, renderFlowsheet, nursingTaskSection, nursingOpenCount, handoverButton, dictationButton, vitalSignsFor, deteriorationBanner } from './nursing-view.js';
-import { installTeamwork, renderTeamwork, stockWarning } from './teamwork-view.js';
-import { installPatientCase, ageLabel, headerStrip, caseDetailRows, caseDetailEditor, readCaseDetail, caseDetailHtml, caseDetailLabels, caseActions, caseTools, priorCasesBlock, caseSettings, prescriptionNoticesBlock, arrangeTasks, taskToolbar, taskWard, taskControls, noteWorkspace, invalidateWorkspace, openFromLocation, openCaseEvent } from './patient-case-view.js';
+import { consultationPanel, allocationClick } from './consultation-queue.js';
+import { installTeamwork, renderConsultants, renderTeamwork, stockWarning } from './teamwork-view.js';
+import { installPatientCase, ageLabel, headerStrip, caseDetailRows, caseDetailEditor, readCaseDetail, caseDetailHtml, caseDetailLabels, caseActions, caseTools, priorCasesBlock, caseSettings, prescriptionNoticesBlock, arrangeTasks, resetTaskFilters, taskToolbar, taskWard, taskControls, noteWorkspace, invalidateWorkspace, openFromLocation, openCaseEvent } from './patient-case-view.js';
 import { caseDetailTypes, careProfiles, limitsLabel, limitsDecision, filterEncounters, encounterPlace, encounterPeriods, realAllergies, allergyEntries, isSevereAllergy, nextOccurrences } from './patient-case.js';
 import { noteIsEmpty } from './documents.js';
 import { renderPatientContext, renderHeaderVitals, renderHeaderMeasurements, newsClass } from './patient-context.js';
@@ -111,9 +115,10 @@ const state = {
   encounterFiltersOpen: false,
   patientScope: null, patientStatus: 'all', patientSearch: '', tasks: [], showCompletedTasks: false,
   sidebarCollapsed: localStorage.getItem('ehr.sidebarCollapsed') === 'true', sidebarOpen: false,
+  recentChartIds: [],
 };
 // Coordination views list many patients, so they hide the selected patient's context.
-const listViews = ['patients', 'tasks', 'ward', 'schedule', 'study-scheduling', 'worklist', 'emergency', 'theatre', 'infection', 'oncology', 'medicines', 'teamwork'];
+const listViews = ['patients', 'tasks', 'ward', 'schedule', 'study-scheduling', 'worklist', 'theatre', 'infection', 'oncology', 'medicines', 'consultants', 'teamwork'];
 let saving = false;
 let diagnosisCatalogue = null, staffDirectory = null, privacy;
 const staffById = new Map(staff.map(person => [person.id, person]));
@@ -122,13 +127,14 @@ async function api(path, body, method = body === undefined ? 'GET' : 'POST', hea
   const ending = path === 'session/end';
   if (!ending && privacy?.ending) throw new Error('Signing out…');
   if (sessionId) headers = { ...headers, 'X-EHIS-Session': sessionId };
+  if (state.hospitalId) headers = { 'X-EHR-Hospital': state.hospitalId, ...headers };
   const unknown = message => Object.assign(new Error(message), { outcomeUnknown: method !== 'GET' });
   if (path === 'session' && method !== 'GET' || ['session/id-card', 'session/smart-id', 'session/mobile-id', 'session/end'].includes(path)) diagnosisCatalogue = staffDirectory = null;
   const knownCatalogue = diagnosisCatalogue, knownStaff = staffDirectory;
   if (knownStaff && sessionId === knownStaff.sessionId) headers = { ...headers, 'X-EHR-Staff-Directory': knownStaff.tag };
   let response;
   try {
-    response = await fetch('/api/ehr/' + path, { method, signal, cache: 'no-store', keepalive: ending, headers: { 'Content-Type': 'application/json', 'X-Demo-Role': state.role, 'X-EHR-Compact-Directory': '1', ...(knownCatalogue ? { 'X-EHR-Diagnosis-Catalogue': knownCatalogue.tag } : {}), ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+    response = await fetch('/api/ehr/' + path, { method, signal, cache: 'no-store', keepalive: ending || path.endsWith('/access'), headers: { 'Content-Type': 'application/json', 'X-Demo-Role': state.role, 'X-EHR-Compact-Directory': '1', ...(knownCatalogue ? { 'X-EHR-Diagnosis-Catalogue': knownCatalogue.tag } : {}), ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
   } catch { throw unknown('The local demo server could not be reached. Your changes have not been saved.'); }
   let data;
   try { data = format === 'file' && response.ok ? await response.blob() : await response.json(); }
@@ -196,6 +202,7 @@ function applyWorkspace(data) {
   linkEncounters(records);
   state.wardRecords = data.wardRecords || [];
   state.wardBookings = data.wardBookings || [];
+  state.edOccupancy = data.edOccupancy || [];
   state.orders = data.orders;
   state.eventUpdates = data.eventUpdates;
   state.staffUpdates = data.staffUpdates;
@@ -218,6 +225,13 @@ function applyWorkspace(data) {
   state.interop = data.interop || null;
   applyOrders(state, data);
   const signedIn = data.currentUser && data.currentUser.id !== state.currentUser?.id;
+  if (signedIn || data.currentUser?.hospitalId !== state.currentUser?.hospitalId) {
+    state.lastChartPatientId = null;
+    state.hospitalId = data.currentUser.hospitalId;
+    state.recentChartIds = [];
+  }
+  const recent = data.recentHospitalId === state.hospitalId ? data.recentChartIds : state.recentChartIds;
+  state.recentChartIds = recentChartIds(recent || [], null, recordsById);
   const documentationRoleChanged = data.currentUser?.role !== state.currentUser?.role;
   const workingRoleChanged = workingRoleFor(data.currentUser) !== workingRoleFor(state.currentUser);
   // An administrator changing their own role stays on the administration page.
@@ -243,7 +257,7 @@ function applyWorkspace(data) {
     state.role = workspacesFor(state.currentUser)[0]?.id || 'clinician';
     state.staffLabRoute = '';
     state.module = 'care';
-    state.careView = defaultDestination(state.currentUser, state.role);
+    state.careView = signInDestination(state.currentUser);
     state.patientScope = null; state.patientStatus = 'all'; state.patientsOf = null; state.patientSearch = ''; state.taskScope = null;
     state.schedule = null; state.scheduleMode = null;
     state.showCompletedTasks = false;
@@ -265,15 +279,17 @@ function applyWorkspace(data) {
     const person = staffById.get(user.id);
     if (person) person.role = user.role;
   }
-  if (signedIn) { state.hospitalId = state.currentUser?.hospitalId; openDefaultWard(); }
+  if (signedIn || documentationRoleChanged || workingRoleChanged) setTaskScope(state.currentUser?.preferences?.taskScope || null);
+  if (signedIn) openDefaultWard();
   state.teams = data.teams || [];
   state.assignments = data.assignments || [];
   state.backendReady = true;
 }
+const defaultWard = user => wardById(user.preferences?.defaultWardId)?.id ?? user.wardId;
 function openDefaultWard() {
-  state.hospitalId = state.currentUser?.hospitalId;
-  const department = departments.find(item => item.wards.some(ward => ward.id === state.currentUser?.wardId));
-  if (department) { state.departmentId = department.id; state.wardId = state.currentUser.wardId; }
+  selectWard(defaultWard(state.currentUser));
+  state.wardMode = state.currentUser.preferences?.wardMode || 'map';
+  state.planEdit = false;
 }
 // Revisions of saved data (PUT) and reversals carry a reason; when the organisation requires one, the dialog asks for it first.
 const revisesSavedData = (path, method) => !/^(admin|profile)/.test(path) && (method === 'PUT' || /\/revert$/.test(path));
@@ -429,7 +445,7 @@ function feedback(message, error = false) {
     entry.fading = true;
     root.querySelector('[data-feedback]')?.classList.add('feedback-fading');
     feedbackTimer = setTimeout(() => { if (state.feedback === entry) dismissFeedback(); }, 250);
-  }, 5000);
+  }, { brief: 2000, extended: 10000 }[state.currentUser?.preferences?.messageDuration] || 5000);
 }
 function moduleName() { return t(({ clinician: 'Patient care', laboratory: 'Laboratory', radiology: 'Radiology' })[state.role]); }
 const nursingCareLabel = () => workingRoleFor(state.currentUser) === 'doctor' && getLanguage() === 'et' ? 'Nursing care tab' : 'Nursing care';
@@ -491,13 +507,16 @@ function sidebar() {
   const areas = workspacesFor(state.currentUser), department = departments.find(item => item.id === state.departmentId);
   const ward = department?.wards.find(item => item.id === state.wardId);
   const links = navigationFor(state.currentUser, state.role);
-  const unseen = unseenByList(links), count = state.tasks.filter(task => task.assignedTo === state.currentUser?.id && task.status === 'open').length, unreadNotices = (state.teamwork?.notices || []).filter(row => !row.readAt).length;
+  const unseen = { ...unseenByList(links) };
+  if (state.currentUser?.preferences?.patientBadges === false) delete unseen.patients;
+  const count = state.tasks.filter(task => task.assignedTo === state.currentUser?.id && task.status === 'open').length;
+  const unreadNotices = state.currentUser?.preferences?.teamBadges === false ? 0 : (state.teamwork?.notices || []).filter(row => !row.readAt).length;
   return `<aside id="workarea-sidebar" class="sidebar" aria-label="${h(t('Work areas'))}" ${mobileSidebar() && !state.sidebarOpen ? 'inert' : ''}>
     <div class="sidebar-brand"><span class="brand" title="${h(t('Estonian Health Information System'))}"><span class="brand-mark">e</span><span class="sidebar-text">EHIS</span></span><button class="sidebar-mobile-close" data-action="close-sidebar" aria-label="${h(t('Close navigation'))}">${icon('close')}</button></div>
     ${areas.length > 1 ? `<button class="workspace-switch" data-action="choose-workspace" title="${h(t('Switch workspace'))}">${icon(state.role === 'radiology' ? 'imaging' : 'care')}<span class="sidebar-text">${moduleName()}</span><span class="sidebar-text" aria-hidden="true">⌄</span></button>` : ''}
     <button class="unit-switch" data-action="choose-unit" aria-label="${h(t('Choose hospital and unit'))}" title="${h(recordText(ward?.label || department?.label || 'Hospital'))}">${icon('location')}<span class="sidebar-text"><strong>${r(ward?.label || department?.label || 'Hospital')}</strong><small>${r(hospitals.find(item => item.id === (state.hospitalId || state.currentUser?.hospitalId))?.label || hospitals[0].label)}</small></span></button>
     <div class="sidebar-navigation">
-    ${favouritePatientsNavigation()}${lastChartNavigation()}
+    ${patientShortcutsNavigation()}${lastChartNavigation()}
     <nav class="workarea-nav" aria-label="${h(t('Work areas'))}">${links.map(link => `<button data-care="${link.id}" title="${h(t(link.description || link.label))}" aria-label="${h(unseen[link.id]?.length ? t('{area}, new patients: {count}', { area: t(link.label), count: unseen[link.id].length }) : t(link.label))}" ${state.module === 'care' && state.careView === link.id ? 'aria-current="page"' : ''}>${icon(link.icon)}<span class="sidebar-text">${h(t(link.label))}</span>${['tasks', 'worklist'].includes(link.id) && state.role === 'clinician' && count ? `<small class="work-count">${count}</small>` : link.id === 'teamwork' && unreadNotices ? `<small class="work-count">${unreadNotices}</small>` : unseen[link.id]?.length ? `<small class="work-count unseen-count" aria-hidden="true">${unseen[link.id].length}</small>` : ''}</button>`).join('')}${logReader(state.currentUser) ? `<button data-action="administration" title="${h(t('Application administration'))}" aria-label="${h(t('Administration'))}" ${state.module === 'admin' ? 'aria-current="page"' : ''}>${icon('settings')}<span class="sidebar-text">${h(t('Administration'))}</span></button>` : ''}</nav>
     ${opsNavigation()}
     </div>
@@ -515,7 +534,7 @@ function setSidebarOpen(open) {
 // selections live only in this page, so another login cannot resolve old entries.
 const historyPage = crypto.randomUUID(), visits = [];
 let position = -1, traversing = false;
-const historyKey = () => ({ module: state.module, role: state.role, careView: state.careView, patientId: patientHeaderShown() ? state.patientId : null, encounterId: patientHeaderShown() ? state.encounterId : null, ...(state.careView === 'specialties' ? { specialtyGroup: state.specialtyGroup || 'all' } : {}) });
+const historyKey = () => ({ module: state.module, role: state.role, careView: state.careView, hospitalId: state.hospitalId, patientId: patientHeaderShown() ? state.patientId : null, encounterId: patientHeaderShown() ? state.encounterId : null, ...(state.careView === 'specialties' ? { specialtyGroup: state.specialtyGroup || 'all' } : {}) });
 function syncHistory() {
   if (!state.currentUser || traversing) return;
   const key = historyKey(), current = history.state?.ehr;
@@ -563,6 +582,10 @@ function restoreWorkspace(data, entry) {
   position = entry.position;
   if (key.patientId) {
     state.patientId = key.patientId;
+    if (key.hospitalId === state.hospitalId && state.recentChartIds[0] !== key.patientId) {
+      rememberChart(key.patientId);
+      api(`patients/${encodeURIComponent(key.patientId)}/access`, {}).catch(error => { feedback(error.message, true); render(); });
+    }
     selectEncounter(key.encounterId);
     state.documentSearch = ''; state.encounterFiltersOpen = false;
   }
@@ -575,6 +598,8 @@ function restoreWorkspace(data, entry) {
 let stopHeaderLayout = () => {};
 function render() {
   if (!state.currentUser || privacy?.ending) return;
+  document.documentElement.dataset.textSize = preferences().textSize || 'normal';
+  document.documentElement.dataset.density = preferences().density || 'standard';
   stopHeaderLayout();
   const active = document.activeElement;
   const focusSelector = root.contains(active) && (active.id ? `#${CSS.escape(active.id)}` : [...active.attributes].filter(attribute => attribute.name.startsWith('data-')).map(attribute => `[${attribute.name}="${CSS.escape(attribute.value)}"]`).join(''));
@@ -583,13 +608,13 @@ function render() {
   if (state.careView === 'icu' && !hasIntensiveCare(patient, state.orIcu?.icu)) state.careView = 'chart';
   const navScroll = root.querySelector('.care-nav-views')?.scrollLeft || 0;
   const patientVisible = patientHeaderShown();
-  // List views (e.g. Oncology) may follow a chart the user really had open, never the start-up default patient.
-  if (patientVisible) state.lastChartPatientId = state.patientId;
   const patientContextOptions = { ...careContext(), encounterId: state.encounterId, user: state.currentUser, stamp: value => date(value, { year: 'numeric' }) + ' \u00b7 ' + time(value) };
   const clinicalContext = patientVisible ? renderPatientContext(record(), patientContextOptions) : '';
   const specialtyHeader = patientVisible ? specialtyBadges() : null;
   const patientHeader = patientVisible ? headerStrip(record(), specialtyHeader.secondary + infectionBadge(patient.id), clinicalContext, specialtyHeader.primary) : null;
   const eventFilterScroll = root.querySelector('.event-filters')?.scrollLeft || 0;
+  const oldGrid = root.querySelector('.consult-grid');
+  const gridPosition = oldGrid && [oldGrid.dataset.month,oldGrid.scrollLeft,oldGrid.scrollTop];
   const worklistExpanded = root.querySelector('.clinical-worklist > details')?.open;
   const worklistScroll = [...root.querySelectorAll('.clinical-worklist .table-scroll')].map(table => table.scrollLeft);
   // Keep the patient identity in the authorized chart header, out of browser history.
@@ -624,7 +649,15 @@ function render() {
   chat.sync({ view: [view, detail].filter(Boolean).join(' '), label: label || (view === 'changes' ? t('Changes since yesterday') : t('EHIS')), record: patientVisible ? record() : null });
   if (focusSelector) {
     const matches = root.querySelectorAll(focusSelector);
-    if (matches.length === 1) matches[0].focus({ preventScroll: true });
+    if (matches.length === 1) {
+      if (active.matches('[role="combobox"][aria-expanded="false"]')) restorePickerFocus(matches[0]);
+      else matches[0].focus({ preventScroll: true });
+    }
+  }
+  const grid = root.querySelector('.consult-grid');
+  if (grid && gridPosition?.[0] === grid.dataset.month) {
+    grid.scrollLeft = gridPosition[1];
+    grid.scrollTop = gridPosition[2];
   }
   const remainingWork = root.querySelector('.clinical-worklist > details');
   if (remainingWork && worklistExpanded) remainingWork.open = true;
@@ -671,24 +704,31 @@ function heading(title, subtitle, controls = '') {
   const namedByTab = state.role === 'clinician' && (['lab', 'imaging'].includes(state.module) || (state.module === 'care' && ['chart', 'documentation', 'medications', 'icu'].includes(state.careView)));
   if (namedByTab) return `<h1 class="sr-only">${r(title)}</h1>${controls ? `<div class="workspace-actions">${controls}</div>` : ''}`;
   const view = state.module === 'care' && navigationFor(state.currentUser, state.role).find(view => view.id === state.careView);
-  return `<div class="workspace-heading spread"><div><h1>${r(view?.label || title)}</h1>${subtitle ? `<p>${r(subtitle)}</p>` : ''}</div>${controls ? `<div class="row wrap">${controls}</div>` : ''}</div>`;
+  const name = `<h1>${r(view?.label || title)}</h1>`;
+  return `<div class="workspace-heading spread"><div>${name}${subtitle ? `<p>${r(subtitle)}</p>` : ''}</div>${controls ? `<div class="row wrap">${controls}</div>` : ''}</div>`;
 }
 function renderWorkspace() {
   if (state.module === 'admin') return administration();
   if (isOpsModule(state.module)) return renderOps();
   if ((state.role === 'radiology' && state.careView === 'schedule') || state.careView === 'study-scheduling') return renderStudyScheduling();
-  if (state.role !== 'clinician' && state.careView === 'ward') return heading('Ward & patients') + ward();
+  if (state.role !== 'clinician' && state.careView === 'ward') return ward();
   if (state.role !== 'clinician') return renderStaffWorkspace({ role: state.role, labRoute: state.staffLabRoute, records, orders: state.orders, staffUpdates: state.staffUpdates, labResults: state.labResults, h, icon, stamp, actions: externalResultButton(state) + worklistActions() }) + (state.role === 'laboratory' ? renderLabExtras() : '');
   if (state.module === 'imaging') return radiology();
   if (state.module === 'lab') return laboratory();
   if (state.careView === 'patients') return myPatients();
+  if (state.careView === 'consultants') return renderConsultants();
   if (state.careView === 'teamwork') return renderTeamwork();
-  if (state.careView === 'emergency' || (state.careView === 'ward' && state.wardId === 'ed')) return emergencyWorkspace();
-  if (state.careView === 'ward') return heading('Ward & patients') + ward();
+  if (state.careView === 'ward' && state.wardId === 'ed') return emergencyWorkspace();
+  if (state.careView === 'ward') return ward();
   if (['tasks', 'worklist'].includes(state.careView)) {
     if (workingRoleFor(state.currentUser) !== 'nurse') return workTasks();
-    const scope = state.taskScope || (patientIdsOf(state.currentUser?.id, careContext()).length ? 'mine' : 'all');
-    return heading('Tasks', '', `<div class="segmented" aria-label="${h(t('Task list scope'))}">${[['mine', 'My patients'], ['all', 'All inpatients']].map(([id, label]) => `<button data-task-scope="${id}" aria-pressed="${scope === id}">${h(t(label))}</button>`).join('')}</div>${handoverButton()}`) + (state.tasks.some(task => task.assignedTo === state.currentUser?.id && task.status === 'open') ? assignedTasksPanel(state.tasks.filter(task => task.assignedTo === state.currentUser?.id && task.status === 'open')) : '') + renderClinicalWorklist(clinicalWorkContext()) + nursingTasks() + prescriptionNoticesBlock() + ordersTaskBlock() + preventionTasks();
+    const scope = state.taskScope || (patientIdsOf(state.currentUser.id, careContext()).length ? 'mine' : 'all');
+    const tasks = scopedTasks().filter(task => !task.routedConsultation);
+    return heading('Tasks', '', taskScopeControls(scope, true) + handoverButton())
+      + consultationPanel(referralContext(), records)
+      + (tasks.length || state.taskScope ? assignedTasksPanel(tasks) : '')
+      + renderClinicalWorklist(clinicalWorkContext()) + (scope === 'assigned' ? '' : nursingTasks())
+      + prescriptionNoticesBlock() + ordersTaskBlock() + preventionTasks();
   }
   if (state.careView === 'schedule') {
     const modes = `<div class="segmented" aria-label="${h(t('Schedule view'))}">${[['appointments', 'Appointments'], ['studies', 'Procedures']].map(([id, label]) => `<button data-schedule-mode="${id}" aria-pressed="${(state.scheduleMode || 'appointments') === id}">${h(t(label))}</button>`).join('')}</div>`;
@@ -1220,15 +1260,36 @@ function radiology() {
 }
 
 function ward() {
-  if (state.wardMode === 'all') return `<section class="panel"><div class="panel-header"><h2>${h(t("All patients"))}</h2><button class="text-button" data-ward="map">${h(t("Ward layout"))}</button></div><div class="table-scroll"><table><thead><tr><th>${h(t("Patient"))}</th><th>${h(t("Location"))}</th><th>${h(t("Record"))}</th></tr></thead><tbody>` + (state.wardRecords || []).map(item => `<tr><td>${item.wardRestricted || item.restricted ? h(t('Occupied')) : `<button class="source-link" data-patient="${h(item.patient.id)}" aria-label="${h(t('Open {patient} chart', { patient: item.patient.name }))}">${h(item.patient.name)}</button>`}</td><td>${r(item.patient.location.setting)} / ${h(locationText(item.patient))}</td><td>${item.wardRestricted || item.restricted ? '–' : h(item.patient.id)}</td></tr>`).join('') + '</tbody></table></div></section>';
-  if (['overview', 'calendar'].includes(state.wardMode)) return renderBedView(state.wardMode);
+  const title = () => inpatientHeading(state.wardId, getWardBeds(state.wardId, state.wardRecords || [], state.bedStatuses));
+  if (state.wardMode === 'all') return title() + `<section class="panel"><div class="panel-header"><h2>${h(t("All patients"))}</h2><button class="text-button" data-ward="map">${h(t("Ward layout"))}</button></div><div class="table-scroll"><table><thead><tr><th>${h(t("Patient"))}</th><th>${h(t("Location"))}</th><th>${h(t("Record"))}</th></tr></thead><tbody>` + (state.wardRecords || []).map(item => `<tr><td>${item.wardRestricted || item.restricted ? h(t('Occupied')) : `<button class="source-link" data-patient="${h(item.patient.id)}" aria-label="${h(t('Open {patient} chart', { patient: item.patient.name }))}">${h(item.patient.name)}</button>`}</td><td>${r(item.patient.location.setting)} / ${h(locationText(item.patient))}</td><td>${item.wardRestricted || item.restricted ? '–' : h(item.patient.id)}</td></tr>`).join('') + '</tbody></table></div></section>';
+  if (['overview', 'calendar'].includes(state.wardMode)) return title() + renderBedView(state.wardMode);
   return renderWardWorkspace({ records: state.wardRecords || [], patientId: state.patientId, departmentId: state.departmentId, wardId: state.wardId, mode: state.wardMode, h, bedStatuses: state.bedStatuses, user: state.currentUser, decorate: bedMarks, extraModes: wardModeButtons(state.wardMode) + flowButton(), canOpen: canUseWorkspace(state.currentUser, 'clinician'), edit: Boolean(state.planEdit) });
 }
 
 
+function setTaskScope(scope) {
+  state.taskScope = scope;
+  resetTaskFilters(scope === 'ward' ? wardById(state.currentUser.wardId)?.label : '');
+}
+function taskScopeControls(scope, nursing = false) {
+  const choices = nursing ? [...taskScopes, ['all', 'All inpatients']] : taskScopes;
+  return `<div class="segmented" aria-label="${h(t('Task list scope'))}">${choices.map(([id, label]) => `<button data-task-scope="${id}" aria-pressed="${scope === id}">${h(t(label))}</button>`).join('')}</div>`;
+}
+function scopedTasks() {
+  const user = state.currentUser, scope = state.taskScope;
+  const mine = scope === 'mine' ? new Set(patientListRows(records, { scope, user, staffId: user.id }, careContext()).map(row => row.record.patient.id)) : null;
+  return state.tasks.filter(task => {
+    if (task.status !== 'open' && !state.showCompletedTasks) return false;
+    const source = recordsById.get(task.patientId);
+    if (!source || source.restricted) return false;
+    if (mine) return mine.has(task.patientId);
+    if (scope === 'ward') return !source.wardRestricted && source.patient.location.ward === taskWard();
+    return task.assignedTo === user.id;
+  });
+}
 function workTasks() {
-  const assigned = state.tasks.filter(task => task.assignedTo === state.currentUser?.id && (state.showCompletedTasks || task.status === 'open'));
-  return heading(state.careView === 'worklist' ? 'Worklist' : 'Tasks', '', `<button class="secondary-button" data-action="completed-tasks" aria-pressed="${state.showCompletedTasks}">${h(t('Show completed'))}</button>`) + assignedTasksPanel(assigned) + (state.careView === 'tasks' ? requestedReferralsPanel(referralContext(), id => records.find(item => item.patient.id === id)?.patient.name || id) : '') + medicationChart.medicationTasks() + acknowledgementTasks(labContext()) + caseNoticesBlock() + specialtyTasksBlock() + ordersTaskBlock() + preventionTasks();
+  const assigned = scopedTasks().filter(task => !task.routedConsultation);
+  return heading(state.careView === 'worklist' ? 'Worklist' : 'Tasks', '', taskScopeControls(state.taskScope || 'assigned') + `<button class="secondary-button" data-action="completed-tasks" aria-pressed="${state.showCompletedTasks}">${h(t('Show completed'))}</button>`) + consultationPanel(referralContext(), records) + assignedTasksPanel(assigned) + (state.careView === 'tasks' ? requestedReferralsPanel(referralContext(), id => records.find(item => item.patient.id === id)?.patient.name || id) : '') + medicationChart.medicationTasks() + acknowledgementTasks(labContext()) + caseNoticesBlock() + specialtyTasksBlock() + ordersTaskBlock() + preventionTasks();
 }
 const clinicalWorkContext = () => ({ records, state, user: state.currentUser, now: model.getDemoNow(), stamp, ward: workingRoleFor(state.currentUser) === 'nurse' ? taskWard() : '' });
 function showClinicalWork(id) {
@@ -1261,12 +1322,14 @@ function showClinicalWork(id) {
 }
 // An open effect-evaluation task opens its as-needed dose, where the evaluation is written; saving it completes the task.
 const effectTaskButton = task => { const doseId = task.status === 'open' && task.id.startsWith('TASK-EFFECT-') ? task.id.slice('TASK-EFFECT-'.length) : null; return doseId ? `<button class="primary-button" data-dose="${h(doseId)}" data-dose-med="${h(doseId.split('@prn@')[0])}" data-dose-patient="${h(task.patientId)}">${h(t('Evaluate effect'))}</button>` : ''; };
-// Work items assigned to the signed-in person (seeded reviews, referrals, NEWS2 alerts); nurses see it above their rounds.
+// Broader scopes include colleagues' tasks for context. Only the assignee gets task actions.
 function assignedTasksPanel(assigned) {
   const items = nextOccurrences(arrangeTasks(assigned));
   return `<section class="panel">${taskToolbar(assigned)}<div class="work-task-list">${items.map(task => {
     const patient = records.find(item => item.patient.id === task.patientId)?.patient;
-    return `<article class="work-task ${task.status !== 'open' ? 'completed' : ''}"><div>${taskControls(task)}<strong>${r(task.label)}</strong><p><button class="source-link" data-patient="${h(task.patientId)}">${h(patient?.name)}</button> · ${r(patient?.location.ward || patient?.location.clinic)} · ${stamp(task.dueAt)}${task.later ? ` · ${h(t('{count} later occurrences', { count: task.later }))}` : ''}</p><div class="small muted">${richText(task.referralId ? task.body : recordText(task.body))}</div></div><div class="work-task-actions">${task.referralId ? referralTaskActions(task, referralContext()) : `<button class="text-button" data-history="${h(task.id)}" data-history-type="task" data-history-patient="${h(task.patientId)}">${h(t('Revision history'))}</button>${effectTaskButton(task) || (task.kind === 'score' || task.status === 'Cancelled' ? '' : `<button class="secondary-button" data-task-${task.status === 'open' ? 'complete' : 'reopen'}="${h(task.id)}">${h(t(task.status === 'open' ? 'Complete task' : 'Reopen task'))}</button>`)}`}</div></article>`;
+    const own = task.assignedTo === state.currentUser.id;
+    const assignee = state.demoUsers.find(person => person.id === task.assignedTo)?.name || t('Unassigned');
+    return `<article class="work-task ${task.status !== 'open' ? 'completed' : ''}"><div>${own ? taskControls(task) : ''}<strong>${r(task.label)}</strong><p><button class="source-link" data-patient="${h(task.patientId)}">${h(patient?.name)}</button> · ${r(patient?.location.ward || patient?.location.clinic)} · ${stamp(task.dueAt)}${task.later ? ` · ${h(t('{count} later occurrences', { count: task.later }))}` : ''}</p><div class="small muted">${richText(task.referralId ? task.body : recordText(task.body))}</div></div><div class="work-task-actions">${!own ? `<span class="muted small">${h(assignee)}</span>` : task.referralId ? referralTaskActions(task, referralContext()) : `<button class="text-button" data-history="${h(task.id)}" data-history-type="task" data-history-patient="${h(task.patientId)}">${h(t('Revision history'))}</button>${effectTaskButton(task) || (task.kind === 'score' || task.status === 'Cancelled' ? '' : `<button class="secondary-button" data-task-${task.status === 'open' ? 'complete' : 'reopen'}="${h(task.id)}">${h(t(task.status === 'open' ? 'Complete task' : 'Reopen task'))}</button>`)}`}</div></article>`;
   }).join('') || `<p class="empty">${h(t('No open work items.'))}</p>`}</div></section>`;
 }
 async function updateTask(id, action) {
@@ -1281,7 +1344,7 @@ async function updateTask(id, action) {
 }
 
 const careContext = () => ({ teams: state.teams, assignments: state.assignments, outpatient: state.outpatient, tasks: state.tasks, teamwork: state.teamwork, imagingOrders: state.imagingOrders, staffUpdates: state.staffUpdates, orders: state.orders, referrals: state.referrals });
-const referralContext = () => ({ state, record, h, t, r, stamp, icon, openDialog, saveChange, patientIdentity, showNoteComposer, dialog });
+const referralContext = () => ({ state, records: () => records, render, record, h, t, r, stamp, icon, openDialog, saveChange, patientIdentity, showNoteComposer, dialog });
 const labContext = () => ({ ...state, records, item: pendingStaffItem, dialog, openDialog, saveChange, timeField, readInputTime, patientIdentity, h, num, stamp, imagingSources: imagingSources(), showStaffItem });
 const staffRole = person => t(({ doctor: 'Doctor', nurse: 'Nurse', resident: 'Resident', student: 'Student', physiotherapist: 'Physiotherapist', laboratory: 'Laboratory staff', radiologist: 'Radiologist', pharmacist: 'Pharmacist' })[person.role] || person.role);
 const staffList = people => people.map(person => h(person.name)).join('<br>') || `<span class="muted">${h(t("Unassigned"))}</span>`;
@@ -1305,18 +1368,66 @@ const favouriteButton = (kind, id, name) => { const pinned = isFavourite(kind, i
 const favouritePatients = () => favourites().map(item => recordsById.get(item.id)).filter(Boolean);
 // SIM12 3W8: from a work list (Tasks, Patients…) one click returns to the chart that was open.
 function lastChartNavigation() {
-  if (state.careView === 'ward') return '';
-  const patient = !patientHeaderShown() && records.find(item => item.patient.id === state.lastChartPatientId)?.patient;
+  const last = recordsById.get(state.lastChartPatientId);
+  const patient = !patientHeaderShown() && !last?.restricted && last?.patient;
   return patient ? `<nav class="workarea-nav" aria-label="${h(t('Open chart'))}"><button data-patient="${h(patient.id)}" title="${h(t('Open {name} chart', { name: patient.name }))}" aria-label="${h(t('Open {name} chart', { name: patient.name }))}">${icon('people')}<span class="sidebar-text">${h(patient.name)}</span></button></nav>` : '';
 }
-function favouritePatientsNavigation() {
-  const patients = favouritePatients();
-  const patientGroup = patients.length ? `<button data-action="favourite-patients" aria-haspopup="dialog" title="${h(t('Favourite patients ({count})', { count: patients.length }))}" aria-label="${h(t('Favourite patients ({count})', { count: patients.length }))}">${icon('people')}<span class="sidebar-text">${h(t('Favourite patients'))}</span><small class="work-count" aria-hidden="true">${patients.length}</small></button>` : '';
-  return patientGroup ? `<nav class="workarea-nav favourites-nav" aria-label="${h(t('Favourite patients'))}">${patientGroup}</nav>` : '';
+function patientShortcutsNavigation() {
+  const count = favouritePatients().length, recent = state.recentChartIds.length > 0;
+  if (!count && !recent) return '';
+  const label = h(t('Favourites and recent patients'));
+  return `<nav class="workarea-nav favourites-nav" aria-label="${h(t('Patient shortcuts'))}">
+    <button data-action="favourite-patients" aria-haspopup="dialog" title="${label}" aria-label="${label}">
+      ${icon('star')}<span class="sidebar-text">${label}</span>
+      ${count ? `<small class="work-count" title="${h(t('Favourite patients ({count})', { count }))}">${count}</small>` : ''}
+    </button></nav>`;
 }
-function showFavouritePatients() {
+function chartShortcut(patient) {
+  const [name, ...details] = patientLabelParts(patient);
+  return `<button class="encounter-item" data-patient="${h(patient.id)}"><strong>${h(name)}</strong><span class="small muted">${details.map(value => `<span>${h(value)}</span>`).join(' · ')}</span></button>`;
+}
+function favouriteRow(patient, note) {
+  const label = h(t('Note for {name}', { name: patient.name }));
+  return `<div class="favourite-patient">${chartShortcut(patient)}
+    <button type="button" class="icon-button" data-favourite-note-edit title="${label}" aria-label="${label}">${icon('edit')}</button>
+    ${note ? `<p class="favourite-note-text">${h(note)}</p>` : ''}
+    <input type="text" class="favourite-note" data-favourite-note="${h(patient.id)}" value="${h(note)}" maxlength="120" hidden placeholder="${h(t('Note, e.g. why this patient is pinned'))}" aria-label="${label}"></div>`;
+}
+const recentPageSize = 20;
+function showRecentPage(start) {
+  const section = dialog.querySelector('#recent-patients');
+  const ids = state.recentChartIds, count = ids.length;
+  const list = section.querySelector('.encounter-list');
+  const shown = ids.slice(start, start + recentPageSize);
+  list.innerHTML = shown.map(id => chartShortcut(recordsById.get(id).patient)).join('');
+  list.scrollTop = 0;
+  const pager = section.querySelector('.recent-pages');
+  if (!pager) return;
+  pager.querySelector('[role="status"]').textContent = t('{from}–{to} of {count}', { from: start + 1, to: start + shown.length, count });
+  for (const button of pager.querySelectorAll('button')) {
+    const offset = start + Number(button.dataset.step) * recentPageSize;
+    button.dataset.recentPage = offset;
+    button.disabled = offset < 0 || offset >= count;
+  }
+}
+function showPatientShortcuts() {
   const notes = Object.fromEntries(favourites().map(item => [item.id, item.note || '']));
-  openDialog('Favourite patients', `<div class="encounter-list">${favouritePatients().map(({ patient }) => `<div class="favourite-patient"><button class="encounter-item" data-patient="${h(patient.id)}" aria-label="${h(t('Open {name} chart', { name: patient.name }))}">${h(patientLabel(patient))}</button><button type="button" class="icon-button" data-favourite-note-edit title="${h(t('Note for {name}', { name: patient.name }))}" aria-label="${h(t('Note for {name}', { name: patient.name }))}">${icon('edit')}</button>${notes[patient.id] ? `<p class="favourite-note-text">${h(notes[patient.id])}</p>` : ''}<input type="text" class="favourite-note" data-favourite-note="${h(patient.id)}" value="${h(notes[patient.id])}" maxlength="120" hidden placeholder="${h(t('Note, e.g. why this patient is pinned'))}" aria-label="${h(t('Note for {name}', { name: patient.name }))}"></div>`).join('')}</div>`);
+  const pinned = favouritePatients().map(({ patient }) => favouriteRow(patient, notes[patient.id])).join('');
+  const recent = state.recentChartIds.length, both = Boolean(pinned && recent);
+  const pageButton = (step, label) => `<button class="icon-button" data-step="${step}" title="${h(label)}" aria-label="${h(label)}">${icon('chevronDown')}</button>`;
+  const pager = recent > recentPageSize ? `<div class="recent-pages">${pageButton(-1, t('Previous'))}<span role="status"></span>${pageButton(1, t('Next'))}</div>` : '';
+  const heading = (title, symbol, controls = '') => {
+    if (!both && !controls) return '';
+    const label = both ? `<h3>${icon(symbol)}${h(t(title))}</h3>` : '';
+    return `<div class="shortcut-heading">${label}${controls}</div>`;
+  };
+  const favouritesList = pinned ? `<section aria-label="${h(t('Favourite patients'))}">
+    ${heading('Favourite patients', 'star')}<div class="encounter-list">${pinned}</div></section>` : '';
+  const recentList = recent ? `<section id="recent-patients" aria-label="${h(t('Recent patients'))}">
+    ${heading('Recent patients', 'clock', pager)}<div class="encounter-list"></div></section>` : '';
+  openDialog(both ? 'Patient shortcuts' : pinned ? 'Favourite patients' : 'Recent patients',
+    `<div class="patient-shortcuts">${favouritesList}${recentList}</div>`);
+  if (recent) showRecentPage(0);
 }
 function patientColumns() {
   const saved = preferences().patientColumns;
@@ -1680,10 +1791,45 @@ function roleChooser() {
   if (areas.length < 2) return;
   openDialog('Switch workspace', `<div class="role-options workspace-options">${areas.map(area => `<button data-role="${area.id}"><strong>${h(t(area.label))}</strong>${area.id === state.role ? `<span>${h(t('Selected'))}</span>` : ''}</button>`).join('')}</div>`, undefined, null);
 }
+function selectWard(wardId) {
+  const department = departments.find(item => item.wards.some(ward => ward.id === wardId));
+  if (!department) return;
+  if (wardId !== state.wardId) {
+    if (['overview', 'all'].includes(state.wardMode)) state.wardMode = 'map';
+    state.planEdit = false;
+  }
+  state.departmentId = department.id;
+  state.wardId = wardId;
+}
 function unitChooser() {
-  const choices = items => items.map(item => [item.id, r(item.label)]);
-  const department = departments.find(item => item.id === state.departmentId) || departments[0];
-  openDialog('Choose hospital and unit', `<form id="unit-form" class="note-form">${field('Hospital', searchableSelect('unit-hospital', 'Hospital', choices(hospitals), state.hospitalId || state.currentUser?.hospitalId))}${field('Department', searchableSelect('unit-department', 'Department', choices(departments), department.id))}${field('Ward', searchableSelect('unit-ward', 'Ward', choices(department.wards), state.wardId))}</form>`, `${cancel()}<button class="primary-button" data-action="apply-unit">${h(t('Apply'))}</button>`, null);
+  const hospital = searchableSelect('unit-hospital', 'Hospital', hospitals.map(item => [item.id, r(item.label)]), state.hospitalId || state.currentUser?.hospitalId, 'required');
+  openDialog('Choose hospital and unit', `<form id="unit-form" class="note-form">${field('Hospital', hospital)}${field('Ward', wardPicker('unit-ward', state.wardId))}${errorBox()}</form>`, `${cancel()}<button class="primary-button" data-action="apply-unit">${h(t('Apply'))}</button>`, null);
+}
+async function applyUnit() {
+  const form = dialog.querySelector('#unit-form');
+  if (!form.reportValidity()) return;
+  const hospitalId = form.querySelector('#unit-hospital').value;
+  const wardId = form.querySelector('#unit-ward').value;
+  if (hospitalId !== state.hospitalId) {
+    const apply = dialog.querySelector('[data-action="apply-unit"]');
+    apply.disabled = true;
+    try {
+      const data = await api('workspace', undefined, 'GET', { 'X-EHR-Hospital': hospitalId });
+      if (!form.isConnected || !privacy.accept(data.session)) return;
+      state.hospitalId = hospitalId;
+      state.lastChartPatientId = null;
+      applyWorkspace(data);
+    } catch (error) {
+      if (form.isConnected) {
+        apply.disabled = false;
+        const notice = form.querySelector('.dialog-error');
+        notice.textContent = t(error.message); notice.hidden = false;
+      }
+      return;
+    }
+  }
+  selectWard(wardId);
+  closeDialog(); render(); root.querySelector('[data-action=choose-unit]')?.focus();
 }
 
 function showStaffItem(id, patientId) {
@@ -2081,8 +2227,9 @@ function adminStaff() {
   const pager = `<div class="patient-list-note spread wrap"><span>${h(t('{from}–{to} of {count}', { from: matches.length ? first + 1 : 0, to: first + shown.length, count: matches.length }))}</span><div class="row"><button class="secondary-button" data-admin-page="-1" ${admin.page ? '' : 'disabled'}>${h(t('Previous'))}</button><button class="secondary-button" data-admin-page="1" ${admin.page < pages - 1 ? '' : 'disabled'}>${h(t('Next'))}</button></div></div>`;
   return section('Staff', filters + table + pager, 'Open a person to change their role and access.');
 }
+const standingHeadOf = person => Object.hasOwn(person,'standingHeadOf') ? person.standingHeadOf : person.headOf;
 function adminUser(user) {
-  const head = departments.find(department => department.id === user.headOf);
+  const head = departments.find(department => department.id === standingHeadOf(user));
   const roles = user.roles || [user.role], rights = Object.keys(permissionDefinitions).map(key => [key, rightLabel(key)]);
   const multiple = (label, items, selected) => `<span class="select-wrap multi"><select data-searchable id="admin-field-value" multiple size="${Math.min(items.length, 8)}" aria-label="${h(t(label))}">${selectOptions(items, selected)}</select></span>`;
   const access = editableRow('access:roles', 'Roles', roles.map(id => roleLabel(id, state.roles)).join(', '), multiple('Roles', state.roles.map(role => [role.id, roleLabel(role.id, state.roles)]), roles), 'A person can hold several roles. Their rights add up.')
@@ -2091,8 +2238,8 @@ function adminUser(user) {
     + editableRow('access:idleMinutes', 'Sign out after inactivity', user.idleMinutes ? t('{minutes} min', { minutes: user.idleMinutes }) : t('Role or organisation default'), `<input id="admin-field-value" type="number" min="1" max="720" step="1" inputmode="numeric" value="${h(user.idleMinutes ?? '')}" placeholder="${h(t('Role or organisation default'))}" aria-label="${h(t('Sign out after inactivity'))}"/>`)
     + editableRow('access:disabled', 'Account disabled', t(user.disabled ? 'Yes' : 'No'), selectEditor('Account disabled', [['true', t('Yes')], ['false', t('No')]], String(Boolean(user.disabled))))
     + editableRow('access:admin', 'Administrator', t(user.admin ? 'Yes' : 'No'), selectEditor('Administrator', [['true', t('Yes')], ['false', t('No')]], String(user.admin)))
-    + editableRow('access:headOf', 'Department head', head ? recordText(head.label) : t('None'), selectEditor('Department head', [['', t('None')], ...departments.map(department => [department.id, recordText(department.label)])], user.headOf || ''), 'Changes the status of free beds in the department.')
-    + editableRow('access:wardId', 'Assigned ward', wardLabel(user.wardId), selectEditor('Assigned ward', departments.flatMap(department => department.wards.map(ward => [ward.id, recordText(ward.label)])), user.wardId), 'Opens at sign-in. Doctors, residents and nurses read all patients of its department without giving a reason; other staff those of the ward.');
+    + editableRow('access:headOf', 'Department head', head ? recordText(head.label) : t('None'), selectEditor('Department head', [['', t('None')], ...departments.map(department => [department.id, recordText(department.label)])], standingHeadOf(user) || ''), 'Changes the status of free beds in the department.')
+    + editableRow('access:wardId', 'Assigned ward', wardLabel(user.wardId), selectEditor('Assigned ward', departments.flatMap(department => department.wards.map(ward => [ward.id, recordText(ward.label)])), user.wardId), 'Doctors, residents and nurses read all patients of its department without giving a reason; other staff those of the ward.');
   // Where the shared password exists an own password can be cleared back to it; elsewhere administrators issue one-time passwords.
   const shared = demoSignInEnvironments.includes(state.environment);
   const passwordAction = shared ? user.hasPassword && state.environment !== 'demo' && 'Reset to the demo password' : 'Issue a one-time password';
@@ -2105,7 +2252,8 @@ function adminUser(user) {
 }
 function adminSettings() {
   const context = { ...state.settings, environment: state.environment };
-  return renderDemoClockSettings() + settingGroups.map(group => section(group.label, `<dl class="panel-body source-details patient-details admin-settings">${group.settings.map(key => {
+  const tools = `<details class="panel developer-tools"><summary>${h(t('Developer tools'))}</summary><button type="button" class="secondary-button" data-action="reset">${h(t('Reset demo'))}</button></details>`;
+  return renderDemoClockSettings() + tools + settingGroups.map(group => section(group.label, `<dl class="panel-body source-details patient-details admin-settings">${group.settings.map(key => {
     const definition = settingDefinitions[key], value = context[key];
     if (key === 'aiModel' && context.aiProvider === 'off') return '';
     if (key === 'codexEffort' && context.aiProvider !== 'codex') return '';
@@ -2178,7 +2326,7 @@ async function saveAdminField(form) {
     path = 'admin/settings/' + key; body = { value: settingDefinitions[key].list ? raw.split(',').map(item => item.trim()).filter(Boolean) : settingDefinitions[key].options ? raw : settingDefinitions[key].step ? decimal(raw) : Number(raw) }; message = 'Organisation settings saved.';
   } else {
     const user = state.demoUsers.find(item => item.id === admin.userId);
-    body = { roles: user.roles || [user.role], admin: user.admin === true, headOf: user.headOf || null, grants: user.grants || [], revokes: user.revokes || [], idleMinutes: user.idleMinutes ?? null };
+    body = { roles: user.roles || [user.role], admin: user.admin === true, headOf: standingHeadOf(user) || null, grants: user.grants || [], revokes: user.revokes || [], idleMinutes: user.idleMinutes ?? null };
     const selected = [...form.querySelector('#admin-field-value').selectedOptions || []].map(option => option.value);
     body[key] = ['admin', 'disabled'].includes(key) ? raw === 'true' : key === 'headOf' ? raw || null : ['roles', 'grants', 'revokes'].includes(key) ? selected : key === 'idleMinutes' ? (raw ? Number(raw) : null) : key === 'personalCode' ? raw.trim() || null : raw;
     path = 'admin/users/' + encodeURIComponent(user.id); message = 'Access saved.';
@@ -2310,29 +2458,74 @@ function showProfile(draft = null) {
   const user = state.currentUser;
   if (!user) return;
   profileAvatar = draft ? draft.avatar : user.avatar;
+  const values = draft?.values || {};
+  const role = values['profile-working-role'] || workingRoleFor(user);
+  const proposed = { ...user, workingRole: role };
+  const areas = signInAreas(proposed);
+  const controls = profileControls(proposed, draft);
+  const start = values['profile-start-area'] ?? user.preferences?.startArea;
+  const ward = values['profile-ward'] || defaultWard(user);
+  const mode = values['profile-ward-mode'] || user.preferences?.wardMode || 'map';
+  const roles = workingRolesFor(user);
+  const passwordLabel = user.hasPassword ? 'Change password' : 'Set a password';
   openDialog('Profile and settings', `<form id="profile-form" class="note-form">
-    <div class="profile-photo"><span id="profile-avatar">${avatar({ ...user, avatar: profileAvatar })}</span><div class="stack"><strong>${h(user.name)}</strong><label class="secondary-button file-button">${h(t("Change photo"))}<input type="file" id="profile-file" accept="image/png,image/jpeg,image/webp"/></label><button type="button" class="text-button" data-action="remove-avatar">${h(t("Remove photo"))}</button></div></div>
-    ${field('Language', select('profile-language', 'Language', LANGUAGES.map(item => [item.code, h(item.label)]), getLanguage()))}
-    ${user.admin ? `<details class="developer-tools"><summary>${h(t('Developer tools'))}</summary><button type="button" class="text-button" data-action="reset">${h(t('Reset demo'))}</button></details>` : ''}
-    <div class="profile-access"><span class="small muted">${h(t('Role and access'))}</span><strong>${h(accessText(user))} · ${h(wardLabel(user.wardId))}</strong><span class="small muted">${h(t('Assigned by an administrator.'))}</span></div>
-    ${workingRolesFor(user).length > 1 ? `<label class="field">${h(t('Working role'))}<span class="select-wrap"><select id="profile-working-role">${selectOptions(workingRolesFor(user).map(id => [id, roleLabel(id)]), workingRoleFor(user))}</select></span><span class="small muted">${h(t('Changes your work views while keeping your assigned access.'))}</span></label>` : ''}
-    <label class="field">${h(t("Hospital"))}<span class="select-wrap"><select data-searchable id="profile-hospital">${selectOptions(hospitals.map(item => [item.id, recordText(item.label)]), user.hospitalId)}</select></span></label>
-    ${state.environment === 'demo' ? '' : `<fieldset><legend>${h(t(user.hasPassword ? 'Change password' : 'Set a password'))}</legend>${user.hasPassword ? `<label class="field">${h(t("Current password"))}<input type="password" id="profile-current" autocomplete="current-password" maxlength="128"/></label>` : `<p class="small muted">${h(t('Until you set your own password, this account signs in with the demo password.'))}</p>`}<label class="field">${h(t("New password"))}<input type="password" id="profile-new" autocomplete="new-password" minlength="12" maxlength="128"/></label><label class="field">${h(t("Repeat new password"))}<input type="password" id="profile-repeat" autocomplete="new-password" maxlength="128"/></label></fieldset>`}
+    <fieldset class="profile-section"><legend>${h(t('Profile'))}</legend>
+    <div class="profile-head">
+      <div class="profile-photo"><span id="profile-avatar">${avatar({ ...user, avatar: profileAvatar })}</span><div class="stack"><strong>${h(user.name)}</strong>
+        <div class="row wrap"><label class="secondary-button file-button">${h(t('Change photo'))}<input type="file" id="profile-file" accept="image/png,image/jpeg,image/webp"/></label><button type="button" class="text-button" data-action="remove-avatar" ${profileAvatar ? '' : 'hidden'}>${h(t('Remove photo'))}</button></div>
+      </div></div>
+      <div class="profile-access"><span class="small muted">${h(t('Role and access'))}</span><strong>${h(accessText(user))} · ${h(wardLabel(user.wardId))}</strong><span class="small muted">${h(t('Assigned by an administrator.'))}</span></div>
+      ${field('Language', select('profile-language', 'Language', LANGUAGES.map(item => [item.code, h(item.label)]), getLanguage()))}
+    </div>
+    <div class="field-grid">
+      ${field('Hospital', searchableSelect('profile-hospital', 'Hospital', hospitals.map(item => [item.id, r(item.label)]), values['profile-hospital'] || user.hospitalId, 'required'))}
+      ${roles.length > 1 ? field('Working role', select('profile-working-role', 'Working role', roles.map(id => [id, h(roleLabel(id))]), role)) : ''}
+    </div>
+    ${state.environment === 'demo' ? '' : `<details class="profile-password" ${draft?.passwordOpen ? 'open' : ''}><summary>${h(t(passwordLabel))}</summary>
+      ${user.hasPassword ? `<label class="field">${h(t('Current password'))}<input type="password" id="profile-current" autocomplete="current-password" maxlength="128"/></label>` : `<p class="small muted">${h(t('Until you set your own password, this account signs in with the demo password.'))}</p>`}
+      <div class="field-grid">
+        <label class="field">${h(t('New password'))}<input type="password" id="profile-new" autocomplete="new-password" minlength="12" maxlength="128"/></label>
+        <label class="field">${h(t('Repeat new password'))}<input type="password" id="profile-repeat" autocomplete="new-password" maxlength="128"/></label>
+      </div>
+    </details>`}
+    </fieldset>
+    ${areas.length > 1 || controls.work || controls.phrases ? `<fieldset class="profile-section"><legend>${h(t('Work views'))}</legend>
+      <div class="field-grid">
+      ${areas.length > 1 ? field('Open at sign-in', select('profile-start-area', 'Open at sign-in', [['', h(t('Role default'))], ...areas.map(area => [area.id, h(t(area.label))])], start)) : ''}
+        ${controls.work}
+      </div>
+    ${areas.some(area => area.id === 'ward') ? `<fieldset class="profile-ward"><legend>${h(t('Ward beds'))}</legend>
+      <div class="field-grid">
+        ${field('Default ward', wardPicker('profile-ward', ward, 'Default ward'))}
+        ${field('Default view', select('profile-ward-mode', 'Default view', [['map', h(t('Ward layout'))], ['list', h(t('Patient list'))]], mode))}
+      </div>
+      <span class="small muted">${h(t('Your default ward does not change patient access.'))}</span>
+    </fieldset>` : ''}
+      ${controls.phrases}
+    </fieldset>` : ''}
+    ${controls.display}
     ${errorBox('profile-error')}</form>`,
-  `<button class="secondary-button" data-action="sign-out">${h(t('Sign out'))}</button>${cancel()}<button class="primary-button" type="submit" form="profile-form">${h(t("Save profile"))}</button>`, 'Signed-in user');
+  `<button class="secondary-button" data-action="sign-out">${h(t('Sign out'))}</button>${cancel()}<button class="primary-button" type="submit" form="profile-form">${h(t("Save profile"))}</button>`);
+  updateWardModeField();
   if (draft) {
-    for (const [id, value] of draft.values) dialog.querySelector('#' + id).value = value;
-    dialog.querySelector('#profile-language').focus();
+    for (const input of dialog.querySelectorAll('input[type="password"]')) input.value = values[input.id] || '';
+    dialog.querySelector('#' + draft.focus)?.focus({ preventScroll: true });
     dialog.scrollTop = draft.scroll;
   }
 }
-function switchProfileLanguage(language) {
+function updateWardModeField() {
+  const ward = dialog.querySelector('#profile-ward');
+  if (ward) dialog.querySelector('#profile-ward-mode').closest('label').hidden = ward.value === 'ed';
+}
+function refreshProfile(control) {
   const form = dialog.querySelector('#profile-form');
   if (!form || saving) return;
-  const draft = { avatar: profileAvatar, scroll: dialog.scrollTop, values: [...form.elements].filter(element => element.id && element.type !== 'file').map(element => [element.id, element.value]) };
-  setLanguage(language);
-  state.feedback = null;
-  render();
+  const draft = { avatar: profileAvatar, scroll: dialog.scrollTop, focus: control.id, ...profileDraft(form) };
+  if (control.id === 'profile-language') {
+    setLanguage(control.value);
+    state.feedback = null;
+    render();
+  }
   showProfile(draft);
 }
 async function loadAvatar(file) {
@@ -2344,6 +2537,7 @@ async function loadAvatar(file) {
     canvas.getContext('2d').drawImage(image, (image.width - side) / 2, (image.height - side) / 2, side, side, 0, 0, 128, 128);
     profileAvatar = canvas.toDataURL('image/jpeg', 0.85);
     dialog.querySelector('#profile-avatar').innerHTML = avatar({ avatar: profileAvatar });
+    dialog.querySelector('[data-action="remove-avatar"]').hidden = false;
     error.hidden = true;
   } catch { error.textContent = t('The selected file could not be read as an image.'); error.hidden = false; }
 }
@@ -2352,7 +2546,25 @@ function saveProfile() {
   const error = dialog.querySelector('#profile-error');
   if (value('profile-new') !== value('profile-repeat')) { error.textContent = t('The new passwords do not match.'); error.hidden = false; return; }
   if (state.currentUser.hasPassword && value('profile-new') && !value('profile-current')) { error.textContent = t('Enter your current password to change it.'); error.hidden = false; dialog.querySelector('#profile-current').focus(); return; }
-  saveChange('profile', { hospitalId: value('profile-hospital'), avatar: profileAvatar, currentPassword: value('profile-current'), newPassword: value('profile-new'), ...(dialog.querySelector('#profile-working-role') ? { workingRole: value('profile-working-role') } : {}) }, 'Profile saved.', { method: 'PUT', errorId: 'profile-error', afterSave: openDefaultWard });
+  const user = state.currentUser;
+  const body = { hospitalId: value('profile-hospital'), avatar: profileAvatar, currentPassword: value('profile-current'), newPassword: value('profile-new') };
+  if (dialog.querySelector('#profile-working-role')) body.workingRole = value('profile-working-role');
+  Object.assign(body, profileUpdates(dialog.querySelector('#profile-form'), { ...user, workingRole: body.workingRole || user.workingRole }));
+  const start = value('profile-start-area');
+  if (dialog.querySelector('#profile-start-area') && start !== (user.preferences?.startArea || '')) body.startArea = start;
+  const ward = value('profile-ward'), mode = value('profile-ward-mode');
+  if (ward && ward !== defaultWard(user)) body.defaultWardId = ward;
+  if (ward && ward !== 'ed' && mode !== (user.preferences?.wardMode || 'map')) body.wardMode = mode;
+  saveChange('profile', body, 'Profile saved.', { method: 'PUT', errorId: 'profile-error', afterSave() {
+    if (body.defaultWardId || body.wardMode) openDefaultWard();
+    if (body.viewDefaults?.patientScope !== undefined) {
+      state.patientScope = null;
+      const seen = seenLists.get(user.id);
+      if (seen) delete seen.patients;
+    }
+    if (body.viewDefaults?.taskScope !== undefined) setTaskScope(body.viewDefaults.taskScope || null);
+    if (body.viewDefaults?.calendarRange && state.schedule) state.schedule.range = body.viewDefaults.calendarRange;
+  } });
 }
 function reviewNoteConflict(current) {
   if (!pendingNote || !current || current.id !== pendingNote.id) return;
@@ -2607,7 +2819,7 @@ const specimenTasks = item => getStaffItems({ role: 'laboratory', records: [item
 function nursingTasks() {
   const today = model.tallinnDate(model.getDemoNow()), now = Date.parse(model.getDemoNow());
   const mine = new Set(patientIdsOf(state.currentUser?.id, careContext()));
-  const scope = state.taskScope || (mine.size ? 'mine' : 'all');
+  const scope = state.taskScope === 'ward' ? 'all' : state.taskScope || (mine.size ? 'mine' : 'all');
   const ward = taskWard();
   // Emergency department nurses also get their ED patients' observations, specimens and doses.
   const edUnit = state.currentUser?.wardId === 'ed' || ward === 'Emergency department';
@@ -2702,7 +2914,7 @@ function showCollect(id) {
   const collected = work.status === 'Collected';
   // A bedside test: scan or type the wristband, then enter the measured value; it is released as a point-of-care result.
   if (isPointOfCare(work, state)) {
-    openDialog(work.label, `${patientIdentity()}<p class="small muted">${h(t('Planned measurement'))} ${stamp(work.time)} · ${r(work.specimen)}</p><form id="poc-form" class="note-form"><div class="field-grid"><label class="field">${h(t('Wristband (scan or type)'))}<input id="poc-wristband" autocomplete="off" required/></label><label class="field">${r(work.tests[0])} (${h(Object.values(model.tests).find(test => test.shortLabel === work.tests[0])?.unit || '')})<input id="poc-value" ${decimalInput} required/></label></div>${errorBox('collect-error')}</form>`, `${cancel()}<button class="primary-button" data-poc-record="${h(work.id)}">${h(t('Record result'))}</button>`, 'Bedside test');
+    openDialog(work.label, `${patientIdentity()}<p class="small muted">${h(t('Planned measurement'))} ${stamp(work.time)} · ${r(work.specimen)}</p><form id="poc-form" class="note-form"><div class="field-grid">${scanField('poc-wristband', 'Wristband (scan or type)', { attributes: 'required' })}<label class="field">${r(work.tests[0])} (${h(Object.values(model.tests).find(test => test.shortLabel === work.tests[0])?.unit || '')})<input id="poc-value" ${decimalInput} required/></label></div>${errorBox('collect-error')}</form>`, `${cancel()}<button class="primary-button" data-poc-record="${h(work.id)}">${h(t('Record result'))}</button>`, 'Bedside test');
     return;
   }
   // Wave 8: a nurse labelled today's cultures to a month-old uncollected order; an order long past its time is flagged before collection.
@@ -2714,7 +2926,7 @@ function showGiveAll(at) {
   const encounterId = ['tasks', 'worklist'].includes(state.careView) ? activeEncounter(record(), 'Inpatient')?.id ?? 'current' : state.encounterId;
   const entries = model.doseSchedule({ ...record(), medications: encounterRows(record().medications, encounterId) }, model.tallinnDate(model.getDemoNow()), 1).flatMap(({ medication, doses }) => doses.filter(dose => !dose.prn && !medication.correctionScale && dose.effectiveAt === at && openDoseStatuses.includes(dose.status)).map(dose => ({ dose, medication })));
   if (!entries.length || state.role !== 'clinician') return;
-  openDialog(t('Medication round · {time}', { time: time(at) }), `<form id="give-form" class="note-form">${patientIdentity()}<p class="small"><strong>${h(t("Recorded allergies:"))}</strong> ${realAllergies(person()).map(r).join(', ') || h(t('No active allergies recorded'))}</p><fieldset class="give-list"><legend>${h(t('Doses to give'))}</legend>${entries.map(({ dose, medication }) => `<label class="check-row"><input type="checkbox" name="give-dose" value="${h(dose.id)}" data-dose-med="${h(medication.id)}" checked/><span><strong>${r(medication.name)} ${r(dose.prescribedDose || medication.dose)}</strong> · ${r(medication.route)}${medicationChart.nurseNote(medication)}${medication.form ? ' · ' + r(medication.form) : ''}</span></label><label class="field">${h(t('Package barcode'))} · ${r(medication.name)}<input data-round-scan="${h(medication.id)}"/></label>`).join('')}</fieldset>${medicationChart.administrationFields()}${timeField('give-time', 'Time given', Math.min(Date.parse(at), now))}${errorBox('give-error')}</form>`, footer('give-form', 'Record as given'), 'Medication administration');
+  openDialog(t('Medication round · {time}', { time: time(at) }), `<form id="give-form" class="note-form">${patientIdentity()}<p class="small"><strong>${h(t("Recorded allergies:"))}</strong> ${realAllergies(person()).map(r).join(', ') || h(t('No active allergies recorded'))}</p><fieldset class="give-list"><legend>${h(t('Doses to give'))}</legend>${entries.map(({ dose, medication }) => `<label class="check-row"><input type="checkbox" name="give-dose" value="${h(dose.id)}" data-dose-med="${h(medication.id)}" checked/><span><strong>${r(medication.name)} ${r(dose.prescribedDose || medication.dose)}</strong> · ${r(medication.route)}${medicationChart.nurseNote(medication)}${medication.form ? ' · ' + r(medication.form) : ''}</span></label>${scanField('round-scan-' + dose.id, 'Package barcode', { detail: medication.name, attributes: `data-round-scan="${h(medication.id)}"` })}`).join('')}</fieldset>${medicationChart.administrationFields()}${timeField('give-time', 'Time given', Math.min(Date.parse(at), now))}${errorBox('give-error')}</form>`, footer('give-form', 'Record as given'), 'Medication administration');
 }
 function saveGiveAll() {
   const notice = dialog.querySelector('#give-error'), checked = [...dialog.querySelectorAll('input[name="give-dose"]:checked')];
@@ -3406,14 +3618,21 @@ function runChatAction(proposal, input) {
   dialog.querySelector('.dialog-body')?.insertAdjacentHTML('afterbegin', `<p class="feedback" data-ai-command role="status">${h(t('Prepared by AI from “{request}”. Check every field before saving.', { request: input }))}</p>`);
   return true;
 }
-function selectPatient(id, encounterId = null) {
+// An explicit opening updates the shortcuts immediately. A render after changing
+// hospitals must never add the previously displayed patient to the new hospital.
+function rememberChart(id) {
+  state.lastChartPatientId = id;
+  state.recentChartIds = recentChartIds(state.recentChartIds, id, recordsById);
+}
+function selectPatient(id, encounterId = null, tab = 'chart') {
   if (!recordsById.has(id)) return;
   if (!canUseWorkspace(state.currentUser, 'clinician')) return;
   if (dialog.open && !allowClinicalNavigation()) return;
   state.role = 'clinician';
   if (dialog.open) { preserveNoteDraft(); closeDialog(true); }
   state.sidebarOpen = false; document.body.classList.remove('navigation-open');
-  state.patientId = id; state.module = 'care'; state.careView = 'chart'; state.encounterId = chartEncounterId(record()); state.eventFilter = 'all'; state.compare = false; state.range = 'admission';
+  state.patientId = id; setCareView(tab); state.encounterId = chartEncounterId(record()); state.eventFilter = 'all'; state.compare = false; state.range = 'admission';
+  rememberChart(id);
   // The unit follows the opened patient's ward, so Ward beds shows where the patient is (IE6, D14).
   const place = person().location, unit = place?.setting === 'Inpatient' && departments.find(item => item.wards.some(ward => ward.label === place.ward));
   if (unit) { state.departmentId = unit.id; state.wardId = unit.wards.find(ward => ward.label === place.ward).id; }
@@ -3456,12 +3675,13 @@ function openChart(id, reason = null, anonymous = false, encounterId = null, fre
     if (studyOrder && state.patientId === id && state.encounterId === encounterId && !dialog.open) openCatalogueOrder(studyOrder);
   };
   if (reason) closeDialog();
+  const tab = encounterId || studyOrder ? 'chart' : preferences().chartTab || 'chart';
   // A withheld chart is fetched again once the reason is logged (break-glass).
   if (target.restricted) {
-    api(`patients/${encodeURIComponent(id)}/access`, { reason }).then(() => api('workspace')).then(data => { applyWorkspace(data); selectPatient(id, encounterId); openStudy(); }).catch(error => { feedback(error.message, true); render(); });
+    api(`patients/${encodeURIComponent(id)}/access`, { reason }).then(() => api('workspace')).then(data => { applyWorkspace(data); selectPatient(id, encounterId, tab); openStudy(); }).catch(error => { feedback(error.message, true); render(); });
     return;
   }
-  selectPatient(id, encounterId);
+  selectPatient(id, encounterId, tab);
   openStudy();
   const revision = privacy.revision;
   const version = chartVersions.get(id);
@@ -3509,14 +3729,17 @@ root.addEventListener('change', event => {
   }
   const visitFilter = { 'encounter-specialty': 'place', 'encounter-type': 'type', 'encounter-period': 'years', 'encounter-sort': 'oldestFirst' }[event.target.id];
   if (visitFilter) { state.encounterFilters[visitFilter] = visitFilter === 'years' ? Number(event.target.value) : visitFilter === 'oldestFirst' ? event.target.value === 'oldest' : event.target.value; render(); root.querySelector('#' + event.target.id)?.focus(); return; }
-  if (!['date-range', 'lab-group', 'department-filter', 'ward-filter', 'patients-of', 'patient-scope', 'patient-status', 'document-kind', 'document-encounter'].includes(event.target.id)) return;
+  if (!['date-range', 'lab-group', 'ward-filter', 'patients-of', 'patient-scope', 'patient-status', 'document-kind', 'document-encounter'].includes(event.target.id)) return;
   if (event.target.id === 'document-kind') state.documentKind = event.target.value;
   if (event.target.id === 'document-encounter') selectEncounter(event.target.value);
   if (event.target.id === 'patient-scope') state.patientScope = event.target.value;
   if (event.target.id === 'patient-status') state.patientStatus = event.target.value;
   if (event.target.id === 'patients-of') state.patientsOf = event.target.value;
-  if (event.target.id === 'department-filter') { state.departmentId = event.target.value; state.wardId = departments.find(item => item.id === state.departmentId).wards[0].id; }
-  if (event.target.id === 'ward-filter') state.wardId = event.target.value;
+  if (event.target.id === 'ward-filter') {
+    selectWard(event.target.value);
+    render();
+    return;
+  }
   if (event.target.id === 'date-range') state.range = event.target.value;
   if (event.target.id === 'lab-group') state.group = event.target.value;
   render();
@@ -3548,8 +3771,13 @@ function handleClick(event) {
   const target = event.target.closest('button, [data-source]');
   if (!target) return;
   if (target.hasAttribute('data-patient-page')) { searchPage(Number(target.dataset.patientPage)); render(); return; }
+  if (target.hasAttribute('data-recent-page')) {
+    showRecentPage(Number(target.dataset.recentPage));
+    if (target.disabled) dialog.querySelector('.recent-pages button:enabled')?.focus({ preventScroll: true });
+    return;
+  }
   if (target.dataset.clinicalWork) { showClinicalWork(target.dataset.clinicalWork); return; }
-  if (handleReferralClick(target, referralContext())) return;
+  if (allocationClick(target, referralContext()) || handleReferralClick(target, referralContext())) return;
   if (target.dataset.taskComplete) { if (dialog.querySelector('[data-clinical-task]')) closeDialog(); updateTask(target.dataset.taskComplete, 'complete'); return; }
   if (target.dataset.taskReopen) { updateTask(target.dataset.taskReopen, 'reopen'); return; }
   if (target.dataset.scheduleMode) { state.scheduleMode = target.dataset.scheduleMode; render(); return; }
@@ -3560,6 +3788,11 @@ function handleClick(event) {
   if (target.dataset.addAdditive !== undefined) { dialog.querySelector('#rx-additives').insertAdjacentHTML('beforeend', additiveRow()); dialog.querySelector('#rx-additives [data-additive-row]:last-child [data-additive]').focus(); return; }
   if (target.dataset.removeAdditive !== undefined) { target.closest('[data-additive-row]').remove(); checkPrescription(); dialog.querySelector('[data-add-additive]').focus(); return; }
   if (target.dataset.openChart) { openChart(target.dataset.openChart); return; }
+  if (target.dataset.edRef) {
+    openDialog('Reason for access', accessReasonForm({ id: '' }, target.textContent.trim()), footer('access-form', 'Open chart'), 'Chart access');
+    dialog.querySelector('#access-form').dataset.edRef = target.dataset.edRef;
+    return;
+  }
   if (target.dataset.adminView) {
     if (target.dataset.adminView === 'audit') showAudit();
     else Object.assign(admin, { view: target.dataset.adminView, userId: null, editing: null });
@@ -3609,6 +3842,7 @@ function handleClick(event) {
   if (target.dataset.noteInsert) { insertNoteText(target.dataset.noteInsert === 'vitals' ? todaysVitalsText(record(), t) : todaysResultsText(record(), t)); return; }
   if (target.dataset.noteCopy) { copyPreviousEntry(); return; }
   if (target.dataset.noteCompile) { for (const box of dialog.querySelectorAll('[data-note-item]:checked')) { insertNoteText(noteCompiled[box.dataset.noteItem].text); box.checked = false; } return; }
+  if (target.matches('[data-profile-add-phrase],[data-profile-delete-phrase]')) { editProfilePhrases(target.form, target); return; }
   if (target.dataset.phraseSave) { savePhrase(); return; }
   if (target.dataset.phraseDelete) { savePhrase(target.dataset.phraseDelete); return; }
   if (target.dataset.noteAddendum || target.dataset.noteAppend) { showNoteAddendum(target.dataset.noteAddendum || target.dataset.noteAppend); return; }
@@ -3724,7 +3958,7 @@ function handleClick(event) {
   if (target.dataset.editMedSave) { saveMedicationField(target.dataset.editMedSave); return; }
   if (target.dataset.editMedCancel) { showMedication(target.dataset.editMedCancel); return; }
   if (target.dataset.medView) { state.medView = target.dataset.medView; render(); return; }
-  if (target.dataset.taskScope) { state.taskScope = target.dataset.taskScope; render(); return; }
+  if (target.dataset.taskScope) { setTaskScope(target.dataset.taskScope); render(); return; }
   // Vitals carry their own patient and visit so rounds never change the selected chart.
   if (target.dataset.vitals) { showVitals(target.dataset.vitals, { patientId: target.dataset.dosePatient, unscheduled: target.hasAttribute('data-vitals-unscheduled') }); return; }
   // Task-list actions span patients: select the dose's patient before opening its dialog.
@@ -3790,8 +4024,8 @@ function handleClick(event) {
     case 'toggle-sidebar': state.sidebarCollapsed = !state.sidebarCollapsed; localStorage.setItem('ehr.sidebarCollapsed', String(state.sidebarCollapsed)); render(); root.querySelector('[data-action=toggle-sidebar]')?.focus(); break;
     case 'choose-workspace': roleChooser(); break;
     case 'choose-unit': unitChooser(); break;
-    case 'favourite-patients': showFavouritePatients(); break;
-    case 'apply-unit': state.hospitalId = dialog.querySelector('#unit-hospital').value; state.departmentId = dialog.querySelector('#unit-department').value; state.wardId = dialog.querySelector('#unit-ward').value; if (state.careView === 'emergency' && state.wardId !== 'ed') state.careView = 'ward'; closeDialog(); render(); root.querySelector('[data-action=choose-unit]')?.focus(); break;
+    case 'favourite-patients': showPatientShortcuts(); break;
+    case 'apply-unit': applyUnit(); break;
     case 'completed-tasks': state.showCompletedTasks = !state.showCompletedTasks; render(); break;
     case 'role-switch': roleChooser(); break;
     case 'profile': showProfile(); break;
@@ -3806,7 +4040,7 @@ function handleClick(event) {
     case 'patient-details': showPatientDetails(); break;
     case 'manage-allergies': showAllergies(); break;
     case 'grant-access': showAccessGrant(); break;
-    case 'remove-avatar': profileAvatar = null; dialog.querySelector('#profile-avatar').innerHTML = avatar(state.currentUser && { name: state.currentUser.name }); break;
+    case 'remove-avatar': profileAvatar = null; target.hidden = true; dialog.querySelector('#profile-avatar').innerHTML = avatar(state.currentUser && { name: state.currentUser.name }); break;
     case 'save-event': saveEvent(); break;
     case 'save-staff': saveStaffItem(); break;
     case 'all-patients': state.patientScope = 'all'; setCareView('patients'); render(); break;
@@ -3827,7 +4061,7 @@ function handleClick(event) {
     case 'new-home-med': showPrescription(null, null, true); break;
     case 'reset': openDialog('Reset demo workspace', `<p class="small">${h(t("Clear demo orders and workflow changes, then return to your default work area?"))}</p><p class="disclaimer">${h(t("The synthetic source records are retained."))}</p><label class="field">${h(t('Reason for the reset'))}<input id="reset-reason" maxlength="200" required/></label>${errorBox('reset-error')}`, `${cancel()}<button class="primary-button" data-action="reset-confirm">${h(t("Reset workspace"))}</button>`, 'Local workspace'); dialog.querySelector('#reset-reason').focus(); break;
     case 'reset-confirm': {
-      saveChange('reset', { reason: dialog.querySelector('#reset-reason').value.trim() }, 'Demo workspace reset.', { errorId: 'reset-error', afterSave() { state.role = workspacesFor(state.currentUser)[0]?.id || 'clinician'; state.patientId = model.patient.id; state.module = 'care'; state.careView = defaultDestination(state.currentUser, state.role); state.encounterId = 'current'; state.eventFilter = 'all'; state.compare = false; state.range = 'admission'; state.group = 'all'; } });
+      saveChange('reset', { reason: dialog.querySelector('#reset-reason').value.trim() }, 'Demo workspace reset.', { errorId: 'reset-error', afterSave() { state.role = workspacesFor(state.currentUser)[0]?.id || 'clinician'; state.patientId = model.patient.id; state.module = workspacesFor(state.currentUser).length ? 'care' : 'admin'; openDefaultWard(); state.careView = signInDestination(state.currentUser); state.encounterId = 'current'; state.eventFilter = 'all'; state.compare = false; state.range = 'admission'; state.group = 'all'; } });
       break;
     }
   }
@@ -3867,7 +4101,16 @@ dialog.addEventListener('submit', event => {
   if (event.target.id === 'profile-form') { event.preventDefault(); saveProfile(); }
   if (event.target.id === 'detail-form') { event.preventDefault(); saveDetail(); }
   if (event.target.id === 'allergy-form') { event.preventDefault(); saveAllergies(); }
-  if (event.target.id === 'access-form') { event.preventDefault(); const reason = readAccessReason(event.target); if (reason) openChart(event.target.dataset.for, reason, false, event.target.dataset.encounter, false, event.target.dataset.studyOrder); }
+  if (event.target.id === 'access-form') {
+    event.preventDefault();
+    const reason = readAccessReason(event.target), { edRef, encounter, studyOrder } = event.target.dataset;
+    if (!reason) return;
+    if (edRef) {
+      saveChange('emergency/board-access', { ref: edRef, reason }, 'Chart access recorded.', {
+        errorId: 'access-error', afterSave: data => selectPatient(data.openedPatientId),
+      });
+    } else openChart(event.target.dataset.for, reason, false, encounter, false, studyOrder);
+  }
 });
 dialog.addEventListener('change', event => {
   const noteFor = event.target.dataset.favouriteNote;
@@ -3881,8 +4124,8 @@ dialog.addEventListener('change', event => {
     return;
   }
   if (event.target.id === 'grant-unit') updateAccessGrantExpiry();
-  if (event.target.id === 'profile-language') { switchProfileLanguage(event.target.value); return; }
-  if (event.target.id === 'unit-department') dialog.querySelector('#unit-ward').innerHTML = departments.find(item => item.id === event.target.value).wards.map(ward => `<option value="${ward.id}">${r(ward.label)}</option>`).join('');
+  if (['profile-language', 'profile-working-role'].includes(event.target.id)) { refreshProfile(event.target); return; }
+  if (event.target.id === 'profile-ward') { updateWardModeField(); return; }
   if (event.target.id.startsWith('draft-')) { if (event.target.id === 'draft-encounter') event.target.dataset.touched = '1'; renderOrder(); }
   if (event.target.dataset.orderTest) setOrderTests([event.target.dataset.orderTest], event.target.checked);
   if (event.target.id === 'order-lab-route') {
@@ -4025,17 +4268,42 @@ root.addEventListener('toggle', event => {
 }, true);
 installActionMenus();
 installDateInputs();
+installCameraScans();
 installDemoClock({ root, state, api, applyWorkspace, timeField });
 installRichTextEditors({ root, dialog });
-installAdt({ root, dialog, state, openOrdersOf, records: () => records, h, r, icon, date, stamp, openDialog, saveChange, selectPatient, patientIdentity, timeField, readInputTime, showHomeReview: then => medicationChart.showHomeReview(then) });
+installAdt({ root, dialog, state, openOrdersOf, records: () => records, h, r, icon, date, stamp, openDialog, saveChange, selectPatient: id => openChart(id), patientIdentity, timeField, readInputTime, showHomeReview: then => medicationChart.showHomeReview(then) });
 installDischarge({ root, dialog, state, records: () => records, record, h, r, icon, date, stamp, openDialog, saveChange, api, applyWorkspace, patientIdentity, timeField, readInputTime, careContext, showHomeReview: then => medicationChart.showHomeReview(then) });
 installOutpatient({ root, dialog, state, records: () => records, h, r, icon, date, time, stamp, openDialog, saveChange, feedback, render, timeField, readInputTime, patientIdentity, chartPatientId });
-installEmergency({ quickChange, root, dialog, state, records: () => records, h, r, icon, stamp, time, heading, openDialog, saveChange, openChart, timeField, readInputTime, api, applyWorkspace, feedback, render, patientIdentity });
+installEmergency({ quickChange, root, dialog, state, records: () => records, h, r, icon, stamp, time, openDialog, saveChange, openChart, timeField, readInputTime, api, applyWorkspace, feedback, render, patientIdentity });
 installOrIcu({ root, dialog, state, openStudy: (id, encounter, order) => openChart(id, null, false, encounter, false, order), records: () => records, h, r, icon, date, time, stamp, openDialog, saveChange, render, timeField, readInputTime, patientIdentity, chartPatientId });
 installNursing({ root, dialog, state, records: () => records, record, h, r, date, time, stamp, openDialog, saveChange, render, timeField, readInputTime, announce, patientIdentity, api });
 installCareTransitions({ root, dialog, state, records: () => records, num, date, stamp, openDialog, saveChange, timeField, readInputTime, patientIdentity });
-installTeamwork({ root, dialog, state, records: () => records, render, openDialog, saveChange, timeField, readInputTime, stamp, time, savePreferences });
-installPatientCase({ patientIdentity, chartPatientId, root, dialog, state, records: () => records, record, h, r, icon, date, stamp, openDialog, saveChange, render, api, applyWorkspace, feedback, openChart, careContext, showNoteComposer, showPatientDetails, timeField, readInputTime });
+// The live directory can span a change of duty. Never replace an open editor,
+// an active search, or an intervening workspace update.
+let refreshingConsultants = false;
+async function refreshConsultants() {
+  const active = () => !document.hidden && !dialog.open && !saving && state.module === 'care' &&
+    state.careView === 'consultants' && state.consultantsUi?.page === 'now' &&
+    !document.activeElement?.matches('input,select,textarea,[contenteditable="true"]');
+  if (refreshingConsultants || !active()) return;
+  const previous = state.teamwork, generation = dialogGeneration;
+  refreshingConsultants = true;
+  try {
+    const data = await api('workspace');
+    if (active() && generation === dialogGeneration && previous === state.teamwork) {
+      const focused = document.activeElement;
+      const key = focused?.matches('[data-roster-tab],[data-roster-scope]') && focused.outerHTML;
+      applyWorkspace(data);
+      render();
+      if (key) [...root.querySelectorAll('[data-roster-tab],[data-roster-scope]')].find(button => button.outerHTML === key)?.focus({ preventScroll:true });
+    }
+  } catch (error) { if (active()) feedback(error.message,true); }
+  finally { refreshingConsultants = false; }
+}
+setInterval(refreshConsultants, 60000);
+window.addEventListener('focus',refreshConsultants);
+installTeamwork({ root, dialog, state, refreshConsultants, records: () => records, render, openDialog, saveChange, timeField, readInputTime, stamp, time, savePreferences });
+installPatientCase({ scopedTasks, patientIdentity, chartPatientId, root, dialog, state, records: () => records, record, h, r, icon, date, stamp, openDialog, saveChange, render, api, applyWorkspace, feedback, openChart, careContext, showNoteComposer, showPatientDetails, timeField, readInputTime });
 installSpecialties({ root, dialog, state, records: () => records, record, h, r, icon, date, time, stamp, heading, openDialog, closeDialog, render, saveChange, timeField, readInputTime, patientIdentity, api });
 installAdminView({ root, dialog, state, records: () => records, record, h, r, icon, stamp, openDialog, saveChange, render, timeField, readInputTime, patientIdentity });
 installBillingView({ root, dialog, state, records: () => records, record, h, r, icon, stamp, openDialog, saveChange, render, patientIdentity });
@@ -4047,7 +4315,7 @@ installBeds(ordersContext);
 installForms(ordersContext);
 installInfectionOncology({ root, dialog, state, records: () => records, h, r, num, icon, date, stamp, openDialog, saveChange, render, timeField, readInputTime, showStaffItem, patientIdentity, chartPatientId, showPatientMedications });
 medicationChart.installMedicationChart({ root, dialog, state, record, records: () => records, h, r, num: number, icon, date, time, stamp, openDialog, closeDialog, saveChange, render, timeField, readInputTime, patientIdentity, showPrescription });
-function clearStaffDrafts() { noteDrafts.clear(); chat.clear(); }
+function clearStaffDrafts() { state.recentChartIds = []; noteDrafts.clear(); chat.clear(); }
 privacy = staffSession({ root, dialog, state, api, clearNoteDrafts: clearStaffDrafts, closeDialog, restore: restoreWorkspace,
   chart: () => !record()?.restricted && chartPatientId() || null });
 installSecurity({ root, dialog, state, api, fetchExport, applyWorkspace, render, feedback, openDialog, closeDialog, clearNoteDrafts: clearStaffDrafts, signedIn: privacy.signedIn, signOut: privacy.end, saveChange, auditQuery });

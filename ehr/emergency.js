@@ -1,14 +1,15 @@
 import { t, recordText } from './i18n.js';
 import { getDemoNow, consciousnessLevels } from './model.js';
 import { staff } from './care-teams.js';
-import { departments, emergencyAreas } from './wards.js';
+import { allows } from './permissions.js';
+import { departments, emergencyAreas, wardHeading } from './wards.js';
 import { canRegister, canAdmit, dischargeWarnings, hasRecordedDeath, showRegister, activeEncounter } from './adt.js';
 import { criticalFlag } from './lab-results.js';
 import { limitsLabel, limitsDecision, searchTerms } from './patient-case.js';
 import { textMatches } from './search.js';
 import { documentTemplate } from './documents.js';
 import { patientOrders } from './orders.js';
-import { addButton, h, r, field, select, searchableSelect, footer, errorBox, showError, decimal, decimalInput } from './views.js';
+import { addButton, h, r, field, scanField, select, searchableSelect, footer, errorBox, showError, decimal, decimalInput } from './views.js';
 import { patientPicker } from './patient-search.js';
 import { staffPicker } from './staff-search.js';
 import { showNew as showLeaflet } from './forms.js';
@@ -77,7 +78,7 @@ export const emergencyPatients = records => records.flatMap(record => record.enc
 export function waitState(visit, settings = {}) {
   if (!visit.arrivedAt) return { minutes: null, target: null, overdue: false };
   const level = triageLevel(visit.triage), minutes = minutesSince(visit.arrivedAt);
-  const target = !visit.triage ? settings?.edTriageMinutes ?? triageTargetMinutes : visit.doctorAt || !level ? null : settings?.[doctorMinutesKey(visit.triage.system, level.level)] ?? level.minutes;
+  const target = !visit.triage ? settings?.edTriageMinutes ?? triageTargetMinutes : visit.doctorAt || visit.seenByDoctor || !level ? null : settings?.[doctorMinutesKey(visit.triage.system, level.level)] ?? level.minutes;
   return { minutes, target, overdue: target !== null && minutes > target };
 }
 // Board filters: area (a treatment area, or 'waiting' for patients without a bay), status, and 'mine' (doctor or nurse) or 'unassigned' (no doctor).
@@ -86,8 +87,8 @@ export function filterBoard(entries, { area = '', status = '', scope = '', query
   return entries.filter(({ record, visit }) => {
     const bay = record.patient.location.bay ?? null;
     return (!area || (area === 'waiting' ? !bay : bayArea(bay)?.id === area)) && (!status || (status === 'overdue' ? waitState(visit, settings).overdue : visit.status === status))
-      && (!scope || (scope === 'mine' ? [visit.doctorId, visit.nurseId].includes(userId) : !visit.doctorId))
-      && (!search || textMatches([...searchTerms(record), visit.number, visit.triage?.complaint, record.encounters?.find(item => item.id === visit.encounterId)?.reason].filter(Boolean).flatMap(value => [value, recordText(value, 'en'), recordText(value, 'et')]), search));
+      && (!scope || (scope === 'mine' ? [visit.doctorId, visit.nurseId].includes(userId) : !visit.doctorId && !visit.doctor))
+      && (!search || textMatches([bay, ...(visit.ref ? [record.patient.name] : [...searchTerms(record), visit.number, visit.triage?.complaint, record.encounters?.find(item => item.id === visit.encounterId)?.reason])].filter(Boolean).flatMap(value => [value, recordText(value, 'en'), recordText(value, 'et')]), search));
   });
 }
 // Chart events from the visit log.
@@ -117,7 +118,7 @@ function resultMarkers({ record, encounter }) {
     + (critical ? `<span class="badge red">${h(t('Critical results: {count}', { count: critical }))}</span>` : '');
 }
 const wristbandRequired = () => (app.state.settings?.identificationCheck ?? 'required') === 'required';
-const wristbandField = () => wristbandRequired() ? `${field('Wristband code', `<input id="ed-wristband" aria-label="${h(t('Wristband code'))}" autocomplete="off" required/>`)}<p class="small muted">${h(t('Scan the wristband, or type its code, to confirm this is the right patient.'))}</p>` : '';
+const wristbandField = () => wristbandRequired() ? `${scanField('ed-wristband', 'Wristband code', { attributes: 'required' })}<p class="small muted">${h(t('Scan the wristband, or type its code, to confirm this is the right patient.'))}</p>` : '';
 // Units read the same in both languages.
 const waitText = minutes => minutes === null ? '—' : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
 function triageBadge(visit) {
@@ -126,6 +127,22 @@ function triageBadge(visit) {
 }
 const characteristics = ({ record, visit }) => [record.patient.unknown ? 'Unknown' : null, visit.arrivalMode, ...visit.flags, visit.careLevel].filter(Boolean).map(item => `<span class="badge ${['Unknown', 'Intensive'].includes(item) ? 'amber' : 'neutral'}">${h(caseType(item))}</span>`).join('');
 const locationOf = entry => entry.record.patient.location.bay ?? null;
+// Anonymous rows are only for board layout and selection, never chart lookup.
+function maskedLabel({ bay, status, ward, ref }) {
+  const place = ward ? recordText(ward) : bay ? t('Bay {bay}', { bay }) : t(status === 'Expected' ? 'Expected' : 'Waiting room');
+  return place + ' · ' + ref.slice(0, 6).toUpperCase();
+}
+function maskedLink(row) {
+  const label = maskedLabel(row);
+  return allows(app.state.currentUser, 'breakGlass')
+    ? `<button class="source-link" data-ed-ref="${h(row.ref)}" aria-label="${h(t('Open {name} chart', { name: label }))}">${h(label)}</button>` : h(label);
+}
+function boardEntries() {
+  const masked = (app.state.edOccupancy || []).filter(row => !row.ward).map(visit => ({
+    visit, record: { patient: { name: maskedLabel(visit), location: { bay: visit.bay } } },
+  }));
+  return [...emergencyPatients(app.records()), ...masked];
+}
 // Board warnings: an immediate or very urgent patient still in the waiting room (E3), an isolated patient outside a side room (E2).
 function bayAlerts(entry) {
   const bay = locationOf(entry), urgent = !bay && entry.visit.status !== 'Expected' && ['red', 'orange'].includes(triageLevel(entry.visit.triage)?.colour);
@@ -134,20 +151,22 @@ function bayAlerts(entry) {
 }
 // Admitted from the department but without a ward bed yet: still physically here, so they stay on the board and in its count (E12, SIM12 1D31).
 const boarders = records => records.filter(record => record.patient.location.setting === 'Inpatient' && !record.patient.location.bed && (record.emergency || []).some(visit => visit.transfer && !visit.transfer.cancelledAt && visit.transfer.admissionId === activeEncounter(record, 'Inpatient')?.id));
-function boardersPanel() {
-  const rows = boarders(app.records());
-  return rows.length ? `<section class="panel"><div class="panel-header"><h2>${h(t('Admitted, waiting for a ward bed'))} <span class="badge neutral">${rows.length}</span></h2></div><div class="table-scroll"><table><tbody>${rows.map(record => { const visit = record.emergency.findLast(item => item.transfer && !item.transfer.cancelledAt); return `<tr><td><button class="source-link" data-patient="${h(record.patient.id)}">${h(record.patient.name)}</button></td><td>${r(record.patient.location.ward)}</td><td>${h(t('Left the department {time}', { time: app.stamp(visit.departedAt) }))} · ${h(waitText(minutesSince(visit.departedAt)))}</td></tr>`; }).join('')}</tbody></table></div></section>` : '';
+function boardersPanel(rows) {
+  return rows.length ? `<section class="panel"><div class="panel-header"><h2>${h(t('Admitted, waiting for a ward bed'))} <span class="badge neutral">${rows.length}</span></h2></div><div class="table-scroll"><table><tbody>${rows.map(record => { if (record.ref) return `<tr><td>${maskedLink(record)}</td><td>${r(record.ward)}</td><td>${h(waitText(minutesSince(record.departedAt)))}</td></tr>`; const visit = record.emergency.findLast(item => item.transfer && !item.transfer.cancelledAt); return `<tr><td><button class="source-link" data-patient="${h(record.patient.id)}">${h(record.patient.name)}</button></td><td>${r(record.patient.location.ward)}</td><td>${h(t('Left the department {time}', { time: app.stamp(visit.departedAt) }))} · ${h(waitText(minutesSince(visit.departedAt)))}</td></tr>`; }).join('')}</tbody></table></div></section>` : '';
 }
 
 function tile(entry) {
   const { record, encounter, visit } = entry, wait = waitState(visit, app.state.settings), patient = record.patient;
-  const time = visit.status === 'Expected' ? t('Expected {time}', { time: app.stamp(visit.expectedAt || encounter.start) }) : waitText(wait.minutes);
-  return `<article class="ed-tile triage-${triageLevel(visit.triage)?.colour || 'none'} ${wait.overdue ? 'overdue' : ''}" draggable="true" data-ed-drag="${h(keyOf(entry))}">
-    <div class="spread"><button class="source-link" data-patient="${h(patient.id)}" aria-label="${h(t('Open {name} chart', { name: patient.name }))}">${h(patient.name)}</button><span class="ed-wait ${wait.overdue ? 'overdue' : ''}" title="${h(t('Waiting time'))}">${h(time)}${wait.overdue ? ` · ${h(t('Over target'))}` : ''}</span></div>
-    <p class="small">${triageBadge(visit)} ${h(t(visit.status))}${visit.doctor ? ` · ${h(visit.doctor)}` : ''}${visit.nurse ? ` · ${h(visit.nurse)}` : ''}${limitsLabel(patient) ? ` <span class="badge red" title="${h(t('Treatment limitations'))}">${h([limitsLabel(patient), limitsDecision(patient)].filter(Boolean).join(' · '))}</span>` : ''}</p>
-    <p class="small muted">${h(visit.triage?.complaint || encounter.reason)}</p>
+  const time = visit.status === 'Expected' ? t('Expected {time}', { time: app.stamp(visit.expectedAt || encounter?.start) }) : waitText(wait.minutes);
+  const link = visit.ref ? maskedLink(visit) : `<button class="source-link" data-patient="${h(patient.id)}" aria-label="${h(t('Open {name} chart', { name: patient.name }))}">${h(patient.name)}</button>`;
+  const drag = visit.ref ? '' : `draggable="true" data-ed-drag="${h(keyOf(entry))}"`;
+  const details = visit.ref ? '' : `<p class="small muted">${h(visit.triage?.complaint || encounter.reason)}</p>
     <div class="row wrap ed-flags">${bayAlerts(entry)}${characteristics(entry)}${resultMarkers(entry)}</div>
-    <button class="text-button" data-ed-visit="${h(keyOf(entry))}" aria-label="${h(t('Manage visit of {name}', { name: patient.name }))}">${h(t('Manage visit'))}</button>
+    <button class="text-button" data-ed-visit="${h(keyOf(entry))}" aria-label="${h(t('Manage visit of {name}', { name: patient.name }))}">${h(t('Manage visit'))}</button>`;
+  return `<article class="ed-tile triage-${triageLevel(visit.triage)?.colour || 'none'} ${wait.overdue ? 'overdue' : ''}" ${drag}>
+    <div class="spread">${link}<span class="ed-wait ${wait.overdue ? 'overdue' : ''}" title="${h(t('Waiting time'))}">${h(time)}${wait.overdue ? ` · ${h(t('Over target'))}` : ''}</span></div>
+    <p class="small">${triageBadge(visit)} ${h(t(visit.status))}${visit.doctor ? ` · ${h(visit.doctor)}` : ''}${visit.nurse ? ` · ${h(visit.nurse)}` : ''}${!visit.ref && limitsLabel(patient) ? ` <span class="badge red" title="${h(t('Treatment limitations'))}">${h([limitsLabel(patient), limitsDecision(patient)].filter(Boolean).join(' · '))}</span>` : ''}</p>
+    ${details}
   </article>`;
 }
 function roomView(entries, shown, area) {
@@ -181,8 +200,15 @@ function waitingList(entries) {
   const header = (id, label) => `<th aria-sort="${key === id ? (direction > 0 ? 'ascending' : 'descending') : 'none'}"><button class="ed-sort" data-ed-sort="${id}">${h(t(label))}${key === id ? (direction > 0 ? ' ↑' : ' ↓') : ''}</button></th>`;
   const rows = entries.toSorted(compare).map(entry => {
     const { record, visit } = entry, wait = waitState(visit, app.state.settings);
-    const patient = record.patient, complaint = visit.triage?.complaint || entry.encounter.reason;
-    return `<tr class="${wait.overdue ? 'ed-overdue' : ''}"><td>${triageBadge(visit)}</td><td class="ed-patient-cell"><button class="source-link" data-patient="${h(patient.id)}" aria-label="${h(t('Open {name} chart', { name: patient.name }))}">${h(patient.name)}</button><span class="ed-secondary">${h(visit.number || patient.id)} · ${h(t('{age} years · {sex}', { age: patient.age, sex: recordText(patient.sex) }))}</span>${limitsLabel(patient) ? `<span class="badge red">${h(limitsLabel(patient))}</span>` : ''}${visit.flags.length ? `<span class="ed-secondary">${visit.flags.map(r).join(' · ')}</span>` : ''}</td><td class="ed-complaint" title="${h(complaint)}">${h(complaint)}</td><td>${h(t(visit.status))}<div class="row wrap ed-flags">${bayAlerts(entry)}${resultMarkers(entry)}</div></td><td>${r(bayLabel(locationOf(entry)))}</td><td>${visit.doctor ? h(visit.doctor) : `<span class="muted">${h(t('Unassigned'))}</span>`}${visit.nurse ? `<span class="ed-secondary">${h(visit.nurse)}</span>` : ''}</td><td class="ed-wait-cell"><span class="${wait.overdue ? 'ed-wait overdue' : ''}">${visit.status === 'Expected' ? h(app.time(visit.expectedAt || entry.encounter.start)) : h(waitText(wait.minutes))}</span>${wait.overdue ? `<span class="ed-secondary ed-overdue-label">${h(t('Over target'))}</span>` : ''}</td><td><button class="text-button" data-ed-visit="${h(keyOf(entry))}" aria-label="${h(t('Manage visit of {name}', { name: patient.name }))}">${app.icon('edit')}</button></td></tr>`;
+    const patient = record.patient, complaint = visit.ref ? '—' : visit.triage?.complaint || entry.encounter.reason;
+    const identity = visit.ref ? maskedLink(visit) : `<button class="source-link" data-patient="${h(patient.id)}" aria-label="${h(t('Open {name} chart', { name: patient.name }))}">${h(patient.name)}</button><span class="ed-secondary">${h(visit.number || patient.id)} · ${h(t('{age} years · {sex}', { age: patient.age, sex: recordText(patient.sex) }))}</span>${limitsLabel(patient) ? `<span class="badge red">${h(limitsLabel(patient))}</span>` : ''}${visit.flags.length ? `<span class="ed-secondary">${visit.flags.map(r).join(' · ')}</span>` : ''}`;
+    const flags = visit.ref ? '' : `<div class="row wrap ed-flags">${bayAlerts(entry)}${resultMarkers(entry)}</div>`;
+    const manage = visit.ref ? '' : `<button class="text-button" data-ed-visit="${h(keyOf(entry))}" aria-label="${h(t('Manage visit of {name}', { name: patient.name }))}">${app.icon('edit')}</button>`;
+    return `<tr class="${wait.overdue ? 'ed-overdue' : ''}">
+      <td>${triageBadge(visit)}</td><td class="ed-patient-cell">${identity}</td><td class="ed-complaint" title="${h(complaint)}">${h(complaint)}</td>
+      <td>${h(t(visit.status))}${flags}</td><td>${r(bayLabel(locationOf(entry)))}</td>
+      <td>${visit.doctor ? h(visit.doctor) : `<span class="muted">${h(t('Unassigned'))}</span>`}${visit.nurse ? `<span class="ed-secondary">${h(visit.nurse)}</span>` : ''}</td>
+      <td class="ed-wait-cell"><span class="${wait.overdue ? 'ed-wait overdue' : ''}">${visit.status === 'Expected' ? h(app.time(visit.expectedAt || entry.encounter?.start)) : h(waitText(wait.minutes))}</span>${wait.overdue ? `<span class="ed-secondary ed-overdue-label">${h(t('Over target'))}</span>` : ''}</td><td>${manage}</td></tr>`;
   }).join('');
   return rows ? `<div class="table-scroll ed-queue"><table class="ed-list"><thead><tr>${header('priority', 'Priority')}${header('name', 'Patient')}<th>${h(t('Presenting complaint'))}</th>${header('status', 'Status')}${header('location', 'Location')}${header('doctor', 'Doctor / nurse')}${header('wait', 'Waiting time')}<th><span class="sr-only">${h(t('Action'))}</span></th></tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="empty">${h(t('No patients match these filters.'))}</p>`;
 }
@@ -193,18 +219,22 @@ function callDisplay(entries) {
 }
 
 export function emergencyWorkspace() {
-  const entries = emergencyPatients(app.records()), user = app.state.currentUser, mode = app.state.edMode || boardFilters().mode || 'list';
+  const entries = boardEntries(), user = app.state.currentUser, mode = app.state.edMode || boardFilters().mode || 'list';
+  const waitingForBed = [...boarders(app.records()), ...(app.state.edOccupancy || []).filter(row => row.ward)];
   const count = status => entries.filter(entry => entry.visit.status === status).length;
   const metrics = [...edStatuses.map(status => [status, count(status), status]), ['Over target', entries.filter(entry => waitState(entry.visit, app.state.settings).overdue).length, 'overdue']].filter(([, value]) => value > 0);
   const actions = canWorkInEmergency(user) ? `<button class="secondary-button" data-ed-arrival="expected">${h(t('Expected arrival'))}</button>${addButton('Register arrival', 'data-ed-arrival="arrived"')}` : '';
   const filters = boardFilters(), shown = filterBoard(entries, { ...filters, query: app.state.edQuery || '' }, user?.id, app.state.settings);
   const filterRow = `<div class="row wrap ed-filters">${field('Area', select('ed-filter-area', 'Area', [['', h(t('All areas'))], ['waiting', h(t('Waiting room'))], ...emergencyAreas.map(area => [area.id, h(t(area.label))])], filters.area || ''))}${field('Status', select('ed-filter-status', 'Status', [['', h(t('All statuses'))], ...edStatuses.map(item => [item, h(t(item))]), ['overdue', h(t('Over target'))]], filters.status || ''))}${field('Patients', select('ed-filter-scope', 'Patients', [['', h(t('All patients'))], ['mine', h(t('My patients'))], ['unassigned', h(t('No doctor assigned'))]], filters.scope || ''))}${shown.length < entries.length ? `<span class="small muted">${h(t('{shown} of {total} patients shown', { shown: shown.length, total: entries.length }))}</span>` : ''}</div>`;
-  const scan = `<form id="ed-scan-form" class="row ed-scan" role="search"><label class="field"><span class="sr-only">${h(t('Scan wristband'))}</span><input id="ed-scan" aria-label="${h(t('Scan wristband'))}" placeholder="${h(t('Scan wristband or type its code'))}" autocomplete="off" maxlength="40"/></label><button class="secondary-button" type="submit">${h(t('Find patient'))}</button></form>`;
-  return `${app.heading('Emergency department', t('{count} patients in the department', { count: entries.length - count('Expected') + boarders(app.records()).length }), actions)}
-    <div class="stack ed-workspace"><section class="panel"><div class="panel-header ed-toolbar"><label class="field ed-query"><span class="sr-only">${h(t('Search emergency patients'))}</span><input id="ed-search" type="search" placeholder="${h(t('Name, code or presenting complaint'))}" value="${h(app.state.edQuery || '')}" autocomplete="off"/></label><div class="segmented"><button data-ed-mode="list" aria-pressed="${mode === 'list'}">${h(t('Waiting list'))}</button><button data-ed-mode="rooms" aria-pressed="${mode === 'rooms'}">${h(t('Room view'))}</button></div><details class="ed-scan-menu"><summary>${h(t('Scan wristband'))}</summary>${scan}</details></div>
+  const scan = `<form id="ed-scan-form" class="row ed-scan" role="search">${scanField('ed-scan', 'Scan wristband', { placeholder: 'Scan wristband or type its code', attributes: 'maxlength="40"', hideLabel: true })}<button class="secondary-button" type="submit">${h(t('Find patient'))}</button></form>`;
+  const bays = emergencyAreas.flatMap(area => area.bays);
+  const present = entries.filter(entry => entry.visit.status !== 'Expected');
+  const occupied = new Set(present.map(locationOf).filter(bay => bays.includes(bay)));
+  return `${wardHeading('ed', { patients: present.length + waitingForBed.length, occupied: occupied.size, total: bays.length }, actions)}
+    <div class="stack ed-workspace"><section class="panel"><div class="panel-header ed-toolbar"><label class="field ed-query"><span class="sr-only">${h(t('Search emergency patients'))}</span><input id="ed-search" type="search" placeholder="${h(t('Bay, name, code or presenting complaint'))}" value="${h(app.state.edQuery || '')}" autocomplete="off"/></label><div class="segmented"><button data-ed-mode="list" aria-pressed="${mode === 'list'}">${h(t('Waiting list'))}</button><button data-ed-mode="rooms" aria-pressed="${mode === 'rooms'}">${h(t('Room view'))}</button></div><details class="ed-scan-menu"><summary>${h(t('Scan wristband'))}</summary>${scan}</details></div>
     <div class="ed-status-counts" role="group" aria-label="${h(t('Status'))}"><button class="text-button" data-ed-status="" aria-pressed="${!filters.status}">${h(t('All patients'))} <strong>${entries.length}</strong></button>${metrics.map(([label, value, status]) => `<button class="text-button ${status === 'overdue' ? 'ed-overdue-count' : ''}" data-ed-status="${h(status)}" aria-pressed="${filters.status === status}">${h(t(label))} <strong>${value}</strong></button>`).join('')}</div>
     <div class="panel-body ed-patients">${filterRow}${mode === 'list' ? waitingList(shown) : roomView(entries, shown, filters.area || '')}</div></section>
-    ${boardersPanel()}${callDisplay(entries)}</div>`;
+    ${boardersPanel(waitingForBed)}${callDisplay(entries)}</div>`;
 }
 
 const visitPath = entry => `emergency/${encodeURIComponent(entry.record.patient.id)}/${encodeURIComponent(entry.encounter.id)}`;
@@ -230,7 +260,7 @@ function showVisit(key) {
   const entry = findEntry(key);
   if (!entry) return;
   const { record, encounter, visit } = entry, wait = waitState(visit, app.state.settings), level = triageLevel(visit.triage), expected = visit.status === 'Expected';
-  const occupied = bay => emergencyPatients(app.records()).some(other => keyOf(other) !== key && locationOf(other) === bay);
+  const occupied = bay => boardEntries().some(other => (other.visit.ref || keyOf(other) !== key) && locationOf(other) === bay);
   // Occupied bays stay listed (the searchable list hides disabled options) so the picker shows occupancy; the server refuses them.
   const places = [['', r('Waiting room')], ...emergencyAreas.flatMap(area => area.bays.map(bay => [bay, r(bayLabel(bay)) + ' · ' + h(t(occupied(bay) ? 'Occupied' : 'Free'))]))];
   const rows = [

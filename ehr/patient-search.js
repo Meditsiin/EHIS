@@ -8,10 +8,11 @@ const patientOptionLimit = 20;
 export const exactMatch = (record, query) => [record.patient.name, record.patient.personalCode].some(value => String(value || '').toLocaleLowerCase() === String(query || '').trim().toLocaleLowerCase());
 export const exactFirst = (items, query, recordOf = item => item) => String(query || '').trim() ? items.toSorted((a, b) => exactMatch(recordOf(b), query) - exactMatch(recordOf(a), query)) : items;
 export const matchingPatients = (records, query) => exactFirst(records.filter(record => patientMatches(record, query, localeTag())), query);
-export function patientLabel(patient) {
+export function patientLabelParts(patient) {
   const dob = patient.dob && new Intl.DateTimeFormat(localeTag(), { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(patient.dob + 'T12:00:00Z'));
-  return [...new Set([patient.name, dob, patient.personalCode || patient.identityDocument?.number, patient.id].filter(Boolean))].join(' · ');
+  return [...new Set([patient.name, dob, patient.personalCode || patient.identityDocument?.number, patient.id].filter(Boolean))];
 }
+export const patientLabel = patient => patientLabelParts(patient).join(' · ');
 const searchInput = (id, query, attributes = '') => `<input type="search" id="${h(id)}" aria-label="${h(t('Search patients'))}" placeholder="${h(t('Name, birth date or code'))}" autocomplete="off" value="${h(query)}" ${attributes}/>`;
 export const patientSearchField = (id, query = '') => `<label class="field patient-query"><span class="sr-only">${h(t('Search patients'))}</span>${searchInput(id, query)}</label>`;
 const patientOptions = (records, selected) => {

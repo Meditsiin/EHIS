@@ -63,7 +63,7 @@ export const documents = [
 // Sealed logs are append-only (r1-security): a restore rewinds the records, never who did what.
 // Only the clinical change log rewinds, in a new epoch. Preserve membership, votes,
 // current peer cursors and their cache together so a restore cannot re-admit a former member.
-const keptOnRestore = ['privacy_requests', 'retention_decisions', 'archive_cleanup', 'archive_moves', 'sessions', 'portal_sessions', 'profiles', 'staff_access', 'role_definitions', 'app_settings', 'ai_secrets', 'ai_usage', 'ops_alerts', 'ops_meta', 'ops_config', ...syncTables.filter(table => table !== 'sync_events'), ...logTables];
+const keptOnRestore = ['privacy_requests', 'retention_decisions', 'archive_cleanup', 'archive_moves', 'sessions', 'portal_sessions', 'profiles', 'recent_charts', 'staff_access', 'role_definitions', 'app_settings', 'ai_secrets', 'ai_usage', 'ops_alerts', 'ops_meta', 'ops_config', ...syncTables.filter(table => table !== 'sync_events'), ...logTables];
 // Configuration that follows from one environment to another without patient data.
 const configurationTables = ['app_settings', 'or_config', 'staff_access', 'teams', 'ops_config'];
 const backupPattern = /^ehr-\d{8}-\d{6}(?:-\d+)?\.pgbackup$/;

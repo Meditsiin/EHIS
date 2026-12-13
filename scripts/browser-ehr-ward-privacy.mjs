@@ -55,8 +55,20 @@ await withEhrBrowser(async ({ browser, url }) => {
     for (const name of names) assert.ok(!html.includes(name), `${label}: ward DOM must not name ${name}`);
     for (const id of ids) assert.ok(!html.includes(id), `${label}: ward DOM must not link beds to ${id}`);
   }
-  async function assertAnonymous(page, label) {
-    assertNoIdentities(await page.locator('#app').evaluate(element => element.outerHTML), label);
+  async function assertAnonymous(page, label, lastPatient = null) {
+    const shortcut = page.locator('#workarea-sidebar .workarea-nav [data-patient]');
+    assert.equal(await shortcut.count(), lastPatient ? 1 : 0, label);
+    if (lastPatient) {
+      assert.equal(await shortcut.getAttribute('data-patient'), lastPatient.id);
+      assert.equal(await shortcut.locator('.sidebar-text').textContent(), lastPatient.name);
+    }
+    // Only the verified shortcut may name the last chart. Check the rest of the page, including hidden bed details.
+    const html = await page.locator('#app').evaluate(element => {
+      const copy = element.cloneNode(true);
+      copy.querySelector('#workarea-sidebar .workarea-nav [data-patient]')?.remove();
+      return copy.outerHTML;
+    });
+    assertNoIdentities(html, label);
     assert.ok(/Occupied|Hõivatud/.test(await page.locator('#workspace').innerText()), label + ': occupancy remains visible');
   }
   for (const language of ['en', 'et']) {
@@ -106,7 +118,11 @@ await withEhrBrowser(async ({ browser, url }) => {
     assert.match(await page.locator('#detail-dialog').innerText(), /Maya Bennett/);
     await page.locator('#detail-dialog .close-button').click();
     await work(page, 'ward');
-    await assertAnonymous(page, language + ' after chart access');
+    await assertAnonymous(page, language + ' after chart access', maya.patient);
+    await page.locator('[data-ward="list"]').first().click();
+    await assertAnonymous(page, language + ' list after chart access', maya.patient);
+    await page.locator('#workarea-sidebar [data-patient="DEMO-2048"]').click();
+    await page.locator('.header-patient[data-patient-context="DEMO-2048"]').waitFor();
     await sidebar(page);
     await page.locator('[data-action="choose-workspace"]').click();
     await page.locator('[data-role="radiology"]').click();
@@ -115,7 +131,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator('.care-nav').waitFor();
     assert.equal(await page.locator('#access-form').count(), 0, 'Worklist patient-name links open the authorized chart');
     await work(page, 'ward');
-    await assertAnonymous(page, language + ' after worklist name link');
+    await assertAnonymous(page, language + ' after worklist name link', maya.patient);
     await context.close();
     process.stdout.write(language + ': ward identities hidden in all views; relevant radiology chart accessible PASS\n');
   }

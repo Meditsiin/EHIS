@@ -6,6 +6,16 @@ import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+test('a late wake-up from the previous query cannot consume the next PostgreSQL reply', t => {
+  const db = new PostgresDatabase(':memory:');
+  try {
+    // Simulate the previous notify arriving while the worker is still running this query.
+    t.mock.method(Atomics, 'wait', () => 'ok', { times: 1 });
+    assert.equal(db.prepare('SELECT 1 AS n FROM pg_sleep(0.05)').get().n, 1);
+    assert.equal(db.prepare('SELECT 2 AS n').get().n, 2);
+  } finally { db.close(); }
+});
+
 test('browser teardown removes only the owned PostgreSQL schema and temporary files', async () => {
   const directory = await createTestSite(path.join(tmpdir(), 'ehr-cleanup-'));
   const prefix = path.join(directory, 'ehr');

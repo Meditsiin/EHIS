@@ -1,6 +1,15 @@
 const active = new Map(), installed = new WeakSet();
 const gap = 4, margin = 8, maxHeight = 288;
 
+// Returning from an option or rebuilding a closed picker is not a request for suggestions.
+const restoringFocus = new WeakSet();
+export const isRestoringPickerFocus = input => restoringFocus.has(input);
+export function restorePickerFocus(input) {
+  restoringFocus.add(input);
+  try { input.focus({ preventScroll: true }); }
+  finally { restoringFocus.delete(input); }
+}
+
 // Invalidating a selection can remove dependent fields. Keep enough space for
 // the current dialog and scroll position until a replacement is selected.
 export function reserveSearchHeight(form) {
@@ -79,9 +88,12 @@ export function acceptSearchResult(event, input, popup, enterPending) {
   }
   event.stopPropagation();
   option.click();
-  // Tab normally advances from the input. Diagnosis and medicine selections
-  // already focus the next field, so don't skip over it a second time.
-  if (event.key === 'Tab' && document.activeElement !== input) event.preventDefault();
+  if (event.key !== 'Tab') return;
+  // Tab advances from the picker even if a redraw replaced its input. Some
+  // selections already move to the next field, so don't skip it a second time.
+  const current = document.activeElement;
+  const replaced = !input.isConnected && input.id && current?.id === input.id;
+  if (current !== input && !replaced) event.preventDefault();
 }
 // Staff and choice pickers move focus through the rendered page of options.
 // Each picker owns the selection it must restore on Escape.

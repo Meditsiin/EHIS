@@ -321,7 +321,7 @@
 <!-- 66,67 | MAR administration barcode medication round given skipped rescheduled correction ravimileht manustamine raviring ribakood vahelejätmine -->
 
 1. Ava õena **Raviülesanded** või patsiendi **Ravimileht** ja vali päev ning annustamise aeg. Vaata manustatud, märkimata ja edasi lükatud annuseid.
-2. Ava üks annus või sama kellaaja kõigi ravimite andmine. Kontrolli käepaela ja iga pakendi koodi, eemalda koosmanustamisest ravimid, mida praegu ei anta.
+2. Ava üks annus või sama kellaaja kõigi ravimite andmine. Käepaela ja iga pakendi koodi saad sisestada käsitsi, skanneriga või koodivälja kõrval olevast kaameranupust. Luba brauseris kaamera kasutamine ja hoia üks kood eelvaate keskel. Kontrolli koode ja eemalda koosmanustamisest ravimid, mida praegu ei anta.
 3. Märgi tegelik manustamise aeg. Edasilükkamisel määra uus aeg, vahelejätmisel põhjus ning suure riskiga ravimil teine kontrollija. Märkimata annust ei tohi käsitleda automaatselt manustatuna.
 4. Kontrolli iga annuse olekut. Vale patsiendi või ravimi kood paranda enne salvestamist.
 5. Eksliku kande parandamiseks ava sama annus ja kasuta manustamise eemaldamise või kavandatud oleku taastamise tegevust koos põhjusega. Enne saabumist antud annuse jaoks kasuta korraldusel **Manustatud enne saabumist** ja märgi tegelik aeg ning koht.

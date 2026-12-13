@@ -11,11 +11,13 @@ test('ward beds derive occupied patients and preserve operational availability',
   assert.deepEqual(beds.slice(0, 6).map(bed => bed.status), ['Available', 'Occupied', 'Cleaning', 'Occupied', 'Reserved', 'Closed']);
   assert.equal(beds.filter(bed => bed.status !== 'Closed').length, 32);
   assert.equal(beds.filter(bed => bed.patient).length, 24);
+  const html = renderWardWorkspace({ records: patientRecords, departmentId: 'medicine', wardId: '4b', mode: 'map', h: String });
+  assert.match(html, /<strong>24\/33<\/strong> beds occupied/, 'The total includes the closed bed');
   assert.ok(beds.every(bed => bed.status === 'Occupied' || !bed.patient));
 });
 
 test('ward selection does not leak patients from another ward or outpatient care', () => {
-  for (const [wardId, bedCount, patientCount] of [['4a', 32, 24], ['3a', 15, 0]]) {
+  for (const [wardId, bedCount, patientCount] of [['4a', 32, 16], ['3a', 15, 6]]) {
     const beds = getWardBeds(wardId, patientRecords);
     const wardLabel = departments.flatMap(department => department.wards).find(ward => ward.id === wardId).label;
     assert.equal(beds.length, bedCount);
@@ -41,6 +43,7 @@ test('patients awaiting beds appear in both ward views without occupying a bed o
   assert.equal(getWardBeds('4b', [waiting]).filter(bed => bed.patient).length, 0);
   for (const mode of ['map', 'list']) {
     assert.match(render(mode), /Awaiting bed allocation/);
+    assert.match(render(mode, true), /<strong>0\/33<\/strong> beds occupied/);
     assert.match(render(mode), /Maya Bennett/);
     assert.doesNotMatch(render(mode), /Bed null/);
     assert.doesNotMatch(render(mode, true), /Maya Bennett/);
@@ -107,7 +110,7 @@ test('hospice is a distinct inpatient ward with four private rooms and allocatab
   assert.equal(ward.label, 'Hospice');
   const beds = getWardBeds('hospice', patientRecords);
   assert.equal(beds.length, 4);
-  assert.ok(beds.every(bed => bed.status === 'Available'));
+  assert.deepEqual(beds.map(bed => bed.status), ['Available', 'Available', 'Occupied', 'Occupied']);
   assert.equal(wardRooms('hospice').filter(room => room.kind === 'patient').length, 4);
   assert.equal(findBed('hospice-1').ward.id, 'hospice');
   const moved = structuredClone(patientRecords);

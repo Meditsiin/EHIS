@@ -434,6 +434,10 @@ export function prescriptionNoticesBlock() {
 
 // ---- Work items: filter, sort, priority and batch completion ----
 const taskView = { kind: '', patient: '', ward: '', sort: 'due', selected: new Set() };
+export function resetTaskFilters(ward = '') {
+  Object.assign(taskView, { kind: '', patient: '', ward, sort: 'due' });
+  taskView.selected.clear();
+}
 const priorityRank = { High: 0, Normal: 1, Low: 2 };
 // The Ward filter narrows the nurse rounds on Tasks too.
 export const taskWard = () => taskView.ward;
@@ -447,7 +451,7 @@ export function taskToolbar(items) {
   const kinds = [...new Set(items.map(task => task.kind))], patients = [...new Set(items.map(task => task.patientId))];
   const select = (id, label, options, selected) => `<label class="field">${h(t(label))}<span class="select-wrap"><select data-pc-task="${id}" aria-label="${h(t(label))}">${options.map(([value, text]) => `<option value="${h(value)}" ${value === selected ? 'selected' : ''}>${h(text)}</option>`).join('')}</select></span></label>`;
   const selectable = selectedTasks(items);
-  return `<div class="pc-task-tools row wrap">${canRecord() ? `<button class="secondary-button" data-pc-task-new>${h(t('Assign task'))}</button>` : ''}${select('ward', 'Ward', [['', t('All wards')], ...[...new Set(app.records().map(record => record.patient.location.ward).filter(Boolean))].map(ward => [ward, recordText(ward)])], taskView.ward)}${select('kind', 'Type', [['', t('All types')], ...kinds.map(kind => [kind, recordText(kind[0].toUpperCase() + kind.slice(1))])], taskView.kind)}${patientPicker('task-filter-patient', 'Patient', app.records().filter(record => patients.includes(record.patient.id)), taskView.patient, { blankLabel: 'All patients', attributes: 'data-pc-task="patient"' })}${select('sort', 'Sort by', [['due', t('Due time')], ['priority', t('Priority')], ['patient', t('Patient')]], taskView.sort)}<button class="secondary-button" data-pc-complete-selected ${selectable.length ? '' : 'disabled'}>${h(t('Complete selected ({count})', { count: selectable.length }))}</button></div>`;
+  return `<div class="pc-task-tools row wrap">${canRecord() ? `<button class="secondary-button" data-pc-task-new>${h(t('Assign task'))}</button>` : ''}${select('ward', 'Ward', [...(app.state.taskScope === 'ward' ? [] : [['', t('All wards')]]), ...[...new Set([taskView.ward, ...app.records().map(record => record.patient.location.ward)].filter(Boolean))].map(ward => [ward, recordText(ward)])], taskView.ward)}${select('kind', 'Type', [['', t('All types')], ...kinds.map(kind => [kind, recordText(kind[0].toUpperCase() + kind.slice(1))])], taskView.kind)}${patientPicker('task-filter-patient', 'Patient', app.records().filter(record => patients.includes(record.patient.id)), taskView.patient, { blankLabel: 'All patients', attributes: 'data-pc-task="patient"' })}${select('sort', 'Sort by', [['due', t('Due time')], ['priority', t('Priority')], ['patient', t('Patient')]], taskView.sort)}<button class="secondary-button" data-pc-complete-selected ${selectable.length ? '' : 'disabled'}>${h(t('Complete selected ({count})', { count: selectable.length }))}</button></div>`;
 }
 export function taskControls(task) {
   if (task.referralId || task.status !== 'open') return '';
@@ -493,7 +497,7 @@ export function openFromLocation() {
   if (!app.records().some(item => item.patient.id === id)) return;
   app.openChart(id, null, false, params.get('encounter'));
   const view = params.get('view');
-  if (app.state.patientId === id && linkViews.includes(view)) { app.state.careView = view; app.render(); }
+  if (app.state.patientId === id && linkViews.includes(view)) { app.state.module = 'care'; app.state.careView = view; app.render(); }
 }
 function openWindow() {
   const view = linkViews.includes(app.state.careView) ? app.state.careView : 'chart';
@@ -537,7 +541,7 @@ export function installPatientCase(context) {
     if (dataset.pcEditScore !== undefined) return openScoreEditor(app, config().scores, dataset.copy ? '' : dataset.pcEditScore, dataset.copy, itemInput, scoreValues);
     if (dataset.pcSeen !== undefined) return quickSave('prescription-notices', {}, 'Prescription changes marked as seen.');
     if (dataset.pcCompleteSelected !== undefined) {
-      const items = selectedTasks(app.state.tasks).map(task => ({ id: task.id, expectedVersion: task.version }));
+      const items = selectedTasks(app.scopedTasks()).map(task => ({ id: task.id, expectedVersion: task.version }));
       return quickSave('tasks/complete', { items }, 'Selected tasks completed.', 'POST', () => taskView.selected.clear());
     }
     if (dataset.pcBodySvg !== undefined && canRecord()) placePoint(event);
