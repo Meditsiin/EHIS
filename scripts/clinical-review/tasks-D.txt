@@ -1,0 +1,51 @@
+#59 [Medicines and hospital pharmacy] Assign an inpatient medication
+  S: Prescribe intravenous furosemide with dose, route of administration and frequency; then switch to oral therapy.
+  E: Usability of the determination view, dose calculators, IV to oral transition workflow
+#60 [Medicines and hospital pharmacy] Run and handle drug interaction warnings
+  S: Determine the known combination to interact (e.g. Ramipril 5mg and Telmisartan 20mg) in a female patient of childbearing potential and resolve the warning.
+  E: Relevance of warnings, differentiation of severity, overwriting with justification, risk of warning fatigue
+#61 [Medicines and hospital pharmacy] Document allergy and test control
+  S: Enter penicillin allergy with the type of reaction, then try to prescribe amoxicillin.
+  E: Structure of allergy data, existence of a standardized allergy catalogue, cross-allergy control
+#62 [Medicines and hospital pharmacy] Make a primary list of medications during hospitalization
+  S: Collect the patient's outpatient medicines from the TJT/Data Viewer/Prescription Centre and place them on the continuing medication sheet at the hospital.
+  E: Prescription centre integration, user interface for filling in the medication sheet and medication orders, functionality of the medication leaflet overview
+#63 [Medicines and hospital pharmacy] Issue a digital prescription upon issue
+  S: Create an outpatient digital prescription with the discount rate selection and send it to the Prescription Centre.
+  E: Digital prescription workflow, handling of benefits, error situations
+#64 [Medicines and hospital pharmacy] Rate Weight/Renal Function Adjusted Medication
+  S: Prescribe enoxaparin and amoxicillin/clavulanic acid, the dosage of which depends on weight and eGFR.
+  E: Automatic dose recommendation, renal function visibility, recalculation reminders when tests change
+#65 [Medicines and hospital pharmacy] Prescribe a high-risk infusion
+  S: Order an infusion of heparin or insulin according to the protocol, including titration instructions.
+  E: Protocol support, nurses' view of titration orders, safety features
+#66 [Medicines and hospital pharmacy] Fill in and then review the medication administration record (MAR) on the nurse's desk
+  S: Check which of today's doses have been administered, delayed or refused by the patient and for what reason.
+  E: Clarity of the dosing list, reasons for omission, doctor-nurse communication chain
+#67 [Medicines and hospital pharmacy] Administer medication next to the bed with a barcode
+  S: Scan the patient's wristband and medication packaging; administer three morning medications at the same time; delay one dose for a reason; test the wrong patient/medication; document a two-person control of a high-risk medication (e.g. insulin).
+  E: Documentation of administration, blocking of the wrong patient/drug, confirmation of multiple drugs at once, list of causes, two-person control
+#68 [Medicines and hospital pharmacy] Control as a pharmacist in the department's medication orders
+  S: Open the pharmacist's dashboard: view new medication orders, check the interactions and dosage of prescribing one high-risk medication, document the intervention to the doctor and confirm the order; follow the status display on the medication page.
+  E: Approval workflow and dashboard, decision support integration, intervention documentation, status visibility
+#69 [Medicines and hospital pharmacy] Manage Restricted Use Antibiotic Appointment
+  S: Set carbapenem: check that the system requires confirmation/justification; confirm as infectiologist/pharmacist; set an automatic 72-hour decision review date.
+  E: Antimicrobial Therapy Confirmation Chain, Automatic Review Dates, Treatment Guide Links
+#70 [Medicines and hospital pharmacy] Search for and prescribe the medicine in the pharmacy's nomenclature and print the label
+  S: Search for the medicine by active ingredient, trade name and ATC code; check that the product in the pharmacy stock is offered; test for a double determination of the same active ingredient and a warning for a medicine that has previously been discontinued for a reason; print the infusion label; group the medicine sheet by ATC and needs-based groups.
+  E: Search parameters, nomenclature relationship, duplication warnings, label printing, drug sheet grouping
+#71 [Medicines and hospital pharmacy] Document the side effect of the medicine and report it to the State Agency of Medicines
+  S: Register a serious side effect with its severity; check that it is displayed in the patient's general view; open a link to the national report form.
+  E: Adverse reaction structure, general warning, link to national report
+#72 [Medicines and hospital pharmacy] Stop the medicine just before administration
+  S: Go to the nurse delivery page. Your doctor will complete the order at the same time. Update and follow the notification that the order has been completed.
+  E: A completed order cannot be attached unnoticed on the unupdated order page. The status change is auditable.
+#73 [Medicines and hospital pharmacy] Reconcile medication when prescribing
+  S: Compare home medicines and hospital care arrangements. Mark the medications that are continuing, discontinued and changed with the reasons and prepare a medication sheet for the patient to go home.
+  E: The medications, doses, route of administration and frequency of the epicrisis, patient guide, and prescriptions are the same. No discontinued medication is mistakenly added to the medication list when going home.
+#74 [Medicines and hospital pharmacy] Control restrictions on needs-based medicine
+  S: Assign an order to a needs-based medication; if possible, add a minimum interval and a maximum daily dose. Try an additional dose too early and document the evaluation of the effect.
+  E: The system detects a contradiction with the restriction of the order. All doses of the same active substance are taken into account and a follow-up evaluation can be found.
+#75 [Medicines and hospital pharmacy] Document the residue and return of the inspected medicine
+  S: Prescribe morphine perfusion, administer part of the drug on the nurse's page, and document the destruction or return of the residue with the required co-confirmation.
+  E: The quantity issued, administered, returned and destroyed are consistent in the units. The co-approver and times are auditable.

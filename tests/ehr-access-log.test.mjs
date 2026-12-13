@@ -1,0 +1,277 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { once } from 'node:events';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { openSecurity } from '../server/ehr-security.mjs';
+function logDatabase() {
+  const db = new PostgresDatabase(':memory:');
+  openSecurity(db, ':memory:');
+  db.exec('CREATE TABLE log_anchors(tbl text PRIMARY KEY, hash text)');
+  return db;
+}
+import { PostgresDatabase } from '../server/ehr-postgres.mjs';
+import { createEhrApi } from '../server/ehr-api.mjs';
+import { createAccessLog } from '../server/ehr-access-log.mjs';
+import { needsAccessReason, stayIdOf } from '../ehr/access-log.js';
+import { seedTeams, seedAssignments } from '../ehr/care-teams.js';
+import { patientRecords } from '../ehr/model.js';
+import { demoPassword } from '../server/ehr-security.mjs';
+
+const maya = 'DEMO-2048', nora = 'DEMO-2062';
+
+async function fixture() {
+  const directory = await mkdtemp(path.join(tmpdir(), 'ehis-ehr-access-'));
+  const databasePath = path.join(directory, 'ehr');
+  const api = createEhrApi({ databasePath });
+  const server = http.createServer(async (req, res) => { if (!await api.handle(req, res)) res.writeHead(404).end(); });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  // One signed-in browser per demo user.
+  async function as(userId) {
+    let cookie;
+    const request = async (route, method = 'GET', body) => {
+      const response = await fetch(origin + '/api/ehr' + route, { method, headers: { 'Content-Type': 'application/json', 'X-Demo-Role': 'clinician', ...(cookie ? { Cookie: cookie } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+      cookie = response.headers.get('set-cookie')?.split(';')[0] || cookie;
+      return { status: response.status, data: await response.json() };
+    };
+    await request('/session', 'POST', { userId: userId || 'demo-andres', password: demoPassword });
+    return request;
+  }
+  const open = (request, patientId, reason) => request(`/patients/${patientId}/access`, 'POST', reason === undefined ? {} : { reason });
+  return {
+    as, open, databasePath, origin,
+    async close() { await new Promise(resolve => server.close(resolve)); api.close(); await rm(directory, { recursive: true, force: true }); },
+  };
+}
+
+test('a reason is needed outside the care team and the current ward', () => {
+  const context = { teams: seedTeams, assignments: seedAssignments };
+  const record = id => patientRecords.find(item => item.patient.id === id);
+  assert.equal(needsAccessReason({ id: 'demo-andres', wardId: '3a' }, record(maya), context), false, 'Care team member');
+  assert.equal(needsAccessReason({ id: 'demo-piret', wardId: '4b' }, record(maya), context), false, 'Works on the patient’s ward');
+  assert.equal(needsAccessReason({ id: 'demo-piret', wardId: '4a' }, record(maya), context), true);
+  // Doctors, residents and nurses work for the whole department of their unit; other staff for their ward.
+  for (const role of ['doctor', 'resident', 'nurse']) assert.equal(needsAccessReason({ id: 'demo-piret', role, wardId: '4a' }, record(maya), context), false, role);
+  assert.equal(needsAccessReason({ id: 'demo-anneli', role: 'laboratory', wardId: '4a' }, record(maya), context), false, 'The laboratory can read its specimen work outside its ward');
+  assert.equal(needsAccessReason({ id: 'demo-anneli', role: 'laboratory', wardId: '4a' }, { ...record(maya), events: [], imaging: [] }, context), true, 'An unrelated chart still needs a reason');
+  assert.equal(needsAccessReason({ id: 'demo-piret', role: 'nurse', wardId: '3a' }, record(maya), context), true, 'Another department');
+  assert.equal(needsAccessReason({ id: 'demo-andres', wardId: '4b' }, record(nora), context), true, 'An outpatient has no ward');
+  assert.equal(needsAccessReason({ id: 'demo-eleri', wardId: '3a' }, record(nora), context), false);
+});
+
+test('chart openings are logged lightly and repeats within 15 minutes collapse', async () => {
+  const app = await fixture();
+  try {
+    const alex = await app.as();
+    assert.equal((await alex('/workspace')).status, 200);
+    let response = await app.open(alex, maya);
+    assert.equal(response.status, 200);
+    const first = response.data.id;
+    assert.match(first, /^ACC-\d+$/);
+    assert.deepEqual(response.data, { id: first, repeat: false }, 'No workspace is returned');
+    assert.deepEqual((await app.open(alex, maya)).data, { id: first, repeat: true });
+    const second = (await app.open(alex, maya, { kind: 'treatment' })).data;
+    assert.notEqual(first, second.id);
+    assert.equal(second.repeat, false, 'A different reason is its own entry');
+    const sam = await app.as('demo-siim');
+    const third = (await app.open(sam, maya, { kind: 'consultation' })).data;
+    assert.equal(third.repeat, false, 'Another person is logged separately');
+
+    // Move the earlier openings 16 minutes into the past. Log rows are sealed: the server refuses edits, and an edit made
+    // around it (here by dropping the guard) shows up in the integrity check.
+    const before = (await alex('/admin/audit/verify')).data.chart_access;
+    assert.equal(before.intact, true);
+    const db = new PostgresDatabase(app.databasePath);
+    try {
+      assert.throws(() => db.exec('UPDATE chart_access SET data = data'), /cannot be changed/);
+      assert.throws(() => db.exec('DELETE FROM chart_access'), /cannot be deleted/);
+      db.exec('DROP TRIGGER protect_log ON chart_access');
+      db.exec(`UPDATE chart_access SET data = jsonb_set(data::jsonb, '{seenAt}', to_jsonb(ehr_text(data, '$.seenAt')::bigint - ${16 * 60 * 1000}))::text`);
+    } finally { db.close(); }
+    const check = (await alex('/admin/audit/verify')).data.chart_access;
+    assert.deepEqual([check.rows, check.intact, check.brokenAt], [before.rows, false, 1], 'The edit breaks the seal of the first changed row');
+    const fourth = (await app.open(alex, maya, { kind: 'treatment' })).data;
+    assert.equal(fourth.repeat, false);
+
+    response = await alex(`/admin/audit?types=access&patient=${maya}`);
+    assert.equal(response.status, 200);
+    const openings = entries => entries.filter(item => item.action === 'chart.opened');
+    assert.equal(response.data.entries.filter(item => item.action === 'record.workspace').length, 2);
+    assert.deepEqual(openings(response.data.entries).map(entry => [entry.id, entry.userId, entry.role, entry.after]), [
+      [fourth.id, 'demo-andres', 'doctor', { reason: 'treatment' }],
+      [third.id, 'demo-siim', 'doctor', { reason: 'consultation' }],
+      [second.id, 'demo-andres', 'doctor', { reason: 'treatment' }],
+      [first, 'demo-andres', 'doctor', { reason: null }],
+    ]);
+    assert.ok(openings(response.data.entries).every(entry => entry.action === 'chart.opened' && entry.patientId === maya && entry.userName && entry.time));
+    assert.deepEqual(openings((await alex('/admin/audit?types=access&user=demo-siim')).data.entries).map(entry => entry.id), [third.id]);
+
+    // A log, not demo data: Reset demo keeps it.
+    assert.equal((await alex('/reset', 'POST', { reason: 'Test reset' })).status, 200);
+    assert.equal(openings((await alex('/admin/audit?types=access&patient=' + maya)).data.entries).length, 4);
+  } finally { await app.close(); }
+});
+
+test('opening a chart outside the care team and ward requires a valid reason', async () => {
+  const app = await fixture();
+  try {
+    const alex = await app.as();
+    assert.equal((await app.open(alex, nora)).status, 400);
+    for (const reason of [{ kind: 'curiosity' }, { kind: 'other' }, { kind: 'other', text: '   ' }, { kind: 'treatment', text: 'x'.repeat(201) }, { kind: 'treatment', extra: true }, 'treatment']) {
+      assert.equal((await app.open(alex, nora, reason)).status, 400, JSON.stringify(reason));
+    }
+    assert.equal((await alex(`/patients/${nora}/access`, 'POST', { reason: null, patientId: nora })).status, 400);
+    assert.equal((await app.open(alex, 'DEMO-UNKNOWN', { kind: 'emergency' })).status, 400);
+    let response = await app.open(alex, nora, { kind: 'other', text: ' Covering clinic ' });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await alex('/admin/audit?types=access')).data.entries[0].after, { reason: 'other', detail: 'Covering clinic' });
+
+    // Piret, a nurse, is on no care team; the department of her assigned ward decides, and only an administrator assigns it.
+    const priya = await app.as('demo-piret');
+    assert.equal((await app.open(priya, maya)).status, 200, 'Ward 4B is her ward');
+    const profile = (await priya('/workspace')).data.currentUser;
+    assert.equal((await priya('/profile', 'PUT', { hospitalId: profile.hospitalId, wardId: '3a', avatar: null })).status, 400, 'Nobody chooses their own ward');
+    assert.equal((await priya('/admin/users/demo-piret', 'PUT', { role: 'nurse', admin: false, headOf: null, wardId: '3a' })).status, 403);
+    const unit = wardId => alex('/admin/users/demo-piret', 'PUT', { role: 'nurse', admin: false, headOf: null, wardId });
+    assert.equal((await unit('4a')).status, 200);
+    assert.equal((await app.open(priya, maya)).status, 200, 'Ward 4A is in the same department');
+    assert.equal((await unit('3a')).status, 200);
+    assert.equal((await app.open(priya, maya)).status, 400);
+    assert.equal((await app.open(priya, maya, { kind: 'emergency' })).status, 200);
+  } finally { await app.close(); }
+});
+
+test('a reason for opening a chart lasts for the hospital stay, and for the configured hours outside one', async () => {
+  const app = await fixture();
+  try {
+    const alex = await app.as(), priya = await app.as('demo-piret');
+    assert.equal((await alex('/admin/users/demo-piret', 'PUT', { role: 'nurse', admin: false, headOf: null, wardId: '3a' })).status, 200);
+    const seen = async (request, id) => (await request('/workspace')).data.records.find(item => item.patient.id === id);
+    const withheld = await seen(priya, maya);
+    const check = () => priya('/workspace?checkAccess=' + maya);
+    const decision = (await check()).data;
+    assert.deepEqual(Object.keys(decision).sort(), ['restricted', 'session']);
+    assert.equal(decision.restricted, true);
+    assert.ok(decision.session.sessionId);
+    assert.deepEqual([withheld.restricted, withheld.notes.length, withheld.patient.location.bed], [true, 0, undefined], 'A withheld identity cannot be joined to an occupied bed');
+    assert.ok((await priya('/workspace')).data.wardRecords.some(record => record.patient.location.ward === 'Ward 4B' && record.patient.location.bed === '12' && record.patient.name === 'Occupied'), 'The separate ward projection still shows occupancy');
+    await app.open(priya, maya, { kind: 'treatment' });
+    assert.equal((await check()).data.records.find(item => item.patient.id === maya).accessGiven, true);
+    await app.open(alex, nora, { kind: 'treatment' });
+    assert.deepEqual([(await seen(priya, maya)).restricted, (await seen(priya, maya)).accessGiven], [undefined, true]);
+    assert.equal((await app.open(priya, maya)).status, 200, 'No second reason while the access lasts');
+    assert.deepEqual((await alex(`/admin/audit?types=access&patient=${maya}`)).data.entries[0].after, { reason: null, granted: true });
+    assert.equal((await seen(alex, nora)).accessGiven, true, 'An outpatient’s chart stays open for the configured hours');
+  } finally { await app.close(); }
+});
+
+test('bulk and individual decisions agree across users, stays, grant expiry and repeat openings', () => {
+  const db = logDatabase(), realNow = Date.now;
+  try {
+    let now = realNow();
+    Date.now = () => now;
+    const log = createAccessLog(db, () => '2026-01-01T00:00:00.000Z');
+    const snapshot = { records: patientRecords, teams: seedTeams, assignments: seedAssignments };
+    const doctor = { id: 'demo-andres', name: 'Andres', role: 'doctor' };
+    const people = Array.from({ length: 2000 }, (_, i) => ({ id: 'staff-' + i, name: 'Doctor ' + i, role: 'doctor' }));
+    const reason = { kind: 'treatment' };
+    for (const person of people) log.record(maya, { reason }, person, snapshot);
+    const first = people[0], last = people.at(-1);
+    log.grant(nora, { durationHours: 1, reason }, doctor, first, snapshot);
+    log.disclose(nora, last, 'shared', null, reason);
+    assert.equal(log.record(maya, { reason }, first, snapshot).repeat, true);
+    const since = now;
+    for (const offset of [0, 3600000]) {
+      now = since + offset;
+      for (const user of [first, last, doctor]) {
+        const allowed = log.reasonsFor(user.id, since);
+        for (const id of [maya, nora]) for (const stay of ['current', 'next', null]) {
+          assert.equal(allowed(id, stay), log.reasonGivenSince(id, user.id, since, stay));
+        }
+        assert.equal(allowed(nora, null), user === first && offset === 0);
+        assert.equal(allowed(maya, 'current'), user !== doctor);
+      }
+    }
+    const filters = { patient: maya, user: '', before: 0, limit: 50 };
+    const page = log.page(filters);
+    assert.equal(page.length, 50);
+    assert.equal(log.page({ ...filters, before: page.at(-1).id })[0].id, page.at(-1).id - 1);
+    assert.deepEqual(log.page({ ...filters, user: first.id }).map(row => row.id), [1]);
+  } finally { Date.now = realNow; db.close(); }
+});
+
+// The access log cannot be backdated, so the time past the configured hours is the `since` argument here.
+test('a reason given during one hospital stay does not carry over to the next', t => {
+  const db = logDatabase();
+  t.after(() => db.close());
+  const log = createAccessLog(db, () => '2026-01-01T00:00:00.000Z');
+  const record = patientRecords.find(item => item.patient.id === maya), priya = { id: 'demo-piret', name: 'Piret Nõmm', role: 'nurse', wardId: '3a' };
+  assert.equal(stayIdOf(record), 'current');
+  assert.equal(stayIdOf(patientRecords.find(item => item.patient.id === nora)), null, 'An outpatient has no hospital stay');
+  log.record(maya, { reason: { kind: 'treatment' } }, priya, { records: patientRecords, teams: seedTeams, assignments: seedAssignments });
+  const later = Date.now() + 60000;
+  assert.equal(log.reasonGivenSince(maya, priya.id, later, 'current'), true);
+  assert.equal(log.reasonGivenSince(maya, priya.id, later, 'ENC-000009'), false, 'A later stay asks again');
+  assert.equal(log.reasonGivenSince(maya, priya.id, later, null), false, 'After discharge only the configured hours count');
+  assert.equal(log.reasonGivenSince(maya, 'demo-eleri', 0, 'current'), false, 'The access is the person’s own');
+});
+
+test('a treating doctor grants bounded access which openings cannot extend', async () => {
+  const app = await fixture(), realNow = Date.now;
+  try {
+    const doctor = await app.as(), colleague = await app.as('demo-piret');
+    await doctor('/admin/settings/idleMinutes', 'PUT', { value: 120 });
+    await doctor('/admin/users/demo-piret', 'PUT', { role: 'nurse', admin: false, headOf: null, wardId: '3a' });
+    assert.equal((await colleague('/workspace')).data.records.find(record => record.patient.id === maya).restricted, true);
+    assert.equal((await colleague(`/patients/${maya}/access-grants`, 'POST', { userId: 'demo-siim', durationHours: 1, reason: { kind: 'consultation' } })).status, 403);
+    const body = { userId: 'demo-piret', durationHours: 0.5, reason: { kind: 'consultation', text: 'Review the current treatment' } };
+    for (const durationHours of [0, -1, '48', null, Number.MAX_VALUE]) {
+      assert.equal((await doctor(`/patients/${maya}/access-grants`, 'POST', { ...body, durationHours })).status, 400, String(durationHours));
+    }
+    assert.equal((await doctor(`/patients/${maya}/access-grants`, 'POST', { ...body, userId: 'demo-siim', durationHours: 48.5 })).status, 200, 'A custom duration is not capped at 24 hours');
+    assert.equal((await doctor(`/patients/${maya}/access-grants`, 'POST', body)).status, 200);
+    assert.equal((await colleague('/workspace')).data.records.find(record => record.patient.id === maya).restricted, undefined);
+    assert.equal((await colleague(`/patients/${maya}/access`, 'POST', { reason: null })).status, 200);
+    const future = realNow() + 31 * 60000;
+    Date.now = () => future;
+    assert.equal((await colleague('/workspace')).data.records.find(record => record.patient.id === maya).restricted, true, 'Opening a delegated chart does not convert it into stay-long access');
+  } finally { Date.now = realNow; await app.close(); }
+});
+
+test('custom multi-day temporary access expires at its entered duration and stays within the hospital stay', () => {
+  const db = logDatabase(), realNow = Date.now, start = realNow();
+  try {
+    Date.now = () => start;
+    const log = createAccessLog(db, () => '2026-01-01T00:00:00.000Z');
+    const doctor = { id: 'demo-andres', name: 'Andres Mägi', role: 'doctor' }, colleague = { id: 'demo-piret', name: 'Piret Nõmm' };
+    const grant = log.grant(maya, { durationHours: 48.5, reason: { kind: 'consultation' } }, doctor, colleague, { records: patientRecords });
+    assert.equal(grant.after.expiresAt, start + 48.5 * 3600000);
+    Date.now = () => grant.after.expiresAt - 1;
+    assert.equal(log.reasonGivenSince(maya, colleague.id, Infinity, 'current'), true);
+    assert.equal(log.reasonGivenSince(maya, colleague.id, Infinity, null), false, 'Discharge ends the grant');
+    assert.equal(log.reasonGivenSince(maya, colleague.id, Infinity, 'next-stay'), false, 'The grant does not carry into another stay');
+    Date.now = () => grant.after.expiresAt;
+    assert.equal(log.reasonGivenSince(maya, colleague.id, Infinity, 'current'), false, 'The entered expiry is exclusive');
+  } finally { Date.now = realNow; db.close(); }
+});
+
+test('only administrators see the access log', async () => {
+  const app = await fixture();
+  try {
+    const alex = await app.as();
+    await app.open(alex, maya);
+    const sam = await app.as('demo-siim');
+    assert.equal((await sam(`/admin/audit?types=access&patient=${maya}`)).status, 403);
+    // Openings stay out of the patient's revision history and the change log.
+    assert.ok((await sam(`/patients/${maya}/history`)).data.history.every(entry => entry.entityType !== 'access'));
+    assert.ok((await alex('/admin/audit')).data.entries.every(entry => entry.entityType !== 'access'));
+    assert.deepEqual((await alex('/admin/audit?types=access&patient=' + maya)).data.entries.filter(item => item.action !== 'record.workspace').map(entry => entry.action), ['record.history', 'chart.opened']);
+    // Without a session nothing is logged.
+    const response = await fetch(`${app.origin}/api/ehr/patients/${maya}/access`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(response.status, 401);
+  } finally { await app.close(); }
+});

@@ -1,0 +1,20 @@
+import { immunologyCodes } from './immunology.js';
+
+// Ordering aliases only. They do not assign a method-specific LOINC to historical results.
+export const orderCodes = {
+  alt: '1743-4', ast: '30239-8', albumin: '61151-7', ldh: '14804-9',
+  fibrinogen: '48664-7', inr: 'ELHR-178', groupscreen: 'ELHR-3548', vancomycin: '20578-1', pocglucose: '14743-9',
+};
+export const labLoinc = {
+  ...immunologyCodes,
+  ret: '60474-4', retpct: '17849-1',
+  hb: '718-7', wbc: '6690-2', plt: '777-3', rbc: '789-8', hct: '4544-3', mcv: '787-2',
+  mch: '785-6', mchc: '786-4', rdw: '788-0', neut: '751-8', lymph: '731-0', mono: '742-7',
+  eos: '711-2', baso: '704-7', sodium: '2951-2', potassium: '2823-3', chloride: '2075-0',
+  creatinine: '14682-9', urea: '22664-7', calcium: '2000-8', magnesium: '2601-3',
+  phosphate: '14879-1', glucose: '14749-6', alp: '6768-6', ggt: '2324-2', bilirubin: '14631-6',
+  protein: '2885-2', lipase: '3040-3', crp: '1988-5', pct: '33959-8', aptt: '14979-9',
+  ph: '2744-1', pco2: '2019-8', po2: '2703-7', troponin: '67151-1', ck: '2157-6',
+  ntprobnp: '33762-6', tsh: '3016-3', hba1c: '59261-8', cea: '2039-6', ca199: '24108-3',
+  tacrolimus: '11253-2', ciclosporin: '3520-4', pth: '14866-8', ferritin: '2276-4', tsat: '13452-8',
+};

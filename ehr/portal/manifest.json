@@ -1,0 +1,11 @@
+{
+  "name": "EHIS patient portal (demo)",
+  "short_name": "Patient portal",
+  "description": "Demo patient portal with fictional data, served by the local EHR prototype.",
+  "start_url": "/portal/",
+  "scope": "/portal/",
+  "display": "standalone",
+  "background_color": "#f5f7f5",
+  "theme_color": "#1f4336",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

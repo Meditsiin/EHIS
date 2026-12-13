@@ -1,0 +1,305 @@
+// AI assistant in the browser: the chart summary and note formatting by document type (server/ehr-ai.mjs).
+// Answers are drafts: the person reads, edits and saves them like any other text.
+import { t, getLanguage, recordText, localeTag } from './i18n.js';
+import { h, icon, richText, sectionHeader, editorToolButton } from './views.js';
+import { audioBase64 } from './audio.js';
+
+let app;
+const undoText = new Map();
+export const aiEnabled = state => (state?.settings?.aiProvider || 'off') !== 'off';
+export const aiNotice = () => `<p class="small muted">${h(t('AI-generated draft. Check it against the record before using it.'))}</p>`;
+
+// Live translation needs the speech model and the browser's recorder and audio analysis.
+const canInterpret = () => Boolean(app?.state?.voiceModel && globalThis.MediaRecorder && globalThis.AudioContext && globalThis.navigator?.mediaDevices?.getUserMedia);
+export const aiFormatButton = (target, { kind, section } = {}) => {
+  if (!aiEnabled(app?.state)) return '';
+  const documentAttributes = kind ? `data-ai-kind="${h(kind)}" data-ai-section="${h(section)}"` : '';
+  return `<div class="row wrap" data-ai-format-row>${editorToolButton(target, 'sparkle', 'Format with AI', `data-ai-format="${h(target)}" ${documentAttributes}`)}${canInterpret() ? editorToolButton(target, 'translate', 'Live translation', `data-ai-interpret="${h(target)}"`) : ''}<button type="button" class="text-button" id="${h(target)}-ai-undo" data-ai-undo="${h(target)}" hidden>${h(t('Undo AI formatting'))}</button><span class="small muted" role="status" id="${h(target)}-ai-status" data-ai-status></span></div>`;
+};
+// The document a field is formatted as: a discharge-document section, or the note editor's chosen type. Empty where Format with AI is not offered.
+export function aiDocument(target) {
+  const button = document.querySelector(`[data-ai-format="${CSS.escape(target.id)}"]`);
+  if (!button) return {};
+  return button.dataset.aiKind ? { kind: button.dataset.aiKind, section: button.dataset.aiSection } : { kind: app.dialog.querySelector('#note-kind')?.value || 'clinical' };
+}
+
+export const confirmRecording = () => window.confirm(t('Has the patient agreed to recording and sending the audio and transcript to the AI service?'));
+
+// A recorded visit becomes part of the record only after the clinician confirms the patient agreed to the recording.
+export function offerVisitDraft(target, anchor, draft, onInserted = () => {}) {
+  anchor.closest('[data-dictation], .dialog-body')?.querySelector('[data-visit-draft]')?.remove();
+  const box = Object.assign(document.createElement('div'), { className: 'visit-draft' });
+  box.dataset.visitDraft = '';
+  box.innerHTML = `<p>${h(t('A conversation with the patient was recorded. Insert the visit draft only if the patient agreed to the recording.'))}</p><label class="check-row"><input type="checkbox" data-visit-consent/> ${h(t('The patient agreed to the recording'))}</label><div class="row wrap"><button type="button" class="primary-button" data-visit-insert disabled>${h(t('Insert visit draft'))}</button><button type="button" class="secondary-button" data-visit-discard>${h(t('Discard recording'))}</button></div>`;
+  const consent = box.querySelector('[data-visit-consent]'), insert = box.querySelector('[data-visit-insert]'), message = text => { if (anchor.matches('[role="status"]')) anchor.textContent = text; };
+  consent.addEventListener('change', () => { insert.disabled = !consent.checked; });
+  insert.addEventListener('click', () => {
+    if (!consent.checked || !target.isConnected || target.disabled || target.readOnly) return;
+    target.value = target.value.trim() ? `${target.value.replace(/\s+$/, '')}\n\n${draft}` : draft;
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    box.remove();
+    message(t('Visit draft inserted. Review the text before saving.'));
+    onInserted();
+  });
+  box.querySelector('[data-visit-discard]').addEventListener('click', () => { box.remove(); message(t('The recording was discarded.')); });
+  anchor.after(box);
+  message(t('A conversation with the patient was recorded.'));
+  consent.focus();
+}
+
+// The chart summary's AI section: written only on request. The server keeps a summary for the day; Update summary revises it
+// with what changed in the record. A summary still being written keeps going when the chart changes, and one that is not on
+// screen when it is ready announces itself.
+const summaries = new Map();
+// On a workspace change ask the server to recheck the evidence before showing a saved draft.
+// No generation runs automatically. Keep in-flight requests so they cannot be submitted twice.
+export function recheckSummaries() {
+  for (const [key, entry] of summaries) {
+    if (entry.pending) entry.recheck = true;
+    else summaries.delete(key);
+  }
+}
+function summaryRequest() {
+  const body = { patientId: app.record().patient.id, encounterId: app.state.encounterId && app.state.encounterId !== 'all' ? app.state.encounterId : null, language: getLanguage() };
+  return { body, key: [app.state.currentUser?.id, body.patientId, body.encounterId, body.language].join('|') };
+}
+function summaryText(entry) {
+  if (!entry.statements?.length) return richText(entry.text);
+  const sentences = entry.statements.map(({ text, newParagraph }, index) => {
+    const label = t('Sources for sentence {number}', { number: index + 1 });
+    const ref = `<button type="button" class="ai-reference" data-ai-reference="${index}" title="${h(label)}" aria-label="${h(label)}">${index + 1}</button>`;
+    const lastWord = text.search(/\S+$/);
+    return (index === 0 ? '' : newParagraph ? '</p><p>' : ' ') + h(text.slice(0, lastWord))
+      + `<span class="ai-cited-word">${h(text.slice(lastWord))}${ref}</span>`;
+  });
+  return `<div class="rich-text"><p>${sentences.join('')}</p></div>`;
+}
+
+const sourceFields = { at: 'Time', body: 'Note text', kind: 'Type', t: 'T', n: 'N', m: 'M', name: 'Name', weightKg: 'Weight (kg)' };
+function sourceValue(value) {
+  if (Array.isArray(value)) return value.map(sourceValue).join(', ');
+  if (value && typeof value === 'object') return sourceDetails(value);
+  if (typeof value === 'boolean') return h(value ? t('Yes') : t('No'));
+  if (typeof value === 'number') return h(value.toLocaleString(localeTag(), { maximumFractionDigits: 10 }));
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value) && Number.isFinite(Date.parse(value))) {
+    return h(new Date(value).toLocaleString(localeTag(), { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Tallinn' }));
+  }
+  return h(recordText(String(value ?? '')));
+}
+function sourceDetails(fields) {
+  return `<dl class="source-details">${Object.entries(fields).map(([field, value]) => {
+    if (value == null || typeof value === 'object' && !Object.keys(value).length) return '';
+    const label = sourceFields[field] || field[0].toUpperCase() + field.slice(1).replace(/[A-Z]/g, c => ' ' + c.toLowerCase());
+    return `<dt>${h(recordText(label))}</dt><dd>${sourceValue(value)}</dd>`;
+  }).join('')}</dl>`;
+}
+export function sourceCard(source, interactive = true) {
+  const open = !interactive ? '' : source.noteId ? `<button class="text-button" type="button" data-note="${h(source.noteId)}">${h(t('Open note'))}</button>`
+    : source.eventId ? `<button class="text-button" type="button" data-care-event="${h(source.eventId)}">${h(t('Open report'))}</button>` : '';
+  const content = source.trend ? `<ul class="ai-trend">${source.trend.map(row => {
+    const range = row.range.replace(/(in range|high|low)$/, flag => t({ high: 'High', low: 'Low', 'in range': 'Within reference range' }[flag]));
+    const reading = `${sourceValue(row.time)} · ${sourceValue(row.value)} ${h(source.unit)}`;
+    return `<li>${interactive ? `<button type="button" class="text-button" data-source="${h(row.id)}">${reading}</button>` : reading} ${h(range)} ${row.amended ? h(t('Amended')) : ''}</li>`;
+  }).join('')}</ul>` : sourceDetails(source.fields);
+  return `<section class="ai-evidence"><div class="spread wrap"><h3>${h(recordText(source.label))}</h3>${open}</div>${content}</section>`;
+}
+function showSources(button) {
+  const key = button.closest('[data-ai-key]').dataset.aiKey;
+  if (key !== summaryRequest().key) return;
+  const entry = summaries.get(key), index = Number(button.dataset.aiReference);
+  const statement = entry?.statements?.[index];
+  if (!statement) return;
+  const cards = statement.sources.map(n => entry.sources[n]).filter(Boolean).map(source => sourceCard(source)).join('');
+  app.openDialog(t('Sources for sentence {number}', { number: index + 1 }), `<p class="ai-claim">${h(statement.text)}</p>${cards}`, '', 'AI summary');
+}
+export function aiSummaryBlock() {
+  if (!aiEnabled(app?.state)) return '';
+  const { body, key } = summaryRequest();
+  // The first view of a chart reads the summary the server keeps; until then no button shows.
+  if (!summaries.has(key)) {
+    const check = { checking: true };
+    summaries.set(key, check);
+    app.api('ai/summary', { ...body, saved: true }).then(entry => entry.text ? entry : {}, () => ({}))
+      .then(entry => { if (summaries.get(key) === check) { summaries.set(key, entry); app.render(); } });
+  }
+  const entry = summaries.get(key);
+  // Once written, Update summary is an icon beside the heading, disabled while the update runs.
+  const header = entry.text ? `<div class="panel-header ai-summary-header"><h2>${h(t('AI summary'))}</h2><button class="icon-button" data-ai-refresh aria-label="${h(t('Update summary'))}" title="${h(t('Update summary'))}" ${entry.pending ? 'disabled' : ''}>${icon('refresh')}</button></div>`
+    : sectionHeader('AI summary', entry.pending || entry.checking ? '' : `<button class="text-button" data-ai-summary>${h(t('Generate summary'))}</button>`);
+  const status = entry.pending ? `<p class="small muted" role="status">${h(t(entry.refresh ? 'Updating the summary…' : 'Writing the summary…'))}</p>` : entry.error ? `<p class="dialog-error" role="alert">${h(t(entry.error))}</p>` : '';
+  const text = entry.text ? `<p class="small muted" data-ai-written title="${h(t('Written {time} · {model}', { time: app.stamp(entry.createdAt), model: entry.modelName }))}">${app.stamp(entry.createdAt)}</p>${summaryText(entry)}<div class="row wrap"><button type="button" class="text-button" data-ai-copy>${h(t('Copy'))}</button><span class="small muted" role="status" data-ai-copied></span></div>` : '';
+  return `<div id="ai-summary" data-ai-key="${h(key)}" ${entry.pending ? 'aria-busy="true"' : ''}>${header}${status || text ? `<div class="panel-body">${status}${text}</div>` : ''}</div>`;
+}
+async function generate(refresh) {
+  const { body, key } = summaryRequest(), previous = summaries.get(key) || {}, name = app.record().patient.name;
+  if (previous.pending) return;
+  summaries.set(key, { ...previous, error: null, pending: true, refresh });
+  app.render();
+  try {
+    const entry = await app.api('ai/summary', { ...body, refresh });
+    if (summaries.get(key)?.recheck) summaries.delete(key);
+    else summaries.set(key, entry);
+    app.render();
+    if (!app.root.querySelector(`[data-ai-key="${CSS.escape(key)}"]`)?.checkVisibility()) app.notify(t('The AI summary for {name} is ready.', { name }));
+  } catch (error) {
+    summaries.set(key, { ...(summaries.get(key)?.recheck ? {} : previous), error: error.message });
+    app.render();
+  }
+}
+
+async function format(button) {
+  const target = app.dialog.querySelector('#' + CSS.escape(button.dataset.aiFormat));
+  const status = app.dialog.querySelector('#' + CSS.escape(`${button.dataset.aiFormat}-ai-status`)), undo = app.dialog.querySelector('#' + CSS.escape(`${button.dataset.aiFormat}-ai-undo`));
+  if (!target || !status || target.disabled || target.readOnly) return;
+  if (!target.value.trim()) { status.textContent = t('Write or dictate the text first.'); return; }
+  const { kind, section } = aiDocument(target), before = target.value;
+  button.disabled = true;
+  status.textContent = t('Formatting…');
+  try {
+    const { text } = await app.api('ai/format', { patientId: app.record().patient.id, kind, ...(section ? { section } : {}), text: before, language: getLanguage() });
+    if (!target.isConnected) return;
+    // Text typed or dictated while the request ran is kept: the answer would overwrite it.
+    if (target.value !== before) { status.textContent = t('The text changed while formatting. Try again.'); return; }
+    undoText.set(target.id, before);
+    target.value = text;
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    undo.hidden = false;
+    status.textContent = t('Formatted by AI. Review the text before saving.');
+  } catch (error) {
+    status.textContent = t(error.message);
+  } finally { button.disabled = false; }
+}
+
+function undoFormat(button) {
+  const target = app.dialog.querySelector('#' + CSS.escape(button.dataset.aiUndo));
+  if (!target || !undoText.has(target.id)) return;
+  target.value = undoText.get(target.id);
+  undoText.delete(target.id);
+  target.dispatchEvent(new Event('input', { bubbles: true }));
+  button.hidden = true;
+  app.dialog.querySelector('#' + CSS.escape(`${target.id}-ai-status`)).textContent = t('AI formatting undone.');
+}
+
+// ---- Live translation: each utterance is cut at the speaker's pause, written down and translated (server/ehr-ai.mjs ai/interpret). ----
+// At the end the whole conversation is formatted as the field's document, after the clinician confirms the patient agreed.
+const patientLanguages = [['auto', 'Detect automatically'], ['ru', 'Russian'], ['en', 'English'], ['uk', 'Ukrainian']];
+// shortcut: a fixed loudness threshold and 0.8 s pause end an utterance; calibrate against room noise if utterances are cut or merged.
+const speechLevel = 0.02, pauseMs = 800, longestMs = 20000;
+function openInterpreter(button) {
+  const patientId = app.record().patient.id;
+  const target = app.dialog.querySelector('#' + CSS.escape(button.dataset.aiInterpret));
+  if (!target || target.disabled || target.readOnly) return;
+  const panel = Object.assign(document.createElement('dialog'), { className: 'interpreter' });
+  panel.setAttribute('aria-labelledby', 'interpreter-title');
+  panel.innerHTML = `<div class="dialog-header compact-dialog-header"><div class="spread"><h2 id="interpreter-title">${h(t('Live translation'))}</h2><button type="button" class="close-button" data-interpret-close aria-label="${h(t('Close dialog'))}">${icon('close')}</button></div></div>
+    <div class="dialog-body"><div class="row wrap interpreter-controls"><label class="field">${h(t('Patient’s language'))}<span class="select-wrap"><select data-interpret-language>${patientLanguages.map(([value, label]) => `<option value="${value}">${h(t(label))}</option>`).join('')}</select></span></label><button type="button" class="primary-button" data-interpret-toggle aria-pressed="false">${h(t('Start'))}</button></div>
+    <p class="small muted" role="status" data-interpret-status>${h(t('Each side speaks in turn; the translation appears after a short pause.'))}</p><ol class="interpreter-turns" data-interpret-turns aria-live="polite"></ol></div>
+    <div class="dialog-footer"><button type="button" class="secondary-button" data-interpret-close>${h(t('Close'))}</button><button type="button" class="primary-button" data-interpret-finish disabled>${h(t('Create visit draft'))}</button></div>`;
+  document.body.append(panel);
+  const $ = selector => panel.querySelector(selector), status = $('[data-interpret-status]'), toggle = $('[data-interpret-toggle]'), finish = $('[data-interpret-finish]');
+  const turns = [], language = $('[data-interpret-language]');
+  let session = null, detected = null, queue = Promise.resolve();
+  const patientLanguage = () => language.value === 'auto' ? detected || 'auto' : language.value;
+  function translateTurn(audio) {
+    const item = document.createElement('li');
+    item.className = 'interpreter-turn';
+    item.innerHTML = `<p class="small muted">${h(t('Translating…'))}</p>`;
+    $('[data-interpret-turns]').append(item);
+    queue = queue.then(async () => {
+      try {
+        const result = await app.api('ai/interpret', { patientId, recordingConsent: true, audio: await audioBase64(audio), type: audio.type, language: getLanguage(), patientLanguage: patientLanguage() });
+        if (!result.text) { item.remove(); return; }
+        if (result.language && result.language !== getLanguage()) detected = result.language;
+        turns.push(result);
+        item.innerHTML = `<p class="interpreter-original" ${result.language ? `lang="${h(result.language)}"` : ''}>${h(result.text)}</p>${result.translation ? `<p class="interpreter-translation">${h(result.translation)}</p>` : `<p class="small muted">${h(t('The translation appears once the patient has spoken.'))}</p>`}`;
+        item.scrollIntoView({ block: 'nearest' });
+      } catch (error) { item.innerHTML = `<p class="dialog-error" role="alert">${h(t(error.message))}</p>`; }
+      finish.disabled = Boolean(session) || !turns.length;
+    });
+  }
+  async function start() {
+    if (!confirmRecording()) return;
+    toggle.disabled = true;
+    status.textContent = t('Requesting microphone access…');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      session = { stream, cancelled: false };
+      const context = session.context = new AudioContext(), analyser = context.createAnalyser();
+      context.createMediaStreamSource(stream).connect(analyser);
+      const samples = new Float32Array(analyser.fftSize);
+      const record = () => {
+        const recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 }), chunks = [], segment = { recorder, heard: false, quietSince: 0, started: Date.now() };
+        recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
+        recorder.onstop = () => { if (segment.heard && !session?.cancelled) translateTurn(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })); };
+        recorder.start();
+        session.segment = segment;
+      };
+      record();
+      session.timer = setInterval(() => {
+        const segment = session.segment, now = Date.now();
+        analyser.getFloatTimeDomainData(samples);
+        const level = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+        if (level > speechLevel) { segment.heard = true; segment.quietSince = 0; } else if (segment.heard && !segment.quietSince) segment.quietSince = now;
+        if (segment.heard && ((segment.quietSince && now - segment.quietSince > pauseMs) || now - segment.started > longestMs)) { segment.recorder.stop(); record(); }
+      }, 100);
+      toggle.setAttribute('aria-pressed', 'true'); toggle.textContent = t('Stop');
+      finish.disabled = true;
+      status.textContent = t('Listening. Speak in turn and pause after each sentence.');
+    } catch (error) {
+      stop(true);
+      status.textContent = t(error?.name === 'NotAllowedError' ? 'Allow microphone access in your browser settings, then try dictation again.' : 'Dictation could not start. Check microphone permissions and try again.');
+    } finally { toggle.disabled = false; }
+  }
+  // Stopping translates the last utterance; closing the panel throws it away.
+  function stop(cancel = false) {
+    if (!session) return;
+    const ending = session;
+    ending.cancelled = cancel;
+    clearInterval(ending.timer);
+    if (ending.segment?.recorder.state === 'recording') ending.segment.recorder.stop();
+    ending.stream.getTracks().forEach(track => track.stop());
+    ending.context?.close().catch(() => {});
+    session = null;
+    toggle.setAttribute('aria-pressed', 'false'); toggle.textContent = t('Start');
+    status.textContent = t('Translation stopped.');
+    queue.then(() => { finish.disabled = !turns.length; });
+  }
+  async function createDraft() {
+    finish.disabled = true;
+    status.textContent = t('Formatting…');
+    const conversation = turns.map(turn => `${turn.language ? `[${turn.language}] ` : ''}${turn.text}${turn.translation ? `\n[${t('Translation')}] ${turn.translation}` : ''}`).join('\n\n');
+    try {
+      const { text } = await app.api('ai/format', { patientId, ...aiDocument(target), text: conversation, language: getLanguage() });
+      if (!target.isConnected) return;
+      status.textContent = '';
+      offerVisitDraft(target, status, text, () => close());
+    } catch (error) { status.textContent = t(error.message); finish.disabled = false; }
+  }
+  function close() { stop(true); panel.close(); panel.remove(); }
+  panel.addEventListener('click', event => {
+    if (event.target.closest('[data-interpret-close]')) return close();
+    if (event.target.closest('[data-interpret-toggle]')) return session ? stop() : start();
+    if (event.target.closest('[data-interpret-finish]') && !finish.disabled) return createDraft();
+  });
+  panel.addEventListener('cancel', event => { event.preventDefault(); close(); });
+  panel.showModal();
+  toggle.focus();
+}
+
+export function installAi(context) {
+  app = context;
+  const click = event => {
+    const reference = event.target.closest('[data-ai-reference]');
+    if (reference) return showSources(reference);
+    const target = event.target.closest('[data-ai-summary], [data-ai-refresh], [data-ai-format], [data-ai-undo], [data-ai-copy], [data-ai-interpret]');
+    if (!target) return;
+    if (target.dataset.aiSummary !== undefined || target.dataset.aiRefresh !== undefined) return generate(target.dataset.aiRefresh !== undefined);
+    if (target.dataset.aiFormat) return format(target);
+    if (target.dataset.aiUndo) return undoFormat(target);
+    if (target.dataset.aiInterpret) return openInterpreter(target);
+    const box = target.closest('#ai-summary');
+    navigator.clipboard?.writeText(summaries.get(box.dataset.aiKey)?.text || '').then(() => { box.querySelector('[data-ai-copied]').textContent = t('Copied.'); }, () => {});
+  };
+  app.root.addEventListener('click', click);
+  app.dialog.addEventListener('click', click);
+}

@@ -1,0 +1,60 @@
+/* Keep the chat outside #app so opening it never moves the chart. */
+.ai-chat {--bottom:max(16px,env(safe-area-inset-bottom));position:fixed;right:16px;bottom:var(--bottom);z-index:40;color:#202b3e;font-size:.875rem}
+.ai-chat:empty,.navigation-open .ai-chat {display:none}
+#chat-launcher,#chat-send {display:grid;place-items:center;background:var(--accent);color:white;border-radius:50%;border:0}
+#chat-launcher {width:48px;height:48px;box-shadow:0 3px 12px #164c7133,0 0 0 2px white}
+#chat-launcher .icon {width:24px;height:24px}
+#chat-launcher:hover,#chat-send:enabled:hover {background:#115780}
+.chat-tucked:has(#chat-panel[hidden]) {right:0}
+.chat-tucked #chat-launcher {width:26px;height:38px;border-radius:14px 0 0 14px;padding:0}
+.chat-tucked #chat-launcher .icon {width:16px;height:16px}
+#chat-panel {display:flex;flex-direction:column;width:min(410px,calc(100vw - 20px));height:min(600px,calc(100dvh - 14px - var(--bottom)));border:1px solid var(--accent-border);background:white;box-shadow:0 8px 36px #19355129,0 2px 6px #1935510d;border-radius:18px;overflow:hidden}
+.chat-header {display:flex;gap:4px;align-items:center;padding:12px 10px 12px 16px;border-bottom:1px solid var(--line)}
+.chat-header>.icon {width:26px;height:26px;color:var(--accent);margin-right:5px}
+.chat-header>div {flex:1;min-width:0}
+#chat-title {font-size:1rem;font-weight:650;line-height:1.25;margin:0}
+#chat-view,.chat-disclaimer,.chat-options label {font-size:.75rem;color:#52637b;line-height:1.4;margin:0}
+#chat-view {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-header .icon-button {display:grid;place-items:center;width:34px;height:34px;border-radius:8px;color:#51677e}
+.chat-header .icon-button:hover {background:var(--accent-soft);color:var(--accent)}
+.chat-chart {display:flex;align-items:center;gap:8px;background:var(--accent-soft);color:#194f70;padding:10px 16px;font-size:.8125rem;line-height:1.45;overflow-wrap:anywhere;cursor:pointer}
+.chat-chart input {margin:0;accent-color:var(--accent);flex-shrink:0}
+#chat-log {flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:16px;line-height:1.5;overflow-wrap:anywhere}
+.chat-welcome {display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:8px 2px}
+.chat-welcome>.icon {color:var(--accent);width:29px;height:29px}
+.chat-welcome strong {font-weight:600;font-size:1.1rem}
+.chat-welcome p {margin:0 0 6px;color:#52637b}
+#chat-log .secondary-button {font-size:.8125rem;min-height:34px;padding:7px 12px;border:1px solid var(--accent-border);color:var(--accent);border-radius:14px;text-align:left}
+.chat-question {white-space:pre-wrap;background:var(--accent-soft);border-radius:14px 14px 3px 14px;width:fit-content;max-width:90%;margin-left:auto;padding:9px 13px;color:#164466}
+.chat-answer {margin:12px 0 20px}
+.chat-answer:last-child {margin-bottom:0}
+.chat-answer .rich-text {font-size:inherit;line-height:1.55}
+.chat-sources,.chat-answer button {margin-top:10px}
+.chat-sources summary {cursor:pointer;color:var(--accent);font-size:.8125rem}
+.chat-sources .source-details {display:block}
+.chat-sources .source-details dd {margin:0 0 6px}
+#chat-form {padding:10px 14px 12px;border-top:1px solid var(--line)}
+#chat-status:not(:empty) {padding:0 0 9px;color:var(--accent);line-height:1.4}
+.chat-composer {display:flex;align-items:flex-end;gap:8px;border:1px solid var(--accent-border);border-radius:13px;padding:10px;background:white}
+.chat-composer:focus-within {box-shadow:0 0 0 2px var(--accent-soft);border-color:var(--accent)}
+#chat-input {display:block;flex:1;min-width:0;font:inherit;line-height:1.45;color:inherit;resize:none;padding:0;border:none;outline:none}
+#chat-send {width:34px;height:34px;flex-shrink:0}
+.chat-options {display:grid;grid-template-columns:1.4fr 1fr;gap:10px;margin:10px 0}
+.chat-options label {display:grid;gap:2px;min-width:0}
+.chat-options select {background:#f5f8fc;border:1px solid var(--line);border-radius:7px;color:#273e59;min-width:0;width:100%;font-size:.8125rem;padding:5px}
+@media(max-width:1100px) {
+  body:has(.ops-banner:not([hidden])) .ai-chat:has(#chat-panel:not([hidden])) {--bottom:max(52px,env(safe-area-inset-bottom))}
+}
+@media(max-width:780px) {
+  .ai-chat {right:10px}
+  #chat-input {font-size:1rem}
+  #chat-panel {border-radius:14px}
+}
+@media(max-height:540px) {
+  #chat-panel {overflow:auto}
+  #chat-log {min-height:96px}
+  .chat-header,.chat-chart,#chat-form {padding-block:5px}
+  .chat-options {margin:4px 0}
+  .chat-composer {padding:5px}
+}
+@media print {.ai-chat {display:none!important}}

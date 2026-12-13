@@ -1,0 +1,5 @@
+.patient-picker {min-width:0;gap:6px;max-width:100%}
+.patient-picker input,.patient-picker .select-wrap,.patient-picker select {width:100%;min-width:0;max-width:100%}
+.patient-picker input {padding:8px 10px;border:1px solid var(--line);border-radius:7px;font:inherit;background:#fff}
+.patient-picker [role=status] {font-weight:400}
+.op-register {align-self:end;padding-bottom:8px}

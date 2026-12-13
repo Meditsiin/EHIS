@@ -1,0 +1,357 @@
+// AI assistant in the browser: note formatting with undo, the chart summary and diagnosis suggestions.
+// The AI answers are stubbed, so the check needs no AI service.
+import { createTestSite, removeTestSite } from './test-site.mjs';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { demoPassword } from '../server/ehr-security.mjs';
+
+const directory = await createTestSite(path.join(tmpdir(), 'ehr-ai-browser-'));
+const server = spawn(process.execPath, ['scripts/serve.mjs', '--port', '0'], {
+  cwd: fileURLToPath(new URL('../', import.meta.url)),
+  env: { ...process.env, EHR_CLOCK_MODE: 'fixed', EHR_DB_PATH: path.join(directory, 'ehr'), EHR_OPENAI_ADMIN_KEY: '', OPENAI_API_KEY: '', ANTHROPIC_API_KEY: '' },
+  stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+});
+let output = '', browser;
+server.stderr.on('data', chunk => { output += chunk; });
+try {
+  const url = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(output || 'Server startup timed out')), 15000);
+    server.stdout.on('data', chunk => {
+      output += chunk;
+      const match = output.match(/http:\/\/127\.0\.0\.1:(\d+)/);
+      if (match) { clearTimeout(timer); resolve(match[0]); }
+    });
+    server.once('error', error => { clearTimeout(timer); reject(error); });
+  });
+  browser = await chromium.launch({ channel: 'msedge', headless: true });
+  const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/Tallinn', viewport: { width: 1400, height: 1000 } });
+  await context.addInitScript(() => {
+    if (!localStorage.getItem('ehis.language')) localStorage.setItem('ehis.language', 'et');
+  });
+  const page = await context.newPage(), errors = [], requests = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('dialog', dialog => dialog.accept());
+  let holdChat = null, failNextChat = false, holdSummary = null, savedSummary = { text: null };
+  await page.route('**/api/ehr/ai/**', async route => {
+    const kind = new URL(route.request().url()).pathname.split('/').at(-1);
+    requests.push({ kind, body: route.request().postDataJSON() });
+    const answers = {
+      format: route.request().postDataJSON().section ? { text: 'Uneventful recovery after ERCP.' } : { text: 'Subjective:\n- Abdominal pain for 3 days\n\nObjective:\n- T 37.8\n\nAssessment:\n\nPlan:\n- Ultrasound' },
+      summary: { text: `Admitted with ${route.request().postDataJSON().refresh ? 'Gallstones, updated' : 'Gallstones'}; ERCP on 4 Dec, recovering.\n\nOpen: bilirubin trend.`, createdAt: '2026-12-04T08:30:00.000Z', model: 'claude-haiku-5-5', modelName: 'Claude Haiku 5.5', cached: false },
+      chat: { action: 'book-transport', message: 'Transport prepared.', values: [{ field: 'transport-to', value: 'Keila Hooldekodu' }, { field: 'transport-mode', value: 'Wheelchair' }, { field: 'transport-time', value: '2026-12-05T10:00' }, { field: 'transport-oxygen', value: 'true' }] },
+      diagnoses: { suggestions: [{ code: 'I10', name: 'Essential (primary) hypertension', et: 'Essentsiaalne hüpertensioon', evidence: 'On amlodipine.' }] },
+    };
+    if (kind === 'summary' && route.request().postDataJSON().saved) return route.fulfill({ json: savedSummary });
+    if (kind === 'summary') { await holdSummary; savedSummary = answers.summary; }
+    if (kind === 'chat') {
+      const { text } = requests.at(-1).body;
+      await holdChat;
+      if (failNextChat) {
+        failNextChat = false;
+        return route.fulfill({ status: 503, json: { error: 'The AI service is busy. Wait a moment and try again.' } });
+      }
+      if (text === 'Show lab results') answers.chat = { message: 'Open the lab tab.', action: 'show-view', values: [{ field: 'view', value: 'all' }] };
+      else if (text === 'What changed?') answers.chat = { message: 'Example answer', sources: [{ label: 'Background', fields: { allergies: ['Penicillin'] } }], action: 'open-patient', values: [] };
+      else if (text === 'Draft entry') answers.chat = { message: 'Review the note.', action: 'new-note', values: [{ field: 'note-body', value: 'Draft for review' }] };
+      else if (!text.includes('transport')) answers.chat = { message: 'Example answer', action: 'open-patient', values: [] };
+    }
+    return route.fulfill({ json: answers[kind] });
+  });
+  assert.equal((await page.request.post(url + '/api/ehr/session', { data: { userId: 'demo-andres', password: demoPassword } })).status(), 200);
+  // Off by default: no AI controls anywhere.
+  await page.goto(url + '/');
+  await page.locator('.user-menu').waitFor();
+  assert.equal(await page.locator('#chat-launcher, [data-ai-summary], [data-ai-format], [data-dx-ai]').count(), 0);
+  const administration = page.locator('[data-action="administration"]');
+  if (!await administration.isVisible()) await page.locator('[data-action="open-sidebar"]').click();
+  await administration.click();
+  await page.locator('[data-admin-view="settings"]').click();
+  const edit = key => page.locator(`[data-admin-edit="setting:${key}"]`);
+  const picker = page.locator('#admin-field-value');
+  assert.equal(await edit('aiModel').count(), 0);
+  const usage = page.locator('[data-ai-usage]');
+  const changeField = async (id, value) => {
+    await page.locator(`[data-admin-edit="${id}"]`).click();
+    await picker.fill(value);
+    await page.locator('#admin-field-form [type="submit"]').click();
+    await page.locator('#admin-field-form').waitFor({ state: 'hidden' });
+  };
+  await changeField('ai:openai', 'sk-proj-test-' + 'y'.repeat(40));
+  const meter = usage.locator('progress');
+  await meter.waitFor();
+  assert.equal(await meter.getAttribute('max'), '20');
+  assert.match(await usage.innerText(), /EHIS-e hinnang/);
+  await changeField('budget:openai', '25,50');
+  await usage.locator('[data-action="refresh-ai-usage"]').click();
+  await meter.waitFor();
+  assert.equal(await meter.getAttribute('max'), '25.5');
+  await page.route('**/api/ehr/admin/ai-usage', route => route.fulfill({ json: {
+    month: '2026-12', providers: { openai: { spent: 4.75, limit: 20, budget: 25.5, reported: true } },
+  } }), { times: 1 });
+  await usage.locator('[data-action="refresh-ai-usage"]').click();
+  await usage.locator('progress[value="4.75"]').waitFor();
+  assert.equal(await meter.getAttribute('max'), '20');
+  assert.match(await usage.innerText(), /Jäänud 15,25/);
+  assert.equal(await usage.locator('[data-admin-edit]').count(), 0);
+  await changeField('ai:openai', '');
+  await usage.waitFor({ state: 'hidden' });
+  for (const [provider, family, model] of [
+    ['codex', 'gpt-', 'gpt-6-luna'], ['openai', 'gpt-', 'gpt-6-luna'],
+    ['anthropic', 'claude-', 'claude-haiku-5-5'], ['claude-code', 'claude-', 'claude-haiku-5-5'],
+  ]) {
+    await edit('aiProvider').click();
+    assert.equal(await picker.locator('[value="codex"]').textContent(), 'Codex serveris (testimiseks)');
+    await picker.selectOption(provider);
+    await page.locator('#admin-field-form [type="submit"]').click();
+    await page.locator('#admin-field-form').waitFor({ state: 'hidden' });
+    assert.equal(await edit('codexEffort').count(), Number(provider === 'codex'));
+    await edit('aiModel').click();
+    assert.equal(await picker.getAttribute('aria-label'), 'Tehisintellekti mudel');
+    assert.equal(await picker.inputValue(), model);
+    const options = await picker.locator('option').evaluateAll(items => items.map(item => [item.value, item.textContent]));
+    assert.equal(options.length, 5);
+    assert.match(options[0][1], /\$0,1 \/ \$0,5/);
+    assert.ok(options.every(([id, label]) => id.startsWith(family) && label.includes('EKI')));
+    await page.locator('[data-action="admin-cancel"]').click();
+  }
+  await page.locator('[data-admin-view="roles"]').click();
+  await page.locator('[data-role-edit="doctor"]').click();
+  await page.locator('details:has(#role-chat-effort) summary').click();
+  await page.locator('[name="role-chat-model"][value="claude-opus-5-5"]').check();
+  await page.locator('#role-chat-effort').selectOption('high');
+  await page.locator('button[form="role-form"]').click();
+  await page.locator('#role-form').waitFor({ state: 'hidden' });
+  await page.locator('#chat-launcher').click();
+  assert.equal(await page.locator('#chat-chart').count(), 0);
+  assert.equal(await page.locator('#chat-model option').count(), 2);
+  assert.equal(await page.locator('#chat-effort option').count(), 3);
+  assert.match(await page.locator('#chat-title').innerText(), /Tehisintellekti/);
+  await page.locator('#chat-tuck').click();
+  assert.ok((await page.locator('#chat-launcher').boundingBox()).width < 30);
+  await page.evaluate(() => localStorage.setItem('ehis.language', 'en'));
+  async function openChart() {
+    await page.reload();
+    await page.locator('.user-menu').waitFor();
+    await page.locator('.workarea-nav [data-care="patients"]').click();
+    await page.locator('#patient-scope').selectOption('all');
+    await page.locator('[data-patient="DEMO-2048"]').first().click();
+    if (await page.locator('#access-form').count()) {
+      await page.locator('[name="access-reason"][value="treatment"]').check();
+      await page.locator('button[form="access-form"]').click();
+      await page.locator('#access-form').waitFor({ state: 'hidden' });
+    }
+  }
+  await openChart();
+
+  // The AI summary heads the chart summary and is written only on request; it shows when it was written and can be updated.
+  assert.equal(await page.locator('[data-action="patient-summary"]').count(), 0);
+  assert.equal(await page.locator('.action-menu [data-ai-summary]').count(), 0, 'The summary is not also in the More menu');
+  await page.locator('#ai-summary [data-ai-summary]').click();
+  await page.locator('#ai-summary .rich-text').waitFor();
+  assert.equal(requests.filter(item => item.kind === 'summary' && !item.body.saved).length, 1, 'Opening the chart does not write a summary');
+  assert.match(await page.locator('#ai-summary').innerText(), /0?4 Dec · 10:30[\s\S]*Gallstones/);
+  assert.match(await page.locator('#ai-summary [data-ai-written]').getAttribute('title'), /Written 0?4 Dec · 10:30 · Claude Haiku 5\.5/);
+  assert.equal(requests.at(-1).body.patientId, 'DEMO-2048');
+  assert.equal(requests.at(-1).body.refresh, false);
+  await page.screenshot({ path: 'artifacts/ehr-ai-summary.png' });
+  await page.locator('#ai-summary [data-ai-refresh]').click();
+  await page.locator('#ai-summary .rich-text', { hasText: 'Gallstones, updated' }).waitFor();
+  assert.equal(requests.at(-1).body.refresh, true);
+  // A summary being written shows its progress and cannot be asked for twice.
+  let release;
+  holdSummary = new Promise(resolve => { release = resolve; });
+  const asked = requests.length;
+  await page.locator('#ai-summary [data-ai-refresh]').click();
+  await page.locator('#ai-summary[aria-busy="true"]').waitFor();
+  assert.match(await page.locator('#ai-summary').innerText(), /Updating the summary/);
+  assert.ok(await page.locator('#ai-summary [data-ai-refresh]').isDisabled(), 'An update cannot be asked for twice');
+  release();
+  await page.locator('#ai-summary:not([aria-busy])').waitFor();
+  assert.equal(requests.length, asked + 1);
+  assert.equal(await page.locator('[data-feedback]', { hasText: 'is ready' }).count(), 0, 'No notice while the summary is on screen');
+  // Off screen, the summary announces itself when it is ready.
+  holdSummary = new Promise(resolve => { release = resolve; });
+  await page.locator('#ai-summary [data-ai-refresh]').click();
+  await page.locator('#ai-summary[aria-busy="true"]').waitFor();
+  await page.locator('.care-nav [data-care="documentation"]').click();
+  await page.locator('#ai-summary').waitFor({ state: 'detached' });
+  release();
+  await page.locator('[data-feedback]', { hasText: 'The AI summary for Maya Bennett is ready.' }).waitFor();
+  await page.locator('.care-nav [data-care="chart"]').click();
+  holdSummary = null;
+  // Reloaded, the chart shows the kept summary without writing a new one.
+  const written = requests.filter(item => item.kind === 'summary' && !item.body.saved).length;
+  await openChart();
+  await page.locator('#ai-summary .rich-text', { hasText: 'Gallstones, updated' }).waitFor();
+  assert.equal(await page.locator('#ai-summary [data-ai-summary]').count(), 0);
+  assert.equal(requests.filter(item => item.kind === 'summary' && !item.body.saved).length, written);
+
+  // Formatting in the note editor, then undo.
+  await page.locator('.care-nav [data-care="documentation"]').click();
+  await page.locator('[data-action="new-document"]').first().click();
+  await page.locator('#note-kind').selectOption('clinical');
+  const body = page.locator('#note-body'), surface = page.locator('.rich-text-editor:has(#note-body) .rich-text-surface');
+  await surface.fill('pt c/o abd pain 3 days t 37.8 plan us');
+  await page.locator('[data-ai-format="note-body"]').click();
+  await page.locator('[data-ai-undo="note-body"]').waitFor();
+  assert.match(await body.inputValue(), /^Subjective:/);
+  assert.match(await surface.innerText(), /Abdominal pain/);
+  assert.equal(requests.at(-1).body.kind, 'clinical');
+  await page.screenshot({ path: 'artifacts/ehr-ai-format.png' });
+  await page.locator('[data-ai-undo="note-body"]').click();
+  assert.equal(await body.inputValue(), 'pt c/o abd pain 3 days t 37.8 plan us');
+  await page.locator('#detail-dialog .close-button').click();
+  if (await page.locator('#detail-dialog[open]').count()) await page.locator('#detail-dialog .close-button').click();
+  await page.locator('#detail-dialog[open]').waitFor({ state: 'detached' }).catch(() => {});
+
+  // A diagnosis suggestion opens the diagnosis form with the code chosen; nothing is saved.
+  await page.locator('.care-nav [data-care="chart"]').click();
+  await page.locator('.encounter-item[data-encounter="current"]').first().click();
+  await page.locator('[data-dx-ai]').evaluate(button => button.click());
+  await page.locator('[data-dx-ai-pick="I10"]').click();
+  assert.equal(await page.locator('#dx-code').inputValue(), 'I10');
+  await page.keyboard.press('Escape');
+
+  // A discharge summary section is formatted as that section, without the note headings.
+  await page.locator('[data-epi-new="epicrisis"]').evaluate(button => button.click());
+  await page.locator('[data-epi-tab="summary"]').click();
+  await page.locator('[data-epi-tab="documentation"]').click();
+  const course = page.locator('#epi-section-course');
+  await page.locator('.rich-text-editor:has(#epi-section-course) .rich-text-surface').fill('uneventful recovery after ercp');
+  await page.locator('[data-ai-format="epi-section-course"]').click();
+  await page.locator('[data-ai-undo="epi-section-course"]').waitFor();
+  assert.equal(await course.inputValue(), 'Uneventful recovery after ERCP.');
+  assert.deepEqual([requests.at(-1).body.kind, requests.at(-1).body.section], ['epicrisis', 'course']);
+  await page.screenshot({ path: 'artifacts/ehr-ai-discharge.png' });
+  await page.locator('#detail-dialog .close-button').click();
+  if (await page.locator('#detail-dialog[open]').count()) await page.locator('#detail-dialog .close-button').click();
+  await page.locator('#detail-dialog[open]').waitFor({ state: 'detached' }).catch(() => {});
+
+  // Only proposals have a UI action, and it takes a click to open a form.
+  assert.equal(await page.locator('[data-action="open-command"], #command-input').count(), 0);
+  const launcher = page.locator('#chat-launcher'), input = page.locator('#chat-input');
+  const tab = await launcher.boundingBox();
+  assert.ok(tab.width < 30 && tab.x + tab.width === 1400, 'Tucked against the right edge');
+  await page.keyboard.press('/');
+  assert.ok(await input.evaluate(node => node === document.activeElement));
+  await page.keyboard.press('Escape');
+  assert.ok(await launcher.evaluate(node => node === document.activeElement));
+  await launcher.click();
+  await page.locator('#chat-minimise').click();
+  const bubble = await launcher.boundingBox();
+  assert.ok(bubble.x > 1300 && bubble.y > 900 && bubble.width > 40);
+  await launcher.click();
+  const ask = async text => {
+    await input.fill(text);
+    await input.press('Enter');
+    await page.locator('#chat-log:not([aria-busy]) .chat-answer').last().waitFor();
+  };
+  await page.locator('#chat-model').selectOption('claude-opus-5-5');
+  await page.locator('#chat-effort').selectOption('high');
+  failNextChat = true;
+  await input.fill('What changed?');
+  await input.press('Enter');
+  await page.locator('#chat-status', { hasText: 'busy' }).waitFor();
+  assert.equal(await input.inputValue(), 'What changed?');
+  assert.ok(await page.locator('#chat-send').isEnabled());
+  await ask('What changed?');
+  await page.locator('.chat-sources summary').click();
+  assert.match(await page.locator('.chat-sources').innerText(), /Penicillin/);
+  assert.equal(requests.at(-1).body.model, 'claude-opus-5-5');
+  assert.equal(requests.at(-1).body.effort, 'high');
+  assert.equal(requests.at(-1).body.patientId, 'DEMO-2048');
+  assert.equal(requests.at(-1).body.encounterId, 'current');
+  assert.equal(await page.locator('[data-chat-action]').count(), 0);
+  assert.ok(await page.locator('#chat-view').innerText());
+  await ask('Show lab results');
+  assert.deepEqual(requests.at(-1).body.history, [{ question: 'What changed?', answer: 'Example answer' }]);
+  await page.locator('[data-chat-action="show-view"]').click();
+  await page.locator('.care-nav [data-care="lab"][aria-current]').waitFor();
+  assert.ok(await input.isVisible(), 'A chat navigation action keeps the panel open');
+  assert.equal(await page.locator('.chat-answer').count(), 2, 'Same chart keeps the conversation');
+  await page.locator('#chat-chart').uncheck();
+  await ask('How do I find lab trends?');
+  assert.match(requests.at(-1).body.view, /^lab /);
+  assert.equal(requests.at(-1).body.patientId, undefined);
+  assert.deepEqual(requests.at(-1).body.history, []);
+  await page.locator('#chat-chart').check();
+  const writes = [];
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname;
+    if (request.method() !== 'GET' && !path.includes('/ai/') && !path.endsWith('/session') && !path.endsWith('/session/activity')) writes.push(path);
+  });
+  await ask('Draft entry');
+  assert.equal(await page.locator('#note-form').count(), 0);
+  await page.locator('[data-chat-action="new-note"]').click();
+  assert.equal(await page.locator('#note-body').inputValue(), 'Draft for review');
+  assert.match(await surface.innerText(), /Draft for review/);
+  assert.deepEqual(writes, [], 'Prefilling an entry does not submit it');
+  await page.locator('#detail-dialog .close-button').click();
+  if (await page.locator('#detail-dialog[open]').count()) await page.locator('#detail-dialog .close-button').click();
+  await page.locator('#detail-dialog[open]').waitFor({ state: 'detached' });
+  await launcher.click();
+  await ask('telli transport to Keila nursing');
+  assert.equal(await page.locator('#detail-dialog[open]').count(), 0);
+  await page.locator('[data-chat-action="book-transport"]').click();
+  await page.locator('#detail-dialog [data-ai-command]').waitFor();
+  assert.equal(requests.at(-1).kind, 'chat');
+  assert.equal(await page.locator('#transport-to').inputValue(), 'Keila Hooldekodu');
+  assert.equal(await page.locator('#transport-mode').inputValue(), 'Wheelchair');
+  assert.equal(await page.locator('#transport-time').inputValue(), '05/12/2026 10:00');
+  assert.equal(await page.locator('#transport-oxygen').isChecked(), true);
+  await page.keyboard.press('Escape');
+  await page.locator('#detail-dialog[open]').waitFor({ state: 'detached' });
+  assert.deepEqual(writes, [], 'Reviewing drafts does not save anything or open a chart');
+  await launcher.click();
+  await page.locator('#chat-clear').click();
+  await page.screenshot({ path: 'artifacts/ehr-ai-chat.png' });
+  await page.setViewportSize({ width: 390, height: 780 });
+  await page.screenshot({ path: 'artifacts/ehr-ai-chat-mobile.png' });
+  const panel = await page.locator('#chat-panel').boundingBox();
+  assert.ok(panel.x >= 0 && panel.x + panel.width <= 390 && panel.y >= 0 && panel.y + panel.height <= 780);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  holdChat = new Promise(resolve => { release = resolve; });
+  await input.fill('Draft entry');
+  await input.press('Enter');
+  await page.locator('#chat-log[aria-busy]').waitFor();
+  await page.locator('.workarea-nav [data-care="infection"]').click();
+  assert.ok(await input.isVisible(), 'Leaving a chart for infection control keeps chat open');
+  assert.equal(await page.locator('.chat-question').count(), 0);
+  assert.equal(await page.locator('#chat-model').inputValue(), 'claude-opus-5-5');
+  assert.equal(await page.locator('#chat-effort').inputValue(), 'high');
+  assert.equal(await page.locator('#chat-chart').count(), 0, 'No stale chart on a list');
+  const response = page.waitForResponse('**/ai/chat');
+  release();
+  await response;
+  await page.locator('.workarea-nav [data-care="patients"]').click();
+  assert.ok(await input.isVisible());
+  await ask('How do I filter the patient list?');
+  assert.equal(requests.at(-1).body.patientId, undefined);
+  assert.deepEqual(requests.at(-1).body.history, []);
+  assert.equal(await page.locator('.chat-answer').count(), 1);
+  assert.equal(await page.locator('[data-chat-action]').count(), 0);
+  await page.locator('#patient-scope').selectOption('all');
+  await page.locator('[data-patient="DEMO-2048"]').first().click();
+  await page.locator('.care-nav').waitFor();
+  assert.ok(await input.isVisible(), 'Opening a patient keeps chat open');
+  assert.ok(await page.locator('#chat-chart').isChecked());
+  assert.equal(await page.locator('.chat-answer').count(), 0);
+  await page.locator('#chat-minimise').click();
+  await page.locator('.workarea-nav [data-care="infection"]').click();
+  assert.ok(await launcher.isVisible(), 'Manually minimised chat stays minimised');
+  assert.deepEqual(errors, []);
+  console.log('AI assistant browser check passed.');
+} finally {
+  await browser?.close();
+  if (server.exitCode === null && server.signalCode === null) {
+    const exited = once(server, 'exit');
+    server.kill();
+    await exited;
+  }
+  await removeTestSite(directory);
+}

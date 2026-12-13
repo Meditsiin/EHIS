@@ -1,0 +1,57 @@
+#44 [Studies] Prepare a standard panel of laboratory tests (e.g. chest pain panel); Place an order for a panel of laboratory tests
+  S: Prepare and order hospitalization tests (hemogram, electrolytes, creatinine, troponin, NT-proBNP) as a single set; add one cyto-test. In the nurse's view, find the order, print the laboratory referral/barcode sticker
+  E: Possibility to create analysis kits, cito marking, number of clicks, favorites/personal presets, workflow integrity (placing an order, creating standards, appearing on the nurse's desk, having a lab referral/ barcode sticker
+#45 [Studies] Review and confirm the test results received
+  S: Find your patients' newly arrived responses, identify critical values, and confirm their vision.
+  E: Response view design, highlighting critical values, approval traceability
+#46 [Studies] Display performance trends graphically
+  S: View the combined trend of creatinine and potassium over the past year, including outpatient values from the national system.
+  E: Graph readability, value adding option, integration of external results.
+#47 [Studies] Order a radiological examination with clinical information
+  S: Order a CT scan with contrast agent for the arteries of the lower extremities with mandatory insertion of a clinical finding, renal function and contrast agent allergy check.
+  E: Decision support when ordering, existence of a mandatory clinical finding, existence of previously documented allergy control, availability of support for the relevance of the indication
+#48 [Studies] See the pictures and the radiologist's response together
+  S: Open the radiologist's description and run the PACS Viewer (or XERO Viewer) for the same examination directly from the hospital's information system.
+  E: PACS/Stock integration, single sign-on, side-by-side view
+#49 [Studies] Create a recurring/standing order
+  S: Order daily weighing, diuresis monitoring and Astrup analysis for the inpatient twice a day for 3 days.
+  E: Recurring order logic, automatic termination, generation of nursing activities
+#50 [Studies] Cancel and change an existing order
+  S: Cancel a pending test order, order a new test from the morning blood test and change the priority of a radiological test that is already in the queue.
+  E: Order lifecycle management, information flow to performing units
+#51 [Studies] Work on the fulfillment dashboard
+  S: Open the radiologist's/laboratory technician's dashboard: view the received internal and external orders by priority; reject one order with a catalogue-based reason; expand the order with an additional test; order an additional analysis for the sample material already taken; change the fulfilment status.
+  E: Performer's dashboard, priority highlighting, rejection and expansion, use of an existing sample, statuses; How and to whom is notified of a change or rejection of a study/order
+#52 [Studies] See Microbiology & Pathology Answers
+  S: Open the dynamics of microbiology responses in the patient; see the writing of the digital pathology response with staining and SNOMED CT codes.
+  E: Microbiology dynamics, pathology and special views, possibility to view digital pathology
+#53 [Studies] Ordering pre-visit tests
+  S: Book tests for the patient before the preop outpatient visit; print a sticker with the barcode of the order and open the order by scanning; validate the notification of the completion of the order.
+  E: Pre-booking, workflow, notification rules
+#54 [Studies] Ordering complex diagnostics
+  S: Order an examination that requires confirmation from another specialist, such as a PET-CT or EEG, prepare an order for the examination and send it for confirmation
+  E: Confirmation chain of several specialties; In what form does the data move on different dashboards? To whom do notifications go where? How operative and intuitive is this process?
+#55 [Studies] Take a blood sample next to the bed and follow its journey
+  S: As a doctor, order blood sugar with a glucometer, as a nurse, scan the patient's wristband and perform a capillary blood glucose test, mark the result in the information system.
+  E: Possibility to order and perform bedside tests
+#56 [Studies] Arrange for a re-collection of a rejected sample
+  S: Reject the sample due to hemolysis, notify the department, and as a nurse, take a new sample and send it to the laboratory.
+  E: The reason and the new order will reach the department's desktop. The old and new sample will be distinguishable and the repeat result will be associated with the correct order.
+#57 [Studies] Handle a critical analysis response
+  S: As a laboratory assistant, send a critical K+ result, implement escalation, as a doctor, accept the notification.
+  E: The notification will reach the person responsible and, if necessary, the substitute, documentation is possible.
+#58 [Studies] Check the contraindication of the examination and the suitability of the implant
+  S: Order an MRI for a patient who has an implant. Fill in the pre-examination safety questionnaire, including the possibility of pregnancy if necessary, and solve the identified limitation.
+  E: The implant identifier and compatibility information can be found. It is possible to resolve the safety issue between the customer and the performer, and the product compatibility information will be included in the order.
+#106 [Blood products] Order a blood product and document the transfer
+  S: Order 2 units of erythrocyte suspension; start the transfer, document the transfer and return one unit.
+  E: Blood Centre interface, electronic compliance check and warning, document templates, return workflow
+#107 [Blood products] Handle emergency blood product dispensing
+  S: Use the execution of the massive transfusion protocol. Complete the missing data after stabilization.
+  E: The possibility of configuring the Mass Transfusion Protocol (MTP), the possibility of subsequent documentation.
+#146 [Infection control] Manage your MRSA carrier and isolation workflow
+  S: Register a positive MRSA finding from the laboratory; add a carrier note and isolation requirement to the patient; check the display of the warning in general view and bed view; register a nosocomial infection; view the department's resistance statistics and antibiogram with MIC values.
+  E: Display of positive findings, isolation markings, registration of nosocomial infections, resistance analytics
+#147 [Infection control] Prepare a NAKIS infectious disease notification and immunisation notification
+  S: Prepare a notification of suspected infectious disease (NAKIS) after entering the diagnosis; document the vaccination and receive an immunisation notification; view the immunisation passport.
+  E: Automatic notification of diagnosis, IMU/TIS interface, data pre-filling

@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      EHR_POSTGRES_URL: postgresql://postgres:ci@127.0.0.1:5432/postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      # Software composition analysis: fail on known high or critical vulnerabilities.
+      - run: npm audit --audit-level=high
+      # Secret scan: refuse private keys and key files in the tree.
+      - name: Secret scan
+        run: |
+          if git grep -nE -- '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----' -- ':!docs/security.md'; then echo 'Private key found'; exit 1; fi
+          if git ls-files | grep -E '\.(pem|key|audit-key|sync-key|locator-key|backup-key|postgres\.url|pgbackup|sqlite)$'; then echo 'Key or database file committed'; exit 1; fi
+
+  packaged-privacy:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm install --ignore-scripts --prefix .tools/pg @embedded-postgres/windows-x64@17.12.0-beta.19
+      - run: npm run postgres:start
+      - run: npm run test:release
+      - name: Retain packaged privacy checks
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ehis-privacy-${{ github.sha }}
+          path: |
+            dist/build.json
+            test-results/release.json
+          if-no-files-found: warn
+          retention-days: 30
+
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+
+  codeql:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v3
+        with:
+          languages: javascript
+          queries: security-extended
+      - uses: github/codeql-action/analyze@v3

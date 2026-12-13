@@ -1,0 +1,47 @@
+services:
+  - type: web
+    name: ehis-demo
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: |
+      set -eu
+      npm ci --omit=dev
+      if [ "$EHR_CATALOGUES" = full ]; then
+        python3 -m pip install --target .local-data/python openpyxl==3.1.5
+        PYTHONPATH="$PWD/.local-data/python" npm run references:refresh -- --cached
+      fi
+      npm run build
+    startCommand: node scripts/serve.mjs --dist
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: HOST
+        value: "0.0.0.0"
+      - key: EHR_ENVIRONMENT
+        value: demo
+      - key: EHR_POSTGRES_URL
+        fromDatabase:
+          name: ehis-demo-db
+          property: connectionString
+      # Use a fresh fictional schema on each start.
+      - key: EHR_DB_PATH
+        value: ":memory:"
+      - key: EHR_DEMO_PASSWORD
+        sync: false
+      # Enter sample or full. See THIRD_PARTY_DATA.md before enabling full.
+      - key: EHR_CATALOGUES
+        sync: false
+      # Bump only for a deliberate refresh of the unversioned exports.
+      - key: EHR_CATALOGUE_REVISION
+        value: "1"
+      - key: EHR_CATALOGUE_PASSWORD
+        generateValue: true
+
+databases:
+  - name: ehis-demo-db
+    plan: free
+    region: frankfurt
+    postgresMajorVersion: "17"
+    ipAllowList: []

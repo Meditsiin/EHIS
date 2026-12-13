@@ -1,0 +1,81 @@
+#166 [Data and research] Run a simple clinical query/report
+  S: Make a list of your patients discharged this month with a definite diagnosis and export it.
+  E: Possibility of self-initiated reporting, export formats, user rights
+#167 [Data and research] Extract data for a registry or research
+  S: Evaluate how a defined dataset (e.g., for a quality registry or a study for CRF) could be extracted or auto-populated, or an API connection to REDCap.
+  E: Structured data reuse, readiness to connect to FHIR/OMOP or API, data quality
+#168 [Data and research] Label the patient as a participant in the study
+  S: Mark the patient as a participant in the clinical trial so that all staff can see the label, the study contact person and restrictions (e.g. prohibited co-medicines).
+  E: Survey label visibility, protocol constraint warnings, blackout aspects
+#169 [Data and research] Screening suitable patients
+  S: Run an inquiry to find potentially suitable patients based on inclusion criteria (diagnosis, EF, thresholds for tests, treatment used).
+  E: Cohort Query Tools, Parsing Privacy and Rights Model
+#170 [Data and research] Differentiate between survey orders and billing
+  S: Order a study-specific analysis so that it is associated with the study (not with standard billing) and displayed correctly in the documentation.
+  E: Marking of research orders, differentiation of settlement, support for invoicing to the sponsor
+#171 [Data and research] Create a management report from the data warehouse and test the speed of the search
+  S: Compile a monthly overview of the department (bed occupancy, average duration of treatment, rehospitalizations) from real-time data and measure the time; perform a free-text search over medical records; create a non-personalized query for quality work.
+  E: Self-service reporting and performance, free text search, non-personalized queries
+#172 [Access and consent] Use break-the-glass and view the log
+  S: As a consulting doctor, open a patient who is not under your treatment: enter the purpose/justification for the processing; give a colleague temporary access to the consultation; view the log of viewing the patient's data (who, when, why).
+  E: Asking for a goal, break-the-glass audit, temporary permissions, log readability
+#173 [Access and consent] Log in with different tools and test automatic logout
+  S: Log in with your ID-card, Smart-ID and username/password; move to the application interfaced with SSO; leave the view open after the logout time and check that the in-progress entry is preserved; use the backward movement.
+  E: Support for authentication tools, SSO, automatic logout and draft preservation, backward navigation
+#174 [Access and consent] Manage information and consent sheets and study guides
+  S: Add a new consent form; have the patient sign it on a tablet; print and scan the signed paper version; attach the patient preparation guide to the study order and send it by e-mail.
+  E: Form management, mobile signing, scanning workflow, connection of instructions to order
+#175 [Access and consent] Remove user privilege during active session
+  S: Remove the department or research permission from the test user and try to open the same information in the existing and new sessions.
+  E: Access will end within the agreed time. Both sessions will follow the new right and the change will be auditable.
+#176 [Configuration] Create a new structured form without the help of a supplier
+  S: As a hospital administrator, create a new document form (e.g. a heart failure nurse's appointment): add number, choice and date fields, a validation rule and a mandatory field; link the field to the SNOMED CT/LOINC code; publish the form and check the version history.
+  E: Usability of the form builder, field types and validation, terminology binding, version control, publishing without interruption
+#177 [Configuration] Set up a subscription kit and a standard order for medications
+  S: As a hospital user, create a new subscription set (e.g. appointment for a patient with diabetes) with mandatory fields and a standard order for medication; test it in the role of a doctor.
+  E: Configurability without development, logic of mandatory fields, use of the set in practice
+#178 [Configuration] Create a new role and set permissions
+  S: Create a role 'study monitor' with limited access only to study patients; link the role to an AD group; manually add an additional right to one user; check the result in the user view.
+  E: Granularity of role management, data field/document level permissions, AD relationship, single user exceptions
+#179 [Configuration] Manage classifications and service codes
+  S: Add a new version of ICD-10 and the Health Insurance Fund's service classification with a period of validity; link several billing codes to the service; check that the previous data does not change and that the history is visible.
+  E: Versioning of classifications, validity periods, history of codes
+#180 [Configuration] Personalize the user view, favorites, and department calendar
+  S: Set up your desktop and table view; create a favorites menu; create a personal autotext; add training to the department's calendar; control the display of public holidays.
+  E: User-based configurability, favorites and autotexts, general-purpose calendar
+#181 [Configuration] Manage hospital structure, service catalogs, and data import
+  S: Add a new structural unit and link employees to it; create a new service with mandatory fields and workflow; import the basic data from a file.
+  E: Database management, service setup, import capability
+#182 [Configuration] Set result limits and register transmission
+  S: Set age- and gender-based reference values for the laboratory indicator; check that the methodology-based reference is displayed next to the answer; set up automatic transmission of structured data to an external register.
+  E: Configurability of limit values, data transfer, tracking page configuration
+#183 [Reliability and user interface] Work in interruption/degraded operation conditions
+  S: Go through the provider's outage procedure: what can be viewed and documented if the system or network is not working?
+  E: Read-only backup view, cut-off time forms, recovery, and post-entry data entry
+#184 [Reliability and user interface] Use the system on your mobile device/bedside
+  S: Perform manual blood pressure entry, view test results, prescribe medication, read an entry, document medication administration on a tablet or mobile phone.
+  E: Mobile view equivalence, response speed, login speed, feasibility of documentation.
+#185 [Reliability and user interface] Evaluate user interface consistency, language, and accessibility
+  S: Move through 5 modules: evaluate the uniformity of icons, buttons, hotkeys and input fields; change the size and resolution of the window; create an error situation and evaluate the clarity of the error message in Estonian; switch the user interface to English.
+  E: Stylebook Compliance, Adaptive Design, Estonian Language Quality, Error Messages, Language Switching
+#186 [Reliability and user interface] Measure response times for common activities
+  S: Measure with a stopwatch: logging in and displaying the first view, searching for a patient, opening an overview, placing an order, saving an entry, opening a medication page.
+  E: Compliance with the requirements of 1–2 seconds, fluctuation, subjective sense of speed
+#187 [Reliability and user interface] Evaluate the test/training environment
+  S: See the supplier's test environment: does it cover all modules, is it separated from production, and can it be used for staff training; check out the graphical view of the administrative interface.
+  E: Integrity and isolation of the test environment, suitability for training use
+#188 [Reliability and user interface] Check migrated medical history against the master
+  S: Import a fixed data package from the Ester system with diagnoses, allergies, medicines, documents and attachments. Compare the view of the new system with the previous one.
+  E: All predetermined records, units, times, authors, and attachments are correctly associated or deficiencies are clearly reported. The origin is visible.
+#189 [Artificial Intelligence] Use Artificial Intelligence (AI) Documentation
+  S: Test the ambient/AI documentation provided: generate a draft of a recorded reception or dictation, then edit and sign.
+  E: Draft quality in Estonian, editing load, clear labeling of AI-generated content, responsibility model
+#190 [Artificial Intelligence] Review the AI-generated patient summary
+  S: Open an AI-generated summary of a complex patient and check it against baseline data
+  E: Truthfulness and indications of origin, hallucination protection measures, frequency of renewal
+#191 [Artificial Intelligence] Evaluate AI-based risk prediction
+  S: See if there are any AI risk scores in the system (e.g. deterioration of condition, rehospitalization): what data was used, explanation and how to react to it or discard it.
+  E: Explainability, calibration information, workflow integration, exclusion documentation
+#192 [Artificial Intelligence] Test your coding with AI
+  S: Let the system suggest ICD-10 codes or orders from the entry text; accept one and reject one.
+  E: Accuracy of recommendations, human control in the decision-making chain, learning from improvements

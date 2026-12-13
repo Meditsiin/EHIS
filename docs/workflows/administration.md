@@ -1,0 +1,133 @@
+## Andmevahetus ja patsiendiportaal
+
+### Dokumendi, nõusoleku või foto lisamine ning haigusjuhu eksport
+<!-- 38,174 | attachment scanned external pdf photo upload print anonymise export consent lisa fail foto väljavõte dokument manus prindi -->
+
+1. Vali patsient ja **Andmevahetus → Dokumendid ja fotod → Lisa dokument või foto**. Vali raviepisood ning liik, sisesta pealkiri ja otsingusõnad. Vajadusel seosta fail operatsiooniga. Sobivad kuni 2 MB PDF-, JPEG-, PNG-, WebP-, GIF- või TIFF-failid.
+2. Salvesta ja otsi lisatud dokumenti pealkirja või märksõna järgi. Ava see ja kontrolli sisu ning staatust. Nõusoleku fail ei muuda automaatselt uuringus osalemist ega ligipääsuõigusi.
+3. Väljavõtteks vali patsiendi haigusloos **Ekspordi haigusjuht**, raviepisood, jaotised ja vajadusel anonüümimine. Kontrolli eelvaadet ning vali printimine või JSON-väljavõte. Kontrolli ka vabateksti enne faili jagamist.
+
+### Teise haigla andmed ja riiklikud dokumendid
+<!-- 150 | national records TIS query external hospitals cross hospital immunisation ambulance history document päring teise haigla kiirabikaart terviseportaal -->
+
+1. Kohaliku haiglavõrgu puhul vali **Andmevahetus → Teiste haiglate andmed → Kontrolli kohalikku seisu**. Uue päringu jaoks vali avamise põhjus ja soovitud andmeallikas. Kontrolli haiglat, patsiendi vastet ja dokumendi kuupäeva.
+2. Riikliku demopäringu jaoks vali **Andmevahetus → Välissüsteemid** ja sobiv toiming, näiteks **Päri teiste asutuste dokumente**, **Päri kiirabikaarti**, **Päri väliseid laboritulemusi (demo)** või **Päri immuniseerimispass (demo)**. Täida vorm ja käivita päring.
+3. Ava **Saadud ja saadetud andmed** või vastava liidese sõnum. Erista varem talletatud kirjet värskest vastusest. Kohaliku režiimi või eraldatud partneri korral ei pruugi uusi andmeid saabuda. Tühi päring ei kinnita, et varasemaid dokumente pole.
+
+### E-konsultatsioon ja riikliku dokumendi edastamine
+<!-- 151,152 | econsult e-consultation specialist TIS national send publish TJT e-konsultatsioon vastus tervise infosüsteem -->
+
+1. Asutusesisese konsultatsiooni jaoks koosta haigusloos saatekiri. Riikliku dokumendi demoks ava **Andmevahetus → Välissüsteemid → Saada riiklik dokument**. Vali dokumendiliik, näiteks e-konsultatsiooni taotlus, õige raviepisood ja adressaat ning kontrolli sisu enne saatmist.
+2. Kontrolli **Liidesesõnumid** alt saajat, aega ja olekut. Saabunud vastus ava saadud andmetest ja kinnita tutvumine, kui seda küsitakse. Taotluse tehniline kinnitus ei ole eriarsti vastus.
+3. **TJT avaldamise ülevaade (demo)** näitab kohalikku testitulemust. EHIS ei tõenda sellega dokumendi jõudmist päris tervise infosüsteemi.
+
+### Seadmed, liidesesõnumid ja tõrke lahendamine
+<!-- 152,162 | interfaces devices FHIR HL7 CDA RIS PACS LIS import export resend outage connector log liides sõnum seadmed saatmine viga -->
+
+1. Patsiendi **Andmevahetus** näitab konkreetseid saabunud ja saadetud kirjeid. Vali liides ja sõnum, kontrolli suunda, aega, olekut ning patsiendi, tellimuse või uuringu seost. Standardipõhise andmevahetuse jaotises saab kontrollida näidisväljundit.
+2. Administraator avab **Haldus → Liidesed**. Kontrolli süsteemi režiimi, sõnumilogi, seadme liidese tunnust ja koodide teisendusi. Vale patsiendi või puuduva seosega sõnumit ära loe kinnitatud tulemuseks.
+3. Testvastuse korral kasuta sobivat näidissüsteemi ja sama testtellimust. Pärast tõrke lahendamist kontrolli kõigepealt, kas kanne on juba olemas. Kontrolli ka tööloendist, kas vastus vajab veel eraldi kinnitamist. Liidesed on demod.
+
+### Portaali sisselogimine, vastuvõtud ja terviseandmed
+<!-- 148 | patient portal login records confirm appointment cancellation download portal tühista vastuvõtt patsiendiportaal terviseandmed -->
+
+1. Ava patsiendiportaal ja vali demopatsient või pakutav näidississelogimine. Kontrolli nime. Portaali ja töötaja seansid on eraldi.
+2. Ava tulevane vastuvõtt ning vali **Kinnita, et tulen**, **Lisa kalendrisse** või **Tühista vastuvõtuaeg**. Tühistamisel lisa põhjus ja kontrolli varasemaid ning tühistatud vastuvõtte. Tuleku kinnitamine ei märgi kohapeal saabumist.
+3. Vali **Minu tervis**. Otsi diagnoosi, tulemust, epikriisi või patsiendijuhist ja kontrolli kuupäeva. Vajadusel vali **Prindi terviseandmed**. Portaalis puuduv tulemus võib veel oodata avaldamist.
+
+### Portaali sõnumid, küsimustikud ja kodused mõõtmised
+<!-- 148 | patient message reply questionnaire home measurement patient portal küsimustik kodune mõõtmine patsiendile sõnum -->
+
+1. Töötaja avab patsiendi **Andmevahetus → Patsiendiportaal**, valib **Saada küsimustik**, määrab küsimustiku ja kontrollib saatmist. Kontrolli ka eelistatud keelt ja tõlgi vajadust.
+2. Patsient avab **Küsimustikud**, täidab vastused ja valib **Saada vastused**. Koduse mõõtmise puhul vali **Lisa mõõtmine**, liik, väärtus ja mõõtmise aeg ning **Salvesta mõõtmine**. Kontrolli ajaloost tulemust.
+3. Sõnumi jaoks vali ravimeeskonnast saaja ja **Saada sõnum**. Töötaja vaatab samas patsiendiportaaliga seotud jaotises vastused ja mõõtmised üle ning valib **Vasta patsiendile**. Erista kodust mõõtmist palatis registreeritud näidust.
+
+### Andmekaitsetaotlus, enda andmete koopia ja kasutusajalugu
+<!-- 148,153 | privacy request access history consent download portability patient portal andmekaitse taotlus koopia kes vaatas -->
+
+1. Patsient kontrollib portaalis **Minu andmed** all kontaktandmeid ja valikuid. Vali **Kes minu andmeid vaatas** ning kontrolli kirje aega ja kasutajat. Andmekoopia saamiseks vali **Laadi portaaliandmed alla**.
+2. Taotluse korral vali **Andmekaitsetaotlused**, liik ja **Esita taotlus**. Kontrolli salvestatud taotlust ja olekut.
+3. Volitatud töötaja avab **Süsteem** all arhiveerimise ja säilitamise vaate, otsib taotluse ning dokumenteerib menetluse tulemuse. Taotluse esitamine ei kustuta haiguslugu.
+
+## Kodeerimine, arveldus ja aruanded
+
+### Ravijuhu teenuste sisestamine, kontroll ja tühistamine
+<!-- 154,156,158 | coding billing services procedure service code cancel unperformed Tervisekassa arveldus teenus kodeeri tühista arverida -->
+
+1. Vali **Haiguslugu** ja konkreetne raviepisood. Ava **Teenused ja arveldus**. Kontrolli automaatselt tekkinud ridu ja allikat, et vältida sama teenuse korduvat lisamist. Teenuse võib registreerida arst, resident, õde või füsioterapeut.
+2. Puuduva rea jaoks vali **Sisesta teenus**. Vali kehtiv kood ja kuupäev, märgi koht, kogus, töömaht ning seotud protseduurikorraldus, materjalid ja ravimid. Kui korraldus on täitmata, kontrolli enne arveldamist täitmise olekut.
+3. Kontrolli koode ja blokeerivaid leide. Teenuseosutaja vahetusel kontrolli, millise episoodi ajal teenus osutati. Tegemata teenusel vaata üle ka algne korraldus. Eksliku manuaalse rea tühistamisel sisesta põhjus. Volitatud administraator saab kasutada **Kodeeri ümber**. Kontrolli juba koostatud arveid eraldi.
+
+### Arve koostamine, omaosalus, ettemaks ja võlgnevus
+<!-- 155 | invoice payer insurance copay prepayment estimate debt arve maksja omaosalus ettemaks võlgnevus -->
+
+1. Arst, resident, õde või administraator valib **Teenused ja arveldus → Alusta arve koostamist**. Kontrolli maksjat, arveldamata ridu, hindu, koguseid ja eelnevaid arveid. Uuringu sponsori kulud kontrolli eraldi.
+2. Vajaduse korral vali patsiendi omaosaluse arve. Plaanilise teenuse ettemaksuks sisesta planeeritud teenused, salvesta plaan ja vali **Küsi ettemaksuarvet**. Olemasoleva võla päringuks vali **Kontrolli võlgnevust**.
+3. Vaata eelkalkulatsioon üle. Blokeeriva vea korral paranda alusandmed. Kinnita saatmine nupuga **Saada arveldussüsteemi** ja kontrolli arve olekut. Tegemist on demoliidesega.
+
+### Tagasi lükatud arve, kreeditarve ja ravimaht
+<!-- 157 | rejected invoice correction credit rebill budget volumes contract parandus kreeditarve ravimaht arveldus tagasilükatud -->
+
+1. Ava raviepisoodi arve ja loe arveldussüsteemi vastust. Kontrolli puuduvaid koode, maksjat, teenuste kehtivust ja pärast arve koostamist tehtud muudatusi.
+2. Paranda lähteandmed ning vali tagasilükatud arvel **Saada parandatud arve uuesti**. Juba edastatud arve muudatusel sisesta põhjus ja vali oleku järgi **Saada parandus** või **Tühista kreeditarvega**. Kontrolli paranduse vastust.
+3. Administraator näeb **Haldus → Arveldus (demo)** all liidese logi, kliente ja maksjaid. Ravimahtude juures vali kuu ja teenuse liik ning võrdle planeeritud, osutatud ja arveldatud koguseid. Mahu muutmiseks vali **Muuda mahte**.
+
+### Koondaruanne, kliiniline patsiendipäring ja tekstiotsing
+<!-- 166,171 | report builder evaluation patient query data warehouse export CSV JSON full text otsing raport aruanne andmeait statistika -->
+
+1. Ava **Aruanded → Ülevaated**, vali periood ja kuni kümme näitajat ning koosta ülevaade. Kohandatud päringuks vali **Raportikoostaja**, andmestik, periood, rühmitus, mõõdik ja filter. Kontrolli, kas loendad patsiente või kirjeid.
+2. Käivita raport. Arst või administraator saab selle nimega salvestada. Kasuta tulemuse juures pakutavat CSV- või JSON-eksporti. Koondraport põhineb EHISes olevatel andmetel.
+3. Arst, resident või administraator saab kasutada **Kliiniline patsiendipäring** või **Haiguslugude otsing** vaadet. Esimeses määra kliinilised filtrid, teises otsi dokumentatsiooni vabateksti. Need võivad näidata tuvastatavaid kirjeid. Otsing logitakse ja haigusloo avamiseks tuleb märkida alus.
+
+## Haldus ja töökeskkond
+
+### Uue rolli loomine, õiguste muutmine ja seansi lõpetamine
+<!-- 175,178 | create role revoke access active session permission staff rights configure roles loo roll töötaja õigused ligipääs eemalda seanss -->
+
+1. Administraator avab **Haldus → Rollid → Lisa roll**. Anna rollile kood ja nimi, vali alusroll ning määra toimingute, andmeväljade ja dokumendiliikide õigused. Kontrolli tegevusetuse piiri, uuringupatsientidega piiramist ja vestluse õigusi. Vali **Salvesta roll**.
+2. Ava **Haldus → Töötajad**, otsi nime või töötaja tunnuse järgi, vali töötaja ja kontrolli rolli ning isiklikke õigusi. Rolli muutmine mõjutab selle kõiki kasutajaid. Ühelt isikult õiguse eemaldamisel kontrolli ka teisi rolle ja erandeid.
+3. Salvesta ning kontrolli töötaja tegelikke õigusi ja auditilogi. Kui ligipääs tuleb kohe lõpetada, kontrolli ka **Süsteem → Olek** all aktiivseid seansse ja lõpeta vastav seanss. Töörolli vahetamine profiilis ei eemalda õigusi.
+
+### Koodiloendid, teenused, asutuse struktuur ja ressursid
+<!-- 179,181 | catalogue codes import terminology ICD classification service prices resource structure department room equipment klassifikaator kataloog import osakond ressurss teenuskood -->
+
+1. Vali **Haldus → Kataloogid**, seejärel õige loend. Teenuskoodide puhul kontrolli kehtivust just teenuse kuupäeval. Vaata üle kood, nimetus, ühik, hind ja kehtivus, kui need on loendis olemas.
+2. Imporditavas loendis vali **Impordi failist**, kasuta näidatud veerge ja kontrolli eelvaates vigaseid või korduvaid ridu. Paranda need enne importi. Kontrolli pärast salvestamist loendi versiooni ja otsi muudetud koodi kasutusvormist.
+3. **Haldus → Asutus** all muuda organisatsiooni struktuuri ja ressursse. Kontrolli osakonna, ruumi, töötaja ja seadme omavahelisi seoseid. Mõnel ressursil tuleb eraldi avada broneeritavad ajad. Tellimuskomplekte hallatakse tellimuste kataloogis.
+
+### Uus struktureeritud vorm, nähtavusreeglid ja avaldamine
+<!-- 176 | structured custom dynamic form form builder data fields validation version publish user defined forms loo vorm väli andmeväljad mustand avalda -->
+
+1. Administraator valib **Haldus → Andmeväljad → Lisa väli**. Vali olemasolev või uus vorm. Määra välja nimi, tüüp, valikud, kohustuslikkus, piirväärtused ja nähtavus. Lisa sama vormi teised väljad. Salvesta mustand.
+2. Vali **Katseta mustandit**, vorm ja testpatsient. Kontrolli eri vanuse ja soo puhul nähtavaid välju. Sisesta ka puuduv ja piiridest väljuv väärtus ning vali **Kontrolli katseväärtusi**. Katse ei lisa patsiendikannet.
+3. Vali **Avalda mustand**, kontrolli mõjutatud vorme ja vali **Avalda vormid**. Kontrolli patsiendi haigusloos jaotisest **Erialakirjed ja vormid** vormi nähtavust ning kasutaja täitmisõigust. Täidetud vormi talletamiseks vali **Salvesta vorm**.
+4. Varasema versiooni taastamiseks vali **Veel → Versioonid → Taasta**. Kontrolli taastatud mustandit enne uuesti avaldamist. Salvestatud väljade otsing ja statistika on andmeväljade halduses.
+
+### Patsiendiohutuse juhtumi teatamine ja menetlemine
+<!-- 34 | incident safety event harm near miss reporting registry juhtum patsiendiohutus teata kahju -->
+
+1. Vali patsiendi juurest **Teata juhtumist**. Kontrolli, kas teade seotakse patsiendi, ravimi või tellimusega. Patsiendita teate korral kontrolli, et seost poleks.
+2. Sisesta juhtumi liik, toimumisaeg, juhtunu, kahju ning kohesed meetmed. Vaata teade üle ja vali **Teata**. Algse eksliku kande parandamine tehakse selle kande juures eraldi.
+3. Volitatud menetleja leiab juhtumi **Haldus → Patsiendiohutus** alt, dokumenteerib tehtud toimingud ja kontrollib olekut. Registrisse saatmine on demos eraldi toiming.
+
+### Vestluse lubamine, mudelid, arutlustase ja kulu
+<!-- 178,189 | AI chatbot configure grant model thinking reasoning effort role disable usage cost tehisintellekt vestlus mudel arutlustase kulu -->
+
+1. Administraator kontrollib **Haldus → Seaded** all asutuse AI-teenust, selle seadistust ja vaikemudelit. Kui teenus on välja lülitatud, ei piisa rolli lubamisest.
+2. Ava **Haldus → Rollid**, vali roll ja **Tehisintellekti vestluse õigused**. Märgi lubatud mudelid ja suurim arutlustase. Ainult kindlate mudelite lubamiseks eemalda asutuse vaikevalik. Kõigi valikute eemaldamine keelab vestluse selle rolli kaudu.
+3. Kontrolli teisi määratud rolle, sest load ühinevad mudeli kaupa. Kasutaja saab vestluses valida teenusega ühilduvate lubatud mudelite ja tasemete vahel. Kasutuse ülevaates kontrolli perioodi ja teenust. Puuduvad kuluandmed ei tähenda nullkulu.
+
+### Süsteemi olek, jõudlus, hooldus ja varukoopiad
+<!-- 186,187 | operations system status monitoring performance latency maintenance backups restore archive retention audit jõudlus varukoopia süsteem teavitus hooldus -->
+
+1. Administraator valib **Süsteem → Olek**. Kontrolli keskkonda, versiooni, tööaega ja andmebaasi olekut. Aegluse korral ava **Jõudlus**, vaata viimase koormustesti aega ja tulemusi ning võrdle neid sama perioodi teadetega.
+2. Kontrolli seireteavitusi ja vajadusel avalda kasutajatele hooldusteade. Kasutajatoimingute uurimiseks vali **Haldus → Auditilogi**, patsiendi lugemiste jaoks patsiendi enda vaatamiste logi.
+3. Ava **Varukoopiad**, kontrolli viimast edukat koopiat ja kasuta kontrollimise toimingut. Kontroll ei taasta andmeid.
+4. Taastamine asendab andmeid ja küsib kinnituseks varukoopia nime. Süsteem peatab salvestamise ajaks, mil ta teeb praegustest andmetest turvakoopia ja taastab valitud koopia. Säilitustähtaegu ja arhiivitud juhte hallatakse arhiveerimise vaates.
+
+### Partnerhaigla andmevahetuse tõrge ja isolatsioon
+<!-- 152,183 | partner hospital exchange incident isolation quarantine local mode outage andmevahetus haigla eraldatud intsident kohalik režiim -->
+
+1. Ava **Süsteem → Haiglate andmevahetus**. Kontrolli partneri tunnust, viimast päringut ja ühenduse olekut. Erista kohalikku režiimi, ajutist tõrget ja teadlikult eraldatud partnerit.
+2. Volitatud haldur saab intsidendi korral valida **Isoleeri haigla** ning lisada viite ilma patsiendiandmeteta. Kontrolli eraldatuse olekut ja dokumenteeri sõltumatu kanali kaudu teavitamine ning kättesaamine.
+3. Registreeri kliinilise hinnangu viide. Taastamisel kontrolli intsidendi lahendust ja millisele partneri identiteedile luba kehtib. Varem kopeeritud kirje nägemine ei kinnita, et vahetus on taastunud.

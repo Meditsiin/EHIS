@@ -1,0 +1,117 @@
+import { createTestSite, removeTestSite } from './test-site.mjs';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { selectStaff } from './browser-ehr-controls.mjs';
+const repository = fileURLToPath(new URL('../', import.meta.url));
+const directory = await createTestSite(path.join(tmpdir(), 'ehr-operation-conflict-'));
+const server = spawn(process.execPath, ['scripts/serve.mjs', '--port', '0'], { cwd: repository, env: { ...process.env, EHR_CLOCK_MODE: 'fixed', EHR_DB_PATH: path.join(directory, 'ehr') }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+let output = '', browser;
+server.stderr.on('data', data => output += data);
+try {
+  const url = await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(Error(output || 'Startup timeout')), 15000);
+    server.stdout.on('data', data => { output += data; const match = output.match(/http:\/\/127\.0\.0\.1:(\d+)/); if (match && Number(match[1])) { clearTimeout(timeout); resolve(match[0]); } });
+    server.on('error', reject);
+  });
+  browser = await chromium.launch({ channel: 'msedge', headless: true });
+  async function person(id) {
+    const context = await browser.newContext({ locale: 'en-US', timezoneId: 'Europe/Tallinn', viewport: { width: 1440, height: 900 } });
+    const page = await context.newPage();
+    await page.goto(url + '/');
+    await page.locator(`.signin-accounts [data-user="${id}"]`).click();
+    await page.locator('#signin-submit').click();
+    await page.locator('.user-menu').waitFor();
+    await page.locator('.workarea-nav [data-care="theatre"]').click();
+    await page.locator('[data-or-tab="waiting"]').click();
+    await page.locator('[data-or-case="OP-MAYA-CHOLE"]').first().click();
+    return page;
+  }
+  const ana = await person('demo-liis'), surgeon = await person('demo-mart');
+  await ana.locator('[data-oc-tab="assessment"]').click();
+  await ana.locator('#oc-asa').selectOption('II');
+  await ana.locator('.rich-text-editor:has(#oc-recommendations) .rich-text-surface').fill('Draft recommendation');
+  await surgeon.locator('#oc-room').selectOption('OR2');
+  const start = surgeon.locator('#oc-start');
+  await start.fill((await start.getAttribute('type')) === 'datetime-local' ? '2026-12-07T09:00' : '07.12.2026 09:00');
+  await selectStaff(surgeon, 'oc-anaesthetist', 'demo-liis');
+  const saved = surgeon.waitForResponse(response => response.url().includes('/operations/OP-MAYA-CHOLE/plan') && response.request().method() === 'POST');
+  await surgeon.locator('#oc-plan button[type="submit"]').click();
+  assert.equal((await saved).status(), 200);
+  const conflict = ana.waitForResponse(response => response.url().includes('/operations/OP-MAYA-CHOLE/assess') && response.request().method() === 'POST');
+  await ana.locator('#oc-assessment [data-oc-sign="false"]').click();
+  assert.equal((await conflict).status(), 409);
+  assert.equal(await ana.locator('#oc-asa').inputValue(), 'II');
+  assert.equal(await ana.locator('.rich-text-editor:has(#oc-recommendations) .rich-text-surface').innerText(), 'Draft recommendation');
+  await ana.locator('[data-case-conflict]').waitFor();
+  assert.match(await ana.locator('[data-case-conflict]').innerText(), /Liis Saar/);
+  const retry = ana.waitForResponse(response => response.url().includes('/operations/OP-MAYA-CHOLE/assess') && response.request().method() === 'POST');
+  await ana.locator('#oc-assessment [data-oc-sign="false"]').click();
+  assert.equal((await retry).status(), 200);
+  const workspace = await (await surgeon.request.get(url + '/api/ehr/workspace')).json();
+  const op = workspace.orIcu.operations.find(item => item.id === 'OP-MAYA-CHOLE');
+  assert.equal(op.theatreId, 'OR2');
+  assert.equal(op.anaesthetistId, 'demo-liis');
+  assert.equal(op.assessment.asa, 'II');
+  assert.match(op.assessment.recommendations, /Draft recommendation/);
+  const otherAna = await person('demo-liis');
+  await otherAna.locator('[data-oc-tab="assessment"]').click();
+  await otherAna.locator('#oc-asa').selectOption('III');
+  await ana.locator('#oc-asa').selectOption('IV');
+  const firstEdit = ana.waitForResponse(response => response.url().includes('/operations/OP-MAYA-CHOLE/assess') && response.request().method() === 'POST');
+  await ana.locator('#oc-assessment [data-oc-sign="false"]').click();
+  assert.equal((await firstEdit).status(), 200);
+  const sameField = otherAna.waitForResponse(response => response.url().includes('/operations/OP-MAYA-CHOLE/assess') && response.request().method() === 'POST');
+  await otherAna.locator('#oc-assessment [data-oc-sign="false"]').click();
+  assert.equal((await sameField).status(), 409);
+  assert.equal(await otherAna.locator('#oc-asa').inputValue(), 'III');
+  assert.equal(await otherAna.locator('[data-or-id]').getAttribute('data-conflict-blocked'), 'true');
+  await otherAna.locator('#oc-assessment [data-oc-sign="false"]').click();
+  assert.match(await otherAna.locator('#dialog-error').innerText(), /same part|Sama osa/i);
+  const finalWorkspace = await (await surgeon.request.get(url + '/api/ehr/workspace')).json();
+  assert.equal(finalWorkspace.orIcu.operations.find(item => item.id === 'OP-MAYA-CHOLE').assessment.asa, 'IV');
+  const nurse = await person('demo-piret');
+  // Use the historical completed case: its checklist is visible below the timestamps.
+  await nurse.locator('[data-oc-tab="summary"]').click();
+  await nurse.locator('[data-or-case="OP-MAYA-ERCP"]').first().click();
+  await nurse.locator('[data-oc-tab="times"]').click();
+  const check = nurse.locator('[data-oc-check]').last();
+  await check.scrollIntoViewIfNeeded();
+  const scrollBefore = await nurse.locator('dialog').evaluate(element => ({ top: element.scrollTop, body: element.querySelector('.dialog-body').scrollTop }));
+  assert.ok(scrollBefore.top + scrollBefore.body > 100, 'exercise a checklist below the fold');
+  const checklistSave = nurse.waitForResponse(response => response.url().includes('/operations/OP-MAYA-ERCP/checklist') && response.request().method() === 'POST');
+  await check.check();
+  assert.equal((await checklistSave).status(), 200);
+  await nurse.locator('[data-oc-check]').last().waitFor();
+  await nurse.waitForFunction(() => !document.querySelector('dialog').hasAttribute('aria-busy'));
+  const scrollAfter = await nurse.locator('dialog').evaluate(element => ({ top: element.scrollTop, body: element.querySelector('.dialog-body').scrollTop }));
+  assert.ok(Math.abs(scrollAfter.top - scrollBefore.top) < 4 && Math.abs(scrollAfter.body - scrollBefore.body) < 4, 'saving a checklist keeps the reading position');
+  assert.equal(await nurse.locator('[data-oc-check]').last().isChecked(), true);
+  const doctor = await person('demo-andres');
+  const placed = await doctor.request.put(url + '/api/ehr/patients/DEMO-2048/details/location', { headers: { 'X-Demo-Role': 'clinician' }, data: { value: { setting: 'Inpatient', ward: 'ICU', bed: '1' } } });
+  assert.equal(placed.status(), 200);
+  await doctor.reload();
+  await doctor.locator('.workarea-nav [data-care="patients"]').click();
+  await doctor.locator('#patient-scope').selectOption('all');
+  await doctor.locator('[data-patient="DEMO-2048"]').first().click();
+  // Placement never silently changes the profile; the chart offers its existing editor.
+  const shortcut = doctor.locator('[data-edit-detail="careProfile"]').first();
+  await shortcut.click();
+  assert.equal(await doctor.locator('#detail-care-profile').inputValue(), 'General care');
+  await doctor.locator('#detail-care-profile').selectOption('Intensive care');
+  await doctor.locator('#detail-form button[type="submit"]').click();
+  await doctor.locator('.care-nav [data-care="icu"]').waitFor();
+  console.log('Operation conflicts preserve drafts; competing edits are blocked; checklist saves preserve scroll position.');
+} catch (error) {
+  console.error(error);
+  process.exitCode = 1;
+} finally {
+  await Promise.race([browser?.close().catch(() => {}), new Promise(resolve => setTimeout(resolve, 3000))]);
+  if (server.exitCode === null) { const exited = once(server, 'exit'); server.kill(); await exited; }
+  await removeTestSite(directory);
+  process.exit(process.exitCode || 0);
+}

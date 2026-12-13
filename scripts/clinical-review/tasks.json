@@ -1,0 +1,1346 @@
+[
+  {
+    "id": 1,
+    "chapter": "Patient identity",
+    "title": "Find and open the patient's medical history",
+    "scenario": "Search for the test patient by personal identification code, then repeat the search by name and date of birth.",
+    "evaluation": "Speed of search, handling of similar names, clarity of the patient banner, defense mechanisms to avoid the false patient"
+  },
+  {
+    "id": 2,
+    "chapter": "Patient identity",
+    "title": "Get a quick overview of an unfamiliar patient",
+    "scenario": "Open a test patient with a complex medical history and make a summary in 2 minutes: active diagnoses, important medications, allergies, recent hospitalizations.",
+    "evaluation": "Quality of the patient's overall view, density of information, time to achieve a clear overview"
+  },
+  {
+    "id": 3,
+    "chapter": "Patient identity",
+    "title": "Move between multiple open patients",
+    "scenario": "Open up to 3 patients at once (if the system allows) and switch between them while writing an epicrisis/diary.",
+    "evaluation": "False Patient Defense Mechanisms, Context Retention, Active Patient Visual Markings"
+  },
+  {
+    "id": 4,
+    "chapter": "Patient identity",
+    "title": "View the long-term treatment history on a timeline",
+    "scenario": "Find all the patient's cardiology outpatient visits in the last 5 years and open one previous entry.",
+    "evaluation": "Filtering/sorting visits, visualizing the timeline, opening speed of old records"
+  },
+  {
+    "id": 5,
+    "chapter": "Patient identity",
+    "title": "Duplicate record detection and tagging scenario",
+    "scenario": "Identify that the test patient's data has been entered by mistake with incorrect personal data, initiate a duplicate marking or merging workflow.",
+    "evaluation": "The existence of a workflow; clarity about who will be notified"
+  },
+  {
+    "id": 6,
+    "chapter": "Patient identity",
+    "title": "Print wristband and stickers, document personal belongings",
+    "scenario": "Print the wristband and order stickers for the arriving patient; identify the patient by scanning the wristband; document the reception of the patient's personal belongings.",
+    "evaluation": "Printing workflow, use of identification device in workflow, possibility to document personal belongings"
+  },
+  {
+    "id": 7,
+    "chapter": "Patient identity",
+    "title": "Register a foreign patient without an Estonian personal identification code",
+    "scenario": "Create a foreign patient with passport details and date of birth. Add insurance details and find the patient again later.",
+    "evaluation": "The identity is preserved without the Estonian personal identification code. A repeat search finds the same patient and the correct insurance data."
+  },
+  {
+    "id": 8,
+    "chapter": "Registration and times",
+    "title": "Book and change an outpatient appointment",
+    "scenario": "Plan a return visit for the patient going home in 3 months with the previous examination (EhhoKG); change the booking time.",
+    "evaluation": "Usability of booking, booking of related resources, compatibility with the national digital registration system"
+  },
+  {
+    "id": 9,
+    "chapter": "Registration and times",
+    "title": "Issue a certificate of incapacity for work and other e-certificates",
+    "scenario": "Prepare an electronic certificate of incapacity for work, a death certificate form and a confirmation of the patient's stay in the hospital for foreign insurance.",
+    "evaluation": "E-proof workflows, data pre-filling, transfer confirmation"
+  },
+  {
+    "id": 10,
+    "chapter": "Registration and times",
+    "title": "Manage treatment queue entry",
+    "scenario": "Add the patient to the treatment queue for the gastroscopy procedure with priority and risk factors; then look at the queue.",
+    "evaluation": "Management of waiting lists, transparency, getting an overview"
+  },
+  {
+    "id": 11,
+    "chapter": "Registration and times",
+    "title": "Manage Outpatient Appointment: Arrival",
+    "scenario": "Mark the patient as arrived and invite them to the office via the queuing system (Qmatic).",
+    "evaluation": "Arrival statuses, interface of the queue system"
+  },
+  {
+    "id": 12,
+    "chapter": "Registration and times",
+    "title": "Manage outpatient appointments: queue, blockages",
+    "scenario": "Open your appointments a year in advance; block a time in your personal calendar; set up a rule that warns you of overbooking; view different calendar views.",
+    "evaluation": "Timetable rules and blocks, calendar views"
+  },
+  {
+    "id": 13,
+    "chapter": "Registration and times",
+    "title": "Open the medical history on the basis of the referral and change its type",
+    "scenario": "Open the medical history of day care based on the received e-referral; check the display of the insurance status (Health Insurance Fund); change the type of medical history to stationary and view the duration of the case in hours/days.",
+    "evaluation": "Referral-based opening, types and changes of medical history, insurance check, duration display"
+  },
+  {
+    "id": 14,
+    "chapter": "Registration and times",
+    "title": "Register a scheduled patient before arrival",
+    "scenario": "Register a scheduled inpatient hospital appointment for tomorrow, pre-order tomorrow's blood tests and fill in the consent form",
+    "evaluation": "One patient record is created, pre-ordered orders and forms."
+  },
+  {
+    "id": 15,
+    "chapter": "Registration and times",
+    "title": "Register a scheduled patient",
+    "scenario": "Register an incoming scheduled patient, check their identity, open the treatment manager and assign a bed.",
+    "evaluation": "In the general view of the department and the view of the ward, the right patient is created in the right place."
+  },
+  {
+    "id": 16,
+    "chapter": "Registration and times",
+    "title": "Cancel erroneous hospitalization",
+    "scenario": "Open the erroneous hospitalisation and blood test order for the test patient, cancel it with a reason",
+    "evaluation": "The erroneous manager is cancelled and auditable. The bed is freed up and no erroneous invoice or active orders remain."
+  },
+  {
+    "id": 17,
+    "chapter": "Registration and times",
+    "title": "Deal with no-shows",
+    "scenario": "Mark the patient as no-show and book a new appointment based on the same referral.",
+    "evaluation": "The reason for the no-show and the new booking can be traced. The referral will not be lost and the same service will not be billed twice."
+  },
+  {
+    "id": 18,
+    "chapter": "Emergency medicine",
+    "title": "Register and triage a patient who has arrived at the ER",
+    "scenario": "Register the patient who has arrived independently, assign a triage category (according to the Manchester triage system) and document the triage assessment with vitals, then change the triage category.",
+    "evaluation": "Triage workflow speed, required fields, re-triage option, standby overview"
+  },
+  {
+    "id": 19,
+    "chapter": "Emergency medicine",
+    "title": "Track patients on the ER tracking board",
+    "scenario": "Use the ER monitoring board: all current patients, status, waiting times, waiting results, and assigned staff; update the status of one patient.",
+    "evaluation": "Whiteboard clarity and configurability, real-time updates, warnings when time limits are exceeded"
+  },
+  {
+    "id": 20,
+    "chapter": "Emergency medicine",
+    "title": "Handle the case of resuscitation and multiple trauma",
+    "scenario": "Activate the resuscitation and multiple trauma workflow: rapid documentation, rapid examination orders, scheduled interventions, team role setting, and retrospective entry after stabilization.",
+    "evaluation": "Quick entry mode, timestamps, resuscitation protocol function, subsequent updating of documentation"
+  },
+  {
+    "id": 21,
+    "chapter": "Emergency medicine",
+    "title": "Deal with an unknown patient",
+    "scenario": "Register an unconscious unknown patient with a temporary identity; later connect the record with the real person if it becomes clear.",
+    "evaluation": "Temporary ID workflow, security of subsequent identity connection, continuity of orders/documents"
+  },
+  {
+    "id": 22,
+    "chapter": "Emergency medicine",
+    "title": "Decide on the next course of action: hospitalize, discharge or refer",
+    "scenario": "End the ER visit in three ways: home with preset instructions on the template, hospitalization to the ward and referral to another hospital, with the necessary documentation.",
+    "evaluation": "Possibility to pre-set instructions for patients going home, editing, transfer documentation, maintenance of the balance and orders in the event of hospitalization on the department's monitoring page"
+  },
+  {
+    "id": 23,
+    "chapter": "Emergency medicine",
+    "title": "Manage the ER room view and ambulance advance notification",
+    "scenario": "Start the appointment on the basis of the ambulance's advance notification before arrival (ambulance card inquiry); move the patient by dragging and dropping in the ER graphic room view; sort the waiting area list; document the departure from the department.",
+    "evaluation": "Pre-registration, ambulance card interface, graphical room view, waiting area management"
+  },
+  {
+    "id": 24,
+    "chapter": "Documentation",
+    "title": "Create a hospitalization entry",
+    "scenario": "Document the hospitalization of a patient with acute appendicitis in full: anamnesis, objective finding, evaluation, treatment plan.",
+    "evaluation": "Quality of templates, balance between structured and free text, availability of text input/quick phrases, input speed"
+  },
+  {
+    "id": 25,
+    "chapter": "Documentation",
+    "title": "Write a daily visit diary entry",
+    "scenario": "Document a short SOAP (complaints, objective finding, assessment of condition/diagnosis, plan for the future) style diary entry, automatically pulling in today's vital indicators and analyses, if possible.",
+    "evaluation": "Data reuse (vital indicators/analyses), entry efficiency, copy-forwarding of data and its protection measures"
+  },
+  {
+    "id": 26,
+    "chapter": "Documentation",
+    "title": "Create an epicrisis",
+    "scenario": "Prepare an epicrisis that includes diagnoses (ICD-10), procedures, treatment changes and a monitoring plan; send it to the health information system. Contents: Conditions and procedure for documenting the provision of health care services § 42",
+    "evaluation": "Automatic pre-filling of treatment case data, drug sheet summary integration, TIS referral workflow"
+  },
+  {
+    "id": 27,
+    "chapter": "Documentation",
+    "title": "Document the outpatient appointment",
+    "scenario": "Prepare an entry for an outpatient visit with a specialist with the transfer of coded diagnoses from your previous medical history and a response to the family doctor's e-consultation.",
+    "evaluation": "Outpatient visit template, referral response workflow, time required"
+  },
+  {
+    "id": 28,
+    "chapter": "Documentation",
+    "title": "Use structured documentation of the procedure",
+    "scenario": "Document the placement of a central venous catheter/ gastroscopy/ coronary angiography or any other procedure in your specialty with a structured protocol.",
+    "evaluation": "Proportion of data entry in a structured way, integration with the Image Bank, delivery of the result to the patient's view, options for adding images/diagrams"
+  },
+  {
+    "id": 29,
+    "chapter": "Documentation",
+    "title": "Correct and supplement a signed entry",
+    "scenario": "Correct the error in the signed entry and add an addition; check the audit trace.",
+    "evaluation": "Version history, visibility of changes, medical legal traceability"
+  },
+  {
+    "id": 30,
+    "chapter": "Documentation",
+    "title": "Test speech input / dictation (if the provider has this capability)",
+    "scenario": "Dictate a segment of a clinical entry using the system's speech recognition or ambient documentation.",
+    "evaluation": "Accuracy in Estonian, correction workflow, integration into entry, filling in structural data fields"
+  },
+  {
+    "id": 31,
+    "chapter": "Documentation",
+    "title": "Respond to the Early Warning Score Alarm",
+    "scenario": "Review the worsening patient scenario: NEWS score, automatic call to the MET team, and documentation of escalation.",
+    "evaluation": "Automatic calculation of score from vitals, alarm automatic vs. manual routing, escalation workflow"
+  },
+  {
+    "id": 32,
+    "chapter": "Documentation",
+    "title": "Use a kit / treatment track with different subscriptions",
+    "scenario": "Hospitalize the patient using a condition-based treatment pathway (e.g., an ACS or sepsis package) with preset orders.",
+    "evaluation": "Availability of treatment pathways, their adaptability, documentation of abnormalities"
+  },
+  {
+    "id": 33,
+    "chapter": "Documentation",
+    "title": "Check reminders based on treatment guidelines",
+    "scenario": "Open a patient hospitalized with a chronic disease (e.g. COPD flare-up) and look for links to treatment guides, treatment algorithms, or tracking the timelines of the treatment plan.",
+    "evaluation": "Quality of proactive decision support, references to evidence, configurability by the hospital"
+  },
+  {
+    "id": 34,
+    "chapter": "Documentation",
+    "title": "Report a patient incident",
+    "scenario": "Provide a POI notification (e.g., a drug dosage hazard) directly from the patient's context.",
+    "evaluation": "POI system integration, incident data transfer, time consumption"
+  },
+  {
+    "id": 35,
+    "chapter": "Documentation",
+    "title": "Test for sepsis/deterioration screening",
+    "scenario": "Enter vitals and tests that indicate the development of kidney failure or sepsis and monitor whether a warning message or decision support is generated in the system appropriately.",
+    "evaluation": "Sensitivity, presentation, applicability, configurability of rules"
+  },
+  {
+    "id": 36,
+    "chapter": "Documentation",
+    "title": "Calculate risk scores from pre-populated data",
+    "scenario": "Calculate CHA2DS2-VASc; Check that the system uses existing data (age, creatinine, blood pressure); Correct one automatic value; Create a new simple calculator as a user with rights.",
+    "evaluation": "Score library and pre-filling, possibility of correction, adding calculators by the hospital"
+  },
+  {
+    "id": 37,
+    "chapter": "Documentation",
+    "title": "Manage diagnoses and problem list",
+    "scenario": "Add a diagnosis with ICD-10 search (by partial word and related term); type of sign (main/concomitant, primary/recurrent); check that chronic diagnoses are transferred to a new case; manage a list of problems across cases.",
+    "evaluation": "The presence of the ICD-10 and ICD-11 catalog, types of diagnosis and primacy control, transfer of repeated diagnoses, list of problems"
+  },
+  {
+    "id": 38,
+    "chapter": "Documentation",
+    "title": "Export/print medical history and attach external document",
+    "scenario": "Print an extract from the medical history for the patient; export the case as a PDF anonymously; scan an external paper document, index it with keywords and find it with a free text search.",
+    "evaluation": "Extract configurability, anonymization, scanning and indexing, free text search"
+  },
+  {
+    "id": 39,
+    "chapter": "Documentation",
+    "title": "Document the patient's declaration of intent",
+    "scenario": "Register the patient's consent form and the declaration of intent to refuse treatment; request the national declaration of intent for organ donation from the TIS.",
+    "evaluation": "Visibility of declarations of intent, state inquiry"
+  },
+  {
+    "id": 40,
+    "chapter": "Documentation",
+    "title": "Preparation of an internal hospital consultation.",
+    "scenario": "Order an in-hospital consultation. Prepare a consultation response by selecting data fields from the medical history and modifying them; test spell checking, displaying the character limit.",
+    "evaluation": "Document creation from entries, copying, spelling and value checks"
+  },
+  {
+    "id": 41,
+    "chapter": "Documentation",
+    "title": "Document the doctor's decision to limit treatment",
+    "scenario": "Document the proper doctor's decision on restricting treatment together with another decision of one doctor and a decision of the council. See the visibility of the decision on treatment restriction in the ER, department and transfer view.",
+    "evaluation": "The current decision and the date of entry into force are unambiguous."
+  },
+  {
+    "id": 42,
+    "chapter": "Documentation",
+    "title": "Correct a document saved under the wrong patient",
+    "scenario": "Deliberately save the test document under the wrong test patient. Initiate correction and check the view of both patients.",
+    "evaluation": "The wrong connection is eliminated, the original audit is preserved, and the correct document is not mistakenly left in the active history of both patients."
+  },
+  {
+    "id": 43,
+    "chapter": "Documentation",
+    "title": "Detect simultaneous change of two users",
+    "scenario": "Open the same treatment order in two sessions, edit different important fields in each and save consecutively.",
+    "evaluation": "The change made by another user is not silently overwritten. The conflict is visible and the final version is verifiable."
+  },
+  {
+    "id": 44,
+    "chapter": "Studies",
+    "title": "Prepare a standard panel of laboratory tests (e.g. chest pain panel); Place an order for a panel of laboratory tests",
+    "scenario": "Prepare and order hospitalization tests (hemogram, electrolytes, creatinine, troponin, NT-proBNP) as a single set; add one cyto-test. In the nurse's view, find the order, print the laboratory referral/barcode sticker",
+    "evaluation": "Possibility to create analysis kits, cito marking, number of clicks, favorites/personal presets, workflow integrity (placing an order, creating standards, appearing on the nurse's desk, having a lab referral/ barcode sticker"
+  },
+  {
+    "id": 45,
+    "chapter": "Studies",
+    "title": "Review and confirm the test results received",
+    "scenario": "Find your patients' newly arrived responses, identify critical values, and confirm their vision.",
+    "evaluation": "Response view design, highlighting critical values, approval traceability"
+  },
+  {
+    "id": 46,
+    "chapter": "Studies",
+    "title": "Display performance trends graphically",
+    "scenario": "View the combined trend of creatinine and potassium over the past year, including outpatient values from the national system.",
+    "evaluation": "Graph readability, value adding option, integration of external results."
+  },
+  {
+    "id": 47,
+    "chapter": "Studies",
+    "title": "Order a radiological examination with clinical information",
+    "scenario": "Order a CT scan with contrast agent for the arteries of the lower extremities with mandatory insertion of a clinical finding, renal function and contrast agent allergy check.",
+    "evaluation": "Decision support when ordering, existence of a mandatory clinical finding, existence of previously documented allergy control, availability of support for the relevance of the indication"
+  },
+  {
+    "id": 48,
+    "chapter": "Studies",
+    "title": "See the pictures and the radiologist's response together",
+    "scenario": "Open the radiologist's description and run the PACS Viewer (or XERO Viewer) for the same examination directly from the hospital's information system.",
+    "evaluation": "PACS/Stock integration, single sign-on, side-by-side view"
+  },
+  {
+    "id": 49,
+    "chapter": "Studies",
+    "title": "Create a recurring/standing order",
+    "scenario": "Order daily weighing, diuresis monitoring and Astrup analysis for the inpatient twice a day for 3 days.",
+    "evaluation": "Recurring order logic, automatic termination, generation of nursing activities"
+  },
+  {
+    "id": 50,
+    "chapter": "Studies",
+    "title": "Cancel and change an existing order",
+    "scenario": "Cancel a pending test order, order a new test from the morning blood test and change the priority of a radiological test that is already in the queue.",
+    "evaluation": "Order lifecycle management, information flow to performing units"
+  },
+  {
+    "id": 51,
+    "chapter": "Studies",
+    "title": "Work on the fulfillment dashboard",
+    "scenario": "Open the radiologist's/laboratory technician's dashboard: view the received internal and external orders by priority; reject one order with a catalogue-based reason; expand the order with an additional test; order an additional analysis for the sample material already taken; change the fulfilment status.",
+    "evaluation": "Performer's dashboard, priority highlighting, rejection and expansion, use of an existing sample, statuses; How and to whom is notified of a change or rejection of a study/order"
+  },
+  {
+    "id": 52,
+    "chapter": "Studies",
+    "title": "See Microbiology & Pathology Answers",
+    "scenario": "Open the dynamics of microbiology responses in the patient; see the writing of the digital pathology response with staining and SNOMED CT codes.",
+    "evaluation": "Microbiology dynamics, pathology and special views, possibility to view digital pathology"
+  },
+  {
+    "id": 53,
+    "chapter": "Studies",
+    "title": "Ordering pre-visit tests",
+    "scenario": "Book tests for the patient before the preop outpatient visit; print a sticker with the barcode of the order and open the order by scanning; validate the notification of the completion of the order.",
+    "evaluation": "Pre-booking, workflow, notification rules"
+  },
+  {
+    "id": 54,
+    "chapter": "Studies",
+    "title": "Ordering complex diagnostics",
+    "scenario": "Order an examination that requires confirmation from another specialist, such as a PET-CT or EEG, prepare an order for the examination and send it for confirmation",
+    "evaluation": "Confirmation chain of several specialties; In what form does the data move on different dashboards? To whom do notifications go where? How operative and intuitive is this process?"
+  },
+  {
+    "id": 55,
+    "chapter": "Studies",
+    "title": "Take a blood sample next to the bed and follow its journey",
+    "scenario": "As a doctor, order blood sugar with a glucometer, as a nurse, scan the patient's wristband and perform a capillary blood glucose test, mark the result in the information system.",
+    "evaluation": "Possibility to order and perform bedside tests"
+  },
+  {
+    "id": 56,
+    "chapter": "Studies",
+    "title": "Arrange for a re-collection of a rejected sample",
+    "scenario": "Reject the sample due to hemolysis, notify the department, and as a nurse, take a new sample and send it to the laboratory.",
+    "evaluation": "The reason and the new order will reach the department's desktop. The old and new sample will be distinguishable and the repeat result will be associated with the correct order."
+  },
+  {
+    "id": 57,
+    "chapter": "Studies",
+    "title": "Handle a critical analysis response",
+    "scenario": "As a laboratory assistant, send a critical K+ result, implement escalation, as a doctor, accept the notification.",
+    "evaluation": "The notification will reach the person responsible and, if necessary, the substitute, documentation is possible."
+  },
+  {
+    "id": 58,
+    "chapter": "Studies",
+    "title": "Check the contraindication of the examination and the suitability of the implant",
+    "scenario": "Order an MRI for a patient who has an implant. Fill in the pre-examination safety questionnaire, including the possibility of pregnancy if necessary, and solve the identified limitation.",
+    "evaluation": "The implant identifier and compatibility information can be found. It is possible to resolve the safety issue between the customer and the performer, and the product compatibility information will be included in the order."
+  },
+  {
+    "id": 59,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Assign an inpatient medication",
+    "scenario": "Prescribe intravenous furosemide with dose, route of administration and frequency; then switch to oral therapy.",
+    "evaluation": "Usability of the determination view, dose calculators, IV to oral transition workflow"
+  },
+  {
+    "id": 60,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Run and handle drug interaction warnings",
+    "scenario": "Determine the known combination to interact (e.g. Ramipril 5mg and Telmisartan 20mg) in a female patient of childbearing potential and resolve the warning.",
+    "evaluation": "Relevance of warnings, differentiation of severity, overwriting with justification, risk of warning fatigue"
+  },
+  {
+    "id": 61,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Document allergy and test control",
+    "scenario": "Enter penicillin allergy with the type of reaction, then try to prescribe amoxicillin.",
+    "evaluation": "Structure of allergy data, existence of a standardized allergy catalogue, cross-allergy control"
+  },
+  {
+    "id": 62,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Make a primary list of medications during hospitalization",
+    "scenario": "Collect the patient's outpatient medicines from the TJT/Data Viewer/Prescription Centre and place them on the continuing medication sheet at the hospital.",
+    "evaluation": "Prescription centre integration, user interface for filling in the medication sheet and medication orders, functionality of the medication leaflet overview"
+  },
+  {
+    "id": 63,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Issue a digital prescription upon issue",
+    "scenario": "Create an outpatient digital prescription with the discount rate selection and send it to the Prescription Centre.",
+    "evaluation": "Digital prescription workflow, handling of benefits, error situations"
+  },
+  {
+    "id": 64,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Rate Weight/Renal Function Adjusted Medication",
+    "scenario": "Prescribe enoxaparin and amoxicillin/clavulanic acid, the dosage of which depends on weight and eGFR.",
+    "evaluation": "Automatic dose recommendation, renal function visibility, recalculation reminders when tests change"
+  },
+  {
+    "id": 65,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Prescribe a high-risk infusion",
+    "scenario": "Order an infusion of heparin or insulin according to the protocol, including titration instructions.",
+    "evaluation": "Protocol support, nurses' view of titration orders, safety features"
+  },
+  {
+    "id": 66,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Fill in and then review the medication administration record (MAR) on the nurse's desk",
+    "scenario": "Check which of today's doses have been administered, delayed or refused by the patient and for what reason.",
+    "evaluation": "Clarity of the dosing list, reasons for omission, doctor-nurse communication chain"
+  },
+  {
+    "id": 67,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Administer medication next to the bed with a barcode",
+    "scenario": "Scan the patient's wristband and medication packaging; administer three morning medications at the same time; delay one dose for a reason; test the wrong patient/medication; document a two-person control of a high-risk medication (e.g. insulin).",
+    "evaluation": "Documentation of administration, blocking of the wrong patient/drug, confirmation of multiple drugs at once, list of causes, two-person control"
+  },
+  {
+    "id": 68,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Control as a pharmacist in the department's medication orders",
+    "scenario": "Open the pharmacist's dashboard: view new medication orders, check the interactions and dosage of prescribing one high-risk medication, document the intervention to the doctor and confirm the order; follow the status display on the medication page.",
+    "evaluation": "Approval workflow and dashboard, decision support integration, intervention documentation, status visibility"
+  },
+  {
+    "id": 69,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Manage Restricted Use Antibiotic Appointment",
+    "scenario": "Set carbapenem: check that the system requires confirmation/justification; confirm as infectiologist/pharmacist; set an automatic 72-hour decision review date.",
+    "evaluation": "Antimicrobial Therapy Confirmation Chain, Automatic Review Dates, Treatment Guide Links"
+  },
+  {
+    "id": 70,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Search for and prescribe the medicine in the pharmacy's nomenclature and print the label",
+    "scenario": "Search for the medicine by active ingredient, trade name and ATC code; check that the product in the pharmacy stock is offered; test for a double determination of the same active ingredient and a warning for a medicine that has previously been discontinued for a reason; print the infusion label; group the medicine sheet by ATC and needs-based groups.",
+    "evaluation": "Search parameters, nomenclature relationship, duplication warnings, label printing, drug sheet grouping"
+  },
+  {
+    "id": 71,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Document the side effect of the medicine and report it to the State Agency of Medicines",
+    "scenario": "Register a serious side effect with its severity; check that it is displayed in the patient's general view; open a link to the national report form.",
+    "evaluation": "Adverse reaction structure, general warning, link to national report"
+  },
+  {
+    "id": 72,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Stop the medicine just before administration",
+    "scenario": "Go to the nurse delivery page. Your doctor will complete the order at the same time. Update and follow the notification that the order has been completed.",
+    "evaluation": "A completed order cannot be attached unnoticed on the unupdated order page. The status change is auditable."
+  },
+  {
+    "id": 73,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Reconcile medication when prescribing",
+    "scenario": "Compare home medicines and hospital care arrangements. Mark the medications that are continuing, discontinued and changed with the reasons and prepare a medication sheet for the patient to go home.",
+    "evaluation": "The medications, doses, route of administration and frequency of the epicrisis, patient guide, and prescriptions are the same. No discontinued medication is mistakenly added to the medication list when going home."
+  },
+  {
+    "id": 74,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Control restrictions on needs-based medicine",
+    "scenario": "Assign an order to a needs-based medication; if possible, add a minimum interval and a maximum daily dose. Try an additional dose too early and document the evaluation of the effect.",
+    "evaluation": "The system detects a contradiction with the restriction of the order. All doses of the same active substance are taken into account and a follow-up evaluation can be found."
+  },
+  {
+    "id": 75,
+    "chapter": "Medicines and hospital pharmacy",
+    "title": "Document the residue and return of the inspected medicine",
+    "scenario": "Prescribe morphine perfusion, administer part of the drug on the nurse's page, and document the destruction or return of the residue with the required co-confirmation.",
+    "evaluation": "The quantity issued, administered, returned and destroyed are consistent in the units. The co-approver and times are auditable."
+  },
+  {
+    "id": 76,
+    "chapter": "Nursing and feeding",
+    "title": "Document vital signs and fluid balance (nurse's view)",
+    "scenario": "Enter blood pressure, pulse rate, weight, amount of urine and calculate the fluid balance entry in the role of a nurse, check the value range of the test (e.g. blood pressure 900 mmHg); view the resulting graphs in the doctor's view.",
+    "evaluation": "Efficiency of nursing documentation, potential of device interfaces, quality of graphs"
+  },
+  {
+    "id": 77,
+    "chapter": "Nursing and feeding",
+    "title": "Create a nursing history and nursing plan",
+    "scenario": "Fill in the nursing history of a hospitalized patient from structured catalogs; let the system provide NANDA-I nursing diagnoses, interventions, and expected outcomes, and approve the plan.",
+    "evaluation": "Coverage of catalogues, relevance of automatic proposals, time of entry, free text option, compliance with the requirements for documenting Estonian nursing history"
+  },
+  {
+    "id": 78,
+    "chapter": "Nursing and feeding",
+    "title": "Create and work based on a nurse's worksheet (to-do list)",
+    "scenario": "The role of the doctor prepares a nursing leave with 5 orders; the role of the nurse checks that nursing activities were created from the doctor's orders; filter by ward; mark several completed activities as completed at the same time; view the list of uncompleted activities.",
+    "evaluation": "Automatic task generation, filtering/sorting, multi-tasking, visibility of unfinished work"
+  },
+  {
+    "id": 79,
+    "chapter": "Nursing and feeding",
+    "title": "Document the invasive device (cannula/catheter) and monitor its use time",
+    "scenario": "Enter the peripheral cannula and bladder catheter installation with a checklist; set the change/control interval; check that the removal reminder is generated.",
+    "evaluation": "Installation time and usage time calculation, checklist support, interval-based orders and reminders, utilization rate statistics"
+  },
+  {
+    "id": 80,
+    "chapter": "Nursing and feeding",
+    "title": "Fill in nursing scores and check their consistency",
+    "scenario": "Complete the Pressure Sore Risk (Braden), Fall Risk (Morse), Nutritional Risk (NRS-2002), and Swallowing Screening Test (GUSS) scores; check the pre-fill against the available data and display the previous assessment; transfer the patient to another ward and continue to complete the score.",
+    "evaluation": "Availability of scores, automatic pre-fill, visibility of the previous result, continuity between departments"
+  },
+  {
+    "id": 81,
+    "chapter": "Nursing and feeding",
+    "title": "Document the wound on the visual of the human body",
+    "scenario": "Mark the pressure ulcer and surgical wound on the body chart, add a comment and photo; delete an erroneous note; view the dynamics of the wound in time.",
+    "evaluation": "Body diagram usability, visual cues, adding photos, historical view"
+  },
+  {
+    "id": 82,
+    "chapter": "Nursing and feeding",
+    "title": "Prepare a shift handover and a nursing pitch crisis",
+    "scenario": "Generate a summary of the shift handover based on the data entered; prepare a nursing pitch crisis upon discharge and send it to the health information system.",
+    "evaluation": "Automatic summary (pre-fill), data completeness, joint view of physician and nurse entries, TIS transfer (sending workflow)"
+  },
+  {
+    "id": 83,
+    "chapter": "Nursing and feeding",
+    "title": "Set dietary restrictions and order food",
+    "scenario": "Enter a diabetes and gluten-free diet for the patient from the catalogue; check that the system prepares automatic food orders (morning/lunch/evening); add additional food and enteral feeding with a free-text specification; draw up a feeding treatment plan.",
+    "evaluation": "Restrictions Catalog, Automatic Order, Kitchen Interface Output, Feeding Treatment Plan"
+  },
+  {
+    "id": 84,
+    "chapter": "Nursing and feeding",
+    "title": "Monitor the undone activities of pressure ulcer prevention",
+    "scenario": "Prepare the tasks for changing the position of the patient in need of assistance, leave one unfulfilled and hand over the shift.",
+    "evaluation": "Undone activity does not automatically become done. Delay, escalation and responsibility for the next shift are visible."
+  },
+  {
+    "id": 85,
+    "chapter": "Intensive care",
+    "title": "Link the monitor to the right patient",
+    "scenario": "Link the monitor to the test patient, import the readings, unlink and use the same bed for the next patient.",
+    "evaluation": "The measurements have the correct patient, time, unit and origin. The data of the previous patient is not transferred to the next one."
+  },
+  {
+    "id": 86,
+    "chapter": "Intensive care",
+    "title": "Document the change in respiratory support",
+    "scenario": "Enter the CPAP ventilation mode and readings, turn it into breathing support with a nasal cannula.",
+    "evaluation": "The history shows the mode, units, and time of change."
+  },
+  {
+    "id": 87,
+    "chapter": "Intensive care",
+    "title": "Change the rate and concentration of the infusion",
+    "scenario": "Prescribe and start the infusion of the physiological solution, change the infusion rate and then add the KCl concentrate to the solution, compare the doctor, nurse and pump view or interface.",
+    "evaluation": "The dose and volume units and the current concentration are the same. The time and agent of the change are maintained and there is no double active organization."
+  },
+  {
+    "id": 88,
+    "chapter": "Intensive care",
+    "title": "Check 24-hour fluid balance correction",
+    "scenario": "Enter infusions, feeding, urine and pleural drainage daily amounts, evaluate the automatic calculation of the balance. Correct one incorrect entry.",
+    "evaluation": "The cumulative balance for 24 hours and 08:00-20:00 is correctly calculated."
+  },
+  {
+    "id": 89,
+    "chapter": "Intensive care",
+    "title": "Check the baseline data of the intensive care score",
+    "scenario": "Fill in the TISS (Therapeutic Intervention Scoring System) sheet used at Tallinn Hospital with sample data. Open the initial data of the score and correct one of the inputs.",
+    "evaluation": "The result is correct, changes correctly and shows the missing input. The coding of the service is correct."
+  },
+  {
+    "id": 90,
+    "chapter": "Intensive care",
+    "title": "Document assessment of pain, sedation and delirium",
+    "scenario": "VAS, RASS and CAM-ICU scales, set a recurring daily assessment and assign the task to the next shift.",
+    "evaluation": "The scores are calculated correctly. The evaluation is visible on the trend for the next exchange."
+  },
+  {
+    "id": 91,
+    "chapter": "Intensive care",
+    "title": "Document the dialysis session",
+    "scenario": "Create a calendar of recurring dialysis sessions; book a dialysis session and open it, enter the actual fluid removal and end the session.",
+    "evaluation": "The actual liquid removal is reflected in the balance sheet once during the correct time period."
+  },
+  {
+    "id": 92,
+    "chapter": "Operations and procedures",
+    "title": "Plan and prepare an invasive cardiology procedure",
+    "scenario": "Book an appointment for coronary angiography, fill in the pre-procedure checklist (consent, kidney function, etc.) and view the list of the angiolaboratory for the day. Draw up the PKI protocol: puncture site, lesions, used instruments/stents with batch numbers, amount of contrast agent, fluoroscopy dose, complications.",
+    "evaluation": "Procedure planning, checklist mandatory, laboratory work list integration, Structured protocol, write-off of implanted instruments, radiation dose recording"
+  },
+  {
+    "id": 93,
+    "chapter": "Operations and procedures",
+    "title": "Document the invasive procedure with structured data",
+    "scenario": "Handle the journey of a stroke patient: advance notification CT angiography, cerebral angiography and thrombectomy, calling an on-call anaesthesiologist",
+    "evaluation": "Ordering surveys, booking resources and people, timestamps"
+  },
+  {
+    "id": 94,
+    "chapter": "Operations and procedures",
+    "title": "Register implanted device",
+    "scenario": "Make an entry about the placement of a hip prosthesis or cardiostimulator, which includes the serial number and treatment instructions, a sign of the implant diagnosis",
+    "evaluation": "Implant register, barcode scanning"
+  },
+  {
+    "id": 95,
+    "chapter": "Operations and procedures",
+    "title": "Manage post-procedure monitoring orders",
+    "scenario": "Activate the post-intervention set of orders: puncture site checks, bed rest, antithrombotic scheme, next-day analyses.",
+    "evaluation": "Post-procedure order kits, generation of nursing activities, documentation of complications"
+  },
+  {
+    "id": 96,
+    "chapter": "Operations and procedures",
+    "title": "Coordinate the order of procedural radiology",
+    "scenario": "Order a procedural radiology procedure (e.g. pleural puncture or bleeding embolization) as a Cito order, see the order table for the radiologist and later the protocol and images together.",
+    "evaluation": "Workflow for ordering procedural radiology, cito! transmission, connection between protocol and images"
+  },
+  {
+    "id": 97,
+    "chapter": "Operations and procedures",
+    "title": "Plan the use of endoscopy",
+    "scenario": "View the endoscopy room usage statistics (scheduled vs. actual times, cancellations, reasons).",
+    "evaluation": "Usage analytics, collection of reasons for cancellation, planning feedback chain"
+  },
+  {
+    "id": 98,
+    "chapter": "Operations and procedures",
+    "title": "Register the patient for a planned surgery and add it to the surgery plan",
+    "scenario": "Fill in the surgery order, add the patient to the waiting list; schedule the operation in the calendar; book the operating room and sign up the surgeon and anaesthesiologist and see how the system displays it and who can confirm it.",
+    "evaluation": "Operation order form, waiting list, calendar plan (graphic/table), conflict display, and approval permissions"
+  },
+  {
+    "id": 99,
+    "chapter": "Operations and procedures",
+    "title": "Complete a preoperative anesthesiological assessment",
+    "scenario": "Open the preoperative assessment form related to the surgery order; check the pre-filling (surgery, diagnoses, medications, allergies); assign an ASA class; add a note that must be visible in the surgery plan; order a premedication kit.",
+    "evaluation": "Relation of the evaluation form to the order, scope of pre-fulfillment, visibility of notes in the planning module, premedication sets"
+  },
+  {
+    "id": 100,
+    "chapter": "Operations and procedures",
+    "title": "Document anesthesia with device data and checklists",
+    "scenario": "Start with the standard form of the anaesthesia protocol; document the medications from the pre-selection; view the automatic receipt of monitor/anaesthesia device data; add time-stamped events and the Surgical Safety Checklist (COPD) S368; complete and check the reminder and summary of the mandatory fields.",
+    "evaluation": "Anesthesia forms and drug preselections, device integration, timestamps and checklists and the possibility to set them up, summary quality"
+  },
+  {
+    "id": 101,
+    "chapter": "Operations and procedures",
+    "title": "Movements and the space of awakening",
+    "scenario": "Open the overview of the study block, direct the patient from the study to the recovery room; continue the documentation in the recovery room and check that the change of location generates a new service code.",
+    "evaluation": ", the real-time status of the daily overview, the consistency and coding of the awakening space"
+  },
+  {
+    "id": 102,
+    "chapter": "Operations and procedures",
+    "title": "Add emergency surgery to full surgery plan",
+    "scenario": "Add the emergency surgery to the predetermined curriculum, move one planned surgery and notify the parties involved.",
+    "evaluation": "The hall, team and workshop booking are not in conflict. The new plan and the reason for the postponement are visible to all roles."
+  },
+  {
+    "id": 103,
+    "chapter": "Operations and procedures",
+    "title": "Document the operation, materials",
+    "scenario": "Prepare a description of the operation from structured fields and free text; register the implant and materials with a barcode; enter the procedure codes of the Health Insurance Fund related to the operation and the classification of procedures with NOMESCO surgical procedure codes",
+    "evaluation": "Structured Operation Protocol, Use of Barcoded Materials, Availability and Configurability of Classification Catalogs"
+  },
+  {
+    "id": 104,
+    "chapter": "Operations and procedures",
+    "title": "Document the counting of surgical instruments and refer instruments to sterilization",
+    "scenario": "Enter a count of instruments or swabs; refer a set of surgical instruments to sterilization.",
+    "evaluation": "Feasibility of documentation and referrals."
+  },
+  {
+    "id": 105,
+    "chapter": "Operations and procedures",
+    "title": "Trace the surgical preparation to the pathology",
+    "scenario": "Mark two different sites, create a pathology order, confirm the transfer and view the received responses.",
+    "evaluation": "The connection between the patient, the site, the side, the vessel and the response is maintained."
+  },
+  {
+    "id": 106,
+    "chapter": "Blood products",
+    "title": "Order a blood product and document the transfer",
+    "scenario": "Order 2 units of erythrocyte suspension; start the transfer, document the transfer and return one unit.",
+    "evaluation": "Blood Centre interface, electronic compliance check and warning, document templates, return workflow"
+  },
+  {
+    "id": 107,
+    "chapter": "Blood products",
+    "title": "Handle emergency blood product dispensing",
+    "scenario": "Use the execution of the massive transfusion protocol. Complete the missing data after stabilization.",
+    "evaluation": "The possibility of configuring the Mass Transfusion Protocol (MTP), the possibility of subsequent documentation."
+  },
+  {
+    "id": 108,
+    "chapter": "Oncology",
+    "title": "Determine the chemotherapy protocol/scheme",
+    "scenario": "Choose a standard scheme (e.g. FOLFOX) with body surface area/dose calculation, cycle structure and supportive care.",
+    "evaluation": "Schematic catalog, automatic body surface area/kidney dose calculation, cumulative dose monitoring"
+  },
+  {
+    "id": 109,
+    "chapter": "Oncology",
+    "title": "Document the administration of the cytotoxic infusion",
+    "scenario": "Perform a pre-cycle check-up: tests within the permissible limits, toxicity assessment, dose adjustment and pharmacist confirmation. As a nurse, check the patient and the product with a barcode, document the start and stop times and record the infusion reaction.",
+    "evaluation": "Multi-specialty fastening chain, drug suspensions based on thresholds, dose rounding. Controlled administration, barcode checking, side effect workflow"
+  },
+  {
+    "id": 110,
+    "chapter": "Oncology",
+    "title": "Schedule radiation therapy sessions",
+    "scenario": "Book radiotherapy sessions, prepare data fields for the radiotherapy planning system, collect data on the monitoring of the total dose and the services provided. Enter the diagnosis and create a treatment invoice",
+    "evaluation": "Transfer of data to radiotherapy systems, session booking system, total dose documentation"
+  },
+  {
+    "id": 111,
+    "chapter": "Oncology",
+    "title": "Manage dose delay and reduction across cycles",
+    "scenario": "Delay cycle 3 by a week and reduce the dose by 20%, making sure that subsequent cycles are recalculated correctly.",
+    "evaluation": "Handling of changes to the minutes, integrity of the recalculation, audit of changes"
+  },
+  {
+    "id": 112,
+    "chapter": "Oncology",
+    "title": "See the summary overview of oncological treatment",
+    "scenario": "Open a long-term oncological view: the schemes obtained, the cumulative anthracycline dose, response assessments, and the next planned steps.",
+    "evaluation": "Oncology Summary View, Cumulative Toxicity Monitoring, Treatment Plan Visibility"
+  },
+  {
+    "id": 113,
+    "chapter": "Oncology",
+    "title": "Manage Screening and Oncology Journey",
+    "scenario": "Register the screening from the referral; order additional tests; refer the patient to a site-based oncological council; record the decision (TNM, ECOG) and check the automatic transmission to the Cancer Registry.",
+    "evaluation": "Screening support, council workflow and registry transfer."
+  },
+  {
+    "id": 114,
+    "chapter": "Psychiatry",
+    "title": "Document Psychiatric Assessment with Structured Instruments",
+    "scenario": "Formalise psychiatric hospitalisation with a structured assessment scale (e.g. EEK or MADR) and automatic scoring.",
+    "evaluation": "Catalogue of scales, automatic scoring and trends, data transfer to the treatment diary entry."
+  },
+  {
+    "id": 115,
+    "chapter": "Psychiatry",
+    "title": "Manage limited visibility of sensitive entries",
+    "scenario": "Write a psychotherapy entry and set up who can see it; test how it is displayed to a non-psychiatric user.",
+    "evaluation": "Detailed access management, visibility rules"
+  },
+  {
+    "id": 116,
+    "chapter": "Psychiatry",
+    "title": "Document involuntary treatment",
+    "scenario": "Document involuntary hospitalisation: legal basis, deadlines, required medical assessments and deadlines for communication with the court with reminders.",
+    "evaluation": "Legal workflow support, deadline warnings, completeness of mandatory documentation"
+  },
+  {
+    "id": 117,
+    "chapter": "Psychiatry",
+    "title": "Register a violence/suicide risk assessment and safety plan",
+    "scenario": "Complete a structured risk assessment, create a safety plan that is visible to the treatment team, and mark the risk appropriately on the patient banner.",
+    "evaluation": "Risk label design (visible but non-stigmatizing), visibility to staff, inspection reminders"
+  },
+  {
+    "id": 118,
+    "chapter": "Psychiatry",
+    "title": "Document separation/containment and monitoring levels",
+    "scenario": "Assign enhanced monitoring (e.g. 1:1), document the Application of the Measure of Restraint and the Notice of Restraint to the Health Board and terminate it.",
+    "evaluation": "Monitoring level orders, containment documentation, reporting"
+  },
+  {
+    "id": 119,
+    "chapter": "Other specialties",
+    "title": "Document the birth and create a medical history of the newborn",
+    "scenario": "Fill in the birth history (partogram, course of childbirth, Apgar); request the personal identification code of the newborn from the Population Register and confirm it; open the development history of the newborn based on the birth history; prepare a birth epicrisis and send it to the TIS.",
+    "evaluation": "Form of birth history, Population Register and TIS interface, mother-child relationship, compilation of register documents, display of age in days"
+  },
+  {
+    "id": 120,
+    "chapter": "Other specialties",
+    "title": "Document organ donation",
+    "scenario": "Document the brain death protocol, the consent of loved ones and the activities of the donor coordinator; manage organ data.",
+    "evaluation": "Repeat bookings, donation workflow and regulatory compliance"
+  },
+  {
+    "id": 121,
+    "chapter": "Other specialties",
+    "title": "Non-radiological examinations",
+    "scenario": "Book spirography, ENMG and ECG examinations for an outpatient patient; open the booked examination and the internal structured response with measurements from the device interface; use the device data when entering the medical history; open the ECG in the Ambulance consultation view.",
+    "evaluation": "Device interface, reuse of structured measurements, display in medical history"
+  },
+  {
+    "id": 122,
+    "chapter": "Other specialties",
+    "title": "Create a functional plan for rehabilitation",
+    "scenario": "The physiotherapist and occupational therapist enter the functional assessment, rehabilitation goals and activities and hand over the plan to follow-up care.",
+    "evaluation": "The goals, initial level, responsible persons and achieved results are available in the joint plan and at the time of the transfer."
+  },
+  {
+    "id": 123,
+    "chapter": "Moving and going home",
+    "title": "Initiate and track cross-departmental transfers",
+    "scenario": "Take a patient with a femoral neck fracture from the ER to the first orthopaedic department, the study room, the II intensive care unit, checking that the orders and documentation are moving correctly.",
+    "evaluation": "Transfer workflow, retention of orders and tasks during transfers, bed management view"
+  },
+  {
+    "id": 124,
+    "chapter": "Moving and going home",
+    "title": "Hospitalise the patient from the ward to intensive care",
+    "scenario": "Transfer a deteriorating ward patient to intensive care: transfer orders, change in treatment level, consistency of TISS score, infusions and monitoring.",
+    "evaluation": "Escalation workflow, order reconciliation, infusion consistency, ICU follow-up page handover"
+  },
+  {
+    "id": 125,
+    "chapter": "Moving and going home",
+    "title": "Complete the patient's movement from the subsidiary hospital to Tallinn Hospital",
+    "scenario": "Refer the patient from the emergency room of Kärdla Hospital to the internal department of Tallinn Hospital, monitor the consistency of vital signs, the medication sheet (including infusions), fluid balance and anamnesis entry; enter one new order",
+    "evaluation": "Usability and consistency of the transition workflow, speed of postings"
+  },
+  {
+    "id": 126,
+    "chapter": "Moving and going home",
+    "title": "Transfer a patient from stage III intensive care to a level II intensive care unit",
+    "scenario": "Lower the level of treatment: stop the orders intended only for intensive care, adjust the frequency of monitoring, write a phase-epicrisis and a nursing care crisis to the department.",
+    "evaluation": "Automatic review of orders when the level changes, structured handover, clarity of tasks for receivers"
+  },
+  {
+    "id": 127,
+    "chapter": "Moving and going home",
+    "title": "Take the patient from stage II intensive care to a regular ward",
+    "scenario": "Transfer the patient from stage II intensive care to a regular ward, confirming which monitoring, treatment orders, infusions and restrictions will continue or end.",
+    "evaluation": "Changes in the logic of treatment levels, follow-ups and frequency of drug administration, consistency of the drug regimen"
+  },
+  {
+    "id": 128,
+    "chapter": "Moving and going home",
+    "title": "Audit the trace of transitions retrospectively",
+    "scenario": "Restore from the documentation who ordered the transfer, when the patient physically moved, and whether any orders were lost during the transfer.",
+    "evaluation": "Traceability of transitions, timestamps, detection of lost orders"
+  },
+  {
+    "id": 129,
+    "chapter": "Moving and going home",
+    "title": "Use a hospital-wide bed board",
+    "scenario": "Open a real-time bed occupancy view: available/occupied/blocked beds by unit, isolation needs, waiting hospitalizations, and discharges.",
+    "evaluation": "Real-time accuracy, isolation and gender/ward restrictions; bed occupancy forecast view"
+  },
+  {
+    "id": 130,
+    "chapter": "Moving and going home",
+    "title": "Set and track the expected discharge date",
+    "scenario": "Set the expected date of discharge at the time of hospitalization, update it during the treatment and view the list of the department according to the planned discharges.",
+    "evaluation": "Expected date workflow, visibility for the entire team, print readiness checklists"
+  },
+  {
+    "id": 131,
+    "chapter": "Moving and going home",
+    "title": "Coordinate prescribing for follow-up care",
+    "scenario": "Arrange a referral to a nursing home/home nursing/rehabilitation: referral documents, medication, booking of transport.",
+    "evaluation": "Workflows for referral of follow-up care, completeness of the information package, possibility to set up data fields for referrals"
+  },
+  {
+    "id": 132,
+    "chapter": "Moving and going home",
+    "title": "Identify and manage delayed checkouts",
+    "scenario": "Mark the patient whose discharge is delayed (e.g. waiting for a place), record the reason and view the report of the inpatient days.",
+    "evaluation": "Classification of reasons for delay, escalation workflow, management reporting"
+  },
+  {
+    "id": 133,
+    "chapter": "Moving and going home",
+    "title": "Use the on-call shift view of the morning department/centre",
+    "scenario": "Use the summary view of the daily meeting: forecasted discharges today/tomorrow, obstacles, and hospitalizations pending from the ER and scheduled hospitalizations.",
+    "evaluation": "Patient flow view of the unit and hospital, usability, detailed view up to the patient level"
+  },
+  {
+    "id": 134,
+    "chapter": "Moving and going home",
+    "title": "Document the death of a patient",
+    "scenario": "Register the death in the medical record: check that open orders are canceled, an autopsy referral is created automatically, the transport of the body is managed, and a death certificate/cause of death notification is forwarded.",
+    "evaluation": "Death workflow, automatic order cancellation, referral for autopsy, national notifications"
+  },
+  {
+    "id": 135,
+    "chapter": "Moving and going home",
+    "title": "Assign a person responsible for a pending response when writing",
+    "scenario": "Discharge the patient before the pathology response arrives. Determine the person responsible and the deadline and receive the result after discharge.",
+    "evaluation": "The pending response is in the epicrisis and on the to-do list. The person in charge receives the result, confirms it, and documents the follow-up."
+  },
+  {
+    "id": 136,
+    "chapter": "Moving and going home",
+    "title": "Release the bed after the cleaning is confirmed",
+    "scenario": "Discharge the patient, mark the bed as waiting to be cleaned, and confirm the cleaning before the new placement.",
+    "evaluation": "The bed does not appear ready for use until the required confirmation. The bed status is uniform in all views."
+  },
+  {
+    "id": 137,
+    "chapter": "Moving and going home",
+    "title": "Arrange the patient's internal transport",
+    "scenario": "Order transport to the Hiiu aftercare department with the need for oxygen, insulation and an attendant. Accept the order and mark the arrival.",
+    "evaluation": "The transport staff can see the necessary restrictions and the correct destination. Reception, departure and arrival are traceable."
+  },
+  {
+    "id": 138,
+    "chapter": "Moving and going home",
+    "title": "Give the patient understandable prescribing instructions",
+    "scenario": "Prepare instructions in the patient's language with medication, warning signs, contacts and follow-up.",
+    "evaluation": "The outcome is consistent with the approved treatment plan."
+  },
+  {
+    "id": 139,
+    "chapter": "Moving and going home",
+    "title": "Document the departure against a recommendation",
+    "scenario": "Register the discontinuation of treatment at the patient's request, document explanations and follow-up plan, and end the case; with the possibility of configuring standard texts.",
+    "evaluation": "The departure method, time and plan are visible; the standard text can be set."
+  },
+  {
+    "id": 140,
+    "chapter": "Teamwork",
+    "title": "Manage the patient list in the department",
+    "scenario": "Compile a list of your patients with important columns (e.g. diagnosis, NEWS score, pending tasks, completed tests) and perform an on-call shift for another person by handing over patients.",
+    "evaluation": "List customizability, task visibility, on-call shift support (e.g. SBAR)"
+  },
+  {
+    "id": 141,
+    "chapter": "Teamwork",
+    "title": "Assign and complete a clinical task",
+    "scenario": "Create a task for a colleague ('check potassium at 18:00') and complete the task assigned to you.",
+    "evaluation": "Existence of a task module, notifications, traceability of responsibility"
+  },
+  {
+    "id": 142,
+    "chapter": "Teamwork",
+    "title": "Communicate in the treatment team",
+    "scenario": "Send a patient-related message to a nurse or colleague and see how it is received.",
+    "evaluation": "Secure messaging, engagement with the patient's context, read receipts."
+  },
+  {
+    "id": 143,
+    "chapter": "Teamwork",
+    "title": "Plan and document a multidisciplinary (MDT) discussion",
+    "scenario": "Record an MDT/council-style decision with participants and a structured outcome.",
+    "evaluation": "Availability of a council module, structured decisions, connection to patient data and treatment plan, possibility to configure data fields included in the MDT decision"
+  },
+  {
+    "id": 144,
+    "chapter": "Teamwork",
+    "title": "Hand over the on-call duty of the doctors",
+    "scenario": "Compile an ISBAR-type structured handover list for the doctor on duty with open tasks; take over the tasks as an on-call doctor and mark them as done.",
+    "evaluation": "Structured handover, transfer of tasks, on-call doctor's desk"
+  },
+  {
+    "id": 145,
+    "chapter": "Teamwork",
+    "title": "Escalate missed consultation",
+    "scenario": "Send a consultation with a deadline, leave it unanswered and refer it to a substitute. Accept the task as a substitute.",
+    "evaluation": "Exceeding the deadline is visible. The new person in charge confirms the acceptance and documents the response."
+  },
+  {
+    "id": 146,
+    "chapter": "Infection control",
+    "title": "Manage your MRSA carrier and isolation workflow",
+    "scenario": "Register a positive MRSA finding from the laboratory; add a carrier note and isolation requirement to the patient; check the display of the warning in general view and bed view; register a nosocomial infection; view the department's resistance statistics and antibiogram with MIC values.",
+    "evaluation": "Display of positive findings, isolation markings, registration of nosocomial infections, resistance analytics"
+  },
+  {
+    "id": 147,
+    "chapter": "Infection control",
+    "title": "Prepare a NAKIS infectious disease notification and immunisation notification",
+    "scenario": "Prepare a notification of suspected infectious disease (NAKIS) after entering the diagnosis; document the vaccination and receive an immunisation notification; view the immunisation passport.",
+    "evaluation": "Automatic notification of diagnosis, IMU/TIS interface, data pre-filling"
+  },
+  {
+    "id": 148,
+    "chapter": "Patient Portal",
+    "title": "Use the Patient Portal in the role of a patient",
+    "scenario": "Log in as a patient: view your medical history data and processing log, manage consents, fill in the questionnaire sent, enter your blood pressure values at home and send a message to the doctor; see how they reach the doctor's view.",
+    "evaluation": "Portal and mobile app functionality, consent management, home metering integration, two-way communication"
+  },
+  {
+    "id": 149,
+    "chapter": "Patient Portal",
+    "title": "Conduct a telemedicine outpatient visit",
+    "scenario": "Book a remote visit, start a video appointment from the context of your medical history, document the visit and formalise the remote visit service for invoicing.",
+    "evaluation": "Video integration, documentation in the same view, visit type coding"
+  },
+  {
+    "id": 150,
+    "chapter": "National data exchange",
+    "title": "Request documents (epicrisis, test result, ambulance card) from the health information system",
+    "scenario": "Open the patient's previous epicrises and test results from other Estonian hospitals through the health information system.",
+    "evaluation": "Completeness, speed, display in context vs. in a separate portal, readability of documents"
+  },
+  {
+    "id": 151,
+    "chapter": "National data exchange",
+    "title": "Send and receive a specialist-specialist e-consultation / referral for inpatient treatment",
+    "scenario": "Create an e-consultation request for another specialty and see how the incoming referral is displayed and triaged.",
+    "evaluation": "E-referral workflow, structured referral data"
+  },
+  {
+    "id": 152,
+    "chapter": "National data exchange",
+    "title": "Check the status of the national data exchange",
+    "scenario": "Make sure that the document prepared for the sample integration collects the correct data from the e-medical record, packages, enables editing and sends the document to the TIS.",
+    "evaluation": "Transparency of data exchange status, error handling, resend workflow"
+  },
+  {
+    "id": 153,
+    "chapter": "National data exchange",
+    "title": "See which patient data you have handled you can see on the Health Management Dashboard (tjt.tis.ee) in TJT",
+    "scenario": "Identify which parts of your documentation become visible in the TJT.",
+    "evaluation": "Integration of TJT access to the desktop"
+  },
+  {
+    "id": 154,
+    "chapter": "Coding and billing",
+    "title": "Formalise the coding and billing of the treatment case",
+    "scenario": "Make sure that the diagnoses (ICD-10) and services (NCSP/Health Insurance Fund health care service codes) are listed for funding; see what happens in case of inadequate coding.",
+    "evaluation": "Coding support, Health Insurance Fund billing integration, time spent"
+  },
+  {
+    "id": 155,
+    "chapter": "Coding and billing",
+    "title": "Start a medical bill, make a change and see the debt",
+    "scenario": "Start the preparation of the treatment invoice for the case; change the composition of the invoice; prepare a co-payment invoice; view the patient's debt information and the filling of the contract volume.",
+    "evaluation": "Settlement interface, change handling, deductible, monitoring of debts and volumes"
+  },
+  {
+    "id": 156,
+    "chapter": "Coding and billing",
+    "title": "Check your billing for a cross-network transfer",
+    "scenario": "Transfer the patient from Tallinn Hospital to Kärdla Hospital. Check the treatment case, service provider identifier and distribution of services in both institutions.",
+    "evaluation": "Treatment cases can be linked, but with the right legal service provider. The same service or in-patient day is not unjustifiably duplicated."
+  },
+  {
+    "id": 157,
+    "chapter": "Coding and billing",
+    "title": "Fix a rejected medical bill",
+    "scenario": "Send an invoice with an incomplete code to the test channel, check the reason for the rejection, correct the data and send it again.",
+    "evaluation": "The error is understandable, the correction is auditable and the final acknowledgement of receipt is linked to the correct invoice. Resending does not create a duplicate invoice."
+  },
+  {
+    "id": 158,
+    "chapter": "Coding and billing",
+    "title": "Remove settlement entry for an uncompleted procedure",
+    "scenario": "Create a procedure order and a billing transaction from it. Cancel the procedure before performing it and check the invoice and the correction of the previously submitted invoice.",
+    "evaluation": "The service that has not been performed will not be included in the medical invoice. The change will be applied and the audit will be preserved."
+  },
+  {
+    "id": 159,
+    "chapter": "Resources",
+    "title": "Book a resource for the procedure",
+    "scenario": "Reserve the ultrasound machine, procedure room and necessary personnel for a specific time; resolve the double booking conflict.",
+    "evaluation": "Resource calendars, conflict handling, room+equipment+staffing related booking"
+  },
+  {
+    "id": 160,
+    "chapter": "Resources",
+    "title": "Watch out for sterile instruments and implants",
+    "scenario": "Attach a sterile kit or implant (with batch number) to the procedure.",
+    "evaluation": "Sterile logistics integration, batch-based traceability, expiration alerts"
+  },
+  {
+    "id": 161,
+    "chapter": "Resources",
+    "title": "Manage department inventory and pharmacy equipment",
+    "scenario": "Check the stock of drugs in the department, order Amlodipine to the department.",
+    "evaluation": "Inventory visibility, automatic reordering, replacement recommendations when running out"
+  },
+  {
+    "id": 162,
+    "chapter": "Resources",
+    "title": "Manage device maintenance status",
+    "scenario": "Make sure that the ultrasound device that requires maintenance is blocked or labeled for clinical booking.",
+    "evaluation": "Care Status Integration, Booking Blocks, Medical Equipment Maintenance Calendar Relationship"
+  },
+  {
+    "id": 163,
+    "chapter": "Staff",
+    "title": "View and edit the department's work schedule",
+    "scenario": "Open the department's monthly schedule, make a change and publish it; check how employees are notified.",
+    "evaluation": "Usability of the work schedule tool, marking of rest periods, movement of notifications"
+  },
+  {
+    "id": 164,
+    "chapter": "Staff",
+    "title": "Deal with the shift and absence of on-call duty",
+    "scenario": "Draw up a doctor's sick leave for tomorrow, start the application for changing the on-call duty and see the effect on the schedule.",
+    "evaluation": "Switching workflow, competency-based replacement recommendations, change audit"
+  },
+  {
+    "id": 165,
+    "chapter": "Staff",
+    "title": "Create a staff indicator report",
+    "scenario": "Prepare a monthly report for the unit on actual vs. planned staffing and overtime.",
+    "evaluation": "Depth of reporting, export, readiness for the integration of the payroll system"
+  },
+  {
+    "id": 166,
+    "chapter": "Data and research",
+    "title": "Run a simple clinical query/report",
+    "scenario": "Make a list of your patients discharged this month with a definite diagnosis and export it.",
+    "evaluation": "Possibility of self-initiated reporting, export formats, user rights"
+  },
+  {
+    "id": 167,
+    "chapter": "Data and research",
+    "title": "Extract data for a registry or research",
+    "scenario": "Evaluate how a defined dataset (e.g., for a quality registry or a study for CRF) could be extracted or auto-populated, or an API connection to REDCap.",
+    "evaluation": "Structured data reuse, readiness to connect to FHIR/OMOP or API, data quality"
+  },
+  {
+    "id": 168,
+    "chapter": "Data and research",
+    "title": "Label the patient as a participant in the study",
+    "scenario": "Mark the patient as a participant in the clinical trial so that all staff can see the label, the study contact person and restrictions (e.g. prohibited co-medicines).",
+    "evaluation": "Survey label visibility, protocol constraint warnings, blackout aspects"
+  },
+  {
+    "id": 169,
+    "chapter": "Data and research",
+    "title": "Screening suitable patients",
+    "scenario": "Run an inquiry to find potentially suitable patients based on inclusion criteria (diagnosis, EF, thresholds for tests, treatment used).",
+    "evaluation": "Cohort Query Tools, Parsing Privacy and Rights Model"
+  },
+  {
+    "id": 170,
+    "chapter": "Data and research",
+    "title": "Differentiate between survey orders and billing",
+    "scenario": "Order a study-specific analysis so that it is associated with the study (not with standard billing) and displayed correctly in the documentation.",
+    "evaluation": "Marking of research orders, differentiation of settlement, support for invoicing to the sponsor"
+  },
+  {
+    "id": 171,
+    "chapter": "Data and research",
+    "title": "Create a management report from the data warehouse and test the speed of the search",
+    "scenario": "Compile a monthly overview of the department (bed occupancy, average duration of treatment, rehospitalizations) from real-time data and measure the time; perform a free-text search over medical records; create a non-personalized query for quality work.",
+    "evaluation": "Self-service reporting and performance, free text search, non-personalized queries"
+  },
+  {
+    "id": 172,
+    "chapter": "Access and consent",
+    "title": "Use break-the-glass and view the log",
+    "scenario": "As a consulting doctor, open a patient who is not under your treatment: enter the purpose/justification for the processing; give a colleague temporary access to the consultation; view the log of viewing the patient's data (who, when, why).",
+    "evaluation": "Asking for a goal, break-the-glass audit, temporary permissions, log readability"
+  },
+  {
+    "id": 173,
+    "chapter": "Access and consent",
+    "title": "Log in with different tools and test automatic logout",
+    "scenario": "Log in with your ID-card, Smart-ID and username/password; move to the application interfaced with SSO; leave the view open after the logout time and check that the in-progress entry is preserved; use the backward movement.",
+    "evaluation": "Support for authentication tools, SSO, automatic logout and draft preservation, backward navigation"
+  },
+  {
+    "id": 174,
+    "chapter": "Access and consent",
+    "title": "Manage information and consent sheets and study guides",
+    "scenario": "Add a new consent form; have the patient sign it on a tablet; print and scan the signed paper version; attach the patient preparation guide to the study order and send it by e-mail.",
+    "evaluation": "Form management, mobile signing, scanning workflow, connection of instructions to order"
+  },
+  {
+    "id": 175,
+    "chapter": "Access and consent",
+    "title": "Remove user privilege during active session",
+    "scenario": "Remove the department or research permission from the test user and try to open the same information in the existing and new sessions.",
+    "evaluation": "Access will end within the agreed time. Both sessions will follow the new right and the change will be auditable."
+  },
+  {
+    "id": 176,
+    "chapter": "Configuration",
+    "title": "Create a new structured form without the help of a supplier",
+    "scenario": "As a hospital administrator, create a new document form (e.g. a heart failure nurse's appointment): add number, choice and date fields, a validation rule and a mandatory field; link the field to the SNOMED CT/LOINC code; publish the form and check the version history.",
+    "evaluation": "Usability of the form builder, field types and validation, terminology binding, version control, publishing without interruption"
+  },
+  {
+    "id": 177,
+    "chapter": "Configuration",
+    "title": "Set up a subscription kit and a standard order for medications",
+    "scenario": "As a hospital user, create a new subscription set (e.g. appointment for a patient with diabetes) with mandatory fields and a standard order for medication; test it in the role of a doctor.",
+    "evaluation": "Configurability without development, logic of mandatory fields, use of the set in practice"
+  },
+  {
+    "id": 178,
+    "chapter": "Configuration",
+    "title": "Create a new role and set permissions",
+    "scenario": "Create a role 'study monitor' with limited access only to study patients; link the role to an AD group; manually add an additional right to one user; check the result in the user view.",
+    "evaluation": "Granularity of role management, data field/document level permissions, AD relationship, single user exceptions"
+  },
+  {
+    "id": 179,
+    "chapter": "Configuration",
+    "title": "Manage classifications and service codes",
+    "scenario": "Add a new version of ICD-10 and the Health Insurance Fund's service classification with a period of validity; link several billing codes to the service; check that the previous data does not change and that the history is visible.",
+    "evaluation": "Versioning of classifications, validity periods, history of codes"
+  },
+  {
+    "id": 180,
+    "chapter": "Configuration",
+    "title": "Personalize the user view, favorites, and department calendar",
+    "scenario": "Set up your desktop and table view; create a favorites menu; create a personal autotext; add training to the department's calendar; control the display of public holidays.",
+    "evaluation": "User-based configurability, favorites and autotexts, general-purpose calendar"
+  },
+  {
+    "id": 181,
+    "chapter": "Configuration",
+    "title": "Manage hospital structure, service catalogs, and data import",
+    "scenario": "Add a new structural unit and link employees to it; create a new service with mandatory fields and workflow; import the basic data from a file.",
+    "evaluation": "Database management, service setup, import capability"
+  },
+  {
+    "id": 182,
+    "chapter": "Configuration",
+    "title": "Set result limits and register transmission",
+    "scenario": "Set age- and gender-based reference values for the laboratory indicator; check that the methodology-based reference is displayed next to the answer; set up automatic transmission of structured data to an external register.",
+    "evaluation": "Configurability of limit values, data transfer, tracking page configuration"
+  },
+  {
+    "id": 183,
+    "chapter": "Reliability and user interface",
+    "title": "Work in interruption/degraded operation conditions",
+    "scenario": "Go through the provider's outage procedure: what can be viewed and documented if the system or network is not working?",
+    "evaluation": "Read-only backup view, cut-off time forms, recovery, and post-entry data entry"
+  },
+  {
+    "id": 184,
+    "chapter": "Reliability and user interface",
+    "title": "Use the system on your mobile device/bedside",
+    "scenario": "Perform manual blood pressure entry, view test results, prescribe medication, read an entry, document medication administration on a tablet or mobile phone.",
+    "evaluation": "Mobile view equivalence, response speed, login speed, feasibility of documentation."
+  },
+  {
+    "id": 185,
+    "chapter": "Reliability and user interface",
+    "title": "Evaluate user interface consistency, language, and accessibility",
+    "scenario": "Move through 5 modules: evaluate the uniformity of icons, buttons, hotkeys and input fields; change the size and resolution of the window; create an error situation and evaluate the clarity of the error message in Estonian; switch the user interface to English.",
+    "evaluation": "Stylebook Compliance, Adaptive Design, Estonian Language Quality, Error Messages, Language Switching"
+  },
+  {
+    "id": 186,
+    "chapter": "Reliability and user interface",
+    "title": "Measure response times for common activities",
+    "scenario": "Measure with a stopwatch: logging in and displaying the first view, searching for a patient, opening an overview, placing an order, saving an entry, opening a medication page.",
+    "evaluation": "Compliance with the requirements of 1–2 seconds, fluctuation, subjective sense of speed"
+  },
+  {
+    "id": 187,
+    "chapter": "Reliability and user interface",
+    "title": "Evaluate the test/training environment",
+    "scenario": "See the supplier's test environment: does it cover all modules, is it separated from production, and can it be used for staff training; check out the graphical view of the administrative interface.",
+    "evaluation": "Integrity and isolation of the test environment, suitability for training use"
+  },
+  {
+    "id": 188,
+    "chapter": "Reliability and user interface",
+    "title": "Check migrated medical history against the master",
+    "scenario": "Import a fixed data package from the Ester system with diagnoses, allergies, medicines, documents and attachments. Compare the view of the new system with the previous one.",
+    "evaluation": "All predetermined records, units, times, authors, and attachments are correctly associated or deficiencies are clearly reported. The origin is visible."
+  },
+  {
+    "id": 189,
+    "chapter": "Artificial Intelligence",
+    "title": "Use Artificial Intelligence (AI) Documentation",
+    "scenario": "Test the ambient/AI documentation provided: generate a draft of a recorded reception or dictation, then edit and sign.",
+    "evaluation": "Draft quality in Estonian, editing load, clear labeling of AI-generated content, responsibility model"
+  },
+  {
+    "id": 190,
+    "chapter": "Artificial Intelligence",
+    "title": "Review the AI-generated patient summary",
+    "scenario": "Open an AI-generated summary of a complex patient and check it against baseline data",
+    "evaluation": "Truthfulness and indications of origin, hallucination protection measures, frequency of renewal"
+  },
+  {
+    "id": 191,
+    "chapter": "Artificial Intelligence",
+    "title": "Evaluate AI-based risk prediction",
+    "scenario": "See if there are any AI risk scores in the system (e.g. deterioration of condition, rehospitalization): what data was used, explanation and how to react to it or discard it.",
+    "evaluation": "Explainability, calibration information, workflow integration, exclusion documentation"
+  },
+  {
+    "id": 192,
+    "chapter": "Artificial Intelligence",
+    "title": "Test your coding with AI",
+    "scenario": "Let the system suggest ICD-10 codes or orders from the entry text; accept one and reject one.",
+    "evaluation": "Accuracy of recommendations, human control in the decision-making chain, learning from improvements"
+  }
+]

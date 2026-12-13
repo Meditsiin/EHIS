@@ -1,0 +1,48 @@
+#76 [Nursing and feeding] Document vital signs and fluid balance (nurse's view)
+  S: Enter blood pressure, pulse rate, weight, amount of urine and calculate the fluid balance entry in the role of a nurse, check the value range of the test (e.g. blood pressure 900 mmHg); view the resulting graphs in the doctor's view.
+  E: Efficiency of nursing documentation, potential of device interfaces, quality of graphs
+#77 [Nursing and feeding] Create a nursing history and nursing plan
+  S: Fill in the nursing history of a hospitalized patient from structured catalogs; let the system provide NANDA-I nursing diagnoses, interventions, and expected outcomes, and approve the plan.
+  E: Coverage of catalogues, relevance of automatic proposals, time of entry, free text option, compliance with the requirements for documenting Estonian nursing history
+#78 [Nursing and feeding] Create and work based on a nurse's worksheet (to-do list)
+  S: The role of the doctor prepares a nursing leave with 5 orders; the role of the nurse checks that nursing activities were created from the doctor's orders; filter by ward; mark several completed activities as completed at the same time; view the list of uncompleted activities.
+  E: Automatic task generation, filtering/sorting, multi-tasking, visibility of unfinished work
+#79 [Nursing and feeding] Document the invasive device (cannula/catheter) and monitor its use time
+  S: Enter the peripheral cannula and bladder catheter installation with a checklist; set the change/control interval; check that the removal reminder is generated.
+  E: Installation time and usage time calculation, checklist support, interval-based orders and reminders, utilization rate statistics
+#80 [Nursing and feeding] Fill in nursing scores and check their consistency
+  S: Complete the Pressure Sore Risk (Braden), Fall Risk (Morse), Nutritional Risk (NRS-2002), and Swallowing Screening Test (GUSS) scores; check the pre-fill against the available data and display the previous assessment; transfer the patient to another ward and continue to complete the score.
+  E: Availability of scores, automatic pre-fill, visibility of the previous result, continuity between departments
+#81 [Nursing and feeding] Document the wound on the visual of the human body
+  S: Mark the pressure ulcer and surgical wound on the body chart, add a comment and photo; delete an erroneous note; view the dynamics of the wound in time.
+  E: Body diagram usability, visual cues, adding photos, historical view
+#82 [Nursing and feeding] Prepare a shift handover and a nursing pitch crisis
+  S: Generate a summary of the shift handover based on the data entered; prepare a nursing pitch crisis upon discharge and send it to the health information system.
+  E: Automatic summary (pre-fill), data completeness, joint view of physician and nurse entries, TIS transfer (sending workflow)
+#83 [Nursing and feeding] Set dietary restrictions and order food
+  S: Enter a diabetes and gluten-free diet for the patient from the catalogue; check that the system prepares automatic food orders (morning/lunch/evening); add additional food and enteral feeding with a free-text specification; draw up a feeding treatment plan.
+  E: Restrictions Catalog, Automatic Order, Kitchen Interface Output, Feeding Treatment Plan
+#84 [Nursing and feeding] Monitor the undone activities of pressure ulcer prevention
+  S: Prepare the tasks for changing the position of the patient in need of assistance, leave one unfulfilled and hand over the shift.
+  E: Undone activity does not automatically become done. Delay, escalation and responsibility for the next shift are visible.
+#85 [Intensive care] Link the monitor to the right patient
+  S: Link the monitor to the test patient, import the readings, unlink and use the same bed for the next patient.
+  E: The measurements have the correct patient, time, unit and origin. The data of the previous patient is not transferred to the next one.
+#86 [Intensive care] Document the change in respiratory support
+  S: Enter the CPAP ventilation mode and readings, turn it into breathing support with a nasal cannula.
+  E: The history shows the mode, units, and time of change.
+#87 [Intensive care] Change the rate and concentration of the infusion
+  S: Prescribe and start the infusion of the physiological solution, change the infusion rate and then add the KCl concentrate to the solution, compare the doctor, nurse and pump view or interface.
+  E: The dose and volume units and the current concentration are the same. The time and agent of the change are maintained and there is no double active organization.
+#88 [Intensive care] Check 24-hour fluid balance correction
+  S: Enter infusions, feeding, urine and pleural drainage daily amounts, evaluate the automatic calculation of the balance. Correct one incorrect entry.
+  E: The cumulative balance for 24 hours and 08:00-20:00 is correctly calculated.
+#89 [Intensive care] Check the baseline data of the intensive care score
+  S: Fill in the TISS (Therapeutic Intervention Scoring System) sheet used at Tallinn Hospital with sample data. Open the initial data of the score and correct one of the inputs.
+  E: The result is correct, changes correctly and shows the missing input. The coding of the service is correct.
+#90 [Intensive care] Document assessment of pain, sedation and delirium
+  S: VAS, RASS and CAM-ICU scales, set a recurring daily assessment and assign the task to the next shift.
+  E: The scores are calculated correctly. The evaluation is visible on the trend for the next exchange.
+#91 [Intensive care] Document the dialysis session
+  S: Create a calendar of recurring dialysis sessions; book a dialysis session and open it, enter the actual fluid removal and end the session.
+  E: The actual liquid removal is reflected in the balance sheet once during the correct time period.

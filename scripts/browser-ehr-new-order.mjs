@@ -1,0 +1,201 @@
+import assert from 'node:assert/strict';
+import { withEhrBrowser } from './browser-ehr-fixture.mjs';
+import { clickChartControl, findPatient } from './browser-ehr-controls.mjs';
+import { demoPassword } from '../server/ehr-security.mjs';
+import { referralSpecialties } from '../ehr/referrals.js';
+
+await withEhrBrowser(async ({ browser, url }) => {
+  for (const language of ['et', 'en']) {
+    const page = await browser.newPage({ timezoneId: 'Europe/Tallinn', viewport: { width: 1440, height: 800 } });
+    page.setDefaultTimeout(12000);
+    const errors = [];
+    page.on('pageerror', error => { console.error(error); errors.push(error.message); });
+    await page.addInitScript(lang => localStorage.setItem('ehis.language', lang), language);
+    assert.equal((await page.request.post(url + '/api/ehr/session', { data: { userId: 'demo-mart', password: demoPassword } })).status(), 200);
+    await page.goto(url);
+    await page.locator('.workarea-nav [data-care="patients"]').first().click();
+    await findPatient(page, 'DEMO-2048');
+    const open = () => clickChartControl(page.locator('[data-orders="new"]').first());
+    const close = () => page.locator('dialog[open] .close-button').first().click();
+    const dialog = page.locator('dialog[open]'), search = page.locator('#catalogue-search');
+    const section = name => page.locator('[data-order-section="' + name + '"]').click();
+    const item = id => page.locator('[data-catalogue-item="' + id + '"]');
+    async function checkLayout(name) {
+      if (process.env.EHR_PREVIEW) await dialog.screenshot({ path: '.local-preview/new-order-' + language + '-' + name + '.png' });
+      const overflow = await dialog.evaluate(dialog => [dialog, ...dialog.querySelectorAll('.order-picker nav, nav button, #catalogue-results, .catalogue-choice, .order-selection, .order-lab, .lab-workspace')].some(el => el.scrollWidth > el.clientWidth + 2));
+      assert.ok(!overflow, name);
+      assert.ok(await dialog.evaluate(el => el.querySelector('.order-find input:not([hidden])').getBoundingClientRect().top - el.querySelector('.dialog-header').getBoundingClientRect().bottom >= 6), name + ' search clearance');
+      assert.doesNotMatch(await dialog.innerText(), /National catalogue|Riiklik kataloog/);
+    }
+    await open();
+    for (const width of [1440, 820, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await section('all');
+      const bounds = await dialog.boundingBox();
+      await checkLayout('home-' + width);
+      const labs = page.locator('.order-group:has([data-catalogue-item="lab:panel:fbc"]) .catalogue-grid');
+      const gap = await labs.evaluate(grid => {
+        const first = grid.firstChild.getBoundingClientRect();
+        const second = [...grid.children].map(element => element.getBoundingClientRect()).find(rect => rect.top > first.top);
+        return second.top - first.bottom;
+      });
+      assert.ok(gap < 14, 'Compact spacing between rows');
+      await section('consultations');
+      for (const specialty of referralSpecialties) assert.ok(await item('consultation:' + specialty.id).isVisible());
+      await checkLayout('consultations-' + width);
+      await section('radiology');
+      const group = page.locator('[data-order-branch="Interventional radiology"]');
+      await group.locator('[data-catalogue-item="imaging:imaging-ct-biopsy"]').waitFor();
+      assert.match(await group.locator('summary').first().innerText(), /Menetlusradioloogia|Interventional radiology/);
+      await checkLayout('radiology-' + width);
+      const mri = page.locator('[data-order-branch="MRI"]');
+      await mri.locator('summary').first().click();
+      await mri.locator('[data-order-site="Head and neck"] > summary').click();
+      await mri.locator('[data-catalogue-item^="imaging:tehik-"]').first().waitFor();
+      await checkLayout('sites-' + width);
+      assert.ok(await group.locator('[data-catalogue-item="imaging:imaging-ct-biopsy"]').isVisible());
+      await section('laboratory');
+      const blood = page.locator('[data-order-group="blood"]');
+      if (width === 1440) {
+        await blood.locator('summary').click();
+        await blood.locator('[data-panel-id="fbc"]').click();
+        await page.locator('[data-cito-test~="hb"]').check();
+        await page.locator('#draft-indication').fill('Routine review');
+      }
+      assert.ok(await page.locator('[data-cito-test~="hb"]').isChecked());
+      assert.equal(await page.locator('#draft-indication').inputValue(), 'Routine review');
+      assert.ok(await blood.evaluate(el => el.open));
+      await checkLayout('lab-' + width);
+      await section('endoscopy');
+      await item('service:services-gastroscopy').locator('..').locator('summary').click();
+      assert.ok(await page.locator('[data-instructions-print="service:services-gastroscopy"]').isVisible());
+      await checkLayout('instructions-' + width);
+      await search.fill('zzzz-no-such-study');
+      await page.locator('#catalogue-results [role=status]').filter({ hasNotText: /Loading|Laadin/ }).waitFor();
+      assert.deepEqual(await dialog.boundingBox(), bounds);
+      await search.clear();
+    }
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await section('all');
+    await item('lab:panel:liver').click();
+    assert.ok(await page.locator('[data-remove-test~="alt"]').isVisible());
+    assert.ok(await page.locator('[data-cito-test~="hb"]').isChecked());
+    assert.equal(await page.locator('#draft-indication').inputValue(), 'Routine review');
+    await section('consultations');
+    page.once('dialog', message => message.dismiss());
+    await item('consultation:cardiology').click();
+    await section('laboratory');
+    assert.equal(await page.locator('#draft-indication').inputValue(), 'Routine review');
+    await section('consultations');
+    page.once('dialog', message => message.accept());
+    await item('consultation:cardiology').click();
+    assert.equal(await page.locator('#referral-target').inputValue(), 'specialty:cardiology');
+    await close();
+    await open();
+    await search.fill(language === 'et' ? 'gastroskoopia' : 'gastroscopy');
+    await search.press('ArrowDown');
+    await search.press('Enter');
+    assert.equal(await page.locator('#service-id').inputValue(), 'services-gastroscopy');
+    assert.equal(await page.locator('#service-every, #service-count, [name="service-weekday"]').count(), 0);
+    await page.locator('#service-id-search').fill('6301');
+    await page.locator('[data-choice-value="tk-6301"]').click();
+    const schedule = page.locator('#service-every'), count = page.locator('#service-count');
+    const weekdays = page.locator('#service-weekdays');
+    assert.equal(await schedule.inputValue(), '');
+    assert.equal(await schedule.locator('option:checked').innerText(), language === 'et' ? 'Ühekordne' : 'Once');
+    assert.equal(await schedule.locator('option[value="6"], option[value="12"]').count(), 0);
+    assert.ok(await count.isHidden() && await weekdays.isHidden());
+    await schedule.selectOption('168');
+    await page.locator('#service-id-search').fill('7551');
+    await page.locator('[data-choice-value="tk-7551"]').click();
+    assert.equal(await schedule.count(), 0, 'Catalogue endoscopy also clears any previous repeat schedule');
+    await page.locator('#service-id-search').fill('6301');
+    await page.locator('[data-choice-value="tk-6301"]').click();
+    assert.equal(await schedule.inputValue(), '');
+    await schedule.selectOption('weekdays');
+    await count.selectOption('4');
+    await page.locator('[form="service-form"]').click();
+    assert.match(await page.locator('#service-weekday-error').innerText(), /Choose at least one weekday|Vali vähemalt üks nädalapäev/);
+    await weekdays.locator('[value="2"]').check();
+    assert.ok(await page.locator('#service-weekday-error').isHidden());
+    for (const width of [1440, 820, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      assert.ok(await weekdays.isVisible() && await count.isVisible());
+      assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 2));
+      await page.locator('#service-repetition').evaluate(el => el.scrollIntoView({ block: 'center' }));
+      if (process.env.EHR_PREVIEW) await page.locator('#service-repetition').screenshot({ path: '.local-preview/repeat-' + language + '-' + width + '.png' });
+    }
+    await schedule.selectOption('24');
+    assert.ok(await count.isVisible() && await weekdays.isHidden());
+    await schedule.selectOption('');
+    assert.ok(await count.isHidden() && await weekdays.isHidden());
+    const saved = page.waitForResponse(response => response.url().endsWith('/service-orders') && response.request().method() === 'POST');
+    await page.locator('[form="service-form"]').click();
+    const response = await saved;
+    assert.equal(response.status(), 200);
+    assert.ok(!('repeat' in response.request().postDataJSON()));
+    await page.locator('#service-form').waitFor({ state: 'detached' });
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await open();
+    await section('consultations');
+    await item('consultation:colleague').click();
+    assert.ok(await page.locator('#referral-target-colleague-search').isVisible());
+    await close();
+    await open();
+    await section('sets');
+    await page.locator('[data-order-set]').first().click();
+    await page.locator('#set-form').waitFor();
+    await close();
+    await open();
+    await search.fill(language === 'et' ? 'tsentraalveenikateetri paigaldamine' : 'CVC insertion');
+    assert.equal(await item('imaging:imaging-port-insertion').count(), 0);
+    await item('surgery:cvc').click();
+    assert.equal(await page.locator('#or-service').inputValue(), 'cvc');
+    assert.ok(await page.locator('#or-indication').isVisible());
+    await close();
+    await open();
+    await section('radiology');
+    await page.locator('[data-order-branch="CT"] > summary').click();
+    const chest = page.locator('[data-order-branch="CT"] [data-order-site="Chest"]');
+    if (await chest.count()) {
+      await chest.locator('summary').click();
+      await chest.locator('[data-catalogue-item^="imaging:tehik-"]').first().click();
+      assert.match(await page.locator('#img-study').inputValue(), /^tehik-/);
+    } else {
+      await item('imaging:imaging-ct:chest').click();
+      assert.equal(await page.locator('#img-region').inputValue(), 'chest');
+    }
+    await close();
+    await open();
+    await section('surgery');
+    const branch = page.locator('[data-order-branch]').filter({ hasText: /\(\d{3,}\)/ }).first();
+    await page.locator('[data-order-branch]').first().waitFor();
+    if (await branch.count()) {
+      if (!await branch.evaluate(el => el.open)) await branch.locator('summary').first().click();
+      const remote = branch.locator('[data-catalogue-item]');
+      await remote.first().waitFor();
+      await remote.nth(39).scrollIntoViewIfNeeded();
+      await remote.nth(40).waitFor();
+      await remote.first().click();
+      assert.match(await page.locator('#or-service').inputValue(), /^(ncsp|tk)-/);
+    }
+    assert.deepEqual(errors, []);
+    await page.close();
+
+    const nurse = await browser.newPage({ timezoneId: 'Europe/Tallinn', viewport: { width: 1280, height: 800 } });
+    nurse.setDefaultTimeout(12000);
+    nurse.on('pageerror', error => errors.push(error.message));
+    await nurse.addInitScript(lang => localStorage.setItem('ehis.language', lang), language);
+    assert.equal((await nurse.request.post(url + '/api/ehr/session', { data: { userId: 'demo-jaana', password: demoPassword } })).status(), 200);
+    await nurse.goto(url);
+    await nurse.locator('.workarea-nav [data-care="patients"]').first().click();
+    await findPatient(nurse, 'DEMO-2048');
+    await nurse.locator('.care-nav [data-care="lab"]').click();
+    await nurse.locator('[data-order="new"]').click();
+    await nurse.locator('.order-picker #order-search').waitFor();
+    assert.equal(await nurse.locator('[data-order-section], .lab-blood-order').count(), 0);
+    assert.deepEqual(errors, []);
+    await nurse.close();
+    console.log(language, 'New order browsing, selection, layout and search PASS');
+  }
+});

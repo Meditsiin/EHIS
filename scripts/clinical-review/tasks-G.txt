@@ -1,0 +1,78 @@
+#114 [Psychiatry] Document Psychiatric Assessment with Structured Instruments
+  S: Formalise psychiatric hospitalisation with a structured assessment scale (e.g. EEK or MADR) and automatic scoring.
+  E: Catalogue of scales, automatic scoring and trends, data transfer to the treatment diary entry.
+#115 [Psychiatry] Manage limited visibility of sensitive entries
+  S: Write a psychotherapy entry and set up who can see it; test how it is displayed to a non-psychiatric user.
+  E: Detailed access management, visibility rules
+#116 [Psychiatry] Document involuntary treatment
+  S: Document involuntary hospitalisation: legal basis, deadlines, required medical assessments and deadlines for communication with the court with reminders.
+  E: Legal workflow support, deadline warnings, completeness of mandatory documentation
+#117 [Psychiatry] Register a violence/suicide risk assessment and safety plan
+  S: Complete a structured risk assessment, create a safety plan that is visible to the treatment team, and mark the risk appropriately on the patient banner.
+  E: Risk label design (visible but non-stigmatizing), visibility to staff, inspection reminders
+#118 [Psychiatry] Document separation/containment and monitoring levels
+  S: Assign enhanced monitoring (e.g. 1:1), document the Application of the Measure of Restraint and the Notice of Restraint to the Health Board and terminate it.
+  E: Monitoring level orders, containment documentation, reporting
+#119 [Other specialties] Document the birth and create a medical history of the newborn
+  S: Fill in the birth history (partogram, course of childbirth, Apgar); request the personal identification code of the newborn from the Population Register and confirm it; open the development history of the newborn based on the birth history; prepare a birth epicrisis and send it to the TIS.
+  E: Form of birth history, Population Register and TIS interface, mother-child relationship, compilation of register documents, display of age in days
+#120 [Other specialties] Document organ donation
+  S: Document the brain death protocol, the consent of loved ones and the activities of the donor coordinator; manage organ data.
+  E: Repeat bookings, donation workflow and regulatory compliance
+#121 [Other specialties] Non-radiological examinations
+  S: Book spirography, ENMG and ECG examinations for an outpatient patient; open the booked examination and the internal structured response with measurements from the device interface; use the device data when entering the medical history; open the ECG in the Ambulance consultation view.
+  E: Device interface, reuse of structured measurements, display in medical history
+#122 [Other specialties] Create a functional plan for rehabilitation
+  S: The physiotherapist and occupational therapist enter the functional assessment, rehabilitation goals and activities and hand over the plan to follow-up care.
+  E: The goals, initial level, responsible persons and achieved results are available in the joint plan and at the time of the transfer.
+#123 [Moving and going home] Initiate and track cross-departmental transfers
+  S: Take a patient with a femoral neck fracture from the ER to the first orthopaedic department, the study room, the II intensive care unit, checking that the orders and documentation are moving correctly.
+  E: Transfer workflow, retention of orders and tasks during transfers, bed management view
+#124 [Moving and going home] Hospitalise the patient from the ward to intensive care
+  S: Transfer a deteriorating ward patient to intensive care: transfer orders, change in treatment level, consistency of TISS score, infusions and monitoring.
+  E: Escalation workflow, order reconciliation, infusion consistency, ICU follow-up page handover
+#125 [Moving and going home] Complete the patient's movement from the subsidiary hospital to Tallinn Hospital
+  S: Refer the patient from the emergency room of Kärdla Hospital to the internal department of Tallinn Hospital, monitor the consistency of vital signs, the medication sheet (including infusions), fluid balance and anamnesis entry; enter one new order
+  E: Usability and consistency of the transition workflow, speed of postings
+#126 [Moving and going home] Transfer a patient from stage III intensive care to a level II intensive care unit
+  S: Lower the level of treatment: stop the orders intended only for intensive care, adjust the frequency of monitoring, write a phase-epicrisis and a nursing care crisis to the department.
+  E: Automatic review of orders when the level changes, structured handover, clarity of tasks for receivers
+#127 [Moving and going home] Take the patient from stage II intensive care to a regular ward
+  S: Transfer the patient from stage II intensive care to a regular ward, confirming which monitoring, treatment orders, infusions and restrictions will continue or end.
+  E: Changes in the logic of treatment levels, follow-ups and frequency of drug administration, consistency of the drug regimen
+#128 [Moving and going home] Audit the trace of transitions retrospectively
+  S: Restore from the documentation who ordered the transfer, when the patient physically moved, and whether any orders were lost during the transfer.
+  E: Traceability of transitions, timestamps, detection of lost orders
+#129 [Moving and going home] Use a hospital-wide bed board
+  S: Open a real-time bed occupancy view: available/occupied/blocked beds by unit, isolation needs, waiting hospitalizations, and discharges.
+  E: Real-time accuracy, isolation and gender/ward restrictions; bed occupancy forecast view
+#130 [Moving and going home] Set and track the expected discharge date
+  S: Set the expected date of discharge at the time of hospitalization, update it during the treatment and view the list of the department according to the planned discharges.
+  E: Expected date workflow, visibility for the entire team, print readiness checklists
+#131 [Moving and going home] Coordinate prescribing for follow-up care
+  S: Arrange a referral to a nursing home/home nursing/rehabilitation: referral documents, medication, booking of transport.
+  E: Workflows for referral of follow-up care, completeness of the information package, possibility to set up data fields for referrals
+#132 [Moving and going home] Identify and manage delayed checkouts
+  S: Mark the patient whose discharge is delayed (e.g. waiting for a place), record the reason and view the report of the inpatient days.
+  E: Classification of reasons for delay, escalation workflow, management reporting
+#133 [Moving and going home] Use the on-call shift view of the morning department/centre
+  S: Use the summary view of the daily meeting: forecasted discharges today/tomorrow, obstacles, and hospitalizations pending from the ER and scheduled hospitalizations.
+  E: Patient flow view of the unit and hospital, usability, detailed view up to the patient level
+#134 [Moving and going home] Document the death of a patient
+  S: Register the death in the medical record: check that open orders are canceled, an autopsy referral is created automatically, the transport of the body is managed, and a death certificate/cause of death notification is forwarded.
+  E: Death workflow, automatic order cancellation, referral for autopsy, national notifications
+#135 [Moving and going home] Assign a person responsible for a pending response when writing
+  S: Discharge the patient before the pathology response arrives. Determine the person responsible and the deadline and receive the result after discharge.
+  E: The pending response is in the epicrisis and on the to-do list. The person in charge receives the result, confirms it, and documents the follow-up.
+#136 [Moving and going home] Release the bed after the cleaning is confirmed
+  S: Discharge the patient, mark the bed as waiting to be cleaned, and confirm the cleaning before the new placement.
+  E: The bed does not appear ready for use until the required confirmation. The bed status is uniform in all views.
+#137 [Moving and going home] Arrange the patient's internal transport
+  S: Order transport to the Hiiu aftercare department with the need for oxygen, insulation and an attendant. Accept the order and mark the arrival.
+  E: The transport staff can see the necessary restrictions and the correct destination. Reception, departure and arrival are traceable.
+#138 [Moving and going home] Give the patient understandable prescribing instructions
+  S: Prepare instructions in the patient's language with medication, warning signs, contacts and follow-up.
+  E: The outcome is consistent with the approved treatment plan.
+#139 [Moving and going home] Document the departure against a recommendation
+  S: Register the discontinuation of treatment at the patient's request, document explanations and follow-up plan, and end the case; with the possibility of configuring standard texts.
+  E: The departure method, time and plan are visible; the standard text can be set.

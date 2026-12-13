@@ -1,0 +1,411 @@
+import { fixture } from './ehr-fixture.mjs';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { triageSystems, triageColours, waitState, emergencyPatients, wristbandMatches, canDepart, filterBoard, noteTemplate } from '../ehr/emergency.js';
+import { navigationFor } from '../ehr/navigation.js';
+import { needsAccessReason } from '../ehr/access-log.js';
+import { staff, seedTeams, seedAssignments } from '../ehr/care-teams.js';
+
+const maya = 'DEMO-2048';
+const fortyMinutesAgo = '2026-12-04T07:50:00.000Z';
+const vitals = { heartRate: 118, systolic: 96, diastolic: 60, respiratoryRate: 24, spo2: 93, temperature: 38.4, oxygen: false, consciousness: 'A' };
+
+const recordOf = (data, id) => data.records.find(item => item.patient.id === id);
+const board = data => emergencyPatients(data.records);
+const entryOf = (data, id) => board(data).find(entry => entry.record.patient.id === id);
+const unknownArrival = { unknown: { name: 'Unknown man, about 40', sex: 'Male', age: 40 }, expected: false, time: fortyMinutesAgo, arrivalMode: 'Ambulance', careLevel: 'General', complaint: 'Found collapsed in the street', flags: ['Foreigner'] };
+const visitRoute = (entry, action) => `/emergency/${entry.record.patient.id}/${entry.encounter.id}/${action}`;
+
+test('a transfer letter is recorded once at arrival and starts the arrival and admission notes (SIM12 1E5)', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-mari');
+    const letter = { hospital: 'Kärdla Hospital', doctor: 'Dr Tamm', reason: 'Febrile neutropenia, melaena', treatment: 'Meropenem 1 g IV 10:45\nParacetamol 1 g 10:20', documents: 'Blood results, ECG' };
+    assert.equal((await doctor('/emergency/arrivals', 'POST', { ...unknownArrival, transferLetter: { ...letter, hospital: '' } })).status, 400, 'The sending hospital is required');
+    assert.equal((await doctor('/emergency/arrivals', 'POST', { ...unknownArrival, transferLetter: { ...letter, fax: 'x' } })).status, 400, 'Unknown letter fields are refused');
+    let response = await doctor('/emergency/arrivals', 'POST', { ...unknownArrival, transferLetter: letter });
+    assert.equal(response.status, 200, response.data.error);
+    let entry = board(response.data)[0];
+    const id = entry.record.patient.id;
+    assert.deepEqual(entry.visit.transferLetter, letter);
+    const edNote = noteTemplate(entry.record, entry.encounter.id, 'emergency');
+    assert.match(edNote, /^Transfer letter:\nSending hospital: Kärdla Hospital\nSending doctor: Dr Tamm\nReason for transfer: Febrile neutropenia, melaena\nTreatment before arrival: Meropenem/);
+    assert.match(edNote, /Presenting complaint:/, 'The form headings follow the letter');
+    assert.doesNotMatch(noteTemplate(entry.record, entry.encounter.id, 'clinical'), /Kärdla/, 'Daily notes do not repeat the letter');
+    response = await doctor(visitRoute(entry, 'depart'), 'POST', { expectedVersion: entry.visit.version, disposition: 'Admitted to ward', ward: 'Ward 4B', reason: 'Observation', responsibleUserId: 'demo-mari', wristband: id });
+    assert.equal(response.status, 200, response.data.error);
+    const record = recordOf(response.data, id), admission = record.encounters.find(item => item.type === 'Inpatient' && item.status === 'Active');
+    assert.match(noteTemplate(record, admission.id, 'admission'), /Sending hospital: Kärdla Hospital[\s\S]*Reason for admission:/, 'The admission note of the stay it led to starts from the letter');
+  } finally { await app.close(); }
+});
+
+test('ER pre-registers a bedless ward transfer, a ward nurse allocates it, and a mistaken transfer returns safely to ER', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-mari'), wardNurse = await app.as('demo-jaana'), student = await app.as('demo-kai');
+    let response = await doctor('/emergency/arrivals', 'POST', unknownArrival);
+    let entry = board(response.data)[0], id = entry.record.patient.id;
+    response = await doctor(visitRoute(entry, 'update'), 'POST', { expectedVersion: entry.visit.version, bay: 'M1' });
+    entry = entryOf(response.data, id);
+    const original = entry.record.patient.location;
+    response = await doctor(visitRoute(entry, 'depart'), 'POST', { expectedVersion: entry.visit.version, disposition: 'Admitted to ward', ward: 'Ward 4B', reason: 'Observation', responsibleUserId: 'demo-mari', wristband: id });
+    assert.equal(response.status, 200, response.data.error);
+    let record = recordOf(response.data, id), visit = record.emergency.find(item => item.encounterId === entry.encounter.id);
+    const admission = record.encounters.find(item => item.type === 'Inpatient' && item.status === 'Active');
+    assert.deepEqual(record.patient.location, { setting: 'Inpatient', ward: 'Ward 4B', bed: null });
+    assert.equal(visit.transfer.admissionId, admission.id);
+    assert.equal(entryOf(response.data, id), undefined);
+    response = await wardNurse(`/patients/${id}/details/location`, 'PUT', { value: { setting: 'Inpatient', ward: 'Ward 4B', bed: '11' } });
+    assert.equal(response.status, 200, response.data.error);
+    const cancelPath = visitRoute(entry, 'cancel-transfer'), cancel = { expectedVersion: visit.version, reason: 'Wrong ward selected' };
+    assert.equal((await student(cancelPath, 'POST', cancel)).status, 403);
+    assert.equal((await wardNurse(cancelPath, 'POST', { ...cancel, expectedVersion: visit.version - 1 })).status, 409);
+    assert.equal((await wardNurse(cancelPath, 'POST', { ...cancel, reason: '' })).status, 400);
+    response = await wardNurse(cancelPath, 'POST', cancel);
+    assert.equal(response.status, 200, response.data.error);
+    record = recordOf(response.data, id);
+    assert.deepEqual(record.patient.location, original);
+    assert.equal(record.encounters.find(item => item.id === entry.encounter.id).status, 'Active');
+    assert.equal(record.encounters.find(item => item.id === admission.id).status, 'Cancelled');
+    visit = record.emergency.find(item => item.encounterId === entry.encounter.id);
+    assert.equal(visit.departedAt, null);
+    assert.ok(visit.transfer.cancelledAt);
+    assert.ok(entryOf(response.data, id), 'The patient is back on the emergency board');
+    const history = (await doctor(`/patients/${id}/history`)).data.history;
+    assert.equal(history.find(item => item.action === 'ed.transfer-cancelled').changeReason, cancel.reason);
+    assert.equal((await wardNurse(cancelPath, 'POST', { ...cancel, expectedVersion: visit.version })).status, 409, 'Cancellation cannot run twice');
+    response = await doctor(visitRoute(entry, 'depart'), 'POST', { expectedVersion: visit.version, disposition: 'Admitted to ward', ward: 'Ward 4A', bed: null, reason: 'Correct ward', responsibleUserId: 'demo-mari', wristband: id });
+    assert.equal(response.status, 200, response.data.error);
+    assert.deepEqual(recordOf(response.data, id).patient.location, { setting: 'Inpatient', ward: 'Ward 4A', bed: null });
+  } finally { await app.close(); }
+});
+
+test('ward transfer cancellation rejects an occupied ER bay and care entered after admission without losing data', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-mari');
+    let response = await doctor('/emergency/arrivals', 'POST', unknownArrival);
+    let entry = board(response.data)[0], id = entry.record.patient.id;
+    response = await doctor(visitRoute(entry, 'update'), 'POST', { expectedVersion: entry.visit.version, bay: 'M1' });
+    entry = entryOf(response.data, id);
+    response = await doctor(visitRoute(entry, 'depart'), 'POST', { expectedVersion: entry.visit.version, disposition: 'Admitted to ward', ward: 'Ward 4B', bed: null, reason: 'Observation', responsibleUserId: 'demo-mari', wristband: id });
+    const record = recordOf(response.data, id), visit = record.emergency.find(item => item.encounterId === entry.encounter.id), admission = record.encounters.find(item => item.type === 'Inpatient' && item.status === 'Active');
+    const cancel = () => doctor(visitRoute(entry, 'cancel-transfer'), 'POST', { expectedVersion: visit.version, reason: 'Wrong ward selected' });
+    response = await doctor('/emergency/arrivals', 'POST', { ...unknownArrival, unknown: { ...unknownArrival.unknown, name: 'Second patient' } });
+    let second = board(response.data).find(item => item.record.patient.id !== id);
+    response = await doctor(visitRoute(second, 'update'), 'POST', { expectedVersion: second.visit.version, bay: 'M1' });
+    second = entryOf(response.data, second.record.patient.id);
+    response = await cancel();
+    assert.equal(response.status, 409);
+    assert.match(response.data.error, /bay is occupied/);
+    let current = recordOf((await doctor()).data, id);
+    assert.equal(current.encounters.find(item => item.id === admission.id).status, 'Active');
+    assert.equal(current.emergency.find(item => item.encounterId === entry.encounter.id).version, visit.version, 'Rejected cancellation changes nothing');
+    await doctor(visitRoute(second, 'update'), 'POST', { expectedVersion: second.visit.version, bay: null });
+    response = await doctor('/notes', 'POST', { patientId: id, encounterId: admission.id, kind: 'clinical', body: 'Ward assessment already started.' });
+    assert.equal(response.status, 200, response.data.error);
+    response = await cancel();
+    assert.equal(response.status, 409);
+    assert.match(response.data.error, /Care has been recorded/);
+    current = recordOf((await doctor()).data, id);
+    assert.ok(current.notes.some(item => item.body === 'Ward assessment already started.'));
+    assert.equal(current.encounters.find(item => item.id === admission.id).status, 'Active');
+  } finally { await app.close(); }
+});
+
+test('automatic profile and monitor housekeeping does not prevent cancelling a mistaken ward transfer', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as(), erDoctor = await app.as('demo-mari');
+    let response = await doctor('/patients', 'POST', { unknown: true, name: 'Earlier inpatient', sex: 'Male', age: 40 });
+    const id = response.data.records.at(-1).patient.id;
+    response = await doctor(`/patients/${id}/encounters`, 'POST', { type: 'Inpatient', ward: 'Ward 4B', bed: '11', reason: 'Earlier stay', responsibleUserId: 'demo-andres' });
+    assert.equal(response.status, 200, response.data.error);
+    const admission = recordOf(response.data, id).encounters.find(item => item.type === 'Inpatient' && item.status === 'Active');
+    await doctor(`/patients/${id}/details/careProfile`, 'PUT', { value: 'Intensive care' });
+    response = await doctor(`/icu/${id}/monitor-link`, 'POST', { action: 'link', deviceId: 'monitor-1', wristband: id, expectedVersion: 0 });
+    assert.equal(response.status, 200, response.data.error);
+    response = await doctor(`/patients/${id}/encounters/${admission.id}/discharge`, 'POST', { destination: 'Home', confirmWarnings: true });
+    assert.equal(response.status, 200, response.data.error);
+    const { unknown, ...arrival } = unknownArrival;
+    response = await erDoctor('/emergency/arrivals', 'POST', { ...arrival, patientId: id });
+    assert.equal(response.status, 200, response.data.error);
+    const entry = entryOf(response.data, id);
+    response = await erDoctor(visitRoute(entry, 'depart'), 'POST', { expectedVersion: entry.visit.version, disposition: 'Admitted to ward', ward: 'Ward 4A', bed: null, reason: 'Wrong ward', responsibleUserId: 'demo-mari', wristband: id });
+    assert.equal(response.status, 200, response.data.error);
+    let record = recordOf(response.data, id), visit = record.emergency.find(item => item.encounterId === entry.encounter.id);
+    assert.equal(record.patient.careProfile, 'General care');
+    assert.equal(response.data.orIcu.icu.find(item => item.kind === 'monitorBinding' && item.patientId === id).status, 'Unlinked');
+    response = await erDoctor(visitRoute(entry, 'cancel-transfer'), 'POST', { expectedVersion: visit.version, reason: 'Correct destination' });
+    assert.equal(response.status, 200, response.data.error);
+    record = recordOf(response.data, id);
+    assert.equal(record.patient.location.setting, 'Emergency');
+    assert.equal(record.patient.careProfile, 'Intensive care', 'The admission reset is reversed with the cancelled admission');
+    assert.equal(response.data.orIcu.icu.find(item => item.kind === 'monitorBinding' && item.patientId === id).status, 'Unlinked', 'Cancelling does not steal or silently reconnect a monitor');
+  } finally { await app.close(); }
+});
+
+test('triage systems colour every case in five categories; MTS and ESI have five levels', () => {
+  assert.deepEqual(triageColours, ['red', 'orange', 'yellow', 'green', 'blue']);
+  for (const id of ['mts', 'esi', 'paediatric', 'obstetric']) {
+    const system = triageSystems.find(item => item.id === id);
+    assert.ok(system.levels.every(level => triageColours.includes(level.colour) && Number.isInteger(level.minutes)), id);
+  }
+  for (const id of ['mts', 'esi']) assert.deepEqual(triageSystems.find(item => item.id === id).levels.map(level => level.colour), triageColours);
+  const arrived = { arrivedAt: fortyMinutesAgo, triage: null, doctorAt: null };
+  assert.deepEqual(waitState(arrived), { minutes: 40, target: 15, overdue: true }, 'Untriaged for 40 minutes');
+  assert.deepEqual(waitState({ ...arrived, triage: { system: 'mts', level: 3 } }), { minutes: 40, target: 60, overdue: false });
+  assert.equal(waitState({ ...arrived, triage: { system: 'mts', level: 2 } }).overdue, true, 'Very urgent: a doctor within 10 minutes');
+  assert.equal(waitState({ ...arrived, triage: { system: 'mts', level: 2 }, doctorAt: fortyMinutesAgo }).overdue, false, 'Seen by a doctor');
+  assert.equal(waitState({ arrivedAt: null }).minutes, null, 'Expected patients have no waiting time yet');
+  // Organisation settings change the triage target and a level's time to a doctor.
+  assert.equal(waitState(arrived, { edTriageMinutes: 45 }).overdue, false);
+  assert.equal(waitState({ ...arrived, triage: { system: 'mts', level: 3 } }, { 'edDoctorMinutes-mts-3': 30 }).target, 30);
+  // Board filters: area, status and my patients (doctor or nurse) or unassigned.
+  const board = [['R1', 'In treatment', 'demo-mari', 'demo-toomas'], [null, 'Waiting for triage', null, null], ['M2', 'Awaiting results', 'demo-andres', null]]
+    .map(([bay, status, doctorId, nurseId], index) => ({ record: { patient: { id: `P${index}`, location: { bay } } }, visit: { status, doctorId, nurseId } }));
+  const ids = (filters, user) => filterBoard(board, filters, user).map(entry => entry.record.patient.id);
+  assert.deepEqual(ids({ area: 'resus' }), ['P0']);
+  assert.deepEqual(ids({ area: 'waiting' }), ['P1']);
+  assert.deepEqual(ids({ status: 'Awaiting results' }), ['P2']);
+  assert.deepEqual(ids({ scope: 'mine' }, 'demo-toomas'), ['P0']);
+  assert.deepEqual(ids({ scope: 'unassigned' }), ['P1']);
+  const searchBoard = board.map((entry, index) => ({ ...entry, record: { ...entry.record, patient: { ...entry.record.patient, name: ['Jaan Tamm', 'Mari Kask', 'Liis Saar'][index] }, encounters: [{ id: 'ED', reason: index === 1 ? 'Chest pain' : 'Headache' }] }, visit: { ...entry.visit, encounterId: 'ED', number: `E-${index}`, arrivedAt: fortyMinutesAgo, triage: null } }));
+  assert.equal(filterBoard(searchBoard, { query: 'kask' })[0].record.patient.id, 'P1');
+  assert.equal(filterBoard(searchBoard, { query: 'chest pain' })[0].record.patient.id, 'P1');
+  assert.equal(filterBoard(searchBoard, { query: 'E-2' })[0].record.patient.id, 'P2');
+  assert.deepEqual(filterBoard(searchBoard, { query: 'kask pain E-1' }).map(entry => entry.record.patient.id), ['P1'], 'Search words can match identity, complaint and visit number together');
+  assert.deepEqual(filterBoard(searchBoard, { query: 'kask headache' }), [], 'All search words must match the same patient');
+  assert.deepEqual(filterBoard(searchBoard, { query: 'K?sk chest' }).map(entry => entry.record.patient.id), ['P1'], 'Identity wildcards also work with complaint words');
+  assert.equal(filterBoard(searchBoard, { status: 'overdue' }, null, { edTriageMinutes: 45 }).length, 0);
+  assert.equal(filterBoard(searchBoard, { status: 'overdue', scope: 'unassigned' }, null, { edTriageMinutes: 15 }).length, 1);
+  assert.ok(wristbandMatches({ id: 'REG-000001' }, ' reg-000001 ') && !wristbandMatches({ id: 'REG-000001' }, 'REG-000002'));
+  const nurse = { role: 'nurse' }, doctor = { role: 'doctor' };
+  assert.ok(canDepart(nurse, 'Left without being seen') && !canDepart(nurse, 'Home') && canDepart(doctor, 'Admitted to ward'));
+});
+
+test('emergency staff start on the tracking board and open emergency charts without a reason', () => {
+  const edNurse = staff.find(person => person.id === 'demo-toomas'), wardNurse = staff.find(person => person.id === 'demo-jaana');
+  assert.equal(navigationFor(edNurse)[0].id, 'emergency');
+  assert.ok(!navigationFor(wardNurse).some(item => item.id === 'emergency'));
+  const context = { teams: seedTeams, assignments: seedAssignments };
+  const edPatient = { patient: { id: 'REG-000009', location: { setting: 'Emergency', ward: 'Emergency department', bay: 'M2' } } };
+  assert.equal(needsAccessReason(edNurse, edPatient, context), false, 'On duty in the ED where the patient is');
+  assert.equal(needsAccessReason({ ...wardNurse, wardId: '4b' }, edPatient, context), true);
+  assert.equal(needsAccessReason(edNurse, { patient: { id: 'DEMO-2051', location: { setting: 'Inpatient', ward: 'Ward 4A', bed: '21' } } }, context), true, 'ED staff on a ward patient');
+});
+
+test('nurses register unknown arrivals, triage with a wristband check and observations, and move patients between bays', async () => {
+  const app = await fixture();
+  try {
+    const nurse = await app.as('demo-toomas'), student = await app.as('demo-kai'), doctor = await app.as('demo-mari');
+    assert.equal((await student('/emergency/arrivals', 'POST', unknownArrival)).status, 403, 'Students read');
+    assert.equal((await nurse('/emergency/arrivals', 'POST', { ...unknownArrival, patientId: maya })).status, 400, 'Known or unknown, not both');
+    assert.equal((await nurse('/emergency/arrivals', 'POST', { ...unknownArrival, unknown: undefined, patientId: maya })).status, 409, 'An admitted patient is transferred instead');
+    assert.equal((await nurse('/emergency/arrivals', 'POST', { ...unknownArrival, time: '2026-12-04T09:00:00.000Z' })).status, 400, 'Not in the future');
+    assert.equal((await nurse('/emergency/arrivals', 'POST', { ...unknownArrival, flags: ['VIP'] })).status, 400);
+
+    let response = await nurse('/emergency/arrivals', 'POST', unknownArrival);
+    assert.equal(response.status, 200);
+    let entry = board(response.data)[0];
+    const id = entry.record.patient.id;
+    assert.match(entry.record.patient.personalCode, /^TEMP-\d{4}$/);
+    assert.deepEqual([entry.encounter.type, entry.encounter.status, entry.encounter.start, entry.encounter.responsibleUserId], ['Emergency', 'Active', fortyMinutesAgo, null]);
+    assert.deepEqual(entry.record.patient.location, { setting: 'Emergency', ward: 'Emergency department', bay: null });
+    assert.deepEqual([entry.visit.number, entry.visit.status, entry.visit.arrivalMode, entry.visit.flags, entry.visit.version], ['E-0001', 'Waiting for triage', 'Ambulance', ['Foreigner'], 1]);
+    assert.equal(waitState(entry.visit).overdue, true, 'Waiting 40 minutes for triage');
+    assert.equal((await nurse(`/patients/${id}/access`, 'POST', {})).status, 200, 'ED staff open the chart without a reason');
+    assert.equal((await (await app.as('demo-jaana'))(`/patients/${id}/access`, 'POST', {})).status, 400, 'Ward staff give a reason');
+
+    const triage = { expectedVersion: 1, system: 'mts', level: 2, complaint: 'Collapse', discriminator: 'Altered conscious level', values: vitals };
+    assert.equal((await nurse(visitRoute(entry, 'triage'), 'POST', triage)).status, 409, 'The wristband is checked first');
+    assert.equal((await nurse(visitRoute(entry, 'triage'), 'POST', { ...triage, wristband: 'REG-999999' })).status, 409, 'Wrong wristband');
+    assert.equal((await nurse(visitRoute(entry, 'triage'), 'POST', { ...triage, wristband: id, level: 6 })).status, 400);
+    assert.equal((await nurse(visitRoute(entry, 'triage'), 'POST', { ...triage, wristband: id, expectedVersion: 0 })).status, 409, 'Version check');
+    response = await nurse(visitRoute(entry, 'triage'), 'POST', { ...triage, wristband: id });
+    assert.equal(response.status, 200);
+    entry = entryOf(response.data, id);
+    assert.deepEqual([entry.visit.status, entry.visit.triage.level, entry.visit.triage.news2], ['Waiting for doctor', 2, 9]);
+    const set = recordOf(response.data, id).vitals.find(item => item.id === entry.visit.triage.vitalsId);
+    assert.deepEqual(set.values, vitals, 'Triage observations are an ordinary observation set');
+    assert.ok(recordOf(response.data, id).events.some(event => event.label === 'Observations recorded' && event.encounterId === entry.encounter.id));
+
+    response = await nurse(visitRoute(entry, 'update'), 'POST', { expectedVersion: entry.visit.version, bay: 'R1', careLevel: 'Intensive' });
+    assert.equal(response.status, 200);
+    entry = entryOf(response.data, id);
+    assert.deepEqual([entry.record.patient.location.bay, entry.visit.careLevel], ['R1', 'Intensive'], 'Case type changes on the same visit');
+
+    // A second, self-presented patient cannot take the occupied bay.
+    response = await nurse('/emergency/arrivals', 'POST', { ...unknownArrival, unknown: { name: 'Unknown woman, about 30', sex: 'Female', age: 30 }, arrivalMode: 'Self-presented', flags: [], careLevel: 'Ambulatory', time: null });
+    const second = board(response.data).find(item => item.record.patient.id !== id);
+    assert.equal((await nurse(visitRoute(second, 'update'), 'POST', { expectedVersion: second.visit.version, bay: 'R1' })).status, 409);
+    assert.equal((await nurse(visitRoute(second, 'update'), 'POST', { expectedVersion: second.visit.version, bay: 'Z9' })).status, 400);
+    assert.equal((await nurse(visitRoute(second, 'update'), 'POST', { expectedVersion: second.visit.version })).status, 400, 'No changes');
+    response = await nurse(visitRoute(second, 'call'), 'POST', { expectedVersion: second.visit.version });
+    assert.ok(entryOf(response.data, second.record.patient.id).visit.calledAt, 'Called in from the waiting room');
+
+    response = await doctor(visitRoute(entry, 'update'), 'POST', { expectedVersion: entry.visit.version, doctorId: 'demo-mari' });
+    entry = entryOf(response.data, id);
+    assert.deepEqual([entry.visit.doctor, entry.visit.status, waitState(entry.visit).overdue], ['Mari Kask', 'In treatment', false]);
+    assert.equal((await nurse(visitRoute(entry, 'update'), 'POST', { expectedVersion: entry.visit.version, doctorId: 'demo-jaana' })).status, 400, 'Only a doctor or resident treats');
+    response = await nurse(visitRoute(entry, 'update'), 'POST', { expectedVersion: entry.visit.version, status: 'Awaiting results' });
+    entry = entryOf(response.data, id);
+    assert.equal(entry.visit.status, 'Awaiting results');
+    assert.equal((await nurse(visitRoute(entry, 'update'), 'POST', { expectedVersion: entry.visit.version, nurseId: 'demo-mari' })).status, 400, 'Only a nurse is the assigned nurse');
+    response = await nurse(visitRoute(entry, 'update'), 'POST', { expectedVersion: entry.visit.version, nurseId: 'demo-jaana' });
+    entry = entryOf(response.data, id);
+    assert.equal(entry.visit.nurseId, 'demo-jaana');
+    response = await doctor('/orders', 'POST', { patientId: id, testIds: ['crp'], timing: 'now', priority: 'routine' });
+    assert.equal(response.status, 200, response.data.error);
+    assert.equal(response.data.orders.at(-1).encounterId, entry.encounter.id, 'Orders and their results belong to the emergency visit');
+    const labels = recordOf(response.data, id).events.filter(event => event.encounterId === entry.encounter.id).map(event => event.label);
+    for (const label of ['Arrived at ER', 'Arrived in the emergency department', 'Triaged', 'Emergency visit updated', 'Doctor assigned', 'Status changed']) assert.ok(labels.includes(label), label);
+
+    // The organisation can turn the identification step off.
+    const admin = await app.as();
+    assert.equal((await admin('/admin/settings/identificationCheck', 'PUT', { value: 'off' })).status, 200);
+    assert.equal((await nurse(visitRoute(second, 'triage'), 'POST', { expectedVersion: entryOf((await nurse()).data, second.record.patient.id).visit.version, system: 'esi', level: 4, complaint: 'Ankle injury' })).status, 200);
+  } finally { await app.close(); }
+});
+
+test('expected arrivals open the case before the patient arrives', async () => {
+  const app = await fixture();
+  try {
+    const nurse = await app.as('demo-toomas'), doctor = await app.as();
+    const registered = await doctor('/patients', 'POST', { name: 'Jaan Tamm', personalCode: '38001085718', contact: { address: null, phone: null, email: null, nextOfKin: null } });
+    const jaan = registered.data.records.at(-1).patient.id;
+    assert.equal((await nurse('/emergency/arrivals', 'POST', { patientId: jaan, expected: true, time: '2026-12-05T10:00:00.000Z', arrivalMode: 'Ambulance', complaint: 'Chest pain', flags: [] })).status, 400, 'At most a day ahead');
+    let response = await nurse('/emergency/arrivals', 'POST', { patientId: jaan, expected: true, time: '2026-12-04T09:00:00.000Z', arrivalMode: 'Ambulance', complaint: 'Chest pain', flags: [] });
+    assert.equal(response.status, 200);
+    let entry = entryOf(response.data, jaan);
+    assert.deepEqual([entry.visit.status, entry.visit.expectedAt, entry.visit.arrivedAt], ['Expected', '2026-12-04T09:00:00.000Z', null]);
+    assert.equal((await nurse('/emergency/arrivals', 'POST', { patientId: jaan, expected: false, arrivalMode: 'Ambulance', complaint: 'Chest pain', flags: [] })).status, 409, 'One active emergency visit');
+    assert.equal((await nurse(visitRoute(entry, 'triage'), 'POST', { expectedVersion: 1, system: 'mts', level: 2, complaint: 'Chest pain', wristband: jaan })).status, 409, 'Not before arrival');
+    response = await nurse(visitRoute(entry, 'update'), 'POST', { expectedVersion: 1, bay: 'R2' });
+    assert.equal(response.status, 200, 'A resuscitation bay can be prepared before arrival');
+    entry = entryOf(response.data, jaan);
+    response = await nurse(visitRoute(entry, 'arrive'), 'POST', { expectedVersion: entry.visit.version });
+    entry = entryOf(response.data, jaan);
+    assert.equal(entry.visit.status, 'Waiting for triage');
+    assert.ok(entry.visit.arrivedAt);
+    assert.equal((await nurse(visitRoute(entry, 'arrive'), 'POST', { expectedVersion: entry.visit.version })).status, 409);
+  } finally { await app.close(); }
+});
+
+test('departure: nurses record left-without-being-seen, doctors discharge (reversible) or admit to a ward bed', async () => {
+  const app = await fixture();
+  try {
+    const nurse = await app.as('demo-toomas'), doctor = await app.as('demo-mari');
+    const arrive = async (age, request = nurse) => {
+      const response = await request('/emergency/arrivals', 'POST', { ...unknownArrival, unknown: { name: `Unknown man, about ${age}`, sex: 'Male', age } });
+      return board(response.data).find(entry => entry.record.patient.name.endsWith(String(age)));
+    };
+    let first = await arrive(20);
+    const id = first.record.patient.id;
+    assert.equal((await nurse(visitRoute(first, 'depart'), 'POST', { expectedVersion: first.visit.version, disposition: 'Home', wristband: id })).status, 403);
+    let response = await nurse(visitRoute(first, 'depart'), 'POST', { expectedVersion: first.visit.version, disposition: 'Left without being seen' });
+    assert.equal(response.status, 200);
+    assert.equal(entryOf(response.data, id), undefined, 'Off the board');
+    const closed = recordOf(response.data, id);
+    assert.deepEqual([closed.encounters[0].status, closed.encounters[0].dischargeDestination, closed.patient.location.setting], ['Completed', 'Left without being seen', 'Not in care']);
+
+    const transfer = await arrive(25), transferId = transfer.record.patient.id;
+    const transferBody = { expectedVersion: transfer.visit.version, disposition: 'Other hospital', wristband: transferId };
+    assert.equal((await doctor(visitRoute(transfer, 'depart'), 'POST', transferBody)).status, 400);
+    response = await doctor(visitRoute(transfer, 'depart'), 'POST', { ...transferBody, receivingHospital: 'Demo referral hospital', transferReason: 'Specialist treatment' });
+    assert.equal(response.status, 200);
+    const transferred = recordOf(response.data, transferId).encounters[0];
+    assert.equal(transferred.receivingHospital, 'Demo referral hospital');
+    assert.equal(transferred.transferReason, 'Specialist treatment');
+
+    let second = await arrive(30);
+    response = await nurse(visitRoute(second, 'update'), 'POST', { expectedVersion: second.visit.version, bay: 'M1' });
+    second = entryOf(response.data, second.record.patient.id);
+    assert.equal((await doctor(visitRoute(second, 'depart'), 'POST', { expectedVersion: second.visit.version, disposition: 'Home', time: '2026-12-04T07:00:00.000Z', wristband: second.record.patient.id })).status, 400, 'Not before arrival');
+    response = await doctor(visitRoute(second, 'depart'), 'POST', { expectedVersion: second.visit.version, disposition: 'Home', wristband: second.record.patient.id });
+    assert.equal(response.status, 200);
+    const discharge = (await doctor(`/patients/${second.record.patient.id}/history`)).data.history.find(item => item.action === 'encounter.discharged');
+    assert.ok(discharge.canRevert);
+    // Another patient takes the freed bay: the departure cannot be reversed into it.
+    const other = await arrive(40);
+    response = await nurse(visitRoute(other, 'update'), 'POST', { expectedVersion: other.visit.version, bay: 'M1' });
+    assert.equal((await doctor(`/revisions/${discharge.id}/revert`, 'POST', {})).status, 409, 'The bay is taken');
+    const moved = entryOf(response.data, other.record.patient.id);
+    await nurse(visitRoute(moved, 'update'), 'POST', { expectedVersion: moved.visit.version, bay: 'M2' });
+    response = await doctor(`/revisions/${discharge.id}/revert`, 'POST', {});
+    assert.equal(response.status, 200);
+    assert.ok(entryOf(response.data, second.record.patient.id), 'Reverting the departure returns the patient to the board');
+
+    const third = await arrive(50);
+    const admit = { expectedVersion: third.visit.version, disposition: 'Admitted to ward', ward: 'Ward 4B', bed: '11', reason: 'Community-acquired pneumonia', responsibleUserId: 'demo-andres', wristband: third.record.patient.id };
+    assert.equal((await doctor(visitRoute(third, 'depart'), 'POST', { ...admit, bed: '12' })).status, 409, 'Occupied ward bed');
+    response = await doctor(visitRoute(third, 'depart'), 'POST', admit);
+    assert.equal(response.status, 200);
+    const admitted = recordOf(response.data, third.record.patient.id);
+    assert.deepEqual(admitted.encounters.map(item => [item.type, item.status]), [['Emergency', 'Completed'], ['Inpatient', 'Active']]);
+    assert.deepEqual(admitted.patient.location, { setting: 'Inpatient', ward: 'Ward 4B', bed: '11' });
+  } finally { await app.close(); }
+});
+
+test('an unknown patient is identified on the same case, or the case is added to the identified person’s record', async () => {
+  const app = await fixture();
+  try {
+    const nurse = await app.as('demo-toomas');
+    let response = await nurse('/emergency/arrivals', 'POST', unknownArrival);
+    const first = board(response.data)[0], id = first.record.patient.id;
+    const contact = { address: 'Proovi 1, Tallinn', phone: '+000 5550 0999', email: null, nextOfKin: null };
+    assert.equal((await nurse(`/patients/${id}/details/contact`, 'PUT', { value: contact })).status, 200, 'Contact details can be added for an unknown patient');
+    response = await nurse(`/patients/${id}/identify`, 'POST', { name: 'Peeter Saar', personalCode: '38001085718' });
+    assert.equal(response.status, 200);
+    const identified = recordOf(response.data, id);
+    assert.deepEqual([identified.patient.name, identified.patient.unknown, identified.encounters.length, entryOf(response.data, id).visit.number], ['Peeter Saar', undefined, 1, 'E-0001'], 'No new case is created');
+
+    // The person already has a record: the second unknown case joins it.
+    response = await nurse('/patients', 'POST', { name: 'Mari Mets', personalCode: '49403136526', contact });
+    const mari = response.data.records.at(-1).patient.id;
+    response = await nurse('/emergency/arrivals', 'POST', { ...unknownArrival, unknown: { name: 'Unknown woman, about 30', sex: 'Female', age: 30 } });
+    let unknown = board(response.data).find(entry => entry.record.patient.unknown);
+    response = await nurse(visitRoute(unknown, 'update'), 'POST', { expectedVersion: unknown.visit.version, bay: 'M3' });
+    unknown = entryOf(response.data, unknown.record.patient.id);
+    assert.equal((await nurse(`/patients/${unknown.record.patient.id}/identify`, 'POST', { name: 'Mari Mets', personalCode: '49403136526' })).status, 409, 'Identify refuses a code already registered');
+    assert.equal((await nurse(`/patients/${mari}/merge`, 'POST', { targetId: unknown.record.patient.id })).status, 409, 'Only a temporary record is merged');
+    assert.equal((await (await app.as('demo-kai'))(`/patients/${unknown.record.patient.id}/merge`, 'POST', { targetId: mari })).status, 403);
+    response = await nurse(`/patients/${unknown.record.patient.id}/merge`, 'POST', { targetId: mari });
+    assert.equal(response.status, 200);
+    assert.equal(recordOf(response.data, unknown.record.patient.id), undefined, 'The temporary record is gone');
+    const merged = recordOf(response.data, mari);
+    assert.deepEqual([merged.encounters.map(item => item.id), merged.patient.location.bay, merged.patient.contact], [[unknown.encounter.id], 'M3', contact]);
+    assert.equal(entryOf(response.data, mari).visit.number, unknown.visit.number, 'The same emergency case continues');
+    const history = (await nurse(`/patients/${mari}/history`)).data.history.map(item => item.action);
+    assert.ok(history.includes('patient.merged') && history.includes('ed.registered'), 'History follows the case');
+
+    // The merge is reversible from the identified person's encounter history.
+    const tempId = unknown.record.patient.id, caseId = unknown.encounter.id;
+    assert.deepEqual(merged.patient.mergedFrom, [tempId], 'The identified record lists the merged temporary record for its history');
+    const alex = await app.as();
+    assert.equal((await alex('/notes', 'POST', { patientId: mari, encounterId: caseId, kind: 'clinical', body: 'Reviewed after identification.' })).status, 403, 'Alex has no care relationship yet');
+    await alex(`/patients/${mari}/access`, 'POST', { reason: { kind: 'consultation' } });
+    assert.equal((await alex('/notes', 'POST', { patientId: mari, encounterId: caseId, kind: 'clinical', body: 'Reviewed after identification.' })).status, 200);
+    let revisions = (await nurse(`/patients/${mari}/history`)).data.history;
+    const mergeEntry = revisions.find(item => item.action === 'patient.merged');
+    assert.equal(mergeEntry.canRevert, true, 'The merge can be reversed');
+    assert.equal((await (await app.as('demo-kai'))(`/revisions/${mergeEntry.id}/revert`, 'POST', {})).status, 403, 'Students cannot reverse a merge');
+    response = await nurse(`/revisions/${mergeEntry.id}/revert`, 'POST', {});
+    assert.equal(response.status, 200);
+    const restored = recordOf(response.data, tempId), person = recordOf(response.data, mari);
+    assert.ok(restored?.patient.unknown, 'The temporary record is back');
+    assert.deepEqual([restored.encounters.map(item => item.id), restored.patient.location.bay, entryOf(response.data, tempId).visit.number], [[caseId], 'M3', unknown.visit.number], 'The case returns with its bay and visit number');
+    assert.ok(response.data.records.find(item => item.patient.id === tempId).notes.some(note => note.body === 'Reviewed after identification.'), 'Entries recorded on the case since the merge go back with it');
+    assert.deepEqual([person.encounters.length, person.patient.mergedFrom, person.patient.contact], [0, undefined, contact], 'The identified record is as it was before the merge');
+    assert.ok(!person.notes.some(note => note.body === 'Reviewed after identification.'));
+    revisions = (await nurse(`/patients/${mari}/history`)).data.history;
+    assert.equal(revisions.find(item => item.action === 'patient.merged').canRevert, false, 'A reversed merge cannot be reversed again');
+    assert.ok(revisions.some(item => item.action === 'patient.unmerged'));
+    response = await nurse(`/patients/${tempId}/merge`, 'POST', { targetId: mari });
+    assert.equal(response.status, 200, 'The case can be added again');
+    assert.deepEqual(recordOf(response.data, mari).encounters.map(item => item.id), [caseId]);
+
+    response = await (await app.as())('/reset', 'POST', { reason: 'Test reset' });
+    assert.deepEqual(board(response.data), [], 'Reset demo clears emergency visits');
+  } finally { await app.close(); }
+});

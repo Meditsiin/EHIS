@@ -1,0 +1,44 @@
+/* R6 nursing care and flowsheet. */
+.nursing-pair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:12px}
+.nursing-problem {border:1px solid var(--line);border-radius:8px;padding:8px 12px}
+.nursing-problem h3 {margin:0;font-size:1rem}
+.nursing-list {list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.nursing-error {text-decoration:line-through;opacity:.7}
+.nursing-excerpt {white-space:pre-line}
+.nursing-total td {font-weight:600}
+.nursing-in {fill:#95d3bd}
+.nursing-out {fill:#e7907c}
+.nursing-band {fill:#2f8f6b;opacity:.08}
+.nursing-spark {max-height:70px}
+.nursing-group th {text-align:left;background:#f4faff}
+.flowsheet-controls {display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 16px 8px}
+.flowsheet-controls>.segmented {max-width:100%;overflow-x:auto;flex-wrap:nowrap}
+.flowsheet-controls>.segmented>button {flex-shrink:0}
+.flowsheet-actions {margin-left:auto}
+.flowsheet-summary {display:flex;flex-wrap:wrap;gap:6px 20px;flex-basis:100%;min-width:0}
+.flowsheet-period,.flowsheet-latest {min-width:0;overflow-wrap:anywhere;line-height:1.5}
+.flowsheet-scroll {overflow-x:auto}
+.flowsheet {width:max-content;min-width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+.flowsheet th,.flowsheet td {padding:6px 8px;border-right:1px solid var(--line);min-width:5.25rem;text-align:center;vertical-align:middle}
+.flowsheet thead th {position:sticky;top:0;z-index:3;background:#f4faff;border-bottom:1px solid var(--line)}
+.flowsheet th:first-child {position:sticky;left:0;z-index:2;min-width:10rem;max-width:12rem;text-align:left;white-space:normal;background:#fff;box-shadow:1px 0 var(--line)}
+.flowsheet thead th:first-child {z-index:4;background:#f4faff}
+.flowsheet th[scope=row]>span {display:block;max-width:10rem}
+.flowsheet th small,.flowsheet time>span {display:block;font-size:.6875rem;color:var(--muted);font-weight:400}
+.flowsheet time>strong {display:block;margin-top:3px;font-size:.8125rem;color:#34435b}
+.flowsheet .nursing-group th {background:#eaf3fa;padding-block:5px;font-weight:600}
+.flowsheet .flowsheet-empty {color:#b4bdc9}
+.flowsheet-value {display:block;padding:6px 3px;white-space:nowrap;font-size:.8125rem;font-weight:550}
+button.flowsheet-value {width:100%;min-height:32px;border:0;border-radius:4px;background:none;color:inherit}
+button.flowsheet-value:hover {background:var(--accent-soft);color:var(--accent)}
+.flowsheet-value.vital-flag {color:#a03928;background:#fff1ec;border-radius:4px}
+.flowsheet-flag {display:inline-block;margin-left:4px;font-weight:750}
+.flowsheet .flowsheet-events {max-width:9rem;font-size:.6875rem;line-height:1.4;overflow-wrap:anywhere;white-space:normal}
+.flowsheet-events>span {display:block}
+.flowsheet-events>span+span {margin-top:5px}
+.flowsheet-graphs>.stack {min-width:1000px;padding:12px}
+@media(max-width:600px) {.flowsheet-actions {margin-left:0}.flowsheet th:first-child {min-width:8rem;max-width:9rem}.flowsheet th[scope=row]>span {max-width:8rem}.flowsheet-controls {padding-inline:12px}}
+.nursing-handover {border-top:1px solid var(--line);padding-top:8px}
+.nursing-plan-row {justify-content:space-between;gap:8px}
+.field.compact {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.field.compact .select-wrap {width:auto;flex:1 1 135px}

@@ -1,0 +1,126 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { patientRecords } from '../ehr/model.js';
+import { departments, getWardBeds, wardRooms, validBedName, renderWardWorkspace, findBed } from '../ehr/wards.js';
+
+test('ward beds derive occupied patients and preserve operational availability', () => {
+  const beds = getWardBeds('4b', patientRecords);
+  assert.equal(beds.length, 33);
+  assert.equal(beds.find(bed => bed.label === 'Bed 12').patient.name, 'Maya Bennett');
+  assert.equal(beds.find(bed => bed.label === 'Bed 14').patient.name, 'Leo Anders');
+  assert.deepEqual(beds.slice(0, 6).map(bed => bed.status), ['Available', 'Occupied', 'Cleaning', 'Occupied', 'Reserved', 'Closed']);
+  assert.equal(beds.filter(bed => bed.status !== 'Closed').length, 32);
+  assert.equal(beds.filter(bed => bed.patient).length, 24);
+  assert.ok(beds.every(bed => bed.status === 'Occupied' || !bed.patient));
+});
+
+test('ward selection does not leak patients from another ward or outpatient care', () => {
+  for (const [wardId, bedCount, patientCount] of [['4a', 32, 24], ['3a', 15, 0]]) {
+    const beds = getWardBeds(wardId, patientRecords);
+    const wardLabel = departments.flatMap(department => department.wards).find(ward => ward.id === wardId).label;
+    assert.equal(beds.length, bedCount);
+    assert.equal(beds.filter(bed => bed.patient).length, patientCount);
+    assert.ok(beds.filter(bed => bed.patient).every(bed => patientRecords.find(record => record.patient.id === bed.patient.id).patient.location.ward === wardLabel));
+    assert.ok(!beds.some(bed => bed.patient?.id === 'DEMO-2062'), 'Outpatients never occupy ward beds');
+    assert.ok(beds.some(bed => bed.status === 'Available'));
+    assert.ok(beds.some(bed => bed.status === 'Cleaning'));
+    assert.ok(beds.some(bed => bed.status === 'Reserved'));
+    assert.ok(beds.some(bed => bed.status === 'Closed'));
+  }
+  const movedPatient = structuredClone(patientRecords[0]);
+  movedPatient.patient.location = { setting: 'Inpatient', ward: 'Ward 4A', bed: '21' };
+  assert.equal(getWardBeds('4a', [movedPatient])[0].patient.id, movedPatient.patient.id);
+  assert.equal(getWardBeds('4b', [movedPatient]).filter(bed => bed.patient).length, 0);
+  assert.deepEqual(getWardBeds('unknown', patientRecords), []);
+});
+
+test('patients awaiting beds appear in both ward views without occupying a bed or exposing restricted names', () => {
+  const waiting = structuredClone(patientRecords[0]);
+  waiting.patient.location = { setting: 'Inpatient', ward: 'Ward 4B', bed: null };
+  const render = (mode, restricted = false) => renderWardWorkspace({ records: [{ ...waiting, restricted }], departmentId: 'medicine', wardId: '4b', mode, h: value => String(value ?? '') });
+  assert.equal(getWardBeds('4b', [waiting]).filter(bed => bed.patient).length, 0);
+  for (const mode of ['map', 'list']) {
+    assert.match(render(mode), /Awaiting bed allocation/);
+    assert.match(render(mode), /Maya Bennett/);
+    assert.doesNotMatch(render(mode), /Bed null/);
+    assert.doesNotMatch(render(mode, true), /Maya Bennett/);
+    assert.match(render(mode, true), /data-anonymous/);
+  }
+});
+
+test('sample ward plans name beds after their room and place every bed inside a patient room', () => {
+  for (const ward of departments.filter(item => !item.emergency).flatMap(item => item.wards)) {
+    const beds = getWardBeds(ward.id, []), rooms = wardRooms(ward.id).filter(room => ['patient', 'intensive'].includes(room.kind));
+    assert.ok(beds.length && rooms.length, ward.label);
+    assert.equal(new Set(beds.map(bed => bed.number)).size, beds.length, `${ward.label}: bed names are unique`);
+    for (const bed of beds) {
+      assert.ok(validBedName(bed.number), `${ward.label} ${bed.number}`);
+      const room = rooms.filter(item => bed.x > item.x && bed.x < item.x + item.w && bed.y > item.y && bed.y < item.y + item.h);
+      assert.equal(room.length, 1, `${ward.label} ${bed.number} lies in one room`);
+      // 12 alone in a room, 17-1 and 17-2 sharing room 17, INT-1 in the intensive care room.
+      const together = beds.filter(item => item.x > room[0].x && item.x < room[0].x + room[0].w && item.y > room[0].y && item.y < room[0].y + room[0].h);
+      if (['icu', 'recovery'].includes(ward.id)) continue;
+      if (room[0].kind === 'intensive') assert.match(bed.number, /^INT-\d+$/);
+      else if (together.length === 1) assert.match(bed.number, /^\d+$/);
+      else assert.equal(bed.number, `${room[0].label}-${together.indexOf(bed) + 1}`);
+    }
+    if (rooms.some(room => room.kind === 'intensive')) assert.equal(rooms.toSorted((a, b) => b.w * b.h - a.w * a.h)[0].kind, 'intensive', `${ward.label}: the intensive care room is the largest`);
+  }
+  for (const name of ['', '4 1', '1-2-3', '-1', 'x'.repeat(9), 13, null]) assert.equal(validBedName(name), false, String(name));
+});
+
+test('the floor plan names only patients whose chart the person may read', () => {
+  const escape = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
+  const records = patientRecords.map(record => record.patient.name === 'Maya Bennett' ? { ...record, restricted: true } : record);
+  const render = more => renderWardWorkspace({ records, departmentId: 'medicine', wardId: '4b', mode: 'map', h: escape, ...more });
+  for (const mode of ['map', 'list']) {
+    const html = render({ mode });
+    assert.ok(!html.includes('Maya Bennett') && !html.includes('DEMO-2048 '), `${mode}: the withheld patient is not named`);
+    assert.match(html, /data-patient="DEMO-2048" data-anonymous/, `${mode}: the bed still opens the chart, after a reason`);
+    assert.ok(html.includes('Leo Anders'));
+  }
+  assert.match(render(), /class="bed occupied masked" data-left="15" data-top="11.6"/);
+  assert.ok(!render().includes('data-plan-edit'), 'Only bed managers edit the plan');
+  const editing = render({ user: { id: 'demo-siim', headOf: 'medicine' }, edit: true });
+  assert.match(editing, /data-bed-place="4b-17-1"/);
+  assert.ok(!editing.includes('data-bed-drag'), 'While editing, dragging moves beds, not patients');
+  assert.ok(!render({ user: { id: 'demo-mart', headOf: 'surgery' }, edit: true }).includes('data-bed-place'), 'Another department’s head does not edit this plan');
+  assert.ok(!render({ canOpen: false }).includes('data-patient='), 'Workspaces without charts only show the plan');
+});
+
+test('anonymous occupancy cannot produce a chart link even for a ward-assigned scoped user', () => {
+  const record = structuredClone(patientRecords[0]);
+  record.patient.id = 'occupied-4b-12';
+  record.patient.name = 'Occupied';
+  record.restricted = true;
+  record.wardRestricted = true;
+  const user = { id: 'scoped-ward-user', role: 'nurse', wardId: '4b', wardAccess: true };
+  for (const mode of ['map', 'list']) {
+    const html = renderWardWorkspace({ records: [record], user, departmentId: 'medicine', wardId: '4b', mode, h: value => String(value ?? '') });
+    assert.doesNotMatch(html, /data-patient=|data-anonymous/);
+    assert.match(html, /Occupied/);
+  }
+});
+
+test('hospice is a distinct inpatient ward with four private rooms and allocatable beds', () => {
+  const ward = departments.flatMap(department => department.wards).find(item => item.id === 'hospice');
+  assert.equal(ward.label, 'Hospice');
+  const beds = getWardBeds('hospice', patientRecords);
+  assert.equal(beds.length, 4);
+  assert.ok(beds.every(bed => bed.status === 'Available'));
+  assert.equal(wardRooms('hospice').filter(room => room.kind === 'patient').length, 4);
+  assert.equal(findBed('hospice-1').ward.id, 'hospice');
+  const moved = structuredClone(patientRecords);
+  moved[0].patient.location = { setting: 'Inpatient', ward: 'Hospice', bed: '1' };
+  assert.equal(getWardBeds('hospice', moved).find(bed => bed.number === '1').patient.id, moved[0].patient.id);
+});
+
+test('a moved bed snaps to a nearby bed or wall line, otherwise to half a percent inside the plan', async () => {
+  const { snapPosition } = await import('../ehr/beds.js');
+  const lines = [{ at: 25, guide: 25 }, { at: 44.27, guide: 40 }];
+  assert.deepEqual(snapPosition(24.6, lines, 0.8), { value: 25, guide: 25 });
+  assert.deepEqual(snapPosition(44, lines, 0.8), { value: 44.3, guide: 40 }, 'a wall snap puts the bed edge beside the wall and the guide on it');
+  assert.deepEqual(snapPosition(30.3, lines, 0.8), { value: 30.5 });
+  assert.deepEqual(snapPosition(-4, [], 0.8), { value: 0 });
+  assert.deepEqual(snapPosition(104, [{ at: 101, guide: 100 }], 3), { value: 100, guide: 100 });
+});

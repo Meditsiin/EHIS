@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#1f4336" />
+    <meta name="description" content="EHIS patient portal (demo): fictional patients, local data only." />
+    <title>Patient portal</title>
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="../style.css" />
+    <link rel="stylesheet" href="./portal.css" />
+  </head>
+  <body class="portal">
+    <div id="portal-privacy" role="status"><p>…</p></div>
+    <div id="portal" hidden inert></div>
+    <noscript>This local prototype requires JavaScript.</noscript>
+    <script type="module" src="../portal.js"></script>
+  </body>
+</html>

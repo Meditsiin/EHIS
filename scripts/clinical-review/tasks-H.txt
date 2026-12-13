@@ -1,0 +1,72 @@
+#140 [Teamwork] Manage the patient list in the department
+  S: Compile a list of your patients with important columns (e.g. diagnosis, NEWS score, pending tasks, completed tests) and perform an on-call shift for another person by handing over patients.
+  E: List customizability, task visibility, on-call shift support (e.g. SBAR)
+#141 [Teamwork] Assign and complete a clinical task
+  S: Create a task for a colleague ('check potassium at 18:00') and complete the task assigned to you.
+  E: Existence of a task module, notifications, traceability of responsibility
+#142 [Teamwork] Communicate in the treatment team
+  S: Send a patient-related message to a nurse or colleague and see how it is received.
+  E: Secure messaging, engagement with the patient's context, read receipts.
+#143 [Teamwork] Plan and document a multidisciplinary (MDT) discussion
+  S: Record an MDT/council-style decision with participants and a structured outcome.
+  E: Availability of a council module, structured decisions, connection to patient data and treatment plan, possibility to configure data fields included in the MDT decision
+#144 [Teamwork] Hand over the on-call duty of the doctors
+  S: Compile an ISBAR-type structured handover list for the doctor on duty with open tasks; take over the tasks as an on-call doctor and mark them as done.
+  E: Structured handover, transfer of tasks, on-call doctor's desk
+#145 [Teamwork] Escalate missed consultation
+  S: Send a consultation with a deadline, leave it unanswered and refer it to a substitute. Accept the task as a substitute.
+  E: Exceeding the deadline is visible. The new person in charge confirms the acceptance and documents the response.
+#148 [Patient Portal] Use the Patient Portal in the role of a patient
+  S: Log in as a patient: view your medical history data and processing log, manage consents, fill in the questionnaire sent, enter your blood pressure values at home and send a message to the doctor; see how they reach the doctor's view.
+  E: Portal and mobile app functionality, consent management, home metering integration, two-way communication
+#149 [Patient Portal] Conduct a telemedicine outpatient visit
+  S: Book a remote visit, start a video appointment from the context of your medical history, document the visit and formalise the remote visit service for invoicing.
+  E: Video integration, documentation in the same view, visit type coding
+#150 [National data exchange] Request documents (epicrisis, test result, ambulance card) from the health information system
+  S: Open the patient's previous epicrises and test results from other Estonian hospitals through the health information system.
+  E: Completeness, speed, display in context vs. in a separate portal, readability of documents
+#151 [National data exchange] Send and receive a specialist-specialist e-consultation / referral for inpatient treatment
+  S: Create an e-consultation request for another specialty and see how the incoming referral is displayed and triaged.
+  E: E-referral workflow, structured referral data
+#152 [National data exchange] Check the status of the national data exchange
+  S: Make sure that the document prepared for the sample integration collects the correct data from the e-medical record, packages, enables editing and sends the document to the TIS.
+  E: Transparency of data exchange status, error handling, resend workflow
+#153 [National data exchange] See which patient data you have handled you can see on the Health Management Dashboard (tjt.tis.ee) in TJT
+  S: Identify which parts of your documentation become visible in the TJT.
+  E: Integration of TJT access to the desktop
+#154 [Coding and billing] Formalise the coding and billing of the treatment case
+  S: Make sure that the diagnoses (ICD-10) and services (NCSP/Health Insurance Fund health care service codes) are listed for funding; see what happens in case of inadequate coding.
+  E: Coding support, Health Insurance Fund billing integration, time spent
+#155 [Coding and billing] Start a medical bill, make a change and see the debt
+  S: Start the preparation of the treatment invoice for the case; change the composition of the invoice; prepare a co-payment invoice; view the patient's debt information and the filling of the contract volume.
+  E: Settlement interface, change handling, deductible, monitoring of debts and volumes
+#156 [Coding and billing] Check your billing for a cross-network transfer
+  S: Transfer the patient from Tallinn Hospital to Kärdla Hospital. Check the treatment case, service provider identifier and distribution of services in both institutions.
+  E: Treatment cases can be linked, but with the right legal service provider. The same service or in-patient day is not unjustifiably duplicated.
+#157 [Coding and billing] Fix a rejected medical bill
+  S: Send an invoice with an incomplete code to the test channel, check the reason for the rejection, correct the data and send it again.
+  E: The error is understandable, the correction is auditable and the final acknowledgement of receipt is linked to the correct invoice. Resending does not create a duplicate invoice.
+#158 [Coding and billing] Remove settlement entry for an uncompleted procedure
+  S: Create a procedure order and a billing transaction from it. Cancel the procedure before performing it and check the invoice and the correction of the previously submitted invoice.
+  E: The service that has not been performed will not be included in the medical invoice. The change will be applied and the audit will be preserved.
+#159 [Resources] Book a resource for the procedure
+  S: Reserve the ultrasound machine, procedure room and necessary personnel for a specific time; resolve the double booking conflict.
+  E: Resource calendars, conflict handling, room+equipment+staffing related booking
+#160 [Resources] Watch out for sterile instruments and implants
+  S: Attach a sterile kit or implant (with batch number) to the procedure.
+  E: Sterile logistics integration, batch-based traceability, expiration alerts
+#161 [Resources] Manage department inventory and pharmacy equipment
+  S: Check the stock of drugs in the department, order Amlodipine to the department.
+  E: Inventory visibility, automatic reordering, replacement recommendations when running out
+#162 [Resources] Manage device maintenance status
+  S: Make sure that the ultrasound device that requires maintenance is blocked or labeled for clinical booking.
+  E: Care Status Integration, Booking Blocks, Medical Equipment Maintenance Calendar Relationship
+#163 [Staff] View and edit the department's work schedule
+  S: Open the department's monthly schedule, make a change and publish it; check how employees are notified.
+  E: Usability of the work schedule tool, marking of rest periods, movement of notifications
+#164 [Staff] Deal with the shift and absence of on-call duty
+  S: Draw up a doctor's sick leave for tomorrow, start the application for changing the on-call duty and see the effect on the schedule.
+  E: Switching workflow, competency-based replacement recommendations, change audit
+#165 [Staff] Create a staff indicator report
+  S: Prepare a monthly report for the unit on actual vs. planned staffing and overtime.
+  E: Depth of reporting, export, readiness for the integration of the payroll system

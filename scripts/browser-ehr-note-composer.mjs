@@ -1,0 +1,337 @@
+import { withEhrBrowser } from './browser-ehr-fixture.mjs';
+import assert from 'node:assert/strict';
+import { demoPassword } from '../server/ehr-security.mjs';
+
+await withEhrBrowser(async ({ browser, url }) => {
+  const errors = [];
+  for (const language of ['en', 'et']) {
+    const context = await browser.newContext({ locale: language === 'et' ? 'et-EE' : 'en-GB', timezoneId: 'Europe/Tallinn', viewport: { width: 1440, height: 1000 } });
+    await context.addInitScript(value => localStorage.setItem('ehis.language', value), language);
+    const page = await context.newPage();
+    page.setDefaultTimeout(15000);
+    page.on('pageerror', error => errors.push(error.message));
+    assert.equal((await page.request.post(url + '/api/ehr/session', { data: { userId: 'demo-andres', password: demoPassword } })).status(), 200);
+    await page.goto(url + '/');
+    const chart = async () => {
+      await page.locator('.workarea-nav [data-care="patients"]').click();
+      await page.locator('#patient-scope').selectOption('all');
+      await page.locator('[data-patient="DEMO-2048"]').first().click();
+    };
+    await chart();
+    await page.locator('[data-action="new-document"]').first().click();
+    const form = page.locator('#note-form'), source = page.locator('#note-body');
+    const editor = page.locator('.rich-text-editor:has(#note-body)'), surface = editor.locator('.rich-text-surface');
+    const timeEditor = form.locator('#note-time-editor'), timeInput = form.locator('#note-time');
+    const editTime = async () => {
+      await form.locator('[data-note-time-edit]').click();
+      assert.ok(await timeInput.evaluate(node => document.activeElement === node));
+    };
+    const committedTime = '2026-12-03T08:15:00.000Z', enteredTime = language === 'et' ? '03.12.2026 10:15' : '03/12/2026 10:15';
+    assert.equal(await form.locator('#note-event-time').count(), 0, 'The separate optional event-time field is removed');
+    assert.equal(await form.locator('[data-note-time-apply],[data-note-time-cancel]').count(), 0, 'The timestamp has no second set of Save/Cancel buttons');
+    assert.equal(await timeEditor.isVisible(), false);
+    assert.equal(await timeInput.isDisabled(), true, 'A closed editor cannot block note validation');
+    assert.equal(await form.locator('#note-time-value').inputValue(), '', 'New entries use server time until an override is applied');
+    const initialTimeLabel = await form.locator('[data-note-time-label]').innerText();
+    assert.match(initialTimeLabel, /\d{1,2}:\d{2}/, 'Author metadata shows the entry date and time');
+    await editTime();
+    assert.equal(await timeEditor.isVisible(), true);
+    assert.equal(await timeInput.isDisabled(), false);
+    await timeInput.fill(enteredTime);
+    await timeInput.press('Escape');
+    assert.equal(await timeEditor.isVisible(), false);
+    assert.equal(await form.locator('#note-time-value').inputValue(), '');
+    assert.equal(await form.locator('[data-note-time-label]').innerText(), initialTimeLabel, 'Cancel leaves the displayed time unchanged');
+    await editTime();
+    await timeInput.fill(language === 'et' ? '31.02.2026 10:15' : '31/02/2026 10:15');
+    await timeInput.press('Enter');
+    assert.equal(await timeEditor.isVisible(), true, 'An impossible calendar date keeps the editor open');
+    assert.ok((await timeEditor.locator('[role="alert"]:visible').innerText()).trim(), 'Invalid dates have visible feedback');
+    assert.equal(await form.locator('#note-time-value').inputValue(), '');
+    await timeInput.fill(enteredTime);
+    await timeInput.press('Enter');
+    assert.equal(await timeEditor.isVisible(), false);
+    assert.equal(await timeInput.isDisabled(), true);
+    assert.equal(await form.locator('#note-time-value').inputValue(), committedTime);
+    const appliedTimeLabel = await form.locator('[data-note-time-label]').innerText();
+    assert.match(appliedTimeLabel, /10:15/);
+    assert.notEqual(appliedTimeLabel, initialTimeLabel);
+    await page.locator('#detail-dialog .close-button').click();
+    assert.equal(await form.isVisible(), true, 'A time-only change is protected from accidental dismissal');
+    assert.match(await form.locator('#note-error').innerText(), /unsaved changes|salvestamata muudatusi/);
+    assert.equal(await form.locator('#note-time-value').inputValue(), committedTime);
+    const audience = form.locator('details:has(#note-audience)');
+    await audience.locator('summary').click();
+    assert.equal(await form.locator('#note-allowed-users-search').isVisible(), false);
+    await form.locator('#note-audience').selectOption('author-and-named');
+    await form.locator('#note-allowed-users-search').fill('Jaana');
+    await form.locator('[data-staff-choice="demo-jaana"]').click();
+    assert.deepEqual(JSON.parse(await form.locator('#note-allowed-users').inputValue()), ['demo-jaana']);
+    await form.locator('#note-audience').selectOption('all-clinical');
+    assert.equal(await form.locator('#note-allowed-users-search').isVisible(), false);
+    await form.locator('#note-audience').selectOption('author-and-named');
+    assert.match(await form.locator('[data-staff-chips]').innerText(), /Jaana/);
+    await form.locator('[data-staff-remove="demo-jaana"]').click();
+    assert.deepEqual(JSON.parse(await form.locator('#note-allowed-users').inputValue()), []);
+    await form.locator('#note-allowed-users-search').fill('Jaana');
+    await form.locator('#note-allowed-users-search').press('Enter');
+    assert.deepEqual(JSON.parse(await form.locator('#note-allowed-users').inputValue()), ['demo-jaana']);
+
+    const manage = form.locator('.note-phrase-new');
+    await manage.locator('summary').click();
+    await form.locator('#phrase-code').fill('leid');
+    await form.locator('#phrase-text').fill('Lokaalne **hellus** puudub.');
+    const profileChange = () => page.waitForResponse(response => response.url().endsWith('/api/ehr/profile/phrases') && response.request().method() === 'PUT');
+    let response = profileChange();
+    await form.locator('[data-phrase-save]').click();
+    assert.equal((await response).status(), 200);
+    await manage.waitFor({ state: 'visible' });
+    await page.waitForFunction(() => !document.querySelector('.note-phrase-new').open);
+
+    // Both insertion paths keep the note and retain the phrase's formatting.
+    await surface.fill('Existing text');
+    await form.locator('#note-phrase').selectOption('leid');
+    assert.match(await source.inputValue(), /Existing text[\s\S]*Lokaalne \*\*hellus\*\* puudub\./);
+    await surface.fill('Before .LEID after');
+    await surface.evaluate(node => {
+      const text = node.firstChild, range = document.createRange(); range.setStart(text, 12); range.collapse(true);
+      const selection = document.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+    });
+    await surface.press('Tab');
+    assert.equal(await surface.innerText(), 'Before Lokaalne hellus puudub. after');
+    assert.equal(await surface.locator('strong').innerText(), 'hellus');
+    await surface.fill('Assessment: .leid');
+    await surface.press('End');
+    await surface.press('Space');
+    assert.equal((await source.inputValue()).trimEnd(), 'Assessment: Lokaalne **hellus** puudub.');
+    for (const text of ['.unknown', 'email.leid']) {
+      await surface.fill(text); await surface.press('End'); await surface.press('Space');
+      assert.equal((await surface.innerText()).trimEnd(), text, 'Unknown or embedded codes remain literal');
+    }
+    await surface.evaluate(node => {
+      node.innerHTML = '<p>Prefix .le<strong>id</strong> suffix</p>';
+      node.dispatchEvent(new Event('input', { bubbles: true }));
+      const text = node.querySelector('strong').firstChild, range = document.createRange(); range.setStart(text, 2); range.collapse(true);
+      const selection = document.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+    });
+    await surface.press('Tab');
+    assert.equal(await surface.innerText(), 'Prefix Lokaalne hellus puudub. suffix', 'A code split across formatting nodes expands at the caret');
+    await editor.locator('[data-rich-mode="markdown"]').click();
+    await source.fill('Before .leid after');
+    await source.evaluate(node => node.setSelectionRange(12, 12));
+    await source.press('Space');
+    assert.equal(await source.inputValue(), 'Before Lokaalne **hellus** puudub.  after');
+    await source.fill('.leid');
+    await source.press('Control+a');
+    await source.press('Space');
+    assert.equal(await source.inputValue(), ' ', 'Selected text follows normal typing rather than expanding');
+    await editor.locator('[data-rich-mode="visual"]').click();
+    await manage.locator('summary').click();
+    await form.locator('#phrase-code').fill('plaan');
+    await form.locator('#phrase-text').fill('## Review\n\n- One\n- Two');
+    response = profileChange(); await form.locator('[data-phrase-save]').click(); assert.equal((await response).status(), 200);
+    await page.waitForFunction(() => !document.querySelector('.note-phrase-new').open);
+    await surface.fill('Before .plaan after');
+    await surface.evaluate(node => {
+      const range = document.createRange(); range.setStart(node.firstChild, 13); range.collapse(true);
+      const selection = document.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+    });
+    await surface.press('Tab');
+    assert.match(await source.inputValue(), /Before[\s\S]*## Review[\s\S]*- One[\s\S]*- Two[\s\S]*after/);
+    assert.equal(await surface.locator('h2').innerText(), 'Review');
+    assert.equal(await surface.locator('li').count(), 2);
+    await source.evaluate(node => { node.value = '- Before .plaan after'; });
+    await surface.evaluate(node => {
+      const range = document.createRange(); range.setStart(node.querySelector('li').firstChild, 13); range.collapse(true);
+      const selection = document.getSelection(); selection.removeAllRanges(); selection.addRange(range); node.focus();
+    });
+    await surface.press('Tab');
+    assert.equal(await source.inputValue(), '- Before Review\n- One\n- Two after', 'Block snippets inside a list preserve the surrounding text order');
+    await surface.evaluate(node => {
+      node.innerHTML = '<ul><li><p>Before .plaan after</p></li></ul>'; node.dispatchEvent(new Event('input', { bubbles: true }));
+      const range = document.createRange(); range.setStart(node.querySelector('p').firstChild, 13); range.collapse(true);
+      const selection = document.getSelection(); selection.removeAllRanges(); selection.addRange(range); node.focus();
+    });
+    await surface.press('Tab');
+    assert.equal(await source.inputValue(), '- Before Review\n- One\n- Two after', 'Paragraphs inside list items also preserve caret order');
+    for (const [text, expected] of [['Finding\n.leid', /Finding\nLokaalne \*\*hellus\*\* puudub\./], ['.le\nid', /^\.le\nid$/]]) {
+      await source.evaluate((node, text) => { node.value = text; }, text);
+      await surface.evaluate(node => {
+        const text = node.querySelector('p').lastChild, range = document.createRange(); range.setStart(text, text.length); range.collapse(true);
+        const selection = document.getSelection(); selection.removeAllRanges(); selection.addRange(range); node.focus();
+      });
+      await surface.press('Tab');
+      assert.match(await source.inputValue(), expected, 'A line break separates shortcut tokens');
+    }
+    await surface.fill('Draft text stays while managing phrases.');
+
+    await manage.locator('summary').click();
+    page.once('dialog', dialog => dialog.dismiss());
+    await form.locator('[data-phrase-delete="leid"]').click();
+    assert.equal(await form.locator('[data-phrase-delete="leid"]').count(), 1, 'Cancelling deletion preserves the phrase');
+    page.once('dialog', dialog => dialog.accept());
+    response = profileChange();
+    await form.locator('[data-phrase-delete="leid"]').click();
+    assert.equal((await response).status(), 200);
+    await form.locator('[data-phrase-delete="leid"]').waitFor({ state: 'detached' });
+    assert.equal(await form.locator('#note-phrase option[value="leid"]').count(), 0);
+    assert.equal(await source.inputValue(), 'Draft text stays while managing phrases.');
+    await surface.fill('.leid'); await surface.press('End'); await surface.press('Space');
+    assert.equal((await surface.innerText()).trimEnd(), '.leid', 'Deleted codes no longer expand');
+
+    // Draft restoration migrates the former multiple-select value and refreshes the new picker.
+    await surface.fill('Restored draft with named readers.');
+    await page.reload();
+    await chart();
+    await page.locator('[data-action="new-document"]').first().click();
+    assert.equal(await source.inputValue(), 'Restored draft with named readers.');
+    assert.equal(await form.locator('#note-time-value').inputValue(), committedTime);
+    assert.equal(await form.locator('[data-note-time-label]').innerText(), appliedTimeLabel, 'Applied entry time survives a reload');
+    assert.equal(await timeEditor.isVisible(), false);
+    assert.equal(await timeInput.isDisabled(), true);
+    assert.equal(await form.locator('#note-allowed-users-search').isVisible(), true);
+    assert.match(await form.locator('[data-staff-chips]').innerText(), /Jaana/);
+    await page.evaluate(enteredTime => {
+      const key = Object.keys(sessionStorage).find(key => key.startsWith('ehr.noteDraft.'));
+      const draft = JSON.parse(sessionStorage.getItem(key));
+      draft.values['note-allowed-users'] = { value: 'demo-jaana', selected: ['demo-jaana'] };
+      delete draft.values['note-time-value'];
+      draft.values['note-event-time'] = { value: enteredTime };
+      sessionStorage.setItem(key, JSON.stringify(draft));
+      // Avoid pagehide overwriting the deliberately old draft format.
+      document.querySelector('#note-form').remove();
+    }, enteredTime);
+    await page.reload();
+    await chart();
+    await page.locator('[data-action="new-document"]').first().click();
+    assert.deepEqual(JSON.parse(await form.locator('#note-allowed-users').inputValue()), ['demo-jaana']);
+    assert.match(await form.locator('[data-staff-chips]').innerText(), /Jaana/);
+    assert.equal(await form.locator('#note-time-value').inputValue(), committedTime, 'The previous optional event-time draft migrates to the inline editor');
+    assert.equal(await form.locator('[data-note-time-label]').innerText(), appliedTimeLabel);
+
+    await editTime();
+    const pendingTime = language === 'et' ? '03.12.2026 11:20' : '03/12/2026 11:20';
+    await timeInput.fill(pendingTime);
+    await page.reload();
+    await chart();
+    await page.locator('[data-action="new-document"]').first().click();
+    assert.equal(await timeEditor.isVisible(), true, 'An unfinished inline time editor is restored open');
+    assert.equal(await timeInput.isDisabled(), false);
+    assert.equal(await timeInput.inputValue(), pendingTime, 'Reload keeps a time edit that has not been applied');
+    assert.equal(await form.locator('#note-time-value').inputValue(), committedTime, 'Pending text does not replace the committed clinical time');
+    await timeInput.press('Escape');
+    assert.equal(await form.locator('[data-note-time-label]').innerText(), appliedTimeLabel);
+
+    await form.locator('.note-phrase-new summary').click();
+    await form.locator('#phrase-code').fill('long');
+    await form.locator('#phrase-text').fill('x'.repeat(500));
+    response = profileChange(); await form.locator('[data-phrase-save]').click(); assert.equal((await response).status(), 200);
+    await page.waitForFunction(() => !document.querySelector('.note-phrase-new').open);
+    await form.locator('.note-phrase-new summary').click();
+    await surface.fill('LongClinicalWord'.repeat(80));
+    await editTime();
+    for (const width of [1440, 768, 390, 320]) {
+      await page.setViewportSize({ width, height: 900 });
+      const overflow = await page.locator('#detail-dialog').evaluate(dialog => ({ dialog: dialog.scrollWidth - dialog.clientWidth, body: dialog.querySelector('.dialog-body').scrollWidth - dialog.querySelector('.dialog-body').clientWidth, form: dialog.querySelector('#note-form').scrollWidth - dialog.querySelector('#note-form').clientWidth }));
+      assert.ok(Object.values(overflow).every(value => value <= 1), `${language} ${width}px: ${JSON.stringify(overflow)}`);
+      assert.deepEqual(await form.evaluate(form => [...form.querySelectorAll('*')].filter(node => node.getClientRects().length && node.getBoundingClientRect().right > form.closest('dialog').getBoundingClientRect().right + 1).map(node => node.id || node.className || node.tagName)), [], 'Every rendered control stays inside the dialog');
+      if (width <= 600) assert.equal(await form.locator(':scope > .field-grid').evaluate(grid => getComputedStyle(grid).gridTemplateColumns.split(' ').length), 1, 'Document type and encounter stack on phones');
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await timeInput.fill(language === 'et' ? '03.12.2026 11:20' : '03/12/2026 11:20');
+    await timeInput.press('Escape');
+    assert.equal(await form.locator('#note-time-value').inputValue(), committedTime, 'Cancel keeps the previously applied override');
+    assert.equal(await form.locator('[data-note-time-label]').innerText(), appliedTimeLabel);
+    await surface.fill('Saved note with searchable named readers.');
+    const save = page.waitForResponse(response => response.url().endsWith('/api/ehr/notes') && response.request().method() === 'POST');
+    await page.locator('[data-note-save-draft]').click();
+    const saved = await save; assert.equal(saved.status(), 200, await saved.text());
+    assert.equal(saved.request().postDataJSON().eventTime, committedTime, 'The applied time is sent with the note');
+    const data = await saved.json();
+    assert.equal(data.patientId, 'DEMO-2048');
+    const note = data.record.notes.findLast(note => note.authorId === 'demo-andres');
+    assert.equal(note.audience, 'author-and-named');
+    assert.deepEqual(note.allowedUserIds, ['demo-jaana']);
+    assert.equal(note.eventTime, committedTime, 'The applied clinical entry time persists');
+    assert.ok(Math.abs(Date.parse(note.time) - Date.parse(data.clock.now)) < 1000, 'Authoring time stays at the server clock, including monotonic mutation milliseconds');
+    assert.notEqual(note.time, note.eventTime);
+    await page.locator(`[data-note="${note.id}"]`).first().click();
+    await page.locator(`[data-edit-note="${note.id}"]`).click();
+    assert.equal(await form.locator('[data-note-time-label]').innerText(), appliedTimeLabel, 'Editing an existing entry shows its saved clinical time');
+    assert.equal(await form.locator('#note-time-value').inputValue(), committedTime);
+    await editTime();
+    assert.equal(await timeInput.inputValue(), enteredTime);
+    await timeInput.fill(language === 'et' ? '03.12.2026 11:20' : '03/12/2026 11:20');
+    await timeInput.press('Enter');
+    const correction = page.waitForResponse(response => response.url().endsWith('/api/ehr/notes/' + note.id) && response.request().method() === 'PUT');
+    await page.locator('[data-note-save-draft]').click();
+    const corrected = await correction; assert.equal(corrected.status(), 200, await corrected.text());
+    assert.equal(corrected.request().postDataJSON().eventTime, '2026-12-03T09:20:00.000Z');
+    const correctedData = await corrected.json(), correctedNote = correctedData.records.find(record => record.patient.id === 'DEMO-2048').notes.find(entry => entry.id === note.id);
+    assert.equal(correctedNote.eventTime, '2026-12-03T09:20:00.000Z', 'Clinical time can be corrected on an existing entry');
+    assert.equal(correctedNote.time, note.time, 'A time correction preserves the original authoring time');
+    assert.equal(correctedNote.version, note.version + 1);
+
+    // A body-only draft cannot silently revert a time changed in another session.
+    await page.locator(`[data-note="${note.id}"]`).first().click();
+    await page.locator(`[data-edit-note="${note.id}"]`).click();
+    await surface.fill('Body-only edit kept across a stale draft.');
+    const concurrentTime = '2026-12-03T10:25:00.000Z';
+    const concurrent = await page.request.put(url + '/api/ehr/notes/' + note.id, { headers: { 'X-Demo-Role': 'clinician' }, data: { expectedVersion: correctedNote.version, body: 'Concurrent body and time change.', eventTime: concurrentTime, status: 'Draft' } });
+    assert.equal(concurrent.status(), 200, await concurrent.text());
+    await page.reload();
+    await chart();
+    await page.locator('.care-nav [data-care="documentation"]').click();
+    await page.locator('[data-action="document-filters"]').click();
+    await page.locator('#document-kind').selectOption('all');
+    await page.locator(`[data-note="${note.id}"]`).first().click();
+    await page.locator(`[data-edit-note="${note.id}"]`).click();
+    assert.equal(await source.inputValue(), 'Body-only edit kept across a stale draft.');
+    const saveExisting = () => page.waitForResponse(response => response.url().endsWith('/api/ehr/notes/' + note.id) && response.request().method() === 'PUT');
+    let updateResponse = saveExisting();
+    await page.locator('[data-note-save-draft]').click();
+    let update = await updateResponse;
+    assert.equal(update.status(), 409);
+    assert.equal(update.request().postDataJSON().eventTime, undefined, 'An untouched time is absent from the stale save');
+    assert.equal(await form.locator('#note-time-value').inputValue(), concurrentTime, 'Conflict review adopts the latest time when the draft did not change it');
+    assert.match(await form.locator('#note-conflict').innerText(), /12:25/, 'Conflict review shows the latest saved clinical time');
+    updateResponse = saveExisting();
+    await page.locator('[data-note-save-draft]').click();
+    update = await updateResponse;
+    assert.equal(update.status(), 200, await update.text());
+    assert.equal(update.request().postDataJSON().eventTime, undefined);
+    const mergedData = await update.json(), mergedNote = mergedData.records.find(record => record.patient.id === 'DEMO-2048').notes.find(entry => entry.id === note.id);
+    assert.equal(mergedNote.eventTime, concurrentTime, 'Saving the body merge preserves the concurrent clinical time');
+    assert.equal(mergedNote.time, note.time);
+
+    // An explicitly changed time remains the author's choice during conflict review.
+    await page.locator(`[data-note="${note.id}"]`).first().click();
+    await page.locator(`[data-edit-note="${note.id}"]`).click();
+    await editTime();
+    await timeInput.fill(language === 'et' ? '03.12.2026 14:30' : '03/12/2026 14:30');
+    await timeInput.press('Enter');
+    const explicitTime = '2026-12-03T12:30:00.000Z';
+    const anotherChange = await page.request.put(url + '/api/ehr/notes/' + note.id, { headers: { 'X-Demo-Role': 'clinician' }, data: { expectedVersion: mergedNote.version, body: 'Another concurrent body and time change.', eventTime: '2026-12-03T11:35:00.000Z', status: 'Draft' } });
+    assert.equal(anotherChange.status(), 200, await anotherChange.text());
+    updateResponse = saveExisting();
+    await page.locator('[data-note-save-draft]').click();
+    update = await updateResponse;
+    assert.equal(update.status(), 409);
+    assert.equal(update.request().postDataJSON().eventTime, explicitTime);
+    assert.equal(await form.locator('#note-time-value').inputValue(), explicitTime, 'Conflict review preserves an explicit time override');
+    assert.match(await form.locator('[data-note-time-label]').innerText(), /14:30/);
+    assert.match(await form.locator('#note-conflict').innerText(), /13:35/);
+    updateResponse = saveExisting();
+    await page.locator('[data-note-save-draft]').click();
+    update = await updateResponse;
+    assert.equal(update.status(), 200, await update.text());
+    const explicitData = await update.json(), explicitNote = explicitData.records.find(record => record.patient.id === 'DEMO-2048').notes.find(entry => entry.id === note.id);
+    assert.equal(explicitNote.eventTime, explicitTime);
+    assert.equal(explicitNote.time, note.time);
+    const workspace = await (await page.request.get(url + '/api/ehr/workspace')).json();
+    assert.equal(workspace.currentUser.phrases.some(phrase => phrase.code === 'leid'), false, 'Deletion persists in the profile');
+    await context.close();
+  }
+  assert.deepEqual(errors, []);
+  console.log('PASS EN/ET inline entry time, named-reader search, draft migration, phrase insertion/expansion/deletion, and responsive note composer');
+});

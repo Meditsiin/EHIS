@@ -1,0 +1,232 @@
+import { createTestSite, removeTestSite } from './test-site.mjs';
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import http from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { demoPassword } from '../server/ehr-security.mjs';
+
+// A stand-in OpenAI API: the dictation flow runs end to end without a real key.
+const transcriptions = [], replies = [];
+let quotaGone = false, transcript = 'Dictated sentence.';
+const openai = http.createServer(async (req, res) => {
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  transcriptions.push({ url: req.url, body: Buffer.concat(chunks).toString('latin1') });
+  if (quotaGone) return res.writeHead(429, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { code: 'insufficient_quota' } }));
+  const reply = req.url === '/responses' ? replies.shift() : null;
+  const answer = req.url === '/responses' ? { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: typeof reply === 'string' ? reply : JSON.stringify(reply) }] }] } : { text: transcript };
+  res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(answer));
+});
+openai.listen(0, '127.0.0.1');
+await once(openai, 'listening');
+const directory = await createTestSite(path.join(tmpdir(), 'ehr-dictation-browser-'));
+const server = spawn(process.execPath, ['scripts/serve.mjs', '--port', '0'], {
+  cwd: fileURLToPath(new URL('../', import.meta.url)),
+  env: { ...process.env, EHR_CLOCK_MODE: 'fixed', EHR_DB_PATH: path.join(directory, 'ehr'), OPENAI_API_KEY: 'sk-proj-test-' + 'y'.repeat(40), OPENAI_BASE_URL: `http://127.0.0.1:${openai.address().port}` },
+  stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
+});
+let output = '', browser;
+server.stderr.on('data', chunk => { output += chunk; });
+try {
+  const url = await new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(output || 'Server startup timed out')), 15000);
+    server.stdout.on('data', chunk => {
+      output += chunk;
+      const match = output.match(/http:\/\/127\.0\.0\.1:(\d+)/);
+      if (match) { clearTimeout(timer); resolve(match[0]); }
+    });
+    server.once('error', error => { clearTimeout(timer); reject(error); });
+  });
+  browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-fake-device-for-media-stream'] });
+  const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/Tallinn', permissions: ['microphone'] });
+  await context.addInitScript(() => {
+    localStorage.setItem('ehis.language', 'en');
+    window.recorders = [];
+    // Each stop delivers one chunk of "audio"; the real recorder would deliver Opus in WebM.
+    window.MediaRecorder = class {
+      constructor(stream, options) { Object.assign(this, { stream, options, state: 'inactive', mimeType: 'audio/webm;codecs=opus' }); window.recorders.push(this); }
+      start() { this.state = 'recording'; }
+      stop() { if (this.state === 'inactive') return; this.state = 'inactive'; this.ondataavailable?.({ data: new Blob(['fake audio'], { type: this.mimeType }) }); this.onstop?.(); }
+    };
+    // Live translation listens for pauses; the test sets window.level to "speak" and back to 0 for silence.
+    window.level = 0;
+    window.AudioContext = class {
+      createAnalyser() { return { fftSize: 256, getFloatTimeDomainData: samples => samples.fill(window.level) }; }
+      createMediaStreamSource() { return { connect() {} }; }
+      close() { return Promise.resolve(); }
+    };
+    const getUserMedia = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = constraints => window.denyMicrophone ? Promise.reject(new DOMException('Denied', 'NotAllowedError')) : getUserMedia(constraints);
+  });
+  const page = await context.newPage(), errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('dialog', dialog => dialog.accept());
+  assert.equal((await page.request.post(url + '/api/ehr/session', { data: { userId: 'demo-andres', password: demoPassword } })).status(), 200);
+  async function openChart() {
+    await page.goto(url + '/');
+    await page.locator('.user-menu').waitFor();
+    await page.locator('.workarea-nav [data-care="patients"]').click();
+    await page.locator('#patient-scope').selectOption('all');
+    await page.locator('[data-patient="DEMO-2048"]').first().click();
+    if (await page.locator('#access-form').count()) {
+      await page.locator('[name="access-reason"][value="treatment"]').check();
+      await page.locator('button[form="access-form"]').click();
+      await page.locator('#access-form').waitFor({ state: 'hidden' });
+    }
+    await page.locator('.care-nav [data-care="documentation"]').click();
+  }
+  const open = () => page.locator('[data-action="new-document"]').first().click();
+  const button = page.locator('[data-nu-dictate="note-body"]');
+  const status = page.locator('#note-body-dictation-status');
+  const body = page.locator('#note-body');
+  const surface = page.locator('.rich-text-editor:has(#note-body) .rich-text-surface');
+  // The click waits for the microphone before recording starts.
+  const recording = () => page.waitForFunction(() => document.querySelector('[data-nu-dictate="note-body"]')?.getAttribute('aria-pressed') === 'true');
+
+  // Without a speech model (the AI assistant is off) there is no Dictate button at all.
+  await openChart();
+  await open();
+  await surface.waitFor();
+  assert.equal(await button.count(), 0, 'No dictation without a speech model');
+  assert.equal((await page.request.put(url + '/api/ehr/admin/settings/aiProvider', { data: { value: 'openai' }, headers: { 'X-Demo-Role': 'clinician' } })).status(), 200);
+
+  await openChart();
+  assert.equal(await page.evaluate(() => (document.permissionsPolicy || document.featurePolicy).allowsFeature('microphone')), true, 'The server permits microphone access for dictation');
+  await open();
+  const toolbar = page.locator('.rich-text-editor:has(#note-body) .rich-text-toolbar');
+  assert.equal(await toolbar.locator('[data-nu-dictate="note-body"]').count(), 1, 'Dictate is an icon in the editor toolbar');
+  assert.equal(await toolbar.locator('[data-ai-format="note-body"]').count(), 1, 'Format with AI is an icon in the editor toolbar');
+  assert.equal(await button.getAttribute('aria-label'), 'Dictate');
+  await surface.fill('Existing text.');
+  await page.evaluate(() => { window.dictationInputs = 0; document.getElementById('note-body').addEventListener('input', () => window.dictationInputs++); });
+  await button.click();
+  await recording();
+  assert.equal(await button.getAttribute('aria-label'), 'Stop dictation');
+  assert.match(await status.innerText(), /Listening/);
+  assert.equal(await page.evaluate(() => window.recorders.at(-1).state), 'recording');
+  await button.click();
+  await page.waitForFunction(() => /Review the text/.test(document.getElementById('note-body-dictation-status').textContent));
+  assert.equal(await button.getAttribute('aria-pressed'), 'false');
+  assert.equal(await body.inputValue(), 'Existing text. Dictated sentence.');
+  assert.match(await surface.innerText(), /Dictated sentence/);
+  assert.equal(await page.evaluate(() => window.dictationInputs), 1, 'Dictation updates draft and validation listeners');
+  assert.equal(transcriptions.length, 1);
+  assert.equal(transcriptions[0].url, '/audio/transcriptions');
+  assert.match(transcriptions[0].body, /name="model"\r\n\r\ngpt-transcribe/);
+  assert.match(transcriptions[0].body, /name="language"\r\n\r\nen/);
+  assert.equal(await page.evaluate(() => window.recorders.at(-1).stream.getTracks().every(track => track.readyState === 'ended')), true, 'The microphone is released');
+
+  // A recorded conversation with the patient becomes a visit draft, inserted only after the clinician confirms consent.
+  transcript = 'Doctor: Good morning, what brings you in today? Patient: I have had a headache for three days, mostly in the mornings, and I feel a little sick. Doctor: Any fever? Patient: No.';
+  const visit = page.locator('[data-visit-draft]'), insert = visit.locator('[data-visit-insert]');
+  async function recordVisit() {
+    replies.push({ conversation: true, draft: 'Subjective:\n- headache for 3 days' });
+    await button.click();
+    await recording();
+    await button.click();
+    await visit.waitFor();
+  }
+  await recordVisit();
+  assert.equal(await insert.isDisabled(), true, 'The draft cannot be inserted before consent is confirmed');
+  assert.equal(await body.inputValue(), 'Existing text. Dictated sentence.', 'Nothing is inserted before consent');
+  assert.match(transcriptions.at(-1).body, /Transcript:[\s\S]*headache for three days/);
+  await visit.locator('[data-visit-discard]').click();
+  assert.equal(await visit.count(), 0);
+  assert.match(await status.innerText(), /discarded/);
+  assert.equal(await body.inputValue(), 'Existing text. Dictated sentence.', 'A discarded visit leaves the text as it was');
+  await recordVisit();
+  await visit.locator('[data-visit-consent]').check();
+  await insert.click();
+  assert.equal(await body.inputValue(), 'Existing text. Dictated sentence.\n\nSubjective:\n- headache for 3 days');
+  assert.match(await status.innerText(), /Visit draft inserted/);
+  transcript = 'Dictated sentence.';
+
+  // Live translation: each utterance is cut at the pause, translated, and the conversation becomes a visit draft.
+  const panel = page.locator('dialog.interpreter'), toggle = panel.locator('[data-interpret-toggle]');
+  const say = async (spoken, language, translation) => {
+    transcript = spoken;
+    replies.push({ language, translation });
+    await page.evaluate(() => { window.level = 0.3; });
+    await page.waitForTimeout(300);
+    await page.evaluate(() => { window.level = 0; });
+    await panel.locator('.interpreter-translation', { hasText: translation }).waitFor();
+  };
+  assert.equal(await toolbar.locator('[data-ai-interpret="note-body"]').count(), 1, 'Live translation is an icon in the editor toolbar');
+  await page.locator('[data-ai-interpret="note-body"]').click();
+  await panel.waitFor();
+  await panel.locator('[data-interpret-language]').selectOption('ru');
+  await toggle.click();
+  await page.waitForFunction(() => document.querySelector('[data-interpret-toggle]')?.getAttribute('aria-pressed') === 'true');
+  await say('Что вас беспокоит?', 'en', 'What is bothering you?');
+  await say('У меня болит голова.', 'ru', 'My head hurts.');
+  const interpreted = transcriptions.filter(request => request.url === '/responses').at(-1).body;
+  assert.match(Buffer.from(interpreted, 'latin1').toString('utf8'), /Patient's language: Russian/);
+  assert.equal(await panel.locator('.interpreter-turn').count(), 2);
+  assert.equal(await panel.locator('[data-interpret-finish]').isDisabled(), true, 'The draft waits until translation is stopped');
+  await toggle.click();
+  replies.push('Subjective:\n- headache (via interpreter)');
+  await page.waitForFunction(() => !document.querySelector('[data-interpret-finish]').disabled);
+  await panel.locator('[data-interpret-finish]').click();
+  await panel.locator('[data-visit-draft]').waitFor();
+  assert.match(Buffer.from(transcriptions.at(-1).body, 'latin1').toString('utf8'), /У меня болит голова[\s\S]*My head hurts/, 'The whole conversation, both languages, is formatted');
+  await panel.locator('[data-visit-consent]').check();
+  await panel.locator('[data-visit-insert]').click();
+  await panel.waitFor({ state: 'detached' });
+  assert.match(await body.inputValue(), /headache \(via interpreter\)$/);
+  // Closing the panel mid-utterance discards it.
+  await page.locator('[data-ai-interpret="note-body"]').click();
+  await toggle.click();
+  await page.waitForFunction(() => document.querySelector('[data-interpret-toggle]')?.getAttribute('aria-pressed') === 'true');
+  const beforeClose = transcriptions.length;
+  await page.evaluate(() => { window.level = 0.3; });
+  await page.waitForTimeout(200);
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'detached' });
+  await page.evaluate(() => { window.level = 0; });
+  await page.waitForTimeout(300);
+  assert.equal(transcriptions.length, beforeClose, 'A closed panel sends nothing');
+  assert.equal(await page.evaluate(() => window.recorders.at(-1).stream.getTracks().every(track => track.readyState === 'ended')), true, 'Closing the panel releases the microphone');
+
+  await page.evaluate(() => { window.denyMicrophone = true; });
+  await button.click();
+  await page.waitForFunction(() => /Allow microphone access/.test(document.getElementById('note-body-dictation-status').textContent));
+  assert.equal(await button.getAttribute('aria-pressed'), 'false');
+  await page.evaluate(() => { window.denyMicrophone = false; });
+
+  quotaGone = true;
+  const unchanged = await body.inputValue();
+  await button.click();
+  await recording();
+  await button.click();
+  await page.waitForFunction(() => /used up its AI credit/.test(document.getElementById('note-body-dictation-status').textContent));
+  assert.equal(await body.inputValue(), unchanged, 'A failed transcription leaves the text as it was');
+  quotaGone = false;
+
+  // Closing the editor while recording throws the recording away.
+  const sent = transcriptions.length;
+  await button.click();
+  await recording();
+  await page.evaluate(() => { window.oldRecorder = window.recorders.at(-1); document.getElementById('detail-dialog').close(); });
+  await page.locator('#detail-dialog').waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => window.oldRecorder.state), 'inactive', 'Closing the editor stops the recording');
+  assert.equal(await page.evaluate(() => window.oldRecorder.stream.getTracks().every(track => track.readyState === 'ended')), true, 'Closing the editor releases the microphone');
+  await page.waitForTimeout(200);
+  assert.equal(transcriptions.length, sent, 'A discarded recording is not sent');
+
+  await page.evaluate(() => { window.MediaRecorder = undefined; });
+  await open();
+  assert.equal(await button.isDisabled(), true);
+  assert.match(await status.innerText(), /unavailable in this browser/);
+  assert.deepEqual(errors, []);
+  console.log('Dictation: hidden without a speech model, toolbar icons, transcription through the server, input events, visit consent, live translation, permission and credit errors, cleanup and unsupported browser passed.');
+} finally {
+  await browser?.close();
+  openai.close();
+  if (server.exitCode === null) { const exited = once(server, 'exit'); server.kill(); await exited; }
+  assert.equal(path.dirname(directory), path.resolve(tmpdir()));
+  await removeTestSite(directory);
+}

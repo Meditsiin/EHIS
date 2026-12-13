@@ -1,0 +1,77 @@
+/* Shared clinical context, work summary and in-place source history. */
+.main:has(>.chart-head) {padding-top:0}
+.topbar:has([data-patient-context]) {position:sticky;top:0;z-index:20;background:#f3f8fc;padding-block:8px;box-shadow:0 5px 10px #24304a08}
+/* Header and record views: inert wrapper on phones (only the header sticks); from tablet up both stick together, so no measured offset is needed. */
+.chart-head {display:contents}
+@media (min-width:781px) {
+  .chart-head {display:block;position:sticky;top:0;z-index:20;margin-bottom:22px;background:#f3f8fc;box-shadow:0 5px 10px #24304a08}
+  .chart-head>.topbar:has([data-patient-context]) {position:static;box-shadow:none}
+  .workarea-shell .chart-head>.care-nav {margin-bottom:0;padding-bottom:8px}
+  .documentation-mode .chart-head {margin-bottom:12px}
+}
+.clinical-patient-context {display:grid;gap:5px;margin-top:7px;min-width:0;font-size:.75rem;line-height:1.55}
+.clinical-context-team,.clinical-context-vitals {display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;min-width:0;color:#52637b}
+.clinical-context-team strong,.clinical-context-vitals>strong {font-weight:600}
+.clinical-context-safety {display:flex;flex-wrap:wrap;gap:4px 10px;overflow-wrap:anywhere;min-width:0}
+.clinical-safety-allergy,.clinical-safety-limits {display:inline-flex;flex-wrap:wrap;gap:3px 6px;padding:3px 7px;border-radius:5px;background:#fff0e8;color:#8b4329;border:1px solid #efd6c9}
+.clinical-safety-limits {background:#fff1f1;color:#913643;border-color:#efcfd4}
+.clinical-context-vitals time {font-variant-numeric:tabular-nums;color:#176b9b}
+.clinical-work-summary {margin-bottom:18px}
+.clinical-work-summary .work-task {align-items:center}
+.clinical-work-meta {display:flex;flex-wrap:wrap;gap:3px 12px;font-size:.75rem;color:var(--muted);margin-top:5px}
+.clinical-work-summary .overdue {border-left:3px solid #b75b3e}
+.clinical-history-row {border-bottom:1px solid var(--line);min-width:0}
+.clinical-history-row>summary {cursor:pointer;padding:12px 14px}
+.clinical-history-content {padding:0 14px 14px;min-width:0;font-size:.875rem}
+.clinical-order-context {display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:8px;background:#f4f9fc;margin-block:8px}
+.clinical-order-context ul {margin:0;padding-left:18px}
+.clinical-order-source {font-size:.75rem;color:var(--muted)}
+.clinical-order-lifecycle {display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:10px 0}
+.clinical-order-lifecycle>li {padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:.75rem;background:#fff}
+.clinical-order-lifecycle time {display:block;color:var(--muted)}
+.clinical-note-revisions {display:grid;gap:12px;min-width:0}
+.clinical-note-revisions .note-diff {overflow-wrap:anywhere}
+.clinical-worklist {min-width:0;margin-bottom:18px}
+.clinical-worklist>details>summary {cursor:pointer;padding:12px 16px;font-size:.8125rem;color:var(--accent)}
+.clinical-worklist .table-scroll {min-width:0;max-width:100%}
+.clinical-worklist td {vertical-align:top}
+.chronology-event>.care-event {grid-template-columns:20px 40px minmax(0,1fr) auto 10px;min-width:0;min-height:44px}
+.chronology-event>.care-event[aria-expanded="true"] {background:var(--accent-soft)}
+.chronology-event>.care-event::after {content:'';width:6px;height:6px;border:solid var(--muted);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);justify-self:center}
+.chronology-event>.care-event[aria-expanded="true"]::after {transform:rotate(225deg)}
+.chronology-event>.care-event .event-content {display:grid;gap:2px}
+.chronology-event>.care-event .event-title {max-width:100%}
+.chronology-event>.care-event .event-description {display:block;min-width:0}
+.chronology-event>.care-event>.badge {max-width:7rem;white-space:normal;text-align:center;font-size:.6875rem}
+.chronology-metadata {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;color:var(--muted);padding-top:6px}
+.chronology-detail {padding:4px 18px 16px 48px;overflow-wrap:anywhere;min-width:0;background:#f8fbfd;font-size:.875rem;line-height:1.7}
+.chronology-event {border-bottom:1px solid var(--line);min-width:0}
+.chronology-detail .rich-text {margin:10px 0}
+.timeline-filters {padding:0 12px 10px;min-width:0}
+.timeline-filters>.event-filters {flex-wrap:wrap;overflow:visible;min-width:0;padding:0;gap:4px}
+.timeline-filters>.event-filters button {padding:5px 8px;font-size:.75rem;min-height:28px}
+.document-actions {padding-top:6px;gap:4px 14px}
+.note-revision-content {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;min-width:0}
+.note-revision-content>details {min-width:0;border:1px solid var(--line);border-radius:8px;padding:12px;background:#fff}
+.note-revision-content summary {cursor:pointer;font-weight:600;margin-bottom:8px}
+.order-lifecycle,.order-reuse-notice {border:1px solid var(--line);border-radius:8px;padding:12px 14px;min-width:0;margin:10px 0;background:#f5faff}
+.dialog-body:has(.order-composer) {grid-template-columns:minmax(0,1fr)}
+.order-reuse-notice {background:#fff8e9;border-color:#ead6a7}
+.order-lifecycle-list {display:flex;flex-wrap:wrap;gap:8px 18px;list-style-position:inside;margin:10px 0;padding:0;font-size:.8125rem}
+.order-lifecycle h4 {font-size:.8125rem;margin:10px 0 4px}
+/* Full width, an event takes one line: the titles form a column and the description runs beside them. */
+@media(min-width:901px) {
+  .events-panel .chronology-event>.care-event .event-content {grid-template-columns:minmax(0,18rem) minmax(0,1fr);column-gap:16px;align-items:baseline}
+  .events-panel .chronology-event>.care-event .event-description {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}
+@media(max-width:700px) {
+  .chronology-event>.care-event .event-description {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere}
+  .clinical-patient-context {font-size:.6875rem;gap:4px;margin-top:5px}
+  .clinical-context-team,.clinical-context-vitals {gap:2px 8px}
+  .clinical-patient-context .small {font-size:.625rem}
+  .clinical-work-summary .work-task {align-items:flex-start;flex-wrap:wrap}
+  .clinical-order-context {padding:10px}
+  .chronology-detail {padding:6px 12px 14px 18px}
+  .note-revision-content {grid-template-columns:minmax(0,1fr)}
+}
+@media print {.topbar:has([data-patient-context]),.chart-head {position:static;box-shadow:none}}

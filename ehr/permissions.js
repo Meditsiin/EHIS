@@ -1,0 +1,89 @@
+// Function rights (r1-security), shared by the browser and the API.
+// Each right lists the built-in roles that hold it by default, so the seeded roles behave as the earlier fixed rules did.
+// Administrators assign roles to people and rights to roles; the server sends each person's resolved rights as user.permissions.
+const clinical = ['doctor', 'nurse', 'resident', 'student', 'physiotherapist', 'laboratory', 'radiologist', 'pharmacist'];
+export const permissionDefinitions = {
+  editPatient: { label: 'Edit patient details', roles: ['doctor', 'resident', 'nurse'] },
+  enterExternalResult: { label: 'Enter external result', roles: ['laboratory'] },
+  orderLab: { label: 'Order laboratory tests', roles: ['doctor', 'resident', 'nurse', 'laboratory', 'radiologist'] },
+  recordVitals: { label: 'Record observations', roles: ['doctor', 'resident', 'nurse', 'physiotherapist'] },
+  grantAccess: { label: 'Grant temporary chart access', roles: ['doctor', 'resident'] },
+  searchRecords: { label: 'Search patient records', roles: ['doctor', 'resident', 'nurse'] },
+  exchangeData: { label: 'Exchange patient data', roles: ['doctor', 'resident', 'nurse'] },
+  prescribe: { label: 'Prescribe medicines and order imaging', roles: ['doctor', 'resident'] },
+  administer: { label: 'Record given medicines', roles: ['doctor', 'resident', 'nurse'] },
+  recordHomeMedication: { label: 'Record home medication', roles: ['doctor', 'resident', 'nurse', 'pharmacist'] },
+  diagnose: { label: 'Record diagnoses', roles: ['doctor', 'resident'] },
+  writeSummary: { label: 'Write discharge summaries', roles: ['doctor', 'resident'] },
+  bookTransport: { label: 'Book patient transport', roles: ['doctor', 'resident', 'nurse'] },
+  register: { label: 'Register patients', roles: ['doctor', 'resident', 'nurse'] },
+  admit: { label: 'Admit, discharge and request operations', roles: ['doctor', 'resident'] },
+  refer: { label: 'Send referrals', roles: ['doctor', 'resident'] },
+  book: { label: 'Book appointments', roles: ['doctor', 'resident', 'nurse'] },
+  manageCare: { label: 'Change care teams', roles: ['doctor', 'nurse'] },
+  documentTheatre: { label: 'Document in operating rooms and intensive care', roles: ['doctor', 'resident', 'nurse'] },
+  breakGlass: { label: 'Open other charts with a reason', roles: clinical },
+  readLogs: { label: 'Read audit and security logs', roles: [] },
+};
+
+// True when the person holds the right. Without resolved rights (static fixtures) the built-in role defaults apply.
+export const allows = (user, permission) => Array.isArray(user?.permissions) ? user.permissions.includes(permission) : permissionDefinitions[permission].roles.includes(user?.role);
+
+// Seeded roles. Clinical roles keep their rights; IT administrators and auditors have no clinical work area and read no charts.
+// A role "based on" a clinical role gets that role's work areas and the rules still written for it; its rights come from its list.
+export const roleLabels = { pharmacist: 'Pharmacist', doctor: 'Doctor', nurse: 'Nurse', resident: 'Resident', student: 'Student', physiotherapist: 'Physiotherapist', 'nursing-student': 'Nursing student', laboratory: 'Laboratory staff', radiologist: 'Radiologist', itadmin: 'IT administrator', auditor: 'Auditor' };
+export const builtInRoles = [
+  ...clinical.map(id => ({ id, label: roleLabels[id], basedOn: id, permissions: Object.keys(permissionDefinitions).filter(key => permissionDefinitions[key].roles.includes(id)), adGroup: '', idleMinutes: null, builtIn: true })),
+  // 3S1: a nursing student works as a nurse under supervision: no medicine rights, and notes wait for a mentor nurse's countersignature.
+  { id: 'nursing-student', label: roleLabels['nursing-student'], basedOn: 'nurse', permissions: ['breakGlass'], supervised: true, adGroup: '', idleMinutes: null, builtIn: true },
+  { id: 'itadmin', label: roleLabels.itadmin, basedOn: null, permissions: ['readLogs'], adGroup: '', idleMinutes: 15, builtIn: true },
+  { id: 'auditor', label: roleLabels.auditor, basedOn: null, permissions: ['readLogs'], adGroup: '', idleMinutes: null, builtIn: true },
+];
+export const clinicalRoles = clinical;
+
+export const accessLevels = ['none', 'read', 'write'];
+export const patientFieldDefinitions = {
+  personalCode: 'Personal code',
+  'contact.address': 'Address',
+  'contact.phone': 'Phone',
+  'contact.email': 'Email',
+  'contact.nextOfKin': 'Next of kin',
+  bloodType: 'Blood type',
+  weightKg: 'Weight',
+  allergies: 'Allergies',
+  conditions: 'Conditions',
+};
+// Keep this independent of documents.js, whose clinical helpers import permissions through care-teams.js.
+export const documentAccessDefinitions = {
+  clinical: 'Medical daily note',
+  nursing: 'Nursing note',
+  physiotherapy: 'Physiotherapy note',
+  consultation: 'Consultation note',
+  'medical-history': 'Medical history',
+  'nursing-history': 'Nursing history',
+  'care-plan': 'Nursing care plan',
+  admission: 'Admission note',
+  outpatient: 'Outpatient visit note',
+  emergency: 'Emergency visit note',
+  'day-care': 'Day care note',
+  procedure: 'Procedure note',
+  'patient-instructions': 'Patient instructions',
+};
+
+export const fieldAccessLevel = (user, key) => user?.fieldAccess?.[key === 'allergyDetails' ? 'allergies' : key] ?? 'write';
+export const documentAccessLevel = (user, kind) => user?.documentAccess?.[Object.hasOwn(documentAccessDefinitions, kind) ? kind : 'clinical'] ?? 'write';
+
+// A person's roles, extra rights and removed rights become their base roles and rights.
+export function resolveAccess(roleIds, definitions, grants = [], revokes = []) {
+  const roles = roleIds.map(id => definitions.find(role => role.id === id)).filter(Boolean);
+  const baseRoles = [...new Set(roles.map(role => role.basedOn).filter(Boolean))];
+  const permissions = [...new Set([...roles.flatMap(role => role.permissions), ...grants])].filter(key => !revokes.includes(key));
+  const clinical = roles.filter(role => role.basedOn);
+  const studyIds = clinical.some(role => role.studyIds == null) ? null : [...new Set(clinical.flatMap(role => role.studyIds || []))];
+  const policy = (name, definitions) => Object.fromEntries(Object.keys(definitions).map(key => [key,
+    accessLevels[Math.max(0, ...clinical.map(role => accessLevels.indexOf(role[name]?.[key] ?? 'write')))],
+  ]));
+  return { role: baseRoles[0] ?? null, baseRoles, permissions, studyIds, ...(clinical.length > 0 && clinical.every(role => role.supervised === true) ? { supervised: true } : {}),
+    fieldAccess: policy('fieldAccess', patientFieldDefinitions), documentAccess: policy('documentAccess', documentAccessDefinitions),
+    roleIdle: roles.find(role => role.idleMinutes)?.idleMinutes ?? null };
+}

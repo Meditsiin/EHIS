@@ -1,0 +1,83 @@
+/* R8 specialty records: header badges, specialty cards, partogram and the video visit placeholder. */
+/* Compact badges share one row; additional specialty flags remain reachable by scrolling. */
+.specialty-badges {display:flex;flex-wrap:nowrap;gap:4px;flex:0 1 auto;min-width:0;max-width:100%;align-self:center;overflow-x:auto}
+.header-patient-line .specialty-badges {display:contents}
+.specialty-badges .badge,.header-patient-spill>.badge {border:0;cursor:pointer;font:inherit;font-size:.7rem;line-height:1.3;padding:1px 6px;flex:none;white-space:nowrap;text-align:left}
+/* Phones show the same items in the encounter panel and task list instead. */
+@media(max-width:780px) {.specialty-badges {display:none}}
+.badge.red {background:#fbe4e1;color:#a3261a}
+.specialty-choices {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px}
+.specialty-choice {display:grid;gap:7px;padding:12px;border:1px solid var(--line);border-radius:8px;text-align:left}
+.specialty-choice:hover {background:#f4faff;border-color:var(--accent)}
+.specialty-choice>.spread {align-items:flex-start;gap:10px}
+.specialty-choice>.spread>.small {white-space:nowrap}
+.specialty-shared-tools {margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:8px}
+.specialty-shared-tools>summary {cursor:pointer;font-weight:600}
+.specialty-shared-tools>div {padding-top:8px;align-items:start}
+.dialysis-sessions {margin-top:12px;container-type:inline-size}
+.dialysis-sessions ul {list-style:none;padding:0;margin:0}
+.dialysis-session {
+  display:grid;
+  grid-template-columns:16rem minmax(0,1fr) minmax(0,10rem) minmax(0,9rem);
+  gap:8px 16px;
+  align-items:center;
+  padding:10px 16px;
+  border-top:1px solid var(--line);
+  font-size:.875rem;
+  overflow-wrap:anywhere
+}
+.dialysis-session time {display:flex;align-items:baseline;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.dialysis-session time span,.dialysis-room {color:var(--muted)}
+.dialysis-session .badge {justify-self:start;white-space:normal;max-width:100%}
+.dialysis-session .row {justify-content:flex-end;gap:6px}
+.dialysis-session .secondary-button {font-size:.8125rem;min-height:2rem;padding:5px 10px}
+@container (max-width:46rem) {
+  .dialysis-session {grid-template-columns:minmax(0,1fr) minmax(0,14rem);gap:5px 12px;padding:12px 16px}
+  .dialysis-session .badge {grid-column:2;grid-row:1;justify-self:end}
+  .dialysis-session time {justify-content:flex-start}
+  .dialysis-room {grid-column:1;font-size:.8125rem}
+}
+@container (max-width:32rem) {
+  .dialysis-session {grid-template-columns:minmax(0,1fr) minmax(0,45%)}
+  .dialysis-session time {display:grid}
+  .dialysis-session .badge {align-self:start}
+}
+@container (max-width:21rem) {
+  .dialysis-session {padding-inline:12px;column-gap:6px;font-size:.8125rem}
+  .dialysis-session .secondary-button {font-size:.75rem;padding-inline:5px}
+}
+.specialty-multi {border:0;padding:0;margin:0}
+.specialty-multi legend {padding:0;margin-bottom:4px}
+.partogram svg {width:100%;max-width:420px;height:auto;font-size:9px;fill:#5a687b}
+.partogram-grid {stroke:#e2e6ee}
+.partogram-line {fill:none;stroke:#257c67;stroke-width:2}
+.partogram circle {fill:#257c67}
+.partogram-alert {stroke:#a35b36;stroke-dasharray:4 3}
+.video-placeholder {display:grid;place-items:center;border-radius:8px;background:#1f2633;color:#e6e9ef;padding:16px;text-align:center}
+.verification-code {font-size:1.3rem;letter-spacing:.2em}
+
+/* Respiratory support fits both the ICU rail and the wider record dialog. */
+.resp-trends {font-size:.8125rem;font-variant-numeric:tabular-nums;min-width:0}
+.resp-nav {display:flex;align-items:center;gap:3px;background:var(--accent-soft);border-radius:6px;padding:0 6px 0 0;color:var(--accent)}
+.resp-nav time {font-weight:600;text-align:center}
+.resp-nav button {min-width:30px;min-height:32px;justify-content:center}
+.resp-nav [data-resp-step="-1"] svg {transform:rotate(90deg)}
+.resp-nav [data-resp-step="1"] svg {transform:rotate(-90deg)}
+.resp-nav [data-resp-step="last"] {margin-left:auto}
+.resp-nav [data-resp-step="last"]:disabled {opacity:1;color:var(--muted);font-weight:400;text-decoration:none}
+.resp-mode {font-weight:600;padding:7px 0;line-height:1.35;text-wrap:balance}
+.resp-row {display:grid;grid-template-columns:clamp(5.5rem,32%,7rem) minmax(0,1fr) 3rem;align-items:center;gap:6px;min-height:43px;padding:3px 0;border-top:1px solid var(--line)}
+.resp-row span {font-weight:550;line-height:1.2;overflow-wrap:anywhere}
+.resp-row small {display:block;font-size:.7rem;font-weight:400;color:var(--muted)}
+.resp-row strong {font-size:.9375rem;text-align:right;white-space:nowrap}
+.resp-plot {display:block;cursor:crosshair;color:var(--accent);background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 25%)}
+.resp-plot,.resp-plot svg {overflow:visible}
+.resp-plot path {stroke:currentColor;fill:none;stroke-width:1.75;stroke-linejoin:round}
+.resp-plot circle {fill:currentColor;stroke:white;stroke-width:.7}
+.resp-plot line {stroke:#263750;stroke-dasharray:3 2}
+.resp-axis {display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:.72rem;border-top:1px solid var(--line);padding:5px 0}
+.resp-axis span:last-child {text-align:right}
+.resp-trends summary {cursor:pointer;color:var(--accent);font-weight:550;padding:4px 0}
+.resp-trends ul {margin:4px 0;padding-left:1rem}
+.resp-trends li + li {margin-top:5px}
+.resp-trends li[aria-current] {background:var(--accent-soft)}

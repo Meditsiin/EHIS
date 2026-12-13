@@ -1,0 +1,46 @@
+/* R10 administration and billing views. */
+#adm-catalogue td>.staff-picker>label {position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.adm-catalogue summary {cursor:pointer;font-weight:600;padding:6px 0}
+.adm-catalogue,.adm-catalogue>.table-scroll {min-width:0;width:100%;max-width:100%}
+.adm-group {font-size:1rem;margin:12px 0 0}
+.adm-valid-on {max-width:260px}
+#reference-browser, #reference-page {min-width:0;overflow-wrap:anywhere}
+#reference-page .table-scroll {max-height:45vh;margin:8px 0}
+#reference-page td {white-space:normal;vertical-align:top}
+#reference-page th {position:sticky;top:0;background:var(--page,#f3f8fc)}
+.adm-expired td, .bil-voided td {color:#8a8a8a;text-decoration:line-through}
+.adm-invalid td {background:#fbefec}
+.adm-preview {display:inline-block;max-width:280px;font-size:.85rem;color:#555}
+.adm-row-tools {white-space:nowrap}
+.adm-row-tools .icon-button {min-width:28px}
+.adm-tree {list-style:none;margin:4px 0 4px 0;padding-left:18px;border-left:2px solid var(--line)}
+.adm-tree li {margin:6px 0}
+.adm-form-field {display:grid;gap:4px}
+.adm-field-definitions .adm-field-publication {margin:0}
+.adm-field-groups {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr));gap:16px;min-width:0;overflow-wrap:anywhere}
+.adm-field-definitions ol {margin:4px 0 0;padding-left:24px}
+.adm-field-definitions [data-adm-field] {white-space:normal;text-align:left;overflow-wrap:anywhere;max-width:100%}
+.adm-field-definitions [data-adm-field] .icon {flex-shrink:0}
+.adm-field-publication {display:grid;gap:8px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--accent-soft)}
+#adm-form-preview {min-width:0}
+#adm-form-preview .feedback {margin:0}
+#adm-preview-fields {display:grid;gap:16px}
+#adm-publish,.adm-publish-rules {min-width:0}
+.adm-publish-rules>summary {cursor:pointer;font-weight:600;margin-bottom:8px}
+.adm-snomed-search {margin-bottom:4px}
+.bil-message pre {max-height:280px;overflow:auto;font-size:.75rem;background:#f4faff;padding:8px;border-radius:6px}
+.badge.red {background:#f6d3cb;color:#8a2c17}
+dialog:has(#adm-catalogue), dialog:has(#adm-import), dialog:has(#bil-services), dialog:has(#adm-versions) {width:min(1180px,calc(100vw - 32px))}
+#adm-catalogue textarea {min-width:220px}
+.adm-form-field .row.wrap {gap:4px 14px}
+.adm-form-field .row.wrap label {flex:0 0 auto;gap:6px}
+.bil-rows td:first-child {white-space:nowrap}
+.adm-file {cursor:pointer}
+/* Eight administration tabs: let them drop below the title and wrap instead of widening the page. */
+.workspace-heading:has(.admin-tabs) {flex-wrap:wrap;gap:14px}
+.workspace-heading:has(.admin-tabs) > .row {min-width:0}
+.admin-tabs {flex-wrap:wrap}
+.demo-clock-mode {display:inline-block;padding:2px 6px;border:1px solid var(--line);border-radius:4px;font-size:.6875rem;white-space:nowrap}
+.clock[data-mode="live"] .demo-clock-mode {display:none}
+[data-demo-clock-card] .field-grid {align-items:start}
+[data-demo-clock-card] #demo-clock-fixed {min-width:0}

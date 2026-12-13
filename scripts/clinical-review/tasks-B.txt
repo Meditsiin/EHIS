@@ -1,0 +1,60 @@
+#24 [Documentation] Create a hospitalization entry
+  S: Document the hospitalization of a patient with acute appendicitis in full: anamnesis, objective finding, evaluation, treatment plan.
+  E: Quality of templates, balance between structured and free text, availability of text input/quick phrases, input speed
+#25 [Documentation] Write a daily visit diary entry
+  S: Document a short SOAP (complaints, objective finding, assessment of condition/diagnosis, plan for the future) style diary entry, automatically pulling in today's vital indicators and analyses, if possible.
+  E: Data reuse (vital indicators/analyses), entry efficiency, copy-forwarding of data and its protection measures
+#26 [Documentation] Create an epicrisis
+  S: Prepare an epicrisis that includes diagnoses (ICD-10), procedures, treatment changes and a monitoring plan; send it to the health information system. Contents: Conditions and procedure for documenting the provision of health care services § 42
+  E: Automatic pre-filling of treatment case data, drug sheet summary integration, TIS referral workflow
+#27 [Documentation] Document the outpatient appointment
+  S: Prepare an entry for an outpatient visit with a specialist with the transfer of coded diagnoses from your previous medical history and a response to the family doctor's e-consultation.
+  E: Outpatient visit template, referral response workflow, time required
+#28 [Documentation] Use structured documentation of the procedure
+  S: Document the placement of a central venous catheter/ gastroscopy/ coronary angiography or any other procedure in your specialty with a structured protocol.
+  E: Proportion of data entry in a structured way, integration with the Image Bank, delivery of the result to the patient's view, options for adding images/diagrams
+#29 [Documentation] Correct and supplement a signed entry
+  S: Correct the error in the signed entry and add an addition; check the audit trace.
+  E: Version history, visibility of changes, medical legal traceability
+#30 [Documentation] Test speech input / dictation (if the provider has this capability)
+  S: Dictate a segment of a clinical entry using the system's speech recognition or ambient documentation.
+  E: Accuracy in Estonian, correction workflow, integration into entry, filling in structural data fields
+#31 [Documentation] Respond to the Early Warning Score Alarm
+  S: Review the worsening patient scenario: NEWS score, automatic call to the MET team, and documentation of escalation.
+  E: Automatic calculation of score from vitals, alarm automatic vs. manual routing, escalation workflow
+#32 [Documentation] Use a kit / treatment track with different subscriptions
+  S: Hospitalize the patient using a condition-based treatment pathway (e.g., an ACS or sepsis package) with preset orders.
+  E: Availability of treatment pathways, their adaptability, documentation of abnormalities
+#33 [Documentation] Check reminders based on treatment guidelines
+  S: Open a patient hospitalized with a chronic disease (e.g. COPD flare-up) and look for links to treatment guides, treatment algorithms, or tracking the timelines of the treatment plan.
+  E: Quality of proactive decision support, references to evidence, configurability by the hospital
+#34 [Documentation] Report a patient incident
+  S: Provide a POI notification (e.g., a drug dosage hazard) directly from the patient's context.
+  E: POI system integration, incident data transfer, time consumption
+#35 [Documentation] Test for sepsis/deterioration screening
+  S: Enter vitals and tests that indicate the development of kidney failure or sepsis and monitor whether a warning message or decision support is generated in the system appropriately.
+  E: Sensitivity, presentation, applicability, configurability of rules
+#36 [Documentation] Calculate risk scores from pre-populated data
+  S: Calculate CHA2DS2-VASc; Check that the system uses existing data (age, creatinine, blood pressure); Correct one automatic value; Create a new simple calculator as a user with rights.
+  E: Score library and pre-filling, possibility of correction, adding calculators by the hospital
+#37 [Documentation] Manage diagnoses and problem list
+  S: Add a diagnosis with ICD-10 search (by partial word and related term); type of sign (main/concomitant, primary/recurrent); check that chronic diagnoses are transferred to a new case; manage a list of problems across cases.
+  E: The presence of the ICD-10 and ICD-11 catalog, types of diagnosis and primacy control, transfer of repeated diagnoses, list of problems
+#38 [Documentation] Export/print medical history and attach external document
+  S: Print an extract from the medical history for the patient; export the case as a PDF anonymously; scan an external paper document, index it with keywords and find it with a free text search.
+  E: Extract configurability, anonymization, scanning and indexing, free text search
+#39 [Documentation] Document the patient's declaration of intent
+  S: Register the patient's consent form and the declaration of intent to refuse treatment; request the national declaration of intent for organ donation from the TIS.
+  E: Visibility of declarations of intent, state inquiry
+#40 [Documentation] Preparation of an internal hospital consultation.
+  S: Order an in-hospital consultation. Prepare a consultation response by selecting data fields from the medical history and modifying them; test spell checking, displaying the character limit.
+  E: Document creation from entries, copying, spelling and value checks
+#41 [Documentation] Document the doctor's decision to limit treatment
+  S: Document the proper doctor's decision on restricting treatment together with another decision of one doctor and a decision of the council. See the visibility of the decision on treatment restriction in the ER, department and transfer view.
+  E: The current decision and the date of entry into force are unambiguous.
+#42 [Documentation] Correct a document saved under the wrong patient
+  S: Deliberately save the test document under the wrong test patient. Initiate correction and check the view of both patients.
+  E: The wrong connection is eliminated, the original audit is preserved, and the correct document is not mistakenly left in the active history of both patients.
+#43 [Documentation] Detect simultaneous change of two users
+  S: Open the same treatment order in two sessions, edit different important fields in each and save consecutively.
+  E: The change made by another user is not silently overwritten. The conflict is visible and the final version is verifiable.

@@ -1,0 +1,92 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "timestamp": "2026-12-12T06:42:39Z",
+    "component": { "type": "application", "name": "ehis", "version": "0.1.0" },
+    "properties": [{ "name": "note", "value": "Cryptographic bill of materials for the local EHR demo. All primitives come from Node.js built-in node:crypto and node:tls (OpenSSL)." }]
+  },
+  "components": [
+    {
+      "type": "cryptographic-asset", "bom-ref": "algo-scrypt", "name": "scrypt",
+      "cryptoProperties": { "assetType": "algorithm", "algorithmProperties": { "primitive": "kdf", "executionEnvironment": "software-plain-ram", "implementationPlatform": "generic", "cryptoFunctions": ["keyderive"], "nistQuantumSecurityLevel": 0 }, "oid": "1.3.6.1.4.1.11591.4.11" },
+      "properties": [{ "name": "use", "value": "Password hashing; stored as scrypt$N$r$p$salt$hash (N=32768, r=8, p=3, 16-byte salt, 32-byte output)" }, { "name": "source", "value": "server/ehr-security.mjs hashPassword" }]
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "algo-hmac-sha256", "name": "HMAC-SHA256",
+      "cryptoProperties": { "assetType": "algorithm", "algorithmProperties": { "primitive": "mac", "executionEnvironment": "software-plain-ram", "cryptoFunctions": ["tag"], "nistQuantumSecurityLevel": 1 } },
+      "properties": [{ "name": "use", "value": "Hash chain sealing audit, chart_access and security_events rows; locator tokens of personal codes shared between hospitals" }, { "name": "source", "value": "server/ehr-security.mjs openSecurity; server/ehr-sync.mjs tokenOf" }]
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "algo-sha256", "name": "SHA-256",
+      "cryptoProperties": { "assetType": "algorithm", "algorithmProperties": { "primitive": "hash", "cryptoFunctions": ["digest"], "nistQuantumSecurityLevel": 1 } },
+      "properties": [{ "name": "use", "value": "Session token hashes at rest; checksum of JSON log exports; hash chain of the change log for sharing (sync_events); hospital id as a fingerprint of its public key" }]
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "algo-hmac-sha1-totp", "name": "HMAC-SHA1 (TOTP, RFC 6238)",
+      "cryptoProperties": { "assetType": "algorithm", "algorithmProperties": { "primitive": "mac", "cryptoFunctions": ["tag"], "nistQuantumSecurityLevel": 0 } },
+      "properties": [{ "name": "use", "value": "Two-factor one-time codes, 30-second step, 6 digits, 160-bit secret; SHA-1 kept for authenticator app compatibility (HMAC use, not collision-sensitive)" }]
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "algo-csprng", "name": "OS CSPRNG (crypto.randomBytes)",
+      "cryptoProperties": { "assetType": "algorithm", "algorithmProperties": { "primitive": "drbg", "cryptoFunctions": ["generate"] } },
+      "properties": [{ "name": "use", "value": "Session tokens (32 bytes), salts, TOTP secrets, audit key, locator key, backup key, IVs of sealed backups" }]
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "algo-ed25519", "name": "Ed25519",
+      "cryptoProperties": { "assetType": "algorithm", "algorithmProperties": { "primitive": "signature", "curve": "Ed25519", "cryptoFunctions": ["sign", "verify"], "nistQuantumSecurityLevel": 0 }, "oid": "1.3.101.112" },
+      "properties": [{ "name": "use", "value": "Signature on the latest entry of the change log for sharing; signatures on requests and answers between partner hospitals; countersignatures on partners' log heads" }, { "name": "source", "value": "server/ehr-sync.mjs seal, caller, answer, witnessedOf" }]
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "algo-aes-256-gcm", "name": "AES-256-GCM",
+      "cryptoProperties": { "assetType": "algorithm", "algorithmProperties": { "primitive": "ae", "parameterSetIdentifier": "256", "mode": "gcm", "cryptoFunctions": ["encrypt", "decrypt", "tag"], "nistQuantumSecurityLevel": 5 }, "oid": "2.16.840.1.101.3.4.1.46" },
+      "properties": [{ "name": "use", "value": "Encryption of local backups, encounter archives, authenticator secrets, partner copies and partner manifests with fresh 96-bit IVs" }, { "name": "source", "value": "server/ehr-storage.mjs protectedStorage and server/ehr-sync.mjs sealFile, openFile, sealText" }]
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "proto-tls", "name": "TLS",
+      "cryptoProperties": {
+        "assetType": "protocol",
+        "protocolProperties": {
+          "type": "tls", "version": "1.2-1.3",
+          "cipherSuites": [
+            { "name": "TLS_AES_256_GCM_SHA384" }, { "name": "TLS_CHACHA20_POLY1305_SHA256" }, { "name": "TLS_AES_128_GCM_SHA256" },
+            { "name": "ECDHE-ECDSA-AES256-GCM-SHA384" }, { "name": "ECDHE-RSA-AES256-GCM-SHA384" }, { "name": "ECDHE-ECDSA-CHACHA20-POLY1305" },
+            { "name": "ECDHE-RSA-CHACHA20-POLY1305" }, { "name": "ECDHE-ECDSA-AES128-GCM-SHA256" }, { "name": "ECDHE-RSA-AES128-GCM-SHA256" }
+          ]
+        }
+      },
+      "properties": [{ "name": "use", "value": "Optional HTTPS (EHR_TLS_CERT, EHR_TLS_KEY); off by default (HTTP on loopback)" }, { "name": "keyExchangeGroups", "value": "X25519MLKEM768 (hybrid post-quantum, when supported), X25519, P-256" }]
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "key-audit", "name": "Audit seal key",
+      "cryptoProperties": { "assetType": "related-crypto-material", "relatedCryptoMaterialProperties": { "type": "secret-key", "size": 256, "algorithmRef": "algo-hmac-sha256", "state": "active" } },
+      "properties": [{ "name": "storage", "value": "EHR_AUDIT_KEY environment variable, else <database>.audit-key file (mode 600, not served, ignored by git)" }]
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "key-sync", "name": "Change log signing key",
+      "cryptoProperties": { "assetType": "related-crypto-material", "relatedCryptoMaterialProperties": { "type": "private-key", "size": 256, "algorithmRef": "algo-ed25519", "state": "active" } },
+      "properties": [{ "name": "storage", "value": "EHR_SYNC_KEY environment variable, else <database>.sync-key file (mode 600, not served, ignored by git)" }]
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "key-locator", "name": "Locator key",
+      "cryptoProperties": { "assetType": "related-crypto-material", "relatedCryptoMaterialProperties": { "type": "secret-key", "size": 256, "algorithmRef": "algo-hmac-sha256", "state": "active" } },
+      "properties": [{ "name": "storage", "value": "EHR_LOCATOR_KEY environment variable, else <database>.locator-key file (mode 600, not served, ignored by git); the same key at every hospital of the network" }]
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "key-backup", "name": "Backup key",
+      "cryptoProperties": { "assetType": "related-crypto-material", "relatedCryptoMaterialProperties": { "type": "secret-key", "size": 256, "algorithmRef": "algo-aes-256-gcm", "state": "active" } },
+      "properties": [{ "name": "storage", "value": "EHR_BACKUP_KEY environment variable, else <database>.backup-key file (mode 600, not served, ignored by git); SHA-256 derives the partner key and HMAC-SHA256 derives separate local encryption and manifest keys from it. Retain the backup secret off-site" }]
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "key-tls", "name": "TLS server certificate and key",
+      "cryptoProperties": { "assetType": "certificate", "certificateProperties": { "certificateFormat": "X.509 PEM" } },
+      "properties": [{ "name": "storage", "value": "Operator-supplied files; none in the repository" }]
+    },
+    {
+      "type": "cryptographic-asset", "bom-ref": "cert-demo-idcard", "name": "Demo ID-card certificates",
+      "cryptoProperties": { "assetType": "certificate", "certificateProperties": { "certificateFormat": "demo metadata only" } },
+      "properties": [{ "name": "note", "value": "Demo stand-in: serial numbers and OCSP status in server/ehr-security.mjs demoCertificates; no real keys" }]
+    }
+  ]
+}

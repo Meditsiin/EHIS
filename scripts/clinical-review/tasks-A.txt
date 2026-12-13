@@ -1,0 +1,69 @@
+#1 [Patient identity] Find and open the patient's medical history
+  S: Search for the test patient by personal identification code, then repeat the search by name and date of birth.
+  E: Speed of search, handling of similar names, clarity of the patient banner, defense mechanisms to avoid the false patient
+#2 [Patient identity] Get a quick overview of an unfamiliar patient
+  S: Open a test patient with a complex medical history and make a summary in 2 minutes: active diagnoses, important medications, allergies, recent hospitalizations.
+  E: Quality of the patient's overall view, density of information, time to achieve a clear overview
+#3 [Patient identity] Move between multiple open patients
+  S: Open up to 3 patients at once (if the system allows) and switch between them while writing an epicrisis/diary.
+  E: False Patient Defense Mechanisms, Context Retention, Active Patient Visual Markings
+#4 [Patient identity] View the long-term treatment history on a timeline
+  S: Find all the patient's cardiology outpatient visits in the last 5 years and open one previous entry.
+  E: Filtering/sorting visits, visualizing the timeline, opening speed of old records
+#5 [Patient identity] Duplicate record detection and tagging scenario
+  S: Identify that the test patient's data has been entered by mistake with incorrect personal data, initiate a duplicate marking or merging workflow.
+  E: The existence of a workflow; clarity about who will be notified
+#6 [Patient identity] Print wristband and stickers, document personal belongings
+  S: Print the wristband and order stickers for the arriving patient; identify the patient by scanning the wristband; document the reception of the patient's personal belongings.
+  E: Printing workflow, use of identification device in workflow, possibility to document personal belongings
+#7 [Patient identity] Register a foreign patient without an Estonian personal identification code
+  S: Create a foreign patient with passport details and date of birth. Add insurance details and find the patient again later.
+  E: The identity is preserved without the Estonian personal identification code. A repeat search finds the same patient and the correct insurance data.
+#8 [Registration and times] Book and change an outpatient appointment
+  S: Plan a return visit for the patient going home in 3 months with the previous examination (EhhoKG); change the booking time.
+  E: Usability of booking, booking of related resources, compatibility with the national digital registration system
+#9 [Registration and times] Issue a certificate of incapacity for work and other e-certificates
+  S: Prepare an electronic certificate of incapacity for work, a death certificate form and a confirmation of the patient's stay in the hospital for foreign insurance.
+  E: E-proof workflows, data pre-filling, transfer confirmation
+#10 [Registration and times] Manage treatment queue entry
+  S: Add the patient to the treatment queue for the gastroscopy procedure with priority and risk factors; then look at the queue.
+  E: Management of waiting lists, transparency, getting an overview
+#11 [Registration and times] Manage Outpatient Appointment: Arrival
+  S: Mark the patient as arrived and invite them to the office via the queuing system (Qmatic).
+  E: Arrival statuses, interface of the queue system
+#12 [Registration and times] Manage outpatient appointments: queue, blockages
+  S: Open your appointments a year in advance; block a time in your personal calendar; set up a rule that warns you of overbooking; view different calendar views.
+  E: Timetable rules and blocks, calendar views
+#13 [Registration and times] Open the medical history on the basis of the referral and change its type
+  S: Open the medical history of day care based on the received e-referral; check the display of the insurance status (Health Insurance Fund); change the type of medical history to stationary and view the duration of the case in hours/days.
+  E: Referral-based opening, types and changes of medical history, insurance check, duration display
+#14 [Registration and times] Register a scheduled patient before arrival
+  S: Register a scheduled inpatient hospital appointment for tomorrow, pre-order tomorrow's blood tests and fill in the consent form
+  E: One patient record is created, pre-ordered orders and forms.
+#15 [Registration and times] Register a scheduled patient
+  S: Register an incoming scheduled patient, check their identity, open the treatment manager and assign a bed.
+  E: In the general view of the department and the view of the ward, the right patient is created in the right place.
+#16 [Registration and times] Cancel erroneous hospitalization
+  S: Open the erroneous hospitalisation and blood test order for the test patient, cancel it with a reason
+  E: The erroneous manager is cancelled and auditable. The bed is freed up and no erroneous invoice or active orders remain.
+#17 [Registration and times] Deal with no-shows
+  S: Mark the patient as no-show and book a new appointment based on the same referral.
+  E: The reason for the no-show and the new booking can be traced. The referral will not be lost and the same service will not be billed twice.
+#18 [Emergency medicine] Register and triage a patient who has arrived at the ER
+  S: Register the patient who has arrived independently, assign a triage category (according to the Manchester triage system) and document the triage assessment with vitals, then change the triage category.
+  E: Triage workflow speed, required fields, re-triage option, standby overview
+#19 [Emergency medicine] Track patients on the ER tracking board
+  S: Use the ER monitoring board: all current patients, status, waiting times, waiting results, and assigned staff; update the status of one patient.
+  E: Whiteboard clarity and configurability, real-time updates, warnings when time limits are exceeded
+#20 [Emergency medicine] Handle the case of resuscitation and multiple trauma
+  S: Activate the resuscitation and multiple trauma workflow: rapid documentation, rapid examination orders, scheduled interventions, team role setting, and retrospective entry after stabilization.
+  E: Quick entry mode, timestamps, resuscitation protocol function, subsequent updating of documentation
+#21 [Emergency medicine] Deal with an unknown patient
+  S: Register an unconscious unknown patient with a temporary identity; later connect the record with the real person if it becomes clear.
+  E: Temporary ID workflow, security of subsequent identity connection, continuity of orders/documents
+#22 [Emergency medicine] Decide on the next course of action: hospitalize, discharge or refer
+  S: End the ER visit in three ways: home with preset instructions on the template, hospitalization to the ward and referral to another hospital, with the necessary documentation.
+  E: Possibility to pre-set instructions for patients going home, editing, transfer documentation, maintenance of the balance and orders in the event of hospitalization on the department's monitoring page
+#23 [Emergency medicine] Manage the ER room view and ambulance advance notification
+  S: Start the appointment on the basis of the ambulance's advance notification before arrival (ambulance card inquiry); move the patient by dragging and dropping in the ER graphic room view; sort the waiting area list; document the departure from the department.
+  E: Pre-registration, ambulance card interface, graphical room view, waiting area management

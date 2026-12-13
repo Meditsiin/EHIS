@@ -1,0 +1,60 @@
+#92 [Operations and procedures] Plan and prepare an invasive cardiology procedure
+  S: Book an appointment for coronary angiography, fill in the pre-procedure checklist (consent, kidney function, etc.) and view the list of the angiolaboratory for the day. Draw up the PKI protocol: puncture site, lesions, used instruments/stents with batch numbers, amount of contrast agent, fluoroscopy dose, complications.
+  E: Procedure planning, checklist mandatory, laboratory work list integration, Structured protocol, write-off of implanted instruments, radiation dose recording
+#93 [Operations and procedures] Document the invasive procedure with structured data
+  S: Handle the journey of a stroke patient: advance notification CT angiography, cerebral angiography and thrombectomy, calling an on-call anaesthesiologist
+  E: Ordering surveys, booking resources and people, timestamps
+#94 [Operations and procedures] Register implanted device
+  S: Make an entry about the placement of a hip prosthesis or cardiostimulator, which includes the serial number and treatment instructions, a sign of the implant diagnosis
+  E: Implant register, barcode scanning
+#95 [Operations and procedures] Manage post-procedure monitoring orders
+  S: Activate the post-intervention set of orders: puncture site checks, bed rest, antithrombotic scheme, next-day analyses.
+  E: Post-procedure order kits, generation of nursing activities, documentation of complications
+#96 [Operations and procedures] Coordinate the order of procedural radiology
+  S: Order a procedural radiology procedure (e.g. pleural puncture or bleeding embolization) as a Cito order, see the order table for the radiologist and later the protocol and images together.
+  E: Workflow for ordering procedural radiology, cito! transmission, connection between protocol and images
+#97 [Operations and procedures] Plan the use of endoscopy
+  S: View the endoscopy room usage statistics (scheduled vs. actual times, cancellations, reasons).
+  E: Usage analytics, collection of reasons for cancellation, planning feedback chain
+#98 [Operations and procedures] Register the patient for a planned surgery and add it to the surgery plan
+  S: Fill in the surgery order, add the patient to the waiting list; schedule the operation in the calendar; book the operating room and sign up the surgeon and anaesthesiologist and see how the system displays it and who can confirm it.
+  E: Operation order form, waiting list, calendar plan (graphic/table), conflict display, and approval permissions
+#99 [Operations and procedures] Complete a preoperative anesthesiological assessment
+  S: Open the preoperative assessment form related to the surgery order; check the pre-filling (surgery, diagnoses, medications, allergies); assign an ASA class; add a note that must be visible in the surgery plan; order a premedication kit.
+  E: Relation of the evaluation form to the order, scope of pre-fulfillment, visibility of notes in the planning module, premedication sets
+#100 [Operations and procedures] Document anesthesia with device data and checklists
+  S: Start with the standard form of the anaesthesia protocol; document the medications from the pre-selection; view the automatic receipt of monitor/anaesthesia device data; add time-stamped events and the Surgical Safety Checklist (COPD) S368; complete and check the reminder and summary of the mandatory fields.
+  E: Anesthesia forms and drug preselections, device integration, timestamps and checklists and the possibility to set them up, summary quality
+#101 [Operations and procedures] Movements and the space of awakening
+  S: Open the overview of the study block, direct the patient from the study to the recovery room; continue the documentation in the recovery room and check that the change of location generates a new service code.
+  E: , the real-time status of the daily overview, the consistency and coding of the awakening space
+#102 [Operations and procedures] Add emergency surgery to full surgery plan
+  S: Add the emergency surgery to the predetermined curriculum, move one planned surgery and notify the parties involved.
+  E: The hall, team and workshop booking are not in conflict. The new plan and the reason for the postponement are visible to all roles.
+#103 [Operations and procedures] Document the operation, materials
+  S: Prepare a description of the operation from structured fields and free text; register the implant and materials with a barcode; enter the procedure codes of the Health Insurance Fund related to the operation and the classification of procedures with NOMESCO surgical procedure codes
+  E: Structured Operation Protocol, Use of Barcoded Materials, Availability and Configurability of Classification Catalogs
+#104 [Operations and procedures] Document the counting of surgical instruments and refer instruments to sterilization
+  S: Enter a count of instruments or swabs; refer a set of surgical instruments to sterilization.
+  E: Feasibility of documentation and referrals.
+#105 [Operations and procedures] Trace the surgical preparation to the pathology
+  S: Mark two different sites, create a pathology order, confirm the transfer and view the received responses.
+  E: The connection between the patient, the site, the side, the vessel and the response is maintained.
+#108 [Oncology] Determine the chemotherapy protocol/scheme
+  S: Choose a standard scheme (e.g. FOLFOX) with body surface area/dose calculation, cycle structure and supportive care.
+  E: Schematic catalog, automatic body surface area/kidney dose calculation, cumulative dose monitoring
+#109 [Oncology] Document the administration of the cytotoxic infusion
+  S: Perform a pre-cycle check-up: tests within the permissible limits, toxicity assessment, dose adjustment and pharmacist confirmation. As a nurse, check the patient and the product with a barcode, document the start and stop times and record the infusion reaction.
+  E: Multi-specialty fastening chain, drug suspensions based on thresholds, dose rounding. Controlled administration, barcode checking, side effect workflow
+#110 [Oncology] Schedule radiation therapy sessions
+  S: Book radiotherapy sessions, prepare data fields for the radiotherapy planning system, collect data on the monitoring of the total dose and the services provided. Enter the diagnosis and create a treatment invoice
+  E: Transfer of data to radiotherapy systems, session booking system, total dose documentation
+#111 [Oncology] Manage dose delay and reduction across cycles
+  S: Delay cycle 3 by a week and reduce the dose by 20%, making sure that subsequent cycles are recalculated correctly.
+  E: Handling of changes to the minutes, integrity of the recalculation, audit of changes
+#112 [Oncology] See the summary overview of oncological treatment
+  S: Open a long-term oncological view: the schemes obtained, the cumulative anthracycline dose, response assessments, and the next planned steps.
+  E: Oncology Summary View, Cumulative Toxicity Monitoring, Treatment Plan Visibility
+#113 [Oncology] Manage Screening and Oncology Journey
+  S: Register the screening from the referral; order additional tests; refer the patient to a site-based oncological council; record the decision (TNM, ECOG) and check the automatic transmission to the Cancer Registry.
+  E: Screening support, council workflow and registry transfer.

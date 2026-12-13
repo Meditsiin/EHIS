@@ -1,0 +1,66 @@
+/* W10 Operating rooms and intensive care. Phase colours follow the operation from the ward to recovery. */
+.badge.or-phase-planned, .or-bar.or-phase-planned rect:first-child {background:#ecebf3;color:#4b4866;fill:#d9d6ea}
+.badge.or-phase-ready, .or-bar.or-phase-ready rect:first-child {background:#dcecfb;color:#1f4f7a;fill:#b9d7f3}
+.badge.or-phase-anaesthesia, .or-bar.or-phase-anaesthesia rect:first-child {background:#fbeecf;color:#7a5410;fill:#f3d48d}
+.badge.or-phase-ready-surgery, .or-bar.or-phase-ready-surgery rect:first-child {background:#f8e2c4;color:#7a4510;fill:#efbd7c}
+.badge.or-phase-surgery, .or-bar.or-phase-surgery rect:first-child {background:#f6d3cb;color:#8a2c17;fill:#e7907c}
+.badge.or-phase-closing, .or-bar.or-phase-closing rect:first-child {background:#eadcf6;color:#5b2f86;fill:#c9a8e8}
+.badge.or-phase-recovery, .or-bar.or-phase-recovery rect:first-child {background:#d5efe6;color:#1d6049;fill:#95d3bd}
+.badge.or-phase-done, .or-bar.or-phase-done rect:first-child {background:#e3e3e3;color:#444;fill:#c8c8c8}
+.badge.or-phase-cancelled, .or-bar.or-phase-cancelled rect:first-child {background:#f1f1f1;color:#777;fill:#eeeeee}
+.or-gantt, .or-chart, .or-timeline {width:100%;height:auto;font-size:11px;fill:currentColor}
+.or-grid {stroke:#e4e2ee;stroke-width:1}
+.or-session {fill:#f4faff;stroke:#e4e2ee}
+.or-cleaning {fill:#bbb;opacity:.5}
+.or-now {stroke:#b4442b;stroke-width:2;stroke-dasharray:4 3}
+.or-bar {cursor:pointer}
+.or-bar rect:first-child {stroke:var(--accent);stroke-width:0}
+.or-bar:focus rect:first-child, .or-bar:hover rect:first-child {stroke-width:2}
+.or-bar.or-conflict rect:first-child {stroke:#b4442b;stroke-width:2;stroke-dasharray:5 3}
+.or-bar text {pointer-events:none}
+.or-bar-name {font-weight:600}
+.or-bar-label {font-size:10px}
+.or-marker circle {fill:var(--accent)}
+.or-marker.or-drug circle {fill:#2f6fb3}
+.or-marker.or-critical circle, .or-marker.or-procedure circle {fill:#b4442b}
+.or-marker.or-investigation circle {fill:#c08a1e}
+.or-marker.or-nursing circle {fill:#2f8f6b}
+.or-legend {margin-top:8px;gap:6px}
+dialog:has(#or-request-form) {width:min(880px,calc(100vw - 32px))}
+#or-surgery-fields {padding:0;border:0;margin:0;min-width:0}
+#or-duplicate:empty {display:none}
+#or-request-form .field-grid {align-items:end;grid-template-columns:repeat(2,minmax(0,1fr))}
+#or-request-form .field {min-width:0}
+@media (min-width:781px) {
+  #or-surgery-fields .field-grid:has(.field:not([hidden]) #or-urgency) {grid-template-columns:1fr 1fr 1.5fr}
+}
+@media (max-width:780px) {
+  #or-request-form .field-grid {grid-template-columns:minmax(0,1fr)}
+}
+.or-alert {border:1px solid #e7b7ab;background:#fbefec;color:#7a2a17;border-radius:8px;padding:8px 12px;font-size:.875rem}
+.or-alert p {margin:4px 0 0}
+.or-note {border:1px solid var(--line);background:#f4faff;border-radius:8px;padding:8px 12px}
+.or-note p {margin:4px 0 0}
+.or-warning {color:#9a3a22}
+dialog:has(.or-case) {height:calc(100dvh - 40px)}
+.or-case>.stack {align-content:start}
+.or-case,.or-case>.stack,.or-case-header {min-width:0;overflow-wrap:anywhere}
+.or-case-header {display:grid;gap:6px;margin-bottom:10px}
+.or-case-header p {margin:0}
+.or-case-tabs {max-width:100%;flex-wrap:wrap;margin:6px 0 12px}
+.or-columns {grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
+.or-preselect {gap:6px}
+.or-samples {max-height:260px;overflow:auto}
+.or-text {white-space:pre-wrap}
+.or-total {font-weight:600}
+.or-catalogue summary {cursor:pointer;font-weight:600;padding:6px 0}
+dialog:has(.or-case), dialog:has(#oc-catalogue), dialog:has(#icu-tiss-form) {width:min(1040px,calc(100vw - 32px))}
+/* r2: narrow screens keep the charts readable by scrolling them sideways, and stack the form columns. */
+@media (max-width:780px) {
+  .or-gantt, .or-timeline, .or-chart {min-width:720px}
+  :has(> .or-gantt), :has(> .or-timeline), :has(> .or-chart) {overflow-x:auto}
+  .or-columns {grid-template-columns:1fr}
+  .or-case-tabs {display:flex;flex-wrap:nowrap;overflow-x:auto}
+  .or-case-tabs button {flex:none}
+  dialog:has(.or-case), dialog:has(#oc-catalogue), dialog:has(#icu-tiss-form) {width:calc(100vw - 12px)}
+}

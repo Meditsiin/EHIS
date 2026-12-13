@@ -1,0 +1,34 @@
+.rich-text-editor {width:100%;min-width:0;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel,#fff);font-weight:400}
+.rich-text-editor:focus-within {border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+.rich-text-toolbar {display:flex;align-items:center;gap:2px;flex-wrap:wrap;padding:4px 6px;border-bottom:1px solid var(--line);background:var(--surface,#f7f8fb)}
+.rich-text-editor .rich-text-toolbar button,.rich-text-editor .rich-text-toolbar select {width:auto;min-height:28px;height:28px;margin:0;padding:3px 7px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;font-size:.75rem;line-height:1.2}
+.rich-text-editor .rich-text-toolbar select {max-width:8rem;padding-right:20px}
+.rich-text-toolbar button:hover,.rich-text-toolbar button[aria-pressed=true] {background:var(--accent-soft);color:var(--accent)}
+.rich-text-modes {display:flex;margin-left:auto;border-left:1px solid var(--line);padding-left:4px}
+.rich-text-toolbar [data-editor-tool] {display:inline-flex;align-items:center;justify-content:center}
+.rich-text-toolbar :is(button,select):not([data-editor-tool]) + [data-editor-tool] {margin-left:auto}
+.rich-text-toolbar [data-editor-tool] ~ .rich-text-modes {margin-left:2px}
+.rich-text-toolbar [data-editor-tool] .icon {width:16px;height:16px}
+.rich-text-toolbar [data-editor-tool]:disabled {opacity:.5;cursor:default}
+.rich-text-surface,.rich-text-editor textarea.rich-text-source {width:100%;max-height:32rem;overflow:auto;padding:10px 12px;border:0;border-radius:0;box-shadow:none;background:transparent;color:inherit;font:inherit;font-size:.875rem;line-height:1.55;resize:vertical;overflow-wrap:anywhere;white-space:pre-wrap}
+.rich-text-surface:focus,.rich-text-editor textarea.rich-text-source:focus {outline:0;box-shadow:none}
+.rich-text-editor textarea.rich-text-source {min-height:0;font-family:ui-monospace,Consolas,monospace}
+.rich-text-surface:empty:before {content:attr(data-placeholder);color:var(--muted);pointer-events:none}
+.rich-text-surface p,.rich-text p {margin:0 0 .65em}
+.rich-text-surface p:last-child,.rich-text p:last-child {margin-bottom:0}
+.rich-text-surface :is(h1,h2,h3,h4,h5,h6),.rich-text :is(h1,h2,h3,h4,h5,h6) {line-height:1.35;margin:.7em 0 .35em;font-weight:700}
+.rich-text-surface h1,.rich-text h1 {font-size:1.35em}
+.rich-text-surface h2,.rich-text h2 {font-size:1.18em}
+.rich-text-surface h3,.rich-text h3 {font-size:1.05em}
+.rich-text-surface h4,.rich-text h4 {font-size:1em}
+.rich-text-surface h5,.rich-text h5 {font-size:.95em}
+.rich-text-surface h6,.rich-text h6 {font-size:.9em}
+.rich-text-surface :is(h1,h2,h3,h4,h5,h6):first-child,.rich-text :is(h1,h2,h3,h4,h5,h6):first-child {margin-top:0}
+.rich-text-surface ul,.rich-text-surface ol,.rich-text ul,.rich-text ol {margin:.3em 0 .7em;padding-left:1.6em}
+.rich-text-surface li,.rich-text li {margin:.15em 0}
+.rich-text-error {display:block;padding:6px 12px;color:var(--red,#ad263b);font-size:.75rem}
+.rich-text-editor>.char-count,.rich-text-editor>[hidden]+.char-count {display:block;text-align:right;padding:0 10px 4px;margin:0}
+.rich-text-disabled {background:var(--surface,#f7f8fb)}
+.rich-text-disabled .rich-text-toolbar {opacity:.65}
+.rich-text-editor [hidden] {display:none!important}
+@media(max-width:480px) {.rich-text-toolbar {padding:4px}.rich-text-editor .rich-text-toolbar button,.rich-text-editor .rich-text-toolbar select {padding-inline:6px}.rich-text-editor .rich-text-toolbar select {max-width:6.5rem;padding-right:18px}.rich-text-surface,.rich-text-editor textarea.rich-text-source {padding:8px}}
