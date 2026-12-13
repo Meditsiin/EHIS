@@ -7,8 +7,6 @@ from datetime import date, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from openpyxl import load_workbook
-
 source = Path(sys.argv[1])
 output = Path(sys.argv[2])
 snapshot = date(2026, 12, 12)
@@ -32,6 +30,7 @@ def concepts(filename):
 
 
 def services():
+    from openpyxl import load_workbook
     sheet = load_workbook(source / 'toru_2026jul_1.xlsx', read_only=True, data_only=True)['Teenused']
     rows = sheet.values
     assert next(rows)[:4] == ('HKKOOD', 'SAP_HKKOOD', 'NIMETUS', 'HIND')
@@ -69,11 +68,12 @@ def medicines():
         yield [*key, sorted(groups[key])]
 
 
-data = {
-    'tariffs': list(services()),
-    'exams': [[code, label, props['catalogueCode']] for code, label, props in concepts('tellitavad-protseduurid--1.0.0.json')],
-    'products': list(medicines()),
-}
+data = {}
+if '--medicines-only' not in sys.argv:
+    data['tariffs'] = list(services())
+    data['exams'] = [[code, label, props['catalogueCode']] for code, label, props in concepts('tellitavad-protseduurid--1.0.0.json')]
+if '--without-medicines' not in sys.argv:
+    data['products'] = list(medicines())
 for key, rows in data.items():
     if key != 'products':
         assert len({r[0] for r in rows}) == len(rows)

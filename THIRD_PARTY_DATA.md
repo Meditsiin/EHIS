@@ -42,6 +42,26 @@ The server reads the built snapshot from outside `dist/`. Startups, wake-ups, he
 
 Render's [build cache](https://render.com/docs/deploy-nextjs-app#speed-up-builds-with-cache) stores compressed source files under `$XDG_CACHE_HOME/ehis-reference-v1`. Reuse depends on cache availability. Avoid **Clear build cache & deploy** for routine updates. No scheduled refresh runs. Changing modes requires a new build and deploy. An unavailable required source or failed validation stops the build. Check the build log and retry after the source recovers, or select `sample` and redeploy.
 
+### Render with a private Ravimiregister archive
+
+If the registry declines requests from Render, use an authorised local export. This option expects `ravimiregister.b64`, a base64-encoded tar.xz containing the two gzip cache entries for revision 1 (human ATC and detailed packages v2). Keep it outside Git. Pin the SHA-256 of the decoded archive. Use the same reference date as the package importer.
+
+On the **web service**, add the file under **Environment → Secret Files**. Keep `EHR_CATALOGUES=full`. Render [mounts secret files at runtime](https://render.com/docs/configure-environment-variables#secret-files). The build prepares the other sources in a private intermediate file without reading the archive or contacting Ravimiregister.
+
+**Build Command**
+
+```sh
+npm ci --omit=dev && python3 -m pip install --target .local-data/python openpyxl==3.1.5 && PYTHONPATH="$PWD/.local-data/python" npm run references:refresh -- --render-build && npm run build
+```
+
+**Start Command** (replace `ARCHIVE_SHA256` with the 64 hexadecimal digits)
+
+```sh
+node scripts/refresh-references.mjs --render-start ARCHIVE_SHA256 && exec node scripts/serve.mjs --dist
+```
+
+Startup uses Python 3 and tar with xz support. It verifies the archive, imports both CSVs offline and validates the combined snapshot before serving requests. Expect `Prepared 101 catalogues` at build time and `Validated 102 catalogues` at startup for the current release. To refresh the medicines, replace the secret file and update the digest. To return to direct downloads, restore both commands from `render.yaml` and rebuild.
+
 ## Local use
 
 Set `EHR_POSTGRES_URL` to a dedicated PostgreSQL database for local runs and browser checks. The user must be able to create temporary schemas. On loopback, `npm run dev` and `Start-Local.ps1` use the local snapshot under `.local-data/` if present and otherwise start with samples. Neither command downloads data. An explicit `EHR_CATALOGUES=sample` or `EHR_CATALOGUES=full` overrides this choice. Hosted and packaged launches still default to samples. To create or update one, install Python 3 and run the following from the project root.

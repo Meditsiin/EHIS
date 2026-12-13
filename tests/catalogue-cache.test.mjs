@@ -1,11 +1,40 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { sourceCache } from '../scripts/catalogue-cache.mjs';
-import { readCatalogues, validate } from '../server/ehr-catalogues.mjs';
+import { readRegistryArchive, sourceCache } from '../scripts/catalogue-cache.mjs';
+import { readCatalogues, validate, validateBase } from '../server/ehr-catalogues.mjs';
 import { checkHostedCatalogueAccess } from '../server/ehr-security.mjs';
+
+test('Render accepts only the expected registry archive from the runtime mount or service root', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'ehis-render-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const root = await mkdtemp(path.join(dir, 'root-'));
+  const data = Buffer.from('fictional registry export');
+  const sha = createHash('sha256').update(data).digest('hex');
+  const read = () => readRegistryArchive(sha, [dir, root]);
+  await assert.rejects(read(), /Missing ravimiregister.b64/);
+  await writeFile(path.join(root, 'ravimiregister.b64'), data.toString('base64') + '\n');
+  assert.deepEqual(await read(), data);
+  const mounted = path.join(dir, 'ravimiregister.b64');
+  await writeFile(mounted, data.subarray(0, 5).toString('base64'));
+  await assert.rejects(read(), /SHA-256/);
+  await writeFile(mounted, data.toString('base64'));
+  assert.deepEqual(await read(), data);
+});
+
+test('a prepared base cannot replace a full snapshot without both medicine exports', () => {
+  const data = { catalogues: Array(95), tariffs: Array(2500), exams: Array(1000) };
+  for (const key of ['rhk10', 'ncsp', 'rfk', 'elhr']) data[key] = { key, rows: Array(37000) };
+  validateBase(data);
+  assert.throws(() => validate(data), /atc/);
+  data.atc = { key: 'atc', rows: Array(5800) };
+  assert.throws(() => validate(data), /medicine/);
+  data.products = Array(8000);
+  assert.equal(validate(data), data);
+});
 
 test('hosted full catalogues can rely on a private staff login only in the shared demo', () => {
   const staff = 'fictional staff password';
