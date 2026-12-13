@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -8,6 +9,32 @@ import { readRegistryArchive, sourceCache } from '../scripts/catalogue-cache.mjs
 import { readCatalogues, validate, validateBase } from '../server/ehr-catalogues.mjs';
 import { checkHostedCatalogueAccess } from '../server/ehr-security.mjs';
 import { privateCatalogue } from '../server/ehr-private-catalogues.mjs';
+
+test('Render build and startup skip full imports in sample mode and reject a mistyped mode', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'ehis-render-mode-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const offline = 'data:text/javascript,' + encodeURIComponent("globalThis.fetch = () => { throw Error('Publisher request') }");
+  function run(mode, ...args) {
+    const env = { ...process.env, XDG_CACHE_HOME: dir };
+    if (mode === undefined) delete env.EHR_CATALOGUES;
+    else env.EHR_CATALOGUES = mode;
+    return spawnSync(process.execPath, ['--import', offline, 'scripts/refresh-references.mjs', ...args],
+      { env, encoding: 'utf8', windowsHide: true });
+  }
+  for (const args of [['--render-build'], ['--render-start', '0'.repeat(64)]]) {
+    for (const mode of ['sample', undefined]) {
+      const result = run(mode, ...args);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stdout, /Sample mode skips/);
+    }
+    const invalid = run('sampl', ...args);
+    assert.notEqual(invalid.status, 0);
+    assert.match(invalid.stderr, /sample or full/);
+  }
+  const full = run('full', '--render-build');
+  assert.notEqual(full.status, 0);
+  assert.match(full.stderr, /Publisher request/);
+});
 
 test('optional catalogues prefer a mounted file and reject invalid contents without exposing them', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'ehis-catalogue-'));

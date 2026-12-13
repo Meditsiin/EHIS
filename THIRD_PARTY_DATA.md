@@ -42,6 +42,17 @@ The server reads the built snapshot from outside `dist/`. Startups, wake-ups, he
 
 Render's [build cache](https://render.com/docs/deploy-nextjs-app#speed-up-builds-with-cache) stores compressed source files under `$XDG_CACHE_HOME/ehis-reference-v1`. Reuse depends on cache availability. Avoid **Clear build cache & deploy** for routine updates. No scheduled refresh runs. Changing modes requires a new build and deploy. An unavailable required source or failed validation stops the build. Check the build log and retry after the source recovers, or select `sample` and redeploy.
 
+### Switching Render to sample mode
+
+Set `EHR_CATALOGUES=sample` and deploy the latest commit. Both `--render-build` and `--render-start` skip the import when the mode is `sample` or unset. No publisher downloads or medicines archive are required. The commands below for a sample-only service also skip Python installation.
+
+| Render setting | Command |
+|---|---|
+| Build Command | `npm ci --omit=dev && npm run build` |
+| Start Command | `node scripts/serve.mjs --dist` |
+
+Switching modes leaves existing caches, private files and saved administration data in place. The optional SNOMED CT subset can still be loaded in either mode.
+
 ### Render with a private Ravimiregister archive
 
 If the registry declines requests from Render, use an authorised local export. This option expects `ravimiregister.b64`, a base64-encoded tar.xz containing the two gzip cache entries for revision 1 (human ATC and detailed packages v2). Keep it outside Git. Pin the SHA-256 of the decoded archive. Use the same reference date as the package importer.

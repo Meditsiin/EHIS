@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { readRegistryArchive, sourceCache, sourceFilename } from './catalogue-cache.mjs';
-import { snapshot, validate, validateBase } from '../server/ehr-catalogues.mjs';
+import { fullCatalogues, snapshot, validate, validateBase } from '../server/ehr-catalogues.mjs';
 import releases from './tehik-releases.json' with { type: 'json' };
 
 const directory = path.dirname(fileURLToPath(snapshot));
@@ -17,6 +17,12 @@ const finish = process.argv.indexOf('--render-start');
 const atcUrl = 'https://www.ravimiregister.ee/?pv=PublicDownloads';
 const packagesUrl = 'https://www.ravimiregister.ee/Data/XML/pakendid_detail_v2.csv';
 if (prepare && finish !== -1) throw Error('Run --render-build and --render-start separately.');
+// Render can keep the same commands when switching modes. An explicit local
+// refresh still prepares a full snapshot before the user switches to full.
+if ((prepare || finish !== -1) && !fullCatalogues()) {
+  console.log('Sample mode skips the Render catalogue import.');
+  process.exit(0);
+}
 const cache = sourceCache(path.join(process.env.XDG_CACHE_HOME || directory, 'ehis-reference-v1'),
   process.env.EHR_CATALOGUE_REVISION || '1', !prepare && !process.argv.includes('--cached'));
 const baltic = new TextDecoder('windows-1257', { fatal: true });

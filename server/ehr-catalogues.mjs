@@ -18,8 +18,13 @@ export function validate(data) {
   return data;
 }
 
-export async function readCatalogues(mode = process.env.EHR_CATALOGUES || 'sample') {
-  if (mode === 'sample') return null;
+export function fullCatalogues(mode = process.env.EHR_CATALOGUES || 'sample') {
+  if (mode === 'sample') return false;
   if (mode !== 'full') throw new Error('EHR_CATALOGUES must be sample or full');
+  return true;
+}
+
+export async function readCatalogues(mode) {
+  if (!fullCatalogues(mode)) return null;
   return validate(JSON.parse(await readFile(snapshot, 'utf8')));
 }
