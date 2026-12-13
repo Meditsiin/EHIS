@@ -10,7 +10,8 @@ import { createEhrApi } from '../server/ehr-api.mjs';
 import { staff } from '../ehr/care-teams.js';
 import { seedAdminConfig, fieldsOf, checkItems, withCodeHistory, codeOn, serviceFor, parseTable, importRows, mergeImport, checkFormSave, fieldStatistics, searchSnomed, activeOn, overlapping } from '../ehr/admin.js';
 import { demoPassword } from '../server/ehr-security.mjs';
-import { migrateCatalogue } from '../server/ehr-admin.mjs';
+import { testFinding } from '../scripts/test-site.mjs';
+import { migrateCatalogue, snomedSeed } from '../server/ehr-admin.mjs';
 
 const maya = 'DEMO-2048', leo = 'DEMO-2051';
 
@@ -90,10 +91,14 @@ test('catalogue rules: validation, references, code history by date and CSV impo
 });
 
 test('user-defined fields: types, options, limits, conditions, parallel saves, statistics and SNOMED CT', () => {
-  const config = { ...seedAdminConfig }, woman = { sex: 'Female', age: 46 }, man = { sex: 'Male', age: 67 };
+  assert.deepEqual(seedAdminConfig.snomed, []);
+  assert.deepEqual(snomedSeed(undefined), []);
+  assert.throws(() => snomedSeed([testFinding, { ...testFinding, label: 'Duplicate' }]), /Duplicate/);
+  assert.throws(() => snomedSeed([{ ...testFinding, conceptId: 'invalid' }]), /Concept ID/);
+  const config = { ...seedAdminConfig, snomed: snomedSeed([testFinding]) }, woman = { sex: 'Female', age: 46 }, man = { sex: 'Male', age: 67 };
   const form = 'Admission anamnesis';
   assert.throws(() => checkFormSave({ form, values: { 'fld-alcohol': 4 }, versions: { 'fld-alcohol': 0 } }, { config, patient: man, stored: [] }), /required fields: Smoking status/);
-  assert.deepEqual(checkFormSave({ form, values: { 'fld-smoking': 'Former', 'fld-symptoms': ['Fever', 'Pain'], 'fld-finding': '386661006' }, versions: { 'fld-smoking': 0, 'fld-symptoms': 0, 'fld-finding': 0 } }, { config, patient: man, stored: [] }), { 'fld-smoking': 'Former', 'fld-symptoms': ['Pain', 'Fever'], 'fld-finding': '386661006' });
+  assert.deepEqual(checkFormSave({ form, values: { 'fld-smoking': 'Former', 'fld-symptoms': ['Fever', 'Pain'], 'fld-finding': testFinding.conceptId }, versions: { 'fld-smoking': 0, 'fld-symptoms': 0, 'fld-finding': 0 } }, { config, patient: man, stored: [] }), { 'fld-smoking': 'Former', 'fld-symptoms': ['Pain', 'Fever'], 'fld-finding': testFinding.conceptId });
   assert.throws(() => checkFormSave({ form, values: { 'fld-pregnant': 'No' }, versions: { 'fld-pregnant': 0 } }, { config, patient: man, stored: [] }), /unsupported/, 'female-only fields are not shown for men');
   assert.throws(() => checkFormSave({ form, values: { 'fld-smoking': 'Sometimes' }, versions: { 'fld-smoking': 0 } }, { config, patient: man, stored: [] }), /Smoking status/);
   assert.throws(() => checkFormSave({ form, values: { 'fld-smoking': 'Never', 'fld-alcohol': 500 }, versions: { 'fld-smoking': 0, 'fld-alcohol': 0 } }, { config, patient: man, stored: [] }), /between 0 and 200/);
@@ -104,8 +109,23 @@ test('user-defined fields: types, options, limits, conditions, parallel saves, s
   assert.throws(() => checkFormSave({ form, values: { 'fld-smoking': 'Current' }, versions: { 'fld-smoking': 1 } }, { config, patient: man, stored }), error => error.status === 409);
   assert.deepEqual(fieldStatistics(config.fields[1], [{ fieldId: 'fld-alcohol', value: 2 }, { fieldId: 'fld-alcohol', value: 5 }]), { count: 2, min: 2, max: 5, mean: 3.5 });
   assert.deepEqual(fieldStatistics(config.fields[2], [{ fieldId: 'fld-symptoms', value: ['Pain', 'Fever'] }, { fieldId: 'fld-symptoms', value: ['Pain'] }]).counts, [['Pain', 2], ['Fever', 1]]);
-  assert.deepEqual(searchSnomed(config, 'palavik').map(item => item.conceptId), ['386661006']);
-  assert.deepEqual(searchSnomed(config, '22298006').map(item => item.label), ['Myocardial infarction']);
+  assert.deepEqual(searchSnomed(config, 'õppeleid').map(item => item.conceptId), [testFinding.conceptId]);
+  assert.deepEqual(searchSnomed(config, testFinding.conceptId).map(item => item.label), [testFinding.label]);
+});
+
+test('only an administrator can save the optional terminology and the saved list takes precedence after restart', async () => {
+  const app = await fixture();
+  try {
+    const admin = await app.as('demo-andres'), nurse = await app.as('demo-jaana');
+    const endpoint = '/admin/catalogues/snomed';
+    const changes = { expectedVersion: 0, items: [testFinding] };
+    assert.equal((await nurse(endpoint, 'POST', changes)).status, 403);
+    assert.equal((await admin(endpoint, 'POST', changes)).status, 200);
+    app.restart();
+    const reader = await app.as('demo-jaana');
+    const saved = (await reader('/workspace')).data.admin.config.snomed;
+    assert.deepEqual(saved.map(item => item.conceptId), [testFinding.conceptId]);
+  } finally { await app.close(); }
 });
 
 test('data-field drafts persist without changing clinical forms; publication preserves saved values and history', async () => {

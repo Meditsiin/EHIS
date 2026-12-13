@@ -7,6 +7,22 @@ import path from 'node:path';
 import { readRegistryArchive, sourceCache } from '../scripts/catalogue-cache.mjs';
 import { readCatalogues, validate, validateBase } from '../server/ehr-catalogues.mjs';
 import { checkHostedCatalogueAccess } from '../server/ehr-security.mjs';
+import { privateCatalogue } from '../server/ehr-private-catalogues.mjs';
+
+test('optional catalogues prefer a mounted file and reject invalid contents without exposing them', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'ehis-catalogue-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const local = await mkdtemp(path.join(dir, 'local-'));
+  const name = 'ehis-snomed.json';
+  const read = () => privateCatalogue(name, [dir, local]);
+  assert.equal(read(), undefined);
+  await writeFile(path.join(local, name), '[{"label":"Training"}]');
+  assert.equal(read()[0].label, 'Training');
+  await writeFile(path.join(dir, name), '[]');
+  assert.deepEqual(read(), []);
+  await writeFile(path.join(dir, name), 'incomplete private file');
+  assert.throws(read, { message: 'Invalid JSON in ' + name });
+});
 
 test('Render accepts only the expected registry archive from the runtime mount or service root', async t => {
   const dir = await mkdtemp(path.join(tmpdir(), 'ehis-render-'));

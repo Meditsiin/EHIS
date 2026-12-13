@@ -1,5 +1,5 @@
 // Clinical task review: real clinician/nurse/laboratory workflows in a disposable Estonian EHR.
-import { createTestSite, removeTestSite } from './test-site.mjs';
+import { createTestSite, removeTestSite, writeTestFinding } from './test-site.mjs';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
@@ -14,7 +14,8 @@ import { formatDateTimeInput, parseDateInput } from '../ehr/date-input.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = await createTestSite(path.join(tmpdir(), 'ehr-clinical-ui-'));
-const server = spawn(process.execPath, ['scripts/serve.mjs', '--port', '0'], { cwd: root, env: { ...process.env, EHR_CLOCK_MODE: 'fixed', EHR_DB_PATH: path.join(directory, 'ehr'), EHR_SIMULATION: '1' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+await writeTestFinding(directory);
+const server = spawn(process.execPath, ['scripts/serve.mjs', '--port', '0'], { cwd: root, env: { ...process.env, EHR_PRIVATE_CATALOGUE_DIR: directory, EHR_CLOCK_MODE: 'fixed', EHR_DB_PATH: path.join(directory, 'ehr'), EHR_SIMULATION: '1' }, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 let output = '', browser;
 const errors = [], results = [], maya = 'DEMO-2048';
 server.stderr.on('data', chunk => { output += chunk; });
@@ -40,6 +41,7 @@ try {
   const doctor = await staff('demo-andres'), nurse = await staff('demo-jaana'), lab = await staff('demo-anneli');
   const workspace = async page => (await page.request.get(url + '/api/ehr/workspace')).json();
   async function workarea(page, id) {
+    await page.locator('.user-menu').waitFor();
     if (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape');
     const opener = page.locator('[data-action="open-sidebar"]');
     if (await opener.isVisible()) await opener.click();
@@ -282,11 +284,11 @@ try {
     for (const section of ['specimen', 'macroscopy', 'microscopy', 'conclusion']) await lab.locator(`.rich-text-editor:has([data-result-report="${section}"]) .rich-text-surface`).fill('Õppestsenaariumi histoloogiline kirjeldus.');
     const codes = await lab.locator('#result-snomed option').count();
     assert.ok(codes > 0);
-    await lab.locator('#result-snomed').selectOption('233604007');
+    await lab.locator('#result-snomed').selectOption('000001');
     await lab.locator('[data-lab-result="release"]').click();
     await lab.locator('[data-lab-result="release"]').waitFor({ state: 'hidden' });
     await laboratoryItem();
-    assert.match(await lab.locator('dialog').innerText(), /SNOMED CT: 233604007/);
+    assert.match(await lab.locator('dialog').innerText(), /SNOMED CT: 000001/);
     await lab.locator('[data-pathology-slides]').click();
     assert.match(await lab.locator('dialog').innerText(), /skannitud preparaate ei salvestata/);
   });

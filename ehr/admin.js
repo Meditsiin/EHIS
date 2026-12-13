@@ -162,18 +162,7 @@ export const seedAdminConfig = {
     { id: 'vol-beddays', label: 'Bed days, December 2026', kind: 'Bed day', period: '2026-12', planned: 300, limit: 'Warn' },
     { id: 'vol-imaging', label: 'Imaging, December 2026', kind: 'Imaging', period: '2026-12', planned: 60, limit: 'Monitor only' },
   ],
-  // Public SNOMED CT identifiers with their English preferred terms; a small labelled demo subset, not the licensed release.
-  snomed: [
-    ['22298006', 'Myocardial infarction', 'Müokardiinfarkt', 'Disorder'], ['38341003', 'Hypertensive disorder', 'Hüpertensioon', 'Disorder'],
-    ['44054006', 'Diabetes mellitus type 2', 'II tüüpi suhkurtõbi', 'Disorder'], ['195967001', 'Asthma', 'Astma', 'Disorder'],
-    ['233604007', 'Pneumonia', 'Kopsupõletik', 'Disorder'], ['49436004', 'Atrial fibrillation', 'Kodade virvendus', 'Disorder'],
-    ['84114007', 'Heart failure', 'Südamepuudulikkus', 'Disorder'], ['235595009', 'Gastroesophageal reflux disease', 'Gastroösofageaalne reflukshaigus', 'Disorder'],
-    ['91936005', 'Allergy to penicillin', 'Penitsilliiniallergia', 'Disorder'], ['300916003', 'Latex allergy', 'Lateksiallergia', 'Disorder'],
-    ['39579001', 'Anaphylaxis', 'Anafülaksia', 'Disorder'], ['386661006', 'Fever', 'Palavik', 'Finding'], ['22253000', 'Pain', 'Valu', 'Finding'],
-    ['267036007', 'Dyspnea', 'Hingeldus', 'Finding'], ['422587007', 'Nausea', 'Iiveldus', 'Finding'], ['271807003', 'Eruption of skin', 'Nahalööve', 'Finding'],
-    ['3092008', 'Staphylococcus aureus', 'Staphylococcus aureus', 'Organism'], ['112283007', 'Escherichia coli', 'Escherichia coli', 'Organism'],
-    ['80146002', 'Appendectomy', 'Apendektoomia', 'Procedure'], ['38102005', 'Cholecystectomy', 'Koletsüstektoomia', 'Procedure'], ['217082002', 'Accidental fall', 'Kukkumine', 'Event'],
-  ].map(([conceptId, label, et, hierarchy]) => ({ id: `sct-${conceptId}`, conceptId, label, et, hierarchy, validFrom: '', validTo: '' })),
+  snomed: [],
 };
 
 // ---- Catalogue validation ----
@@ -199,7 +188,7 @@ export function checkItems(key, items, { config = {}, people = [] } = {}) {
   if (!Object.hasOwn(adminCatalogues, key)) fail(404, 'The catalogue was not found.');
   const definitions = fieldsOf(key);
   // Large enough for a full ICD-10 release or the Health Insurance Fund service list in one save, with the same checks per entry.
-  if (!Array.isArray(items) || !items.length || items.length > catalogueLimit) fail(400, 'Keep 1 to 20000 entries in a catalogue.');
+  if (!Array.isArray(items) || (!items.length && key !== 'snomed') || items.length > catalogueLimit) fail(400, 'Keep 1 to 20000 entries in a catalogue.');
   const result = items.map((item, index) => {
     if (!item || typeof item !== 'object' || Array.isArray(item) || Object.keys(item).some(id => id !== 'id' && !definitions.some(entry => entry.id === id))) fail(400, 'The request contains an unsupported field.');
     if (item.id !== undefined && (typeof item.id !== 'string' || !/^[\w-]{1,40}$/.test(item.id))) fail(400, 'The request contains an unsupported field.');

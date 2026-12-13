@@ -130,7 +130,7 @@ export function createLabResults({ db, fail, fields, text, change, currentTime, 
       let entered;
       try { entered = draftResult(testIds, body, action !== 'save', patient); } catch (error) { fail(400, error.message); }
       if (entered.report) {
-        if ((entered.snomedCodes || []).some(code => !snapshot.admin.config.snomed.some(concept => concept.conceptId === code))) fail(400, 'Choose SNOMED CT concepts from the catalogue.');
+        if ((entered.snomedCodes || []).some(code => !previous?.snomedCodes?.includes(code) && !snapshot.admin.config.snomed.some(concept => concept.conceptId === code))) fail(400, 'Choose SNOMED CT concepts from the catalogue.');
         entered.stains = [...new Set((snapshot.infectionOncology.rows.find(row => row.type === 'pathology' && row.itemId === item.id)?.blocks || []).flatMap(block => block.stains.map(stain => stain.code)))];
       }
       // Numeric results keep the reference range of the analyser, method and patient group used, so later catalogue changes do not rewrite them.

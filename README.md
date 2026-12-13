@@ -61,7 +61,7 @@ Authenticated clients can use `GET /api/ehr/patients?q=...&limit=25&offset=0` an
 
 ## Reference data and Render
 
-The hosted demo defaults to small teaching samples. On loopback, `npm run dev` and `Start-Local.ps1` use the imported snapshot when present unless you set `EHR_CATALOGUES=sample`. Open **Help → Reference data** to browse the available lists. The [Render Blueprint](render.yaml) supports samples and a password-protected full demo. Full mode loads the catalogues on the server at build time. Signed-in staff search them through the EHIS API, which returns small pages of results. Review the [configuration, source terms and deployment instructions](THIRD_PARTY_DATA.md) before enabling it.
+The hosted demo defaults to small teaching samples. On loopback, `npm run dev` and `Start-Local.ps1` use the imported snapshot when present unless you set `EHR_CATALOGUES=sample`. Open **Help → Reference data** to browse the available lists. The [Render Blueprint](render.yaml) supports samples and a password-protected full demo. Full mode loads the catalogues on the server at build time. Signed-in staff search them through the EHIS API, which returns small pages of results. Provider lab mappings and the SNOMED CT subset require separate private files or, for SNOMED CT, an administrator import. Review the [configuration, source terms and deployment instructions](THIRD_PARTY_DATA.md) before enabling it.
 
 ## Development and checks
 

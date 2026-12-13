@@ -35,7 +35,7 @@ export function restoreCatalogueSelections(selections = {}, session) {
   }
   for (const [kind, items] of Object.entries(selections)) {
     if (!Array.isArray(items)) continue;
-    for (const item of items) rememberChoice(kind, kind === 'rfk' ? [item[0], item.filter(Boolean).join(' · ')] : item);
+    for (const item of items) rememberChoice(kind, kind === 'rfk' ? [item[0], item.slice(0, 4).filter(Boolean).join(' · ')] : item);
   }
 }
 
@@ -43,7 +43,7 @@ function option(kind, item) {
   const et = getLanguage() === 'et';
   switch (kind) {
     case 'rhk10': return [item.code, item.code + ' · ' + (et ? item.et : item.name)];
-    case 'rfk': return item;
+    case 'rfk': return item.slice(0, 2);
     case 'operation': return [item.id, item.study
       ? [recordText(item.label), recordText(item.specialty), t('Study')].join(' · ')
       : [item.ncsp || item.hif, !et && item.english || recordText(item.label), t('Operation case')].join(' · ')];

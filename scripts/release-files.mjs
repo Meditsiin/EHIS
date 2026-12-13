@@ -13,6 +13,7 @@ const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 // Also reject extracts left over from the original in-tree importers.
 export function isCatalogueExtract(file) {
+  if (/(?:^|\/)(?:ehis-lab-tariffs|ehis-snomed)\.json$/i.test(file)) return true;
   return /^ehr\/(?:reference\/.*\.json|national-(?:products|services)\.js)$/i.test(file);
 }
 

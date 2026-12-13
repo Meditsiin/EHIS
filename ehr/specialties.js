@@ -292,7 +292,7 @@ export const rehabResponsible = (user, record) => rehabRoles.includes(user?.role
 
 // RFK chapters and ranges are for browsing. Store the selected category codes alongside the narrative.
 const categories = rfk.rows.filter(([code]) => /^[bsde]\d{3,5}$/.test(code));
-const rfkOption = ([code, et, en]) => [code, [code, et, en].filter(Boolean).join(' · ')];
+const rfkOption = ([code, et, en, , uri]) => [code, [code, et, en].filter(Boolean).join(' · '), ...(uri ? [uri] : [])];
 const rfkOptions = categories.map(rfkOption);
 export function clearRfkSelections() { rfkOptions.length = 0; }
 export function rememberRfk(option) {

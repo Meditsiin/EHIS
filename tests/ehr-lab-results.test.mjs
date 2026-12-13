@@ -266,6 +266,7 @@ test('pathology specimens get a signed report and seeded lab events can be resul
     const report = { specimen: 'Gastric antrum biopsies ×2', macroscopy: 'Two fragments, 2 and 3 mm.', microscopy: 'Mild chronic gastritis. No dysplasia.', conclusion: 'Chronic gastritis. Fictional demo report.' };
     assert.equal((await lab(route, 'POST', { patientId: maya, values: { histology: 1 }, expectedVersion: 0 }, 'laboratory')).status, 400);
     assert.equal((await lab(route, 'POST', { patientId: maya, report: { ...report, conclusion: '' }, expectedVersion: 0 }, 'laboratory')).status, 400, 'Signing needs every section');
+      assert.equal((await lab(route, 'POST', { patientId: maya, report, snomedCodes: ['000009'], expectedVersion: 0 }, 'laboratory')).status, 400);
     response = await lab(route, 'POST', { patientId: maya, report, expectedVersion: 0 }, 'laboratory');
     assert.equal(response.status, 200);
     const clinician = (await alex('/workspace')).data;

@@ -1,6 +1,6 @@
 // Demo crosswalk, built once on the server. Missing details must never turn into
 // a guessed tariff. A null link marks a case for the billing coder.
-import { labCodesByTariff } from './ehr-lab-tariffs.mjs';
+import { privateCatalogue } from './ehr-private-catalogues.mjs';
 
 const procedures = {
   'services-seed-1': '6361', 'services-seed-3': '7709', 'services-spirography': '6301',
@@ -63,15 +63,25 @@ function xrayRegion(alias) {
   if (/^(HYPPELIIGES|KANDLUU|LABAJALG|POLV|POLVEKEDER|PUUS|REIS|SAAR|VARVAS)$/.test(part)) return 'lower';
 }
 
-export function buildTariffLinks({ tariffs, exams, ncsp, elhr }) {
+export function buildTariffLinks({ tariffs, exams, ncsp, elhr }, labCodesByTariff = privateCatalogue('ehis-lab-tariffs.json')) {
   const links = new Map(), byCode = new Map(tariffs.map(row => [row[0], row[3]]));
   function link(key, fee, group) {
     links.set(key, fee && byCode.get(fee) === group ? 'tk-' + fee : null);
   }
   const lab = (code, fee) => link('lab:' + code, fee, 'LABORATOORSED UURINGUD');
   const fees = new Map();
-  for (const [fee, codes] of Object.entries(labCodesByTariff)) {
-    for (const code of codes.split(' ')) fees.set(code, fee);
+  if (labCodesByTariff !== undefined) {
+    if (!labCodesByTariff || typeof labCodesByTariff !== 'object' || Array.isArray(labCodesByTariff))
+      throw Error('Expected a tariff mapping in ehis-lab-tariffs.json');
+    for (const [fee, codes] of Object.entries(labCodesByTariff)) {
+      if (!/^\d{5}$/.test(fee) || typeof codes !== 'string' || byCode.get(fee) !== 'LABORATOORSED UURINGUD')
+        throw Error('Invalid laboratory tariff in ehis-lab-tariffs.json');
+      for (const code of codes.split(' ')) {
+        if (!/^(?:\d+-\d|ELHR-\d+)$/.test(code) || fees.has(code))
+          throw Error('Invalid or duplicate laboratory code in ehis-lab-tariffs.json');
+        fees.set(code, fee);
+      }
+    }
   }
   for (const [code] of elhr.rows) lab(code, fees.get(code));
   // Direct matches for tests and panels explicitly named in TORU.

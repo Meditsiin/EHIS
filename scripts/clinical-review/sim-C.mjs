@@ -3,7 +3,7 @@
 // Rerunnable; exits 0. A step that probes for a missing feature fails today and should turn OK once the feature exists
 // under a name the probe recognises (the evidence names the route or pattern tried). Run single tasks: node sim-C.mjs 50 56
 // --no-browser skips the three Edge checks (#44 label, #46 trend chart, #48 viewer).
-import { createTestSite, removeTestSite } from '../test-site.mjs';
+import { createTestSite, removeTestSite, testFinding } from '../test-site.mjs';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { startEhr, recorder, repo, load } from './harness.mjs';
@@ -303,7 +303,8 @@ await task(52, async step => {
   step('doctor reads the pathology answer from the order’s chart event', Boolean(seen?.report?.conclusion), `conclusion: ${seen?.report?.conclusion}`);
   const stainsForClinician = Boolean(caseRow?.blocks?.some(block => block.stains?.length)) && /pathology/i.test(section('lab-results.js', 'export function resultDetail', 1500));
   step('the answer shown to the doctor includes the stains used', stainsForClinician, `pathology case in the doctor’s payload: ${Boolean(caseRow)}; the patient-linked pathology case includes stains; the clinical detail uses pathology context`);
-  response = await lab(`/lab-results/${encodeURIComponent(biopsyId)}/amend`, 'POST', { patientId: maya, report: { ...report, conclusion: 'Chronic gastritis (coded).' }, snomedCodes: ['233604007'], reason: 'Coding added', expectedVersion: seen?.version });
+  await andres('/admin/catalogues/snomed', 'POST', { items: [testFinding], expectedVersion: data.admin.config.versions.snomed });
+  response = await lab(`/lab-results/${encodeURIComponent(biopsyId)}/amend`, 'POST', { patientId: maya, report: { ...report, conclusion: 'Chronic gastritis (coded).' }, snomedCodes: [testFinding.conceptId], reason: 'Coding added', expectedVersion: seen?.version });
   const snomedUi = /snomed/i;
   step('the pathology answer carries SNOMED CT codes (topography, morphology)', ok(response) && ui(snomedUi, ['lab-results.js', 'infection-oncology.js', 'infection-oncology-view.js']), `amend with a snomed field: ${err(response)}; ${uiEvidence(snomedUi, ['lab-results.js', 'infection-oncology.js', 'infection-oncology-view.js'])} — the report retains selected codes from the labelled demo SNOMED CT subset`);
   const slides = /whole.?slide|digital patholog|slide viewer|data-slide-view|View slide/i;

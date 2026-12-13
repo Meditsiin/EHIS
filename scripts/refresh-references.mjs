@@ -32,7 +32,7 @@ async function download(url, options) {
 }
 const bytes = async (url, options) => Buffer.from(await (await download(url, options)).arrayBuffer());
 
-// Compact rows [code, Estonian term, optional English term, optional alternate names].
+// Compact rows [code, Estonian term, English term?, alternate names?, WHO foundation URI?].
 function* concepts(nodes) {
   for (const { code, display, property = [], designation = [], concept = [] } of nodes) {
     const status = property.find(p => p.code === 'status')?.valueCode;
@@ -40,7 +40,9 @@ function* concepts(nodes) {
       const en = designation.find(d => d.language === 'en' && d.use?.code === 'display')?.value;
       const aliases = new Set([...designation.map(d => d.value), ...property.filter(p => p.code === 'synonym').map(p => p.valueString)]);
       const extra = [...aliases].filter(value => value && ![display, en, code].includes(value)).join(' · ');
-      yield extra ? [code, display, en || '', extra] : en ? [code, display, en] : [code, display];
+      const uri = property.find(p => p.code === 'foundationURI')?.valueString;
+      if (uri) yield [code, display, en || '', extra, uri];
+      else yield extra ? [code, display, en || '', extra] : en ? [code, display, en] : [code, display];
     }
     yield* concepts(concept);
   }

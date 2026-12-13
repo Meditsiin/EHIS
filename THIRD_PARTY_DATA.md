@@ -76,7 +76,31 @@ On Windows use `python -m pip install openpyxl==3.1.5`, then `npm run references
 
 `npm run references:refresh` refreshes the rolling exports and reuses pinned sources. Add `-- --cached` to reuse all cached inputs, as Render does. Add `-- --cached --check` to validate without replacing the snapshot. On success a normal refresh replaces `.local-data/ehis-catalogues.json`. Restart the server and reload open tabs. Use a separate demo database when switching to smaller lists because previously saved orders may refer to absent codes.
 
+## Optional private catalogues
+
+Keep these JSON files in `.local-data/` locally or in the web service’s **Secret Files** on Render. Restart the service after changes. If `EHR_PRIVATE_CATALOGUE_DIR` is set, EHIS reads both files only from that directory. Otherwise `/etc/secrets/` takes priority over `.local-data/`. Missing files are optional. Invalid files stop startup when loaded.
+
+| File | Scope and format | Without the file |
+|---|---|---|
+| `ehis-lab-tariffs.json` | Full mode only. Run `python scripts/import-lab-tariffs.py path/to/authorised-table.html` with a full local snapshot. The output maps a five-digit tariff to a space-separated list of ELHR or LOINC IDs. | Direct mappings remain. Unmatched tests need coding review before invoicing. |
+| `ehis-snomed.json` | Optional in either mode. Supply a JSON array of records with `conceptId` (string), `label`, `et`, `hierarchy` and optional `validFrom` and `validTo`. Use the same values as Administration → Catalogues. | The initial list is empty. Administrators can import an authorised subset in EHIS where editing is enabled. |
+
+The browser bundle excludes both files. Signed-in staff receive the configured SNOMED CT subset in the workspace. Use only a subset approved for that audience. A saved administration catalogue overrides the file, including after a restart. Removing a file leaves saved versions, audit records, reports and backups intact. Previous commits may also contain earlier data. Treat any cleanup of those copies as a separate review.
+
 ## Sources and notices
+
+### Hosting review
+
+Before enabling hosted access, record which publisher terms cover each edition, language, audience and deployment region. A private file controls the delivery of the data. A dynamic download still creates a copy and serving search results is a separate use.
+
+- The full build reads 100 pinned TEHIK CodeSystems, ELHR and the TORU workbook. The two medicine exports come from the registry or the runtime archive. The December 2026 TEHIK inputs identify the publisher but contain no top-level licence or copyright fields. Review the underlying classifications individually, including NCSP.
+- The [WHO digital ICF agreement](https://icd.who.int/en/docs/ICD11-license.pdf) addresses credit, unchanged content, code, title and URI. The importer retains the [TEHIK foundationURI](https://teabekeskus.tehik.ee/et/terminoloogiastandardid/rfk) where supplied. Of 1,614 active RFK rows examined, 507 lacked it. Confirm how those rows, the Estonian edition and recorded codes are covered before hosting. Rebuild older snapshots to retain available URIs.
+- The default browser package still contains teaching examples, 133 local bilingual diagnosis entries in `ehr/icd10.js`, selected lab identifiers and unit mappings. Review the shortened diagnosis labels and translations separately from the full download. FHIR output also uses selected SNOMED CT laterality codes. Review embedded assessment instruments separately, including the [Braden scale](https://www.bradenscale.com/).
+- Check [LOINC section 10](https://loinc.org/kb/license) for identifiers, display names and any additional notices associated with individual terms. UCUM is copyright © Regenstrief Institute, Inc. See the [UCUM licence and warranty disclaimer](https://ucum.org/license).
+
+This material contains content from LOINC (http://loinc.org). LOINC is copyright © Regenstrief Institute, Inc. and the Logical Observation Identifiers Names and Codes (LOINC) Committee and is available at no cost under the license at http://loinc.org/license. LOINC® is a registered United States trademark of Regenstrief Institute, Inc.
+
+### Publisher links
 
 | Source | Data and handling |
 |---|---|
@@ -84,7 +108,8 @@ On Windows use `python -m pip install openpyxl==3.1.5`, then `npm run references
 | [WHO ICD-10](https://cdn.who.int/media/docs/default-source/publishing-policies/copyright/who-faq-licensing-icd-10.pdf) and [ICF](https://icd.who.int/en/docs/ICD11-license.pdf) | Check the Estonian RHK-10 and RFK editions with their publishers. WHO's digital ICF terms include attribution, no adaptations and retaining codes, titles and URIs. The compact search rows omit some source metadata. Confirm coverage for this format before hosting. |
 | [Ravimiregister](https://www.ravimiregister.ee/?pv=PublicDownloads) | Human ATC list and detailed package CSV v2. The importer filters authorisations for 12 December 2026 and groups related packages. SPC documents remain on the publisher's site. Check reuse of the product register separately from ATC. |
 | [WHO Collaborating Centre for Drug Statistics Methodology, Oslo, Norway](https://atcddd.fhi.no/copyright_disclaimer/) | The Centre's ATC notice requires attribution and restricts changes and commercial distribution. Check which terms cover the Estonian export. |
-| [SYNLAB Eesti](https://synlab.ee/arstile/hinnakiri/?show=all) | Provider-specific lab-to-tariff identifier pairs for the full demo. The [reference guide](ehr/reference/README.md#automatic-tariff-matching) documents scope and refresh. Review permission before deployment. |
+| [SNOMED CT in Estonia](https://teabekeskus.tehik.ee/et/terminoloogiastandardid/snomed-ct) | Register the applicable licence. Check [territorial and distribution terms](https://www.snomed.org/licensing) for hosted access and translations. |
+| [SYNLAB Eesti](https://synlab.ee/arstile/hinnakiri/?show=all) | Provider-specific lab-to-tariff identifier pairs for the full demo. The [reference guide](ehr/reference/README.md#automatic-tariff-matching) documents scope and refresh. Check permission to extract and reuse these associations, including any [database rights](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:31996L0009). |
 | [ELHR](https://elhr.digilugu.ee/data/algandmedList.html) | Estonian lab names, aliases, units and identifiers. See the [LOINC and UCUM notices](ehr/reference/README.md#data-notices). |
 | [Tervisekassa](https://tervisekassa.ee/sites/default/files/toru_2026jul_1.xlsx) | Service names, codes and prices from the Teenused sheet, filtered by the same reference date. |
 

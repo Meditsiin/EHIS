@@ -19,7 +19,7 @@ test('a packaged release matches its sources and API, excludes local reports and
   for (const file of ['LICENSE', 'LICENSE-SERVICES.md', 'THIRD_PARTY_DATA.md', 'CHANGELOG.md', 'package-lock.json', 'scripts/serve.mjs', 'scripts/serve-cluster.mjs', 'scripts/build.mjs',
     'scripts/release-files.mjs', 'server/ehr-api.mjs', 'ehr/index.html', 'ehr/portal/index.html', 'ehr/staff-session.js',
     'docs/local-review.md', 'dist/ehr/obsolete.js']) await put(file);
-  const extracts = ['ehr/reference/rhk10.json', 'ehr/national-services.js', 'ehr/national-products.js', '.local-data/ehis-catalogues.json'];
+  const extracts = ['ehr/ehis-snomed.json', 'ehr/ehis-lab-tariffs.json', 'ehr/reference/rhk10.json', 'ehr/national-services.js', 'ehr/national-products.js', '.local-data/ehis-catalogues.json'];
   for (const file of extracts) await put(file);
   await put('ehr/catalogue-samples.js');
   await put('package.json', '{"name":"example","version":"0.1.0"}');

@@ -7,6 +7,8 @@ import { panels } from '../ehr/model.js';
 import { servicesFor, seedConfig } from '../ehr/or-icu.js';
 import { serviceRows, ruleFindings, blocking } from '../ehr/billing.js';
 import { linkedCatalogues } from '../server/ehr-catalogue-search.mjs';
+import { buildTariffLinks } from '../server/ehr-tariff-links.mjs';
+import { privateCatalogue } from '../server/ehr-private-catalogues.mjs';
 
 const time = '2026-12-04T10:30:00+02:00', patientId = 'DEMO-2048', encounterId = 'current';
 const record = { patient: { id: patientId }, medications: [], events: [],
@@ -16,6 +18,18 @@ const event = (id, fields) => ({ id, patientId, encounterId, type: 'imaging', st
 const charges = ({ events = [], ...extra }) => serviceRows({ ...record, events }, encounterId, { config, ...extra });
 const fees = input => charges(input).map(row => row.codes.join());
 const full = { skip: sample };
+const hasProvider = !sample && privateCatalogue('ehis-lab-tariffs.json') !== undefined;
+const provider = { skip: !hasProvider };
+
+test('only optional provider data links an otherwise unmapped assay to a laboratory fee', () => {
+  const data = { elhr: { rows: [['ELHR-999999']] }, exams: [], ncsp: { rows: [] },
+    tariffs: [['99999', 'Test', 1, 'LABORATOORSED UURINGUD'], ['99998', 'Test', 1, 'OPERATSIOONID']] };
+  const key = 'lab:ELHR-999999';
+  assert.equal(buildTariffLinks(data, {}).get(key), null);
+  assert.equal(buildTariffLinks(data, { '99999': 'ELHR-999999' }).get(key), 'tk-99999');
+  for (const bad of [null, [], { '99998': 'ELHR-999999' }, { '99999': 'invalid' }, { '99999': '123-4 123-4' }])
+    assert.throws(() => buildTariffLinks(data, bad), /ehis-lab-tariffs/);
+});
 
 test('sample prices remain local, and all loaded links resolve to the right type of tariff', () => {
   if (sample) {
@@ -28,10 +42,16 @@ test('sample prices remain local, and all loaded links resolve to the right type
     const type = { lab: 'Lab test', imaging: 'Imaging', procedure: 'Procedure', ncsp: 'Operation' }[key.split(':')[0]];
     assert.equal(nationalTariffs.get(id)?.kind, type, key);
   }
-  assert.ok([...tariffLinks].filter(([key, id]) => key.startsWith('lab:') && id).length >= 700);
+  if (hasProvider) assert.ok([...tariffLinks].filter(([key, id]) => key.startsWith('lab:') && id).length >= 700);
+  else {
+    const [row] = charges({ orders: [order(['crp'])] });
+    assert.equal(row.tariffReview, true);
+    assert.equal(row.amount, 0);
+    assert.equal(blocking(ruleFindings([row], config.rules), 'Block invoice').length, 1);
+  }
 });
 
-test('lab billing groups complete counts, preserves distinct assays and excludes calculated eGFR', full, () => {
+test('lab billing groups complete counts, preserves distinct assays and excludes calculated eGFR', provider, () => {
   const tests = panels.find(item => item.id === 'fbcdiff').testIds;
   assert.deepEqual(fees({ orders: [order([...tests, 'ret', 'retpct'])] }), ['66202', '66203']);
   const orders = [order([...tests, 'crp', 'sodium', 'potassium', 'creatinine', 'egfr'])];
@@ -44,7 +64,7 @@ test('lab billing groups complete counts, preserves distinct assays and excludes
   assert.equal(blocking(ruleFindings([unmapped], config.rules), 'Block invoice').length, 1);
 });
 
-test('clinical date, local rates, sponsor pricing, recoding and voiding take precedence', full, () => {
+test('clinical date, local rates, sponsor pricing, recoding and voiding take precedence', provider, () => {
   const orders = [order(['crp'])], [row] = charges({ orders });
   assert.equal(row.amount, nationalTariffs.get('tk-66112').price);
   assert.deepEqual(fees({ orders: [order(['alt', 'ast', 'albumin', 'ldh', 'inr', 'fibrinogen'])] }),
@@ -87,6 +107,6 @@ test('completed procedures, NCSP notes and direct tariff orders charge once and 
   assert.deepEqual(fees({ events, operations }), ['6361', '7551', '0J2211', '0J2115', '']);
   const visible = linkedCatalogues({ records: [{ ...record, events }], orIcu: { operations }, orders: [order(['crp'])],
     billing: { stored: [{ recodedServiceId: 'tk-66101' }] } });
-  assert.deepEqual(visible.tariff.map(item => item.codes).sort(), ['0J2115', '0J2211', '6361', '66101', '66112', '7551']);
+  assert.deepEqual(visible.tariff.map(item => item.codes).sort(), ['0J2115', '0J2211', '6361', '66101', ...(hasProvider ? ['66112'] : []), '7551']);
   assert.equal(new Map(visible.tariffLinks).get('ncsp:JEA10'), null);
 });

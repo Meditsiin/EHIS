@@ -14,7 +14,7 @@ const directory = await createTestSite(path.join(tmpdir(), 'ehr-catalogues-'));
 const password = randomBytes(24).toString('hex');
 const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name === 'EHR_POSTGRES_URL' || !/^EHR_/i.test(name)));
 const server = spawn(process.execPath, ['scripts/serve.mjs', '--dist', '--port', '0'], {
-  env: { ...env, HOST: '127.0.0.1', EHR_ENVIRONMENT: 'demo', EHR_DB_PATH: path.join(directory, 'ehr'),
+  env: { ...env, HOST: '127.0.0.1', EHR_ENVIRONMENT: 'demo', EHR_DB_PATH: path.join(directory, 'ehr'), EHR_PRIVATE_CATALOGUE_DIR: directory,
     EHR_DEMO_PASSWORD: password, EHR_CATALOGUES: full ? 'full' : 'sample', ...(prompt && { EHR_CATALOGUE_PASSWORD: password }) },
   windowsHide: true, stdio: ['ignore', 'pipe', 'inherit'],
 });
@@ -47,12 +47,13 @@ try {
   const login = await page.request.post(address + '/api/ehr/session', { data: { userId: 'demo-andres', password } });
   assert.equal(login.status(), 200);
   const workspace = await login.json();
+  assert.deepEqual(workspace.admin.config.snomed, []);
   assert.ok(workspace.catalogueSelections);
   assert.ok(Buffer.byteLength(JSON.stringify(workspace.catalogueSelections)) < 32768);
   assert.ok((workspace.admin?.config?.diagnosisCodes || []).length < 500);
   await page.reload();
   await page.locator('#patient-scope').waitFor();
-  for (const asset of ['/catalogues.json', '/reference/rhk10.json', '/national-products.js']) {
+  for (const asset of ['/catalogues.json', '/reference/rhk10.json', '/national-products.js', '/ehis-snomed.json', '/ehis-lab-tariffs.json']) {
     assert.ok([403, 404].includes((await page.request.get(address + asset)).status()), asset);
   }
   assert.ok(!requests.some(url => url.includes('/catalogues') || url.endsWith('/catalogue-samples.js')));

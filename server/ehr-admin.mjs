@@ -1,6 +1,16 @@
 // R10 administration API: catalogues with named versions, user-defined form values and patient safety incidents.
 import { tallinnDate } from '../ehr/model.js';
+import { privateCatalogue } from './ehr-private-catalogues.mjs';
 import { adminCatalogues, seedAdminConfig, fieldsOf, checkItems, withCodeHistory, checkFormSave, draftIncident, isAdministrator, canFillForms, canReportIncident } from '../ehr/admin.js';
+
+export function snomedSeed(rows) {
+  if (rows === undefined) return [];
+  const items = checkItems('snomed', rows);
+  if (new Set(items.map(item => item.conceptId)).size !== items.length) throw Error('Duplicate SNOMED CT concept ID.');
+  return items.map(item => ({ ...item, id: 'sct-' + item.conceptId }));
+}
+
+const initialConfig = { ...seedAdminConfig, snomed: snomedSeed(privateCatalogue('ehis-snomed.json')) };
 
 // Stored configuration carries a schema version; rows saved by an older version are filled up to the current fields.
 export const adminSchemaVersion = 5;
@@ -32,7 +42,7 @@ export function createAdmin(db, { fail, fields, text, change, currentTime, nextI
     const saved = rows(readConfig), config = { versions: {}, history: {} };
     for (const key of Object.keys(adminCatalogues)) {
       const row = saved.find(item => item.id === key);
-      config[key] = row ? migrateCatalogue(key, row.items, row.schema || 0) : seedAdminConfig[key];
+      config[key] = row ? migrateCatalogue(key, row.items, row.schema || 0) : initialConfig[key];
       config.versions[key] = row?.version || 0;
       config.history[key] = row?.history || [];
       if (key === 'fields') {

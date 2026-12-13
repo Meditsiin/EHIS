@@ -15,7 +15,7 @@ export async function showReferences(app) {
   const snomed = { key: 'snomed', title: t('SNOMED CT subset (demo)'), source: 'https://teabekeskus.tehik.ee/et/terminoloogiastandardid/snomed-ct',
     rows: app.state.admin.config.snomed.map(item => [item.conceptId, item.et, item.label, item.hierarchy]) };
   const medicines = { key: 'ravimiregister', title: 'Ravimiregister · SPC', source: 'https://www.ravimiregister.ee/?pv=PublicDownloads' };
-  const systems = [...headers, snomed, medicines];
+  const systems = [...headers, ...(snomed.rows.length ? [snomed] : []), medicines];
   const options = systems.map(system => [system.key, h(system.group ? t(system.group) + ' · ' + system.title : system.title)]);
   app.openDialog('Reference data', `<div class="stack" id="reference-browser">
     ${sample ? '<strong>' + h(t('Sample data')) + ' · Demo</strong>' : ''}
@@ -38,7 +38,7 @@ export async function showReferences(app) {
       <span class="small" role="status">${h(summary)}</span>
       <button type="button" class="text-button" data-step="1" ${start + pageSize >= total ? 'disabled' : ''}>${h(t('Next'))}</button></div>
     </div><div class="table-scroll"><table><thead><tr><th>${h(t('Code'))}</th><th>${h(t('Term'))}</th></tr></thead>
-    <tbody>${shown.map(([code, et, en, extra]) => `<tr><td><strong>${h(code)}</strong></td><td><span lang="et">${h(et)}</span>${en && en !== et ? '<br><span lang="en">' + h(en) + '</span>' : ''}${extra ? '<br><small class="muted">' + h(extra) + '</small>' : ''}</td></tr>`).join('')}</tbody></table></div>`;
+    <tbody>${shown.map(([code, et, en, extra, uri]) => `<tr><td><strong>${h(code)}</strong></td><td><span lang="et">${h(et)}</span>${en && en !== et ? '<br><span lang="en">' + h(en) + '</span>' : ''}${extra ? '<br><small class="muted">' + h(extra) + '</small>' : ''}${uri ? '<br><small class="muted">' + h(uri) + '</small>' : ''}</td></tr>`).join('')}</tbody></table></div>`;
   }
   function search(next = 0, delay = 0, focus = '') {
     cancelSearch(page);

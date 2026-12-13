@@ -6,6 +6,8 @@ playwright-report/
 .local-preview/
 .local-data/
 ravimiregister.b64
+ehis-lab-tariffs.json
+ehis-snomed.json
 # Old importer outputs and local copies of the input downloads
 ehr/reference/*.json
 ehr/national-products.js

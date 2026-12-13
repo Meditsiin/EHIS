@@ -316,6 +316,7 @@ function control(definition, current, catalogue = config()) {
     case 'Date and time': return app.timeField(id, label, value || '').replace(/^<label class="field"[^>]*>[^<]*/, '').replace(/<\/label>$/, '');
     case 'SNOMED CT concept': {
       const options = (catalogue.snomed || []).filter(item => activeOn(item, today()) || item.conceptId === value);
+      if (value && !options.some(item => item.conceptId === value)) options.push({ conceptId: value, label: value, et: value });
       return `<input type="search" class="adm-snomed-search" data-target="${id}" placeholder="${h(t('Search SNOMED CT (demo)'))}" aria-label="${h(t('Search SNOMED CT (demo)'))}"/>${select(id, label, [['', '–'], ...options.map(item => [item.conceptId, `${h(getLanguage() === 'et' ? item.et : item.label)} · ${h(item.conceptId)}`])], value, 'data-native-select')}`;
     }
     default: return `<textarea data-rich-text id="${id}" rows="2" maxlength="500" aria-label="${h(recordText(label))}">${h(value ?? '')}</textarea>`;
@@ -324,6 +325,7 @@ function control(definition, current, catalogue = config()) {
 function formFieldsBody(fields, stored, editable, catalogue = config()) {
   return fields.map(definition => {
     const current = stored.find(item => item.fieldId === definition.id);
+    if (definition.type === 'SNOMED CT concept' && !catalogue.snomed?.length && !current && definition.required !== 'Yes') return '';
     const meta = current ? `<small class="muted">${h(current.by)} · ${app.stamp(current.at)}</small>` : '';
     return `<div class="field adm-form-field" data-field="${h(definition.id)}"><span>${r(definition.label)}${definition.required === 'Yes' ? ' *' : ''}${definition.code ? ` <span class="small muted">${h(definition.code)}</span>` : ''}</span>${editable ? control(definition, current, catalogue) : current && definition.type === 'Text' ? richText(current.value) : `<span>${current ? h(fieldText(definition, current.value)) : '–'}</span>`}${meta}</div>`;
   }).join('');
@@ -346,6 +348,7 @@ function saveForm(form) {
   const values = {}, versions = {};
   try {
     for (const definition of formFields(config(), form.dataset.form, record.patient)) {
+      if (definition.type === 'SNOMED CT concept' && !form.querySelector(`#adm-form-${definition.id}`)) continue;
       const value = readControl(definition), current = stored.find(item => item.fieldId === definition.id);
       const empty = value === '' || (Array.isArray(value) && !value.length);
       const same = definition.type === 'Date and time' ? Date.parse(value) === Date.parse(current?.value) : JSON.stringify(value) === JSON.stringify(current?.value);

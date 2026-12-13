@@ -342,6 +342,16 @@ export function labResultInput(target) {
   const output = target.parentElement.querySelector('[data-result-flag]');
   if (output) { output.textContent = flag; output.classList.toggle('critical', flag.startsWith(t('Critical'))); }
 }
+function pathologyCodes(ctx, row) {
+  const { h } = ctx;
+  const choices = new Map((ctx.admin?.config?.snomed || []).map(item => [item.conceptId, item.label]));
+  const selected = row?.snomedCodes || [];
+  for (const code of selected) if (!choices.has(code)) choices.set(code, '');
+  if (!choices.size) return '';
+  const options = [...choices].map(([code, label]) => `<option value="${h(code)}" ${selected.includes(code) ? 'selected' : ''}>${h(code)}${label ? ' · ' + r(ctx, label) : ''}</option>`);
+  return `<label class="field">SNOMED CT<select data-searchable id="result-snomed" aria-label="SNOMED CT" multiple>${options.join('')}</select></label>`;
+}
+
 export function resultEntry(item, ctx) {
   const { h, num } = ctx;
   const row = ctx.labResults.find(result => result.id === item.id && result.patientId === item.patientId);
@@ -355,7 +365,7 @@ export function resultEntry(item, ctx) {
     : qualitative ? `<div class="field-grid">${testIds.map(id => choice('result-antibody-' + id, tests[id].label, antibodyResults, row?.qualitative?.[id])).join('')}</div>`
     : groupScreen ? `<div class="field-grid">${choice('result-blood-group', 'Blood group', bloodGroups, row?.groupScreen?.bloodGroup)}${choice('result-antibody-screen', 'Antibody screen', antibodyScreens, row?.groupScreen?.antibodyScreen)}</div>`
     : micro ? microEntry(ctx, row?.micro, item.specimen) : report
-    ? pathologyFields.map(([id, label]) => `<label class="field">${h(t(label))}<textarea data-rich-text data-result-report="${id}" rows="3" maxlength="4000">${h(row?.report?.[id] || '')}</textarea></label>`).join('') + `<label class="field">SNOMED CT<select data-searchable id="result-snomed" aria-label="SNOMED CT" multiple>${(ctx.admin?.config?.snomed || []).map(concept => `<option value="${h(concept.conceptId)}" ${row?.snomedCodes?.includes(concept.conceptId) ? 'selected' : ''}>${h(concept.conceptId)} · ${r(ctx, concept.label)}</option>`).join('')}</select></label>`
+    ? pathologyFields.map(([id, label]) => `<label class="field">${h(t(label))}<textarea data-rich-text data-result-report="${id}" rows="3" maxlength="4000">${h(row?.report?.[id] || '')}</textarea></label>`).join('') + pathologyCodes(ctx, row)
     : `${analyserField(ctx, testIds, row)}<div class="result-entry">${testIds.map(id => { const test = tests[id], value = row?.values?.[id], ref = entryReference(ctx, item, row?.analyserId || defaultAnalyser(testIds), id), refs = Object.fromEntries(analysers.map(analyser => { const other = entryReference(ctx, item, analyser.id, id); return [analyser.id, [other.low, other.high, [other.low, other.high].map(num).join('–')]]; })); return `<label class="field">${r(ctx, test.shortLabel)}<small class="muted">${h(test.unit)}${test.unit ? ' · ' : ''}<span data-result-range>${[ref.low, ref.high].map(num).join('–')}</span>${id === 'hct' ? ` · ${h(t('0.28 L/L is saved as 28 %'))}` : ''}</small><input data-result-test="${id}"${id === 'egfr' ? ` data-egfr-patient="${h(JSON.stringify((({ dob, age, sex }) => ({ dob, age, sex }))((ctx.records || []).find(record => record.patient.id === item.patientId)?.patient || {})))}"` : ''} data-ref-low="${ref.low}" data-ref-high="${ref.high}" data-refs="${h(JSON.stringify(refs))}" inputmode="decimal" autocomplete="off" value="${value === undefined ? '' : h(num(value))}" aria-label="${h(recordText(test.label))}"/><small class="result-flag" data-result-flag="${id}" aria-live="polite">${h(entryFlag(id, value, ref))}</small></label>`; }).join('')}</div>${testIds.includes('egfr') ? `<p class="small muted">${h(t('eGFR is calculated from creatinine when left blank.'))}</p>` : ''}<label class="check-row"><input type="checkbox" id="result-not-done" ${row?.notDone?.length ? 'checked' : ''}/>${h(t('Mark empty analytes as not done'))}</label>`;
   const actions = released
     ? `<label class="field">${h(t(row.micro?.preliminary ? 'Amendment reason (optional for the final report)' : 'Amendment reason'))}<input id="result-reason" maxlength="200"/></label><div class="row wrap"><button class="${row.micro?.preliminary ? 'primary' : 'secondary'}-button" data-lab-result="amend">${icon('edit')}${h(t(row.micro?.preliminary ? 'Release final report' : 'Amend result'))}</button></div>`
