@@ -5,8 +5,8 @@ import { parsePersonalCode, foreignIdentity, ageOn, initialsOf,activeEncounter, 
 
 // Registration and ADT (admission, discharge, transfer). Registered patients and stored encounters
 // are merged into the seeded records; seeded records stay read-only sources.
-// Only the internal simulated birth workflow can supply demographics for a reserved newborn identifier.
-export const simulatedBirth = Symbol('simulatedBirth');
+// Only internal simulations can supply demographics for a reserved fictional identifier.
+export const simulatedIdentity = Symbol('simulatedIdentity');
 const emptyRecord = patient => ({ patient, observations: [], medications: [], homeMedications: [], notes: [], events: [], imaging: [], encounters: [], vitals: [] });
 const startLabels = { Inpatient: 'Admitted', Outpatient: 'Visit started', Emergency: 'Arrived at ER' };
 const wardOf = label => departments.flatMap(department => department.wards).find(ward => ward.label === label);
@@ -82,7 +82,7 @@ export function createAdt(db, { fail, fields, text, roleRequired, contactValue, 
   }
   // Name and personal code with the birth date and sex the code encodes; a code already on another record is refused.
   function identity(body, all, selfId = null) {
-    const name = text(body.name, 'Name', 80), parsed = parsePersonalCode(body.personalCode) || body[simulatedBirth];
+    const name = text(body.name, 'Name', 80), parsed = parsePersonalCode(body.personalCode) || body[simulatedIdentity];
     const existing = all.find(item => item.patient.personalCode === body.personalCode && item.patient.id !== selfId);
     if (existing) fail(409, 'A patient with this personal identification code is already registered.', { code: 'duplicate_patient', patientId: existing.patient.id });
     if (!parsed) fail(400, 'Enter a valid Estonian personal identification code.');

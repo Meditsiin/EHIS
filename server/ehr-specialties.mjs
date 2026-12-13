@@ -2,7 +2,7 @@
 // National systems (population register, birth registry, Health Insurance Fund, courts) are local demo messages only.
 import { tallinnDate } from '../ehr/model.js';
 import { dialysisSeriesPlan } from '../ehr/dialysis.js';
-import { simulatedBirth } from './ehr-adt.mjs';
+import { simulatedIdentity } from './ehr-adt.mjs';
 import { kinds, singleOpenKinds, canAddEntry, seedCatalogues, checkCatalogue, canEditCatalogues, canWrite, checkValues, checkFields, newbornCode, parsePersonalCode, involuntaryState, brainDeathTests, addDays } from '../ehr/specialties.js';
 
 // Fields each workflow step accepts besides expectedVersion.
@@ -166,7 +166,7 @@ export function createSpecialties(db, { fail, fields, change, currentTime, nextI
       if (item.newbornId) fail(409, 'The newborn record is already open.');
       const mother = record.patient, surname = mother.name.split(' ').at(-1);
       const contact = { address: mother.contact?.address || null, phone: mother.contact?.phone || null, email: null, nextOfKin: { name: mother.name, relation: 'Parent', phone: mother.contact?.phone || '+000 5550 0000' } };
-      const registered = post('/patients', { name: `Baby ${surname}`, personalCode: item.population.code, contact, [simulatedBirth]: { dob: tallinnDate(item.values.birthTime), sex: item.values.babySex } }, user);
+      const registered = post('/patients', { name: `Baby ${surname}`, personalCode: item.population.code, contact, [simulatedIdentity]: { dob: tallinnDate(item.values.birthTime), sex: item.values.babySex } }, user);
       const newbornId = registered.after.id, time = currentTime();
       const { birthTime, babySex, weightG, lengthCm, headCm, apgar1, apgar5, apgar10 } = item.values;
       const newborn = { id: `SPC-${String(nextId('specialty')).padStart(6, '0')}`, patientId: newbornId, encounterId: null, kind: 'newborn', status: 'Active', values: checkFields(kinds.newborn.fields, { feeding: 'Breastfeeding' }), entries: [], messages: [], author: user.name, authorId: user.id, createdAt: time, version: 1, motherId: mother.id, birthId: item.id, birth: { birthTime, babySex, weightG, lengthCm, headCm, apgar1, apgar5, apgar10, mode: item.values.mode } };

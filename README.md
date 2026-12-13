@@ -61,6 +61,8 @@ Authenticated clients can use `GET /api/ehr/patients?q=...&limit=25&offset=0` an
 
 ## Reference data and Render
 
+The standard local workspace (`npm run dev` or `Start-Local.ps1`) and the hosted demo start with the same 12 fictional cases in **ED patients**. Sign in as Mari Kask or Toomas Lepp. The board lists 11 active visits including an expected ambulance arrival, with one additional patient awaiting a ward bed. Try the overdue filter, review the pending blood count and head CT, or complete a discharge. Reopening the local workspace keeps practice edits. **Reset demo** clears practice edits and restores the cases relative to the demo clock. The Render Blueprint starts a fresh workspace on each restart.
+
 The hosted demo defaults to small teaching samples. On loopback, `npm run dev` and `Start-Local.ps1` use the imported snapshot when present unless you set `EHR_CATALOGUES=sample`. Open **Help → Reference data** to browse the available lists. The [Render Blueprint](render.yaml) supports samples and a password-protected full demo. Full mode loads the catalogues on the server at build time. Signed-in staff search them through the EHIS API, which returns small pages of results. Provider lab mappings and the SNOMED CT subset require separate private files or, for SNOMED CT, an administrator import. Review the [configuration, source terms and deployment instructions](THIRD_PARTY_DATA.md) before enabling it.
 
 ## Development and checks

@@ -33,6 +33,7 @@ import { createLabResults } from './ehr-lab-results.mjs';
 import { createOutpatient } from './ehr-outpatient.mjs';
 import { createRadiology } from './ehr-radiology.mjs';
 import { createEmergency } from './ehr-emergency.mjs';
+import { seedEmergencyDemo } from './ehr-demo-emergency.mjs';
 import { createOrIcu } from './ehr-or-icu.mjs';
 import { createNursing } from './ehr-nursing.mjs';
 import { createTeamwork } from './ehr-teamwork.mjs';
@@ -621,6 +622,13 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   const sync = createSync(db, { databasePath, backupDirectory: ops.backupDirectory, event: (...args) => security.event(...args), fail, fields, text, json, send, change, isAdmin, incidents: hospitalIncidents, audit: syncAudit,
     records: () => workspace().records, personalCodes: adt.personalCodes, staff: staffSettings, canRead: (...args) => canRead(...args), disclose: (...args) => accessLog.disclose(...args) });
   privateFiles.push(...sync.keyPaths.map(normalizePath));
+  // The standard local workspace and the hosted demo use the same cases.
+  // Keep simulations, test sites and other installations independent.
+  const demoCases = ops.environment === 'demo' ||
+    (ops.environment === 'development' && !simulation && path.resolve(databasePath) === defaultDatabase);
+  function populateDemo() {
+    return clock.run(() => seedEmergencyDemo(post, withProfile(staffById.get('demo-mari'))));
+  }
   // The nightly demo reset: the same reset as the administrators' button, by the system.
   function resetDemo(reason) {
     const system = { id: 'system', name: 'EHIS', admin: true };
@@ -2337,12 +2345,14 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       medicationChart.reset();
       // What other hospitals sent and who follows whom go with the data; the partner hospitals themselves stay.
       db.exec("DELETE FROM sync_events; DELETE FROM remote_rows; DELETE FROM sync_subscriptions; DELETE FROM locator WHERE hospital = ''");
+      const arrivals = demoCases ? populateDemo() : [];
       db.exec(resumeSyncInNewEpoch);
-      return snapshot.records.map(record => {
+      const resets = snapshot.records.map(record => {
         const patientId = record.patient.id;
         const before = { notes: record.notes.filter(note => note.editable), medications: record.medications.filter(item => item.patientId), doseRecords: record.doseRecords, homeMedications: record.homeMedications.filter(item => item.patientId), infusionEvents: record.infusionEvents, vitals: record.vitals.filter(item => item.id.startsWith('OBS-')), orders: snapshot.orders.filter(order => order.patientId === patientId), eventUpdates: snapshot.eventUpdates.filter(item => item.patientId === patientId), staffUpdates: snapshot.staffUpdates.filter(item => item.patientId === patientId), tasks: snapshot.tasks.filter(task => task.patientId === patientId) };
         return { ...change('workspace.reset', 'workspace', patientId, patientId, before, { notes: [], medications: [], doseRecords: [], homeMedications: [], infusionEvents: [], vitals: [], orders: [], eventUpdates: [], staffUpdates: [], tasks: workTasks.filter(task => task.patientId === patientId) }), changeReason: reason };
       });
+      return [...resets, ...arrivals];
     }
     return mutateAdt(method, route, body, role, user, snapshot);
   }
@@ -2884,6 +2894,22 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     return true;
   }
   watchWorkspaceTables();
+  if (demoCases) {
+    db.exec('BEGIN');
+    try {
+      // Only a fresh workspace gets the board. Reopening an existing
+      // database must preserve practice edits, including an emptied board.
+      const fresh = db.prepare(`INSERT INTO ops_meta (key,value)
+        SELECT 'emergencyDemo','1' WHERE NOT EXISTS (SELECT 1 FROM audit)
+          AND NOT EXISTS (SELECT 1 FROM patients) AND NOT EXISTS (SELECT 1 FROM ed_visits)
+        ON CONFLICT (key) DO NOTHING`).run();
+      if (fresh.changes) {
+        const system = { id: 'system', name: 'EHIS' };
+        for (const entry of populateDemo()) appendAudit(entry, 'clinician', system, { ip: null, sessionId: null }, 'Initial demo cases');
+      }
+      db.exec('COMMIT');
+    } catch (error) { db.exec('ROLLBACK'); db.close(); throw error; }
+  }
   security.checkpoint();
   // One worker publishes locator updates and forwards logs from all writers.
   // Wait for every worker's schema setup before starting the background seal.

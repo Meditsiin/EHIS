@@ -15,6 +15,7 @@ import { parsePersonalCode } from '../ehr/adt.js';
 import { personalCode } from '../scripts/ehr-generate.mjs';
 import { copyToTest } from '../scripts/ehr-test-copy.mjs';
 import { patientRecords } from '../ehr/model.js';
+import { emergencyPatients, waitState } from '../ehr/emergency.js';
 
 async function fixture(directory) {
   directory ||= await mkdtemp(path.join(tmpdir(), 'ehis-ehr-ops-'));
@@ -269,6 +270,70 @@ test('the environment guard refuses a database created for another environment',
     process.env.EHR_ENVIRONMENT = 'staging';
     assert.throws(() => createEhrApi({ databasePath }), /EHR_ENVIRONMENT must be one of/);
   } finally { delete process.env.EHR_ENVIRONMENT; await rm(directory, { recursive: true, force: true }); }
+});
+
+test('the shared demo starts with twelve ER cases, preserves work on reopen and restores the board on reset', async () => {
+  const previous = process.env.EHR_ENVIRONMENT;
+  process.env.EHR_ENVIRONMENT = 'demo';
+  let app;
+  try { app = await fixture(); } finally {
+    if (previous === undefined) delete process.env.EHR_ENVIRONMENT;
+    else process.env.EHR_ENVIRONMENT = previous;
+  }
+  function checkBoard(workspace) {
+    const board = emergencyPatients(workspace.records).sort((a, b) => a.visit.number.localeCompare(b.visit.number));
+    assert.deepEqual(board.map(({ record, visit }) => [record.patient.name, visit.status, record.patient.location.bay, visit.triage?.level]), [
+      ['Helmi Lumelaid', 'In treatment', 'M1', 3],
+      ['Rasmus Kivioja', 'Ready for disposition', 'A1', 4],
+      ['Katrin Pilvemäe', 'Waiting for doctor', null, 3],
+      ['Siim Vaherlaas', 'Waiting for doctor', null, 4],
+      ['Liina Suveorg', 'Waiting for triage', null, undefined],
+      ['Arvo Metsalaas', 'Expected', null, undefined],
+      ['Elvi Kasesalu', 'In treatment', 'R1', 1],
+      ['Peeter Rohevald', 'In treatment', 'R2', 2],
+      ['Merle Laanemeri', 'Awaiting results', 'M2', 3],
+      ['Erik Põllusaar', 'Awaiting results', 'M3', 3],
+      ['Oskar Tuulemäe', 'Waiting for doctor', null, 5],
+    ]);
+    assert.deepEqual(board.map(({ visit }) => (Date.parse(workspace.clock.now) - Date.parse(visit.arrivedAt ?? visit.expectedAt)) / 60000),
+      [35, 24, 18, 11, 3, -8, 6, 9, 47, 54, 252]);
+    assert.deepEqual(board.filter(({ visit }) => waitState(visit).overdue).map(({ record }) => record.patient.name), ['Oskar Tuulemäe']);
+    const waiting = workspace.records.find(record => record.patient.name === 'Leida Talvelaht');
+    assert.deepEqual(waiting.patient.location, { setting: 'Inpatient', ward: 'Ward 4B', bed: null });
+    assert.equal(waiting.emergency[0].transfer.admissionId, waiting.encounters.find(row => row.status === 'Active').id);
+    const pending = board.filter(({ visit }) => visit.status === 'Awaiting results');
+    assert.ok(workspace.orders.some(order => order.encounterId === pending[0].encounter.id && order.panelId === 'fbc' && order.status === 'ordered'));
+    assert.ok(workspace.imagingOrders.some(order => order.encounterId === pending[1].encounter.id && order.studyId === 'imaging-ct' && order.region === 'head'));
+    for (const { record, encounter, visit } of board) {
+      assert.match(record.patient.personalCode, /^DEMO-ER-/);
+      if (visit.status === 'Expected') {
+        assert.equal(visit.arrivedAt, null);
+        assert.equal(visit.arrivalMode, 'Ambulance');
+        continue;
+      }
+      assert.equal(encounter.start, visit.arrivedAt);
+      if (!visit.triage) continue;
+      assert.equal(record.vitals.find(set => set.id === visit.triage.vitalsId)?.encounterId, encounter.id);
+      assert.equal(visit.triage.complaint, encounter.reason);
+    }
+    return board.find(({ visit }) => visit.status === 'Waiting for triage');
+  }
+  try {
+    const doctor = await app.as('demo-mari');
+    const { record, visit } = checkBoard((await doctor()).data);
+    const route = '/emergency/' + record.patient.id + '/' + visit.encounterId + '/call';
+    assert.equal((await doctor(route, 'POST', { expectedVersion: visit.version })).status, 200);
+    await app.close(true);
+    app = await fixture(app.directory);
+    const admin = await app.as(), nurse = await app.as('demo-toomas');
+    assert.equal(emergencyPatients((await admin()).data.records).length, 0, 'Unrelated staff see no ER chart details');
+    assert.ok(checkBoard((await nurse()).data).visit.calledAt);
+    const reset = await admin('/reset', 'POST', { reason: 'Restart the ER exercise' });
+    assert.equal(reset.status, 200);
+    assert.equal(checkBoard((await nurse()).data).visit.calledAt, null);
+    await app.api.ops.runJob('demoReset');
+    checkBoard((await nurse()).data);
+  } finally { await app.close(); }
 });
 
 test('the demo environment locks shared settings, keeps clinical work open and resets nightly', async () => {
