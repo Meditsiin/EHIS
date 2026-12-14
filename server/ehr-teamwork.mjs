@@ -41,14 +41,15 @@ export function createTeamwork(db, { fail, fields, text, change, currentTime, ne
     }
     if (route === '/teamwork/messages') {
       // One message to several colleagues, e.g. the ward team (IE8): each recipient gets their own copy.
-      fields(body, ['patientId', 'recipientId', 'recipientIds', 'text']); recordOf(snapshot, body.patientId);
+      fields(body, ['patientId', 'recipientId', 'recipientIds', 'text', 'urgent']); recordOf(snapshot, body.patientId);
+      if (body.urgent !== undefined && typeof body.urgent !== 'boolean') fail(400, 'Choose whether the message is urgent.');
       const ids = body.recipientIds ?? [body.recipientId];
       if (!Array.isArray(ids) || !ids.length || ids.length > 20 || new Set(ids).size !== ids.length) fail(400, 'Choose 1 to 20 recipients.');
       const message = text(body.text, 'Message', 2000, true);
       return ids.map(recipientId => {
         const target = person(recipientId);
         if (target.id === user.id) fail(400, 'Choose another clinical staff member.');
-        const row = { id: id(), ...base, kind: 'message', patientId: body.patientId, senderId: user.id, recipientId: target.id, text: message, readAt: null };
+        const row = { id: id(), ...base, kind: 'message', patientId: body.patientId, senderId: user.id, recipientId: target.id, text: message, ...(body.urgent ? { urgent: true } : {}), readAt: null };
         notice(target.id, 'New patient message', row.id); return edited(row, null, user, 'teamwork.message-sent');
       });
     }

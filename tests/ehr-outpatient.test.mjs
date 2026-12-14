@@ -133,6 +133,10 @@ test('booking refuses double bookings, closed time and broken rules, and asks to
     assert.equal(response.status, 200, 'Nurses book');
     const booked = newest(response.data);
     assert.deepEqual([booked.id, booked.status, booked.userId, booked.room, booked.end], ['APT-000001', 'Booked', 'demo-siim', 'Consultation 1', at('2026-12-04T11:30')]);
+    // SIM13 5C5: patient instructions are optional, checked and kept with the booking.
+    assert.equal((await jamie('/appointments', 'POST', visit('TPL-SAM-IM', '2026-12-14T09:00', { patientId: leo, instructions: 'x'.repeat(501) }))).status, 400);
+    response = await jamie('/appointments', 'POST', visit('TPL-SAM-IM', '2026-12-14T09:00', { patientId: leo, visitType: 'Virtual visit', instructions: 'Bring your home blood pressure readings.' }));
+    assert.equal(newest(response.data).instructions, 'Bring your home blood pressure readings.');
     assert.equal((await sam('/appointments', 'POST', visit('TPL-SAM-IM', '2026-12-04T11:00', { patientId: leo }))).data.error, 'The clinician is already booked at this time.');
     assert.equal((await sam('/appointments', 'POST', visit('TPL-ELENA-IM', '2026-12-04T11:00'))).data.error, 'The patient already has an appointment at this time.');
     for (const [body, status] of [

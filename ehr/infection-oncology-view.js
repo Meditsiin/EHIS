@@ -264,7 +264,7 @@ function printCalendar(patientId) {
 const wardLabel = id => departments.flatMap(item => item.wards.map(ward => [ward.id, `${item.label} · ${ward.label}`])).find(([wardId]) => wardId === id)?.[1];
 export function workItemExtras(item) {
   const order = app.state.orders.find(entry => entry.id === item.orderId), event = recordOf(item.patientId)?.events.find(entry => entry.id === item.sourceEventId);
-  const patient = recordOf(item.patientId)?.patient, isolation = io.activeIsolation(item.patientId, data().rows);
+  const isolation = io.activeIsolation(item.patientId, data().rows);
   const rows = [
     ['Ordered by', h(order?.placedBy || event?.requestingClinician || '–')], ['Ordering unit', r(wardLabel(order?.placerWardId) || '–')], ['Ordered at', order?.createdAt ? app.stamp(order.createdAt) : event?.time ? app.stamp(event.time) : '–'],
     ['Collected by', h(item.collectedBy || '–')], ['Collected at', item.collectedAt ? app.stamp(item.collectedAt) : '–'], ['Specimen received', item.receivedAt ? app.stamp(item.receivedAt) : '–'],
@@ -272,7 +272,8 @@ export function workItemExtras(item) {
     ['Result goes to', h(resultOwner({ patientId: item.patientId, orderId: item.orderId }, { orders: app.state.orders, records: app.records() }) || '–')],
     ...(item.collectionSite ? [['Collection site', h(item.collectionSite)]] : []), ...(item.lateReason ? [['Late-entry reason', h(item.lateReason)]] : []),
   ];
-  const warnings = [...(patient?.allergies || []).filter(text => !/No known/.test(text)).map(text => `${h(t('Allergy'))}: ${r(text)}`), ...isolation.map(row => `${h(t('{type} isolation', { type: t(row.isolation) }))} · ${r(row.agent)}`), ...(order?.priority === 'urgent' ? [h(t('Urgent order'))] : [])];
+  // SIM13 0L7: the laboratory sees the indication and handling flags (isolation, urgency), not the allergy list; the antibiogram flags allergy-relevant antibiotics itself.
+  const warnings = [...isolation.map(row => `${h(t('{type} isolation', { type: t(row.isolation) }))} · ${r(row.agent)}`), ...(order?.priority === 'urgent' ? [h(t('Urgent order'))] : [])];
   let html = `<dl class="source-details io-order">${rows.map(([label, text]) => `<dt>${h(t(label))}</dt><dd>${text}</dd>`).join('')}</dl>${warnings.length ? `<div class="or-alert" role="note"><strong>${h(t('Warnings'))}</strong><ul>${warnings.map(text => `<li>${text}</li>`).join('')}</ul></div>` : ''}`;
   if (app.state.role !== 'laboratory') return html;
   app.state.ioItem = item;

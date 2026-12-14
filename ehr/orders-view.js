@@ -15,7 +15,7 @@ import { barcodeSvg, readScan } from './barcode.js';
 import { showForms } from './forms.js';
 import { plainText } from './rich-text.js';
 import {
-  monitoringKind, orderCatalogue, orderSection, orderBrowseGroup, searchCatalogue, orderCatalogues, patientOrders, orderKinds, orderKindLabels, canOrderServices, fillsService, approversOf,
+  monitoringKind, orderCatalogue, orderSection, orderBrowseGroup, searchCatalogue, orderCatalogues, patientOrders, orderKinds, orderKindLabels, canOrderServices, canOrderService, fillsService, approversOf,
   closedServiceStatuses, functionalMeasurements, servicePriorities, formFields, listOf, fillTemplate, stayPlaceholders, bedCatalogueKeys, bookOf, studiesOf, imagingStudyOf, orderSetPlan, orderSetStudies, prerequisites, isEcg, ecgRhythms, isEcho, sedationLevels, isProcedure, isProcedureStudy,
 } from './orders.js';
 import { imagingModalities, imagingRegions, showImagingComposer, asksPregnancy, pregnancyStatuses, showImagingOrder } from './radiology.js';
@@ -31,7 +31,7 @@ const config = () => state().orderConfig;
 const user = () => state().currentUser;
 const record = () => app.record();
 const people = () => state().demoUsers?.length ? state().demoUsers : staff;
-const statusBadge = status => `<span class="badge ${['Done', 'Released', 'Answered', 'Completed', 'Admitted', 'Finished', 'Signed', 'Issued'].includes(status) ? 'teal' : ['Cancelled', 'Declined', 'No-show'].includes(status) ? 'neutral' : 'amber'}">${r(status)}</span>`;
+const statusBadge = status => `<span class="badge ${['Done', 'Released', 'Answered', 'Completed', 'Admitted', 'Finished', 'Signed', 'Issued', 'Phoned'].includes(status) ? 'teal' : ['Cancelled', 'Declined', 'No-show'].includes(status) ? 'neutral' : 'amber'}">${r(status)}</span>`;
 const orderData = () => ({ records: app.records(), orders: state().orders, staffUpdates: state().staffUpdates, imagingOrders: state().imagingOrders, referrals: state().referrals, operations: state().orIcu?.operations || [], appointments: state().outpatient?.appointments || [], serviceOrders: state().serviceOrders, consilia: state().consilia, bedBookings: state().bedBookings });
 const currentEncounter = current => (current.encounters.find(item => item.id === state().encounterId) || activeEncounter(current) || current.encounters[0]).id;
 const encounterSelect = (id, current) => field('Encounter', searchableSelect(id, 'Encounter', current.encounters.map(item => [item.id, r(item.label)]), currentEncounter(current)));
@@ -56,7 +56,17 @@ export function applyOrders(target, data) {
 }
 
 // Chart Summary header: New order (the unified catalogue); the order list, forms and labels go in its More menu.
-export const orderControls = () => app && state().role === 'clinician' && config() && canOrderServices(user()) ? addButton('New order', 'data-orders="new"') : '';
+export const orderControls = () => !app || state().role !== 'clinician' || !config() ? '' : canOrderServices(user()) ? addButton('New order', 'data-orders="new"') : canOrderService(user(), ecgService()) ? addButton('ECG', 'data-orders="ecg"') : '';
+// SIM13 1N15: a nurse starts an ECG herself; the order opens at once to record the tracing and mark it done.
+const ecgService = () => serviceChoices(config()).find(item => item.label === 'ECG');
+function startEcg() {
+  const service = ecgService(), patientId = state().patientId;
+  if (!service) return;
+  app.saveChange('service-orders', { patientId, encounterId: currentEncounter(app.record()), serviceId: service.id, priority: 'Urgent', plannedAt: null }, 'ECG started: record the tracing.', { afterSave: () => {
+    const order = state().serviceOrders.filter(item => item.patientId === patientId && item.serviceId === service.id && item.requesterId === user()?.id && item.status === 'Requested').at(-1);
+    if (order) showServiceOrder(order.id);
+  } });
+}
 // Open orders placed on one encounter: cancelling an admission lists them and cancels them with it.
 export const openOrdersOf = (patientId, encounterId) => patientOrders(patientId, orderData()).filter(item => item.open && (encounterId === undefined || item.encounterId === encounterId));
 export const orderTools = () => app && state().role === 'clinician' && config() ? `<button class="secondary-button" data-orders="list">${h(t('Orders'))} <span class="badge neutral">${patientOrders(state().patientId, orderData()).filter(item => item.open).length}</span></button><button class="secondary-button" data-orders="forms">${h(t('Forms'))}</button><button class="secondary-button" data-orders="labels">${h(t('Wristband and labels'))}</button>` : '';
@@ -166,7 +176,7 @@ function orderOption(entry, context = '') {
         <button class="text-button" data-instructions-send="${id}">${h(t('E-mail to patient (demo)'))}</button></div>` : ''}
     </div></details>` : '';
   return `<div class="catalogue-choice">
-    <button data-catalogue-item="${id}"><span>${r(orderLabel(entry))}${entry.regionLabel ? ' · ' + r(entry.regionLabel) : ''}${entry.code ? ` <small>${h(entry.code)}</small>` : ''}
+    <button data-catalogue-item="${id}"><span>${r(orderLabel(entry))}${entry.regionLabel ? ' · ' + r(entry.regionLabel) : ''}${entry.code ? ` <small>${r(entry.code)}</small>` : ''}
       ${external ? `<span class="lab-route-label" data-lab-route="external">${h(t('External'))}</span>` : ''}</span>
       ${context ? `<small>${h(context)}</small>` : ''}</button>${info}</div>`;
 }
@@ -407,8 +417,10 @@ function renderCatalogue(results, entries, previous, section, query) {
   const option = item => orderOption(item, all ? sectionName(orderSection(item)) : '');
   const content = (query ? orderGroup('Favourites', favourites, true) + orderGroup(all ? 'All results' : sections[section][0], found.map(option).join(''))
     : browseOrders(section, found, favourites)) + orderGroup('Order sets', sets) + orderGroup('Previous orders', prior);
-  const hint = all && query.length >= 3 && searchFormulary(query, undefined, drug => [drug.name, recordText(drug.name)]).length
-    ? `<p class="small muted">${h(t('Medicines are prescribed in the Medications tab: New prescription.'))}</p>` : '';
+  // SIM13 4W2: a medicine, tube feed or oxygen found here opens its prescription directly.
+  const drugs = all && query.length >= 3 && allows(user(), 'prescribe') ? searchFormulary(query, undefined, drug => [drug.name, recordText(drug.name)]).slice(0, 3) : [];
+  const hint = drugs.length
+    ? `<p class="small muted">${h(t('Medicines are prescribed in the Medications tab: New prescription.'))}</p><div class="row wrap">${drugs.map(({ drug }) => `<button type="button" class="text-button" data-order-prescribe="${h(drug.id)}">${icon('plus')}${h(t('Prescribe {medicine}', { medicine: recordText(drug.name) }))}</button>`).join('')}</div>` : '';
   const paged = !['sets', 'previous'].includes(section) && (!all || query) && (config().nationalStudies || all || section === 'surgery');
   const empty = section === 'previous' && !query ? t('No previous laboratory or radiology orders.') : t('Nothing in the catalogue matches your search.');
   results.innerHTML = content + hint;
@@ -737,10 +749,11 @@ export function installOrders(context) {
   app = context;
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: new URL('./orders.css', import.meta.url).href }));
   const click = event => {
-    const target = event.target.closest('[data-order-guide], [data-order-guide-edit], [data-order-guide-remove], [data-order-guide-remove-confirm], [data-orders], [data-order-detail], [data-order-again], [data-order-saved], [data-catalogue-item], [data-instructions-print], [data-instructions-send], [data-order-set], [data-service-open], [data-service-action], [data-consilium-open], [data-consilium-action], [data-consilium-ics], [data-approve-operation], [data-label-print], [data-print-dialog], [data-scan-open], [data-rfid-read]');
+    const target = event.target.closest('[data-order-prescribe], [data-order-guide], [data-order-guide-edit], [data-order-guide-remove], [data-order-guide-remove-confirm], [data-orders], [data-order-detail], [data-order-again], [data-order-saved], [data-catalogue-item], [data-instructions-print], [data-instructions-send], [data-order-set], [data-service-open], [data-service-action], [data-consilium-open], [data-consilium-action], [data-consilium-ics], [data-approve-operation], [data-label-print], [data-print-dialog], [data-scan-open], [data-rfid-read]');
     if (!target) return;
     const data = target.dataset;
-    if (data.orders) return ({ list: showOrderList, new: () => showNewOrder(), settings: showSettings, labels: showLabels, forms: showForms })[data.orders]?.();
+    if (data.orderPrescribe) return app.showPrescription(data.orderPrescribe);
+    if (data.orders) return ({ list: showOrderList, new: () => showNewOrder(), ecg: startEcg, settings: showSettings, labels: showLabels, forms: showForms })[data.orders]?.();
     if (data.orderSaved) { const saved = user()?.labFavorites?.find(item => item.id === data.orderSaved); if (saved) return app.showOrder({ testIds: saved.testIds, timing: 'now', priority: 'routine', reuse: { label: saved.name } }); return; }
     if (data.orderDetail) { if (data.orderPatient) state().patientId = data.orderPatient; const [kind, id] = data.orderDetail.split('|'); return showOrderDetail(kind, id); }
     if (data.orderAgain) {

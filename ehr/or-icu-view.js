@@ -16,7 +16,7 @@ import {
   canRequestSurgery, needsAnaesthetist, isAnaesthetist, canManageTheatres, canDocumentTheatre, asaClasses, mallampati, draftAssessment, assessmentPrefill, criticalHistory, previousAnaesthesia,
   deviceParameters, recoveryParameters, drugUnits, currentForm, drugTotals, anaesthesiaMissing, intervals, draftMaterial, searchImplants, theatreStatistics, materialUse,
   fieldsFor, tissItems, tissClass, checkTiss, activityCategories, commonActivities, checkActivity, isIntensiveCare, monitorDevices, endoscopyCases, lowStock, countPhases, countItems, countDiscrepancies,
-  independentActions, completionMissing, openDuplicates, mouthOpenings, neckMovements, readiness, readinessGaps, canPerformOutside, latestLabs, lastAntimicrobial, consentGivers, consentItems,
+  independentActions, openStatuses, completionMissing, openDuplicates, mouthOpenings, neckMovements, readiness, readinessGaps, canPerformOutside, latestLabs, lastAntimicrobial, consentGivers, consentItems,
 } from './or-icu.js';
 import { catalogueSection } from './admin-view.js';
 import { upgradeSearchSelects } from './search-select.js';
@@ -40,7 +40,8 @@ const noonOf = date => date + 'T12:00:00Z';
 const translated = item => t(item.text, Object.fromEntries(Object.entries(item.params || {}).map(([key, entry]) => [key, recordText(entry)])));
 const minutes = value => value === null ? '–' : h(t('{minutes} min', { minutes: value }));
 const patientLine = record => record ? `${h(record.patient.name)} · ${h(t('{age} years · {sex}', { age: record.patient.age, sex: recordText(record.patient.sex) }))}` : '';
-const diagnosisText = (record, op) => encounterDiagnoses(record, op.encounterId).map(item => `${h(item.code)} ${h(icd10Name(item.code, getLanguage()))}${h(sideSuffix(item))}`).join('; ');
+// SIM13 2C3: the request's own diagnosis first, also when it is not yet on the encounter.
+const diagnosisText = (record, op) => [...(op.diagnosisCode ? [{ code: op.diagnosisCode }] : []), ...encounterDiagnoses(record, op.encounterId).filter(item => item.code !== op.diagnosisCode)].map(item => `${h(item.code)} ${h(icd10Name(item.code, getLanguage()))}${h(sideSuffix(item))}`).join('; ');
 const allergyText = record => record.patient.allergies.filter(item => item !== 'No known drug allergies').map(r).join(', ');
 const conflictsOf = op => operationConflicts(op, { operations: data().operations, outpatient: app.state.outpatient, config: config(), people: people() });
 const phaseBadge = op => `<span class="badge or-phase-${phaseOf(op)}">${h(t(phaseLabels[phaseOf(op)]))}</span>`;
@@ -51,7 +52,7 @@ function extraFields(form, values = {}, serviceId = null) {
     const id = `oc-field-${item.id}`, current = values[item.id] ?? '';
     if (item.type === 'Date and time') return app.timeField(id, item.label, current);
     const control = item.type === 'Yes/No' ? select(id, item.label, [['', '–'], ['Yes', h(t('Yes'))], ['No', h(t('No'))]], current)
-      : item.type === 'Choice' ? select(id, item.label, [['', '–'], ...listOf(item.choices).map(choice => [choice, h(choice)])], current)
+      : item.type === 'Choice' ? select(id, item.label, [['', '–'], ...listOf(item.choices).map(choice => [choice, r(choice)])], current)
       : item.type === 'Number' ? input(id, item.label, typeof current === 'number' ? decimalText(current) : current, decimalInput)
       : input(id, item.label, current, 'maxlength="200"');
     return `<label class="field">${r(item.label)}${control}</label>`;
@@ -63,7 +64,7 @@ function readFields(form, serviceId = null) {
     return [item.id, text === '' ? '' : item.type === 'Number' ? decimal(text) : text];
   }).filter(([, entry]) => entry !== ''));
 }
-const fieldValues = (values = {}) => Object.entries(values).map(([id, entry]) => { const type = config().fields.find(item => item.id === id)?.type; return `${r(config().fields.find(item => item.id === id)?.label || id)}: ${type === 'Date and time' ? app.stamp(entry) : type === 'Yes/No' ? h(t(entry)) : h(entry)}`; }).join(' · ');
+const fieldValues = (values = {}) => Object.entries(values).map(([id, entry]) => { const type = config().fields.find(item => item.id === id)?.type; return `${r(config().fields.find(item => item.id === id)?.label || id)}: ${type === 'Date and time' ? app.stamp(entry) : type === 'Yes/No' ? h(t(entry)) : type === 'Choice' ? r(entry) : h(entry)}`; }).join(' · ');
 
 // ---- SVG charts ----
 const chartColors = { hr: '#b4442b', sbp: '#2f6fb3', dbp: '#6c9bd2', spo2: '#2f8f6b', etco2: '#8a5cc2', rr: '#c08a1e', temp: '#7a7a7a' };
@@ -159,12 +160,18 @@ export function renderTheatre() {
   return `<section class="panel"><div class="panel-header wrap"><div><h2>${h(title)}</h2></div></div><div class="panel-body">${controls}</div>${body}<p class="patient-list-note">${h(t('Operations open one shared case record for surgeons, anaesthetists and nurses; changes keep a revision history.'))}</p></section>`;
 }
 
+// SIM13 3X14: open procedures outside the operating centre that the signed-in radiologist performs, or emergencies without an operator yet, on the radiology worklist.
+export function interventionalCases() {
+  const me = user()?.id, ops = data().operations.filter(op => op.category === 'Outside operating centre' && [...openStatuses, 'In progress'].includes(op.status) && (op.surgeonId === me || (!op.surgeonId && op.priority === 'Emergency')));
+  return ops.length ? `<section class="panel"><div class="panel-header"><h2>${h(t('Procedures outside the operating centre'))}</h2></div><div class="work-task-list">${ops.map(op => `<article class="work-task"><div><strong>${r(op.label)}</strong>${op.priority === 'Emergency' ? ` <span class="badge news-high">${h(t('Emergency'))} · ${r(op.urgency)}</span>` : ''}<p>${h(recordOf(op.patientId)?.patient.name || op.patientId)} · ${op.start ? app.stamp(op.start) : h(t('Without a time'))} · ${r(op.status)}${op.surgeonId ? '' : ` · ${h(t('No operator yet'))}`}</p></div><div class="work-task-actions"><button class="secondary-button" data-patient="${h(op.patientId)}" data-or-case="${h(op.id)}">${h(t('Open case'))}</button></div></article>`).join('')}</div></section>` : '';
+}
+
 // ---- Request dialog ----
 function requestDialog() {
   const records = app.records().filter(item => !item.restricted && item.encounters.some(encounter => ['Active', 'Scheduled'].includes(encounter.status)));
   const patientId = records.some(item => item.patient.id === app.chartPatientId()) ? app.chartPatientId() : null;
   const services = operationChoices(config().services).filter(item => !item.id.startsWith('ncsp-')).map(item => [item.id, `${r(item.label)} · ${h(item.ncsp || item.hif)} · ${r(item.category)}`]);
-  const surgeons = people().filter(canAdmit), { encounter, diagnosis } = requestFields(patientId);
+  const surgeons = people().filter(person => canAdmit(person) || person.role === 'radiologist'), { encounter, diagnosis } = requestFields(patientId);
   app.openDialog('Register for surgery', `<form id="or-request-form" class="stack">
     <div class="field-grid or-patient-fields">${patientPicker('or-patient', 'Patient', records, patientId)}<div id="or-encounter-field">${encounter}</div></div>
     ${field('Operation or procedure', searchableSelect('or-service', 'Operation or procedure', [['', '–'], ...services], '', 'data-reference="operation" required'))}
@@ -197,7 +204,8 @@ function syncRequest() {
   const study = studySelected(), details = app.dialog.querySelector('#or-surgery-fields');
   details.hidden = details.disabled = study || !value('or-service');
   const urgency = details.querySelector('#or-urgency');
-  urgency.closest('.field').hidden = value('or-priority') !== 'Emergency';
+  // SIM13 3K11: the urgency of an emergency is asked for before sending, beside the field.
+  urgency.closest('.field').hidden = !(urgency.required = value('or-priority') === 'Emergency');
   const submit = app.dialog.querySelector('[form="or-request-form"]');
   submit.disabled = !value('or-service');
   submit.textContent = t(study ? 'Open study order' : 'Send request');
@@ -235,7 +243,8 @@ function caseHeader(op, record) {
 function readinessList(op, record) {
   if (!['Requested', 'Approved', 'Scheduled', 'In progress'].includes(op.status)) return '';
   const items = readiness(op, { record, orders: app.state.orders || [], labResults: app.state.labResults || [] }), missing = items.filter(item => !item.done).length;
-  const labs = latestLabs(record, ['inr', 'potassium', 'hb']), antibiotic = lastAntimicrobial(record);
+  // SIM13 2C5: kidney function for contrast procedures beside the bleeding and electrolyte values.
+  const labs = latestLabs(record, ['inr', 'potassium', 'hb', 'egfr']), antibiotic = lastAntimicrobial(record);
   return `<div class="row wrap small" role="list" aria-label="${h(t('Readiness for theatre'))}"><strong>${h(t('Readiness for theatre'))}${missing ? ` · ${h(t('{count} missing', { count: missing }))}` : ''}:</strong>${items.map(item => `<span role="listitem" class="badge ${item.done ? 'teal' : item.gate ? 'news-high' : 'amber'}">${item.done ? '✓' : '✗'} ${h(t(item.label))}${item.owner ? ` (${h(t(item.owner))})` : ''}: ${h(t(item.done ? 'Done' : 'Missing'))}</span>`).join('')}<span class="muted">${h(t(needsAnaesthetist(op) ? 'Missing consent, anaesthetist, assessment or approval needs a reason to confirm the operation; missing consent also to complete it.' : 'Missing consent needs a reason to confirm or complete the operation.'))}</span></div>
     <p class="small">${h(t('Latest results'))}: ${labs.map(item => `${r(item.label)} ${h(decimalText(item.value))} ${h(item.unit)} (${app.stamp(item.time)})`).join(' · ') || '–'} · ${h(t('Last antibiotic given'))}: ${antibiotic ? `${r(antibiotic.name)} (${app.stamp(antibiotic.time)})` : h(t('None recorded.'))}</p>`;
 }
@@ -244,13 +253,25 @@ const act = (action, label, primary = false, extra = '') => `<button type="butto
 const may = (check, op = null) => app.state.role === 'clinician' && (check(user()) || (Boolean(op) && check !== isAnaesthetist && canPerformOutside(user(), op)));
 // A reason box for confirming or completing with missing readiness items or conflicts.
 const overrideField = label => field(label, input('oc-override', label, '', 'maxlength="200"'));
+let planDraft = null;
+// Keeps the Planning tab's typed plan when it differs from the saved one (an unreadable time is left out).
+function keepPlanDraft() {
+  if (!app.dialog.querySelector('#oc-plan')) return;
+  const op = opById(app.dialog.querySelector('[data-or-id]').dataset.orId);
+  try { const { reason, ...plan } = readPlan(); if (planChanged(op, plan)) planDraft = { id: op.id, plan }; } catch { /* the form shows its own error on save */ }
+}
+const planChanged = (op, plan) => { const stamp = at => at ? Date.parse(at) : null; return Object.entries(plan).some(([key, entry]) => key !== 'reason' && (key === 'start' ? stamp(entry) !== stamp(op.start) : JSON.stringify(entry || null) !== JSON.stringify(op[key] || null))); };
+// SIM13 2C12: a procedure outside the operating centre is usually planned by its own operator (cardiologist, interventional radiologist).
+const defaultOperator = op => op.category === 'Outside operating centre' && (canPerformOutside(user(), op) || (op.requestedById === user()?.id && canAdmit(user()))) ? user().id : null;
 function planTab(op) {
   const open = ['Requested', 'Approved', 'Scheduled'].includes(op.status), editable = open && may(canDocumentTheatre, op);
   // Anaesthetists first in the anaesthetist list; interventional radiologists can operate outside the operating centre.
   const doctors = people().filter(person => canAdmit(person) || canPerformOutside(person, op)), anaesthetists = people().filter(canAdmit).toSorted((a, b) => isAnaesthetist(b) - isAnaesthetist(a)), nurses = people().filter(person => person.role === 'nurse');
-  const form = editable ? `<form id="oc-plan" class="stack"><div class="field-grid">${field('Room', searchableSelect('oc-room', 'Room', config().theatres.map(item => [item.id, `${r(item.label)} · ${r(item.block)}`]), op.theatreId))}${app.timeField('oc-start', 'Planned start', op.start || tallinnTimeToISO(`${op.desiredDate}T${op.desiredTime || '08:00'}`))}</div>
-    <div class="field-grid">${staffPicker('oc-surgeon', 'Operating surgeon', doctors, op.surgeonId)}${staffPicker('oc-anaesthetist', 'Anaesthetist', anaesthetists, op.anaesthetistId)}${config().onCall.filter(item => item.weekdays.split(',').map(Number).includes(weekdayOf(today()))).map(item => `<p class="small">${h(t('On call'))}: ${h(item.label)}${item.phone ? ` · ${h(item.phone)}` : ''}</p>`).join('')}${staffPicker('oc-nurse', 'Operating room nurse', nurses, op.nurseId)}${field('Operating room nurse without a user account', input('oc-nurse-name', 'Operating room nurse without a user account', op.nurseName || '', 'maxlength="80"'))}</div>
-    <fieldset><legend>${h(t('Shared equipment and additional tools'))}</legend><div class="choice-list">${config().equipment.map(item => `<label><input type="checkbox" name="oc-equipment" value="${h(item.id)}" ${op.equipmentIds.includes(item.id) ? 'checked' : ''}/><span>${r(item.label)} · ${r(item.kind)}</span></label>`).join('')}</div></fieldset>
+  // SIM13 2C12: a room, time or team typed but not saved yet survives saving another part of the case.
+  const shown = planDraft?.id === op.id ? { ...op, ...planDraft.plan } : op;
+  const form = editable ? `<form id="oc-plan" class="stack"><div class="field-grid">${field('Room', searchableSelect('oc-room', 'Room', [...(shown.theatreId ? [] : [['', '–']]), ...config().theatres.map(item => [item.id, `${r(item.label)} · ${r(item.block)}`])], shown.theatreId || ''))}${app.timeField('oc-start', 'Planned start', shown.start || tallinnTimeToISO(`${shown.desiredDate}T${shown.desiredTime || '08:00'}`))}</div>
+    <div class="field-grid">${staffPicker('oc-surgeon', 'Operating surgeon', doctors, shown.surgeonId || defaultOperator(op))}${staffPicker('oc-anaesthetist', 'Anaesthetist', anaesthetists, shown.anaesthetistId)}${config().onCall.filter(item => item.weekdays.split(',').map(Number).includes(weekdayOf(today()))).map(item => `<p class="small">${h(t('On call'))}: ${h(item.label)}${item.phone ? ` · ${h(item.phone)}` : ''}</p>`).join('')}${staffPicker('oc-nurse', 'Operating room nurse', nurses, shown.nurseId)}${field('Operating room nurse without a user account', input('oc-nurse-name', 'Operating room nurse without a user account', shown.nurseName || '', 'maxlength="80"'))}</div>
+    <fieldset><legend>${h(t('Shared equipment and additional tools'))}</legend><div class="choice-list">${config().equipment.map(item => `<label><input type="checkbox" name="oc-equipment" value="${h(item.id)}" ${shown.equipmentIds.includes(item.id) ? 'checked' : ''}/><span>${r(item.label)} · ${r(item.kind)}</span></label>`).join('')}</div></fieldset>
     ${op.start ? field('Postponement reason', input('oc-plan-reason', 'Postponement reason', '', 'maxlength="200"')) : ''}<div id="oc-preview"></div><div class="row wrap"><button type="submit" class="secondary-button">${h(t('Save plan'))}</button></div></form>` : '';
   const gaps = readinessGaps(op);
   const confirm = ['Requested', 'Approved'].includes(op.status) && may(canDocumentTheatre, op) ? `<div class="stack">${gaps.length ? `<p class="small or-warning">${h(t('Missing for theatre'))}: ${gaps.map(item => h(t(item))).join(', ')}</p>${overrideField('Reason to confirm with readiness items missing')}` : conflictsOf(op).length && canManageTheatres(user()) ? overrideField('Reason to confirm despite the conflicts') : ''}<div class="row wrap">${act('confirm', 'Confirm into the plan: book the room and time', true)}</div>${unmetPreconditions(op, config()).length ? `<p class="small muted">${h(t('Still needed before confirming'))}: ${unmetPreconditions(op, config()).map(item => r(item)).join(', ')}</p>` : ''}</div>` : '';
@@ -281,7 +302,10 @@ function prepTab(op) {
   const timing = line => line.timing === 'on-call' ? h(t('On call to theatre')) : app.stamp(line.dueAt);
   const ordered = op.premedication.map(item => `<li><strong>${r(item.label)}</strong> · ${h(item.by)} · ${app.stamp(item.at)}<br><span class="small">${item.items ? item.items.map(line => `${r(line.text)} · ${timing(line)}`).join('; ') : listOf(item.lines).map(r).join('; ')}</span></li>`).join('');
   const order = ['Requested', 'Approved', 'Scheduled'].includes(op.status) && may(canAdmit) && !canPerformOutside(user(), op) ? `<div class="row wrap">${searchableSelect('oc-premed', 'Premedication order set', [['', '–'], ...config().premedication.map(item => { const warnings = premedicationAllergies(item, recordOf(op.patientId)?.patient); return [item.id, `${r(item.label)}: ${listOf(item.lines).map(r).join('; ')}${warnings.length ? ' · ⚠ ' + warnings.map(warning => t(warning.block ? 'Allergy: {medicine}' : 'Cross-reactivity with penicillin allergy: {medicine}', { medicine: recordText(warning.medicine) })).join(', ') : ''}`]; })], '')}${act('premedicate', 'Order premedication')}</div><div id="oc-premed-lines" class="stack"></div>` : '';
-  return `${groups}<h3>${h(t('Premedication'))}</h3>${ordered ? `<ul class="small">${ordered}</ul>` : `<p class="small muted">${h(t('No premedication ordered.'))}</p>`}${order}`;
+  // SIM13 2N5: premedication prescribed on the chart (e.g. steroid and antihistamine before contrast) counts too: doses given in the last 24 hours.
+  const record = recordOf(op.patientId), since = Date.parse(getDemoNow()) - 86400000;
+  const given = (record?.doseRecords || []).filter(dose => dose.action === 'given' && Date.parse(dose.time) >= since).map(dose => { const medicine = record.medications.find(item => item.id === dose.medicationId); return medicine ? `<li>${r(medicine.name)} ${r(medicine.dose || '')} · ${app.stamp(dose.time)}</li>` : ''; }).join('');
+  return `${groups}<h3>${h(t('Premedication'))}</h3>${ordered ? `<ul class="small">${ordered}</ul>` : given ? '' : `<p class="small muted">${h(t('No premedication ordered.'))}</p>`}${given ? `<p class="small"><strong>${h(t('Medicines given in the last 24 hours'))}</strong></p><ul class="small">${given}</ul>` : ''}${order}`;
 }
 // The lines of the chosen premedication set, each with its dose and timing editable before ordering.
 const premedicationLines = setId => listOf(config().premedication.find(item => item.id === setId)?.lines).map((line, index) => `<div class="field-grid" data-oc-premed-line="${index}">${field('Medicine, dose and route', input(`oc-premed-text-${index}`, 'Medicine, dose and route', line, 'maxlength="200"'))}${field('Timing', select(`oc-premed-timing-${index}`, 'Timing', [['plan', h(t('1 hour before the planned start'))], ['on-call', h(t('On call to theatre'))], ['time', h(t('At a set time'))]], 'plan'))}${app.timeField(`oc-premed-time-${index}`, 'Set time', '')}</div>`).join('');
@@ -312,6 +336,8 @@ function assessmentTab(op, record) {
     ${field('Risks', `<textarea data-rich-text id="oc-risks" aria-label="${h(t('Risks'))}" rows="2" maxlength="600">${h(saved.risks || '')}</textarea>`)}${field('Recommendations for the operation plan', `<textarea data-rich-text id="oc-recommendations" aria-label="${h(t('Recommendations for the operation plan'))}" rows="2" maxlength="600">${h(saved.recommendations || '')}</textarea>`)}${extraFields('Assessment', saved.fields)}
     <div class="row wrap"><button type="submit" class="secondary-button" data-oc-sign="false">${h(t('Save draft'))}</button><button type="submit" class="primary-button" data-oc-sign="true">${h(t('Sign assessment'))}</button></div></form>`;
 }
+// SIM13 2C18: a catheter procedure starts with the puncture and ends with haemostasis, not a skin incision and closure.
+const eventLabel = (op, item) => (op.category === 'Outside operating centre' && { incision: 'Procedure start (puncture)', closure: 'Procedure end' }[item.id]) || item.label;
 function timesTab(op) {
   const confirmed = ['Scheduled', 'In progress', 'Completed'].includes(op.status), editable = confirmed && may(canDocumentTheatre, op);
   // The ward records "ready" before the plan is confirmed; after the surgeon completes, missing times stay recordable until the anaesthesia case is completed.
@@ -320,7 +346,7 @@ function timesTab(op) {
     const entry = op.events.find(event => event.key === item.id);
     const corrections = (entry?.corrections || []).map(row => `<br><span class="small muted">${h(t('Corrected from {time}: {reason}', { time: app.stamp(row.from), reason: row.reason }))} · ${h(row.by)}</span>`).join('');
     const correct = entry && editable ? `<details><summary>${h(t('Correct'))}</summary><div class="stack">${app.timeField(`oc-correct-time-${item.id}`, 'Corrected time', entry.time)}${field('Correction reason', input(`oc-correct-reason-${item.id}`, 'Correction reason', '', 'maxlength="200" required'))}<button type="button" class="secondary-button" data-oc-correct="${item.id}">${h(t('Save correction'))}</button></div></details>` : '';
-    return `<tr><td>${h(t(item.label))}</td><td>${entry ? `${app.stamp(entry.time)} · ${h(entry.by)}${corrections}` : '–'}</td><td>${!entry && recordable(item) ? `<button type="button" class="text-button" data-oc-event="${item.id}">${h(t('Mark'))}</button>` : correct}</td></tr>`;
+    return `<tr><td>${h(t(eventLabel(op, item)))}</td><td>${entry ? `${app.stamp(entry.time)} · ${h(entry.by)}${corrections}` : '–'}</td><td>${!entry && recordable(item) ? `<button type="button" class="text-button" data-oc-event="${item.id}">${h(t('Mark'))}</button>` : correct}</td></tr>`;
   }).join('');
   const lists = config().checklists.map(list => `<fieldset><legend>${r(list.label)}</legend><div class="choice-list">${listOf(list.items).map((item, index) => tickRow(`data-oc-check="${h(list.id)}|${index}"`, r(item), op.checklists[list.id]?.[index], `oc-check-time-${list.id}-${index}`, editable)).join('')}</div></fieldset>`).join('');
   return `${timestampEvents.some(item => recordable(item)) ? `<div class="field-grid">${app.timeField('oc-time', 'Time of the event', getDemoNow())}</div><p class="small muted">${h(t('Set the actual time first, then press Record on the row of the event. After each Record the box shows the current time again. A recorded time can be corrected with a reason.'))}</p>` : ''}${confirmed ? '' : `<p class="small muted">${h(t('Timestamps can be recorded once the operation is confirmed into the plan.'))}</p>`}<div class="table-scroll"><table><thead><tr><th>${h(t('Key event'))}</th><th>${h(t('Time'))}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
@@ -398,7 +424,7 @@ function summaryTab(op) {
   const record = op.anaesthesia, samples = record.samples.filter(item => item.phase === 'anaesthesia');
   const times = [...op.events.map(item => item.time), ...record.drugs.map(item => item.time), ...samples.map(item => item.time)].toSorted();
   const rows = [
-    { label: t('Key events'), items: op.events.map(item => ({ time: item.time, label: t(timestampEvents.find(entry => entry.id === item.key)?.label || item.key) })) },
+    { label: t('Key events'), items: op.events.map(item => ({ time: item.time, label: t(eventLabel(op, timestampEvents.find(entry => entry.id === item.key) || { label: item.key })) })) },
     { label: t('Drugs'), className: 'or-drug', items: record.drugs.map(item => ({ time: item.time, label: `${recordText(item.drug)} ${decimalText(item.dose)} ${item.unit}` })) },
     { label: t('Critical events'), className: 'or-critical', items: record.critical.map(item => ({ time: item.time, label: recordText(item.label) })) },
   ];
@@ -417,6 +443,7 @@ function switchSection(button) {
   const panel = button.closest('.or-case'), tab = button.dataset.ocTab;
   if (tab === app.state.orCaseTab) return;
   const op = opById(panel.dataset.orId), current = panel.querySelector(':scope > .stack');
+  if (app.state.orCaseTab === 'plan') keepPlanDraft();
   const sections = caseDrafts.get(panel) || new Map();
   sections.set(app.state.orCaseTab, current);
   caseDrafts.set(panel, sections);
@@ -448,9 +475,12 @@ function switchSection(button) {
 export function openCase(id, tab = app.state.orCaseTab || 'plan') {
   const op = opById(id), record = op && recordOf(op.patientId);
   if (!op || !record) return;
+  // SIM13 3X16: a procedure under local anaesthesia by the operator has no anaesthesia sections until an anaesthetist is booked.
+  const tabs = caseTabs.filter(([key]) => needsAnaesthetist(op) || !['assessment', 'anaesthesia'].includes(key));
+  if (!tabs.some(([key]) => key === tab)) tab = 'plan';
   app.state.orCaseTab = tab;
   const body = caseSection(op, record, tab);
-  app.openDialog(op.label, `<div class="or-case" data-or-id="${h(op.id)}">${caseHeader(op, record)}<div class="segmented or-case-tabs" aria-label="${h(t('Case sections'))}">${caseTabs.map(([key, label]) => `<button type="button" data-oc-tab="${key}" aria-pressed="${tab === key}">${h(t(label))}</button>`).join('')}</div><div class="stack">${body}</div>${errorBox()}</div>`,
+  app.openDialog(op.label, `<div class="or-case" data-or-id="${h(op.id)}">${caseHeader(op, record)}<div class="segmented or-case-tabs" aria-label="${h(t('Case sections'))}">${tabs.map(([key, label]) => `<button type="button" data-oc-tab="${key}" aria-pressed="${tab === key}">${h(t(label))}</button>`).join('')}</div><div class="stack">${body}</div>${errorBox()}</div>`,
     `<button class="secondary-button" data-history="${h(op.id)}" data-history-type="operation" data-history-patient="${h(op.patientId)}">${h(t('Revision history'))}</button>`, 'Operation case');
   if (tab === 'plan') previewPlan();
 }
@@ -468,10 +498,11 @@ const readPlan = () => ({ theatreId: value('oc-room'), start: app.readInputTime(
 const messages = { 'event-correct': 'Timestamp corrected.', 'specimen-correct': 'Specimen corrected and its pathology order updated.', 'specimen-remove': 'Specimen removed and its pathology order cancelled.', plan: 'Plan saved.', prepare: 'Preparation updated.', assess: 'Assessment saved.', approve: 'Operation approved.', confirm: 'Operation confirmed into the plan.', cancel: 'Operation cancelled.', premedicate: 'Premedication ordered.', event: 'Timestamp recorded.', checklist: 'Checklist updated.', form: 'Anaesthesia form set.', parameters: 'Parameters saved.', drug: 'Drug documented.', sample: 'Values added.', import: 'Device read.', critical: 'Critical event recorded.', 'complete-anaesthesia': 'Anaesthesia case completed.', note: 'Operation note saved.', material: 'Material recorded.', complete: 'Operation completed.' };
 // Device values and pump entries of a case, to tell what an import added.
 const deviceValueCount = op => (op?.anaesthesia?.samples || []).reduce((sum, item) => sum + Object.keys(item.values).length, 0) + (op?.anaesthesia?.drugs || []).length;
-function caseAction(action, body) {
+function caseAction(action, body, next = null) {
   const caseElement = app.dialog.querySelector('[data-or-id]');
   if (caseElement.dataset.conflictBlocked && !independentActions.includes(action)) return showError('The same part of the case changed. Copy your draft, then reopen the case to review it.');
   const op = opById(caseElement.dataset.orId), tab = app.state.orCaseTab;
+  if (action === 'plan') planDraft = null; else keepPlanDraft();
   const scroll = [app.dialog, ...app.dialog.querySelectorAll('*')].filter(element => element.scrollTop || element.scrollLeft).map(element => [element, element.scrollTop, element.scrollLeft]);
   const dialogScroll = app.dialog.scrollTop, bodyScroll = app.dialog.querySelector('.dialog-body')?.scrollTop || 0;
   // Another action (e.g. Approve) redraws the case from the saved plan; equipment ticked but not yet saved stays ticked.
@@ -487,6 +518,7 @@ function caseAction(action, body) {
     app.dialog.scrollTop = dialogScroll;
     const body = app.dialog.querySelector('.dialog-body');
     if (body) body.scrollTop = bodyScroll;
+    next?.();
   };
   app.saveChange(`operations/${encodeURIComponent(op.id)}/${action}`, { ...body, expectedVersion: op.version }, messages[action] || 'Procedure documentation saved.', { errorId: 'dialog-error', afterSave, onConflict: current => {
     if (!current) return;
@@ -556,7 +588,20 @@ function caseClick(target) {
   }
   if (dataset.ocDrug) { const [drug, unit] = dataset.ocDrug.split('|'); app.dialog.querySelector('#oc-drug-name').value = drug; app.dialog.querySelector('#oc-drug-unit').value = unit; return app.dialog.querySelector('#oc-drug-dose').focus(); }
   const action = dataset.ocAction;
-  if (action === 'confirm' || action === 'complete') return caseAction(action, value('oc-override') ? { override: value('oc-override') } : {});
+  if (action === 'confirm' || action === 'complete') {
+    const body = value('oc-override') ? { override: value('oc-override') } : {};
+    // SIM13 2C12/3X11: Confirm first saves the room, time and team typed on the Planning tab, so an emergency is booked in one step.
+    if (action === 'confirm' && app.dialog.querySelector('#oc-plan')) {
+      try {
+        const op = opById(app.dialog.querySelector('[data-or-id]').dataset.orId), plan = readPlan();
+        if (planChanged(op, plan)) {
+          draftPlan(plan, { config: config(), people: people(), category: op.category });
+          return caseAction('plan', plan, () => caseAction('confirm', body));
+        }
+      } catch (error) { return showError(error.message); }
+    }
+    return caseAction(action, body);
+  }
   if (action === 'cancel') return caseAction('cancel', { reasonId: value('oc-cancel-category'), reason: value('oc-cancel-reason') });
   if (action === 'premedicate') {
     try {
@@ -640,6 +685,7 @@ export function installOrIcu(context) {
     if (dataset.orTab) { settings.tab = dataset.orTab; return app.render(); }
     if (dataset.orMode) { settings.mode = dataset.orMode; return app.render(); }
     if (dataset.orCase) {
+      planDraft = null;
       openCase(dataset.orCase, dataset.orTabOpen);
       if (dataset.orTabOpen === 'prep') app.dialog.querySelector('[data-oc-prepare="fasting"]')?.scrollIntoView({ block: 'center' });
       return;

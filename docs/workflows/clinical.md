@@ -129,8 +129,8 @@
 <!-- 31,33,35 | NEWS2 sepsis deterioration MET acknowledge escalation guideline NEWS seisundi halvenemine sepsis hoiatus eskaleerimine ravijuhend -->
 
 1. Ava patsiendi hoiatus ja selle aluseks olevad elulised näitajad. Kontrolli mõõtmisaega ja üksikväärtusi, eriti hiljem sisestatud mõõtmise puhul.
-2. Hoiatuse käsile võtmisel vali **Kinnita tutvumine**. Vali seejärel **Dokumenteeri eskaleerimine** või **Kutsu MET** ning märgi kutsutu, aeg, vastus, toimingud ja uus jälgimissagedus. Tegelik ühenduse võtmine tuleb eraldi teha.
-3. Arsti hindamise dokumenteerimiseks vali **Registreeri arsti reageering** ja salvesta hindaja, aeg ning plaan. Põhjendatud loobumisel vali **Loobu hoiatusest** ja sisesta põhjus.
+2. Hoiatuse käsile võtmisel vali **Kinnita tutvumine**. Vali seejärel **Dokumenteeri eskaleerimine** või **Kutsu MET** ning märgi kutsutu, aeg, vastus, toimingud ja uus jälgimissagedus. **Teavita valvearsti** pakub praeguse valvearsti nime ja valvetelefoni; nimega arst saab tööülesande. Helista siiski eraldi. Kinnitatud hoiatus jääb vaikse olekureana.
+3. Arsti hindamise dokumenteerimiseks vali **Registreeri arsti reageering** ja salvesta hindaja, aeg ning plaan. Põhjendatud sulgemisel vali **Sulge hoiatus** ja sisesta põhjus.
 4. Vajadusel ava **Ravijuhendid**. Järelkontrolli jaoks loo tähtajaga ülesanne, sest kroonilise haiguse kogu raviplaani ajatelge ei jälgita automaatselt.
 
 ### Patsiendiohutusjuhtumist teatamine
@@ -260,17 +260,17 @@
 ### Konsultatsiooni tellimine, vastamine ja asendajale suunamine
 <!-- 40,145 | consultation referral response deadline forward substitute konsultatsioon saatekiri vastus tähtaeg suuna asendaja -->
 
-1. Ava **Uus tellimus → Konsultatsioonid**. Vali eriala või **Kindel kolleeg**, episood, prioriteet ja küsimus. Kontrolli sihtkohta ning topelttaotluse hoiatust ja saada taotlus.
+1. Ava **Uus tellimus → Konsultatsioonid**. Vali eriala või **Kindel kolleeg**, episood, prioriteet ja küsimus. Kontrolli sihtkohta ja topelttaotluse hoiatust.
 2. EMOst hospitaliseerimise vajaduse hindamiseks vali **Konsultatsioon osakonnas → Sisehaigused**. Hospitaliseerimiseks vali eraldi **EMO lahkumine või hospitaliseerimine**.
-3. Ava **Raviülesanded** ja oma taotlus või **Meeskonna järjekord**. Võta taotlus vastu, lisa vastusesse haigusloo väljad ja kontrolli teksti.
-4. Pooleli vastusel vali **Salvesta mustand**. Jätka sama seotud vastust, sest mustand ei ole lõplik konsultatsioonivastus.
-5. Vali **Allkirjasta ja salvesta** või **Saada allkirjastamiseks**. Juhendaja kontrollib ootel kannet ning valib **Allkirjasta kanne** või tagastab parandamiseks. Tellija avab lõpliku vastuse ja kinnitab tutvumise.
-6. Hilinenud taotlus suuna sobivale asendajale koos põhjusega. Saaja võtab selle oma kontol vastu. Tellija saab ümber suunata veel vastu võtmata taotluse.
+3. Ava **Raviülesanded** ja oma taotlus või **Meeskonna järjekord**. Vali reas **Võta vastu** ja seejärel **Vasta**. Lisa vastusesse haigusloo väljad ja kontrolli teksti. Meeskonna teiste liikmete taotlused on vahekaardil **Meeskonna taotlused**.
+4. Pooleli vastusel vali **Salvesta mustand**. Lõpetamiseks vali **Allkirjasta ja salvesta** või **Saada allkirjastamiseks**. Juhendaja kontrollib ootel kannet ning valib **Allkirjasta kanne** või tagastab parandamiseks. Tellija avab lõpliku vastuse ja kinnitab tutvumise.
+5. Hilinenud taotlus suuna sobivale asendajale koos põhjusega. Saaja võtab selle oma kontol vastu. Tellija saab ümber suunata veel vastu võtmata taotluse.
+6. Kui vastasid enne taotlust eraldi allkirjastatud kandega, ava taotlus ja vali **Seo allkirjastatud kanne vastusena**.
 
 ### Haigla konsultantide kuugraafik
 <!-- - | consultants monthly roster phone on duty emergency consultant hospital specialist valvearst valvetelefon konsultandid graafik -->
 
-1. Ava **Konsultandid**. Vaikimisi on valitud **Erakorralise meditsiini osakond**. Vajadusel vali **Osakonnad** või **Kõik** ja täpsusta eriala. Vaates **Praegu valves** kontrolli valvearsti nime, valvetelefoni ja tööaega.
+1. Ava **Konsultandid**. EMO töötajal on vaikimisi valitud **Erakorralise meditsiini osakond**, teistel **Kõik**. Vajadusel täpsusta eriala. Vaates **Praegu valves** kontrolli valvearsti nime, valvetelefoni ja tööaega. Muu aja valve nägemiseks muuda välja **Aeg**.
 2. Vali **Kuu**. Liigu nooltega järgmiste kuudeni. Öövalve on graafikus alguspäeva real. Sisehaiguste II ringi nädalavahetuse päevavalve ja öövalve on eri kirjed.
 3. Vali juhina kuupäeva ja valve ristumiskohal arst ning valvetelefon. Salvesta üksiku valve muudatus. Vaikegraafiku taastamiseks ava sama lahter ja vali **Taasta korduv valve**.
 4. Vali **Konsultatsioonide korraldus**, et hallata meeskondi ja korduvaid valveid. Vali **Koordinaator**, kui taotlusi jagab abiline. Sama eriala samaaegsetele valvetele anna erinevad nimetused.
@@ -279,8 +279,8 @@
 <!-- - | consultation coverage leadership assignment rotation consultation duty asendaja konsultatsioonigraafik juhataja -->
 
 1. Ava **Töökorraldus → Personali töögraafik → Konsultatsioonide korraldus** ja vali vastuvõttev keskus. Administraator määrab keskuse juhataja. Osakonna juhataja võib määrata ka keskuse juhataja. Kohusetäitja määramisel sisesta lõppaeg.
-2. Lisa eriala meeskond, vastuvõttev üksus, liikmed ja juhendaja. Ajutise liikme või residendi lisamiseks vali **Lisa rotatsioon**. Lisa kohustus, telliv üksus, nädalapäevad ja kellaajad. Ühise järjekorra jaoks jäta konsultant valimata. Valvearst vali nimeliselt.
-3. Puudumisest teata töögraafikus. Vali kohustuse juures **Määra asendaja**, märgi kohustused ning asendamise algus ja lõpp. Ootel taotlused järgivad graafikut, vastuvõetud töö tuleb üle anda.
+2. Lisa eriala meeskond, vastuvõttev üksus, liikmed ja juhendaja. Ajutise liikme või residendi lisamiseks vali **Lisa rotatsioon**. Vali **Lisa konsultatsioonivalve**, telliv üksus, nädalapäevad ja kellaajad. Ühise järjekorra jaoks jäta konsultant valimata. Valvearst vali nimeliselt.
+3. Vali **Teata puudumisest**. Vali valve juures **Määra asendaja**, märgi valved ning asendamise algus ja lõpp. Ootel taotlused järgivad graafikut, vastuvõetud töö tuleb üle anda.
 4. Asendajata osakonnakonsultatsioon jõuab vastuvõtva osakonna juhatajale, tema puudumisel keskuse juhatajale või valvearstile. Ava **Raviülesanded → Ootab määramist**, vali üks või mitu taotlust ja määra konsultant või võta taotlus ise vastu.
 5. Vastuvõetud töö puhul vali **Anna üle**. Uus konsultant kinnitab ülevõtmise. Vajadusel saab vastutav juht töö põhjendusega ümber määrata. Algne tähtaeg säilib.
 
@@ -295,8 +295,8 @@
 ### Kliinilise ülesande määramine ja täitmise kontroll
 <!-- 141,144 | task assign colleague due time repeat complete handover ülesanne kolleeg tähtaeg kordus täitmine üleandmine -->
 
-1. Ava **Raviülesanded → Määra patsiendi ülesanne** või patsiendi ülesande lisamine. Vali patsient ja konkreetne saaja.
-2. Sisesta tegevus, detailid, tähtaeg ja prioriteet. Korduva tegevuse puhul määra esinemiste arv ning intervall.
+1. Ava **Raviülesanded → Uus ülesanne** või haigusloo kokkuvõttes **Veel → Uus ülesanne**. Vali patsient ja saaja, ka iseennast meeldetuletuseks.
+2. Sisesta tegevus, detailid, tähtaeg ja prioriteet. Korduva tegevuse puhul määra esinemiste arv ning intervall. Arsti ülesanne kuvatakse tähtpäevast patsiendi haigusloos kõigile, nt tingimuslik plaan nädalavahetuse arstile.
 3. Hindamise ülesande puhul vali skoor. Salvesta ja kontrolli iga korduse aega ning saajat.
 4. Saaja täidab tegevuse oma tööloendist. Skooriülesanne lõpetatakse hindamise salvestamisega, tavaline ülesanne märgitakse lõpetatuks pärast tegevust.
 5. Teisele töötajale üleandmisel sisesta põhjus. Väljakirjutamine ega vahetuse lõpp ei sulge kõiki vaba tekstiga ülesandeid automaatselt.
@@ -305,7 +305,7 @@
 <!-- 140,142,144 | patient list team message ISBAR duty handover open tasks patsientide loend meeskond sõnum valve üleandmine -->
 
 1. Ava **Minu patsiendid** ja vali üksus või sobiv ulatus. Kontrolli diagnoose, NEWS-i, ootel tegevusi ja tulemusi ning ava vajadusel algkirje.
-2. Ava **Töökorraldus → Sõnumid kolleegidele → Uus sõnum kolleegile**. Vali patsient ja saaja, saada sõnum ning kontrolli lugemismärget.
+2. Ava **Töökorraldus → Kolleegide sõnumid → Uus sõnum kolleegile**. Vali patsient ja saaja, saada sõnum ning kontrolli lugemismärget. **Kiire** sõnum on saaja tööde ülevaates esimene; saaja vastab sõnumist valikuga **Vasta**.
 3. Arsti või residendi rollis ava **Töökorraldus → Arstliku valve üleandmine → Koosta ISBAR üleandmine**. Vali saaja, valve lõpp ja patsiendid.
 4. Koosta ISBAR tekst, kontrolli patsientide avatud ülesandeid ja saada üleandmine.
 5. Vastuvõtja valib **Võta valve üle** ning kontrollib ülesannete uut vastutajat. Sõnumi lugemine üksi ei kinnita valve vastuvõtmist.

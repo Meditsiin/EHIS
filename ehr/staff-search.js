@@ -70,7 +70,8 @@ function choose(control, id) {
   const selected = picker.multiple ? eligibleIds(picker, [...readIds(picker, value.value), id], false) : [id];
   value.value = writeIds(picker, selected);
   input.value = picker.multiple ? '' : picker.people.find(person => person.id === id).name;
-  renderResults(control, picker.multiple);
+  // Close after each choice so the list does not cover the fields and Save below (type or click to add another).
+  renderResults(control, false);
   restorePickerFocus(input);
   value.dispatchEvent(new Event('change', { bubbles: true }));
 }
@@ -159,6 +160,11 @@ export function installStaffPickers(surfaces) {
     });
     bindPickerKeys(surface, parts, control => renderResults(control, true), (control, handled) => {
       if (handled) return;
+      // SIM13 0D24: Escape abandons the typed search, so leaving the field cannot then take its single match.
+      const { picker, input, value } = control;
+      if (!picker.multiple) input.value = picker.people.find(person => person.id === value.value)?.name || '';
+      else input.value = '';
+      input.removeAttribute('aria-invalid');
       closeResults(control);
       restorePickerFocus(control.input);
     });

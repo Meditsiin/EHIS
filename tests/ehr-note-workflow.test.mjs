@@ -121,6 +121,19 @@ test('a draft consultation does not answer its referral', async () => {
   } finally { await app.close(); }
 });
 
+test('a physiotherapist answers a physiotherapy referral with a physiotherapy note', async () => {
+  const { app, doctor } = await setup();
+  const physio = app.client('demo-katrin');
+  try {
+    ok(await physio(`/patients/${patientId}/access`, 'POST', { reason: { kind: 'treatment' } }));
+    let referral = ok(await doctor('/referrals', 'POST', { patientId, encounterId: 'current', targetType: 'specialty', targetId: 'physiotherapy', priority: 'Routine', question: 'Mobilise, please.' })).referrals[0];
+    if (referral.routing) referral = ok(await physio(`/referrals/${referral.id}/accept`, 'POST', { expectedVersion: referral.version })).referrals.find(item => item.id === referral.id);
+    assert.equal((await physio('/notes', 'POST', { ...base, body: 'Wrong kind', referralId: referral.id })).status, 403, 'A physiotherapist does not write clinical notes');
+    const answered = ok(await physio('/notes', 'POST', { ...base, kind: 'physiotherapy', body: 'Assessed and mobilised.', referralId: referral.id })).referrals.find(item => item.id === referral.id);
+    assert.equal(answered.status, 'Answered');
+  } finally { await app.close(); }
+});
+
 test('authors can correct clinical time with versioned history while recorded metadata stays immutable', async () => {
   const { app, doctor, resident } = await setup();
   try {

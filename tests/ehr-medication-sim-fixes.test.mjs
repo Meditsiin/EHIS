@@ -210,3 +210,121 @@ test('SIM12 fix G (API): a protocol order, a dose given before admission and inf
     assert.equal(response.data.tasks.find(task => task.id === 'TASK-INFUSION-CHECK-' + check.id)?.status, 'open');
   } finally { await app.close(); }
 });
+
+test('SIM13 B: first dose today, conditional infusion, bedtime correction, diabetes group and the EHR time on a future dose', async () => {
+  const { groupOf } = await import('../ehr/medication-chart.js');
+  const { recordText } = await import('../ehr/i18n.js');
+  // A once-daily 08:00 order started in the evening has no dose today unless the first dose is given at the start (the form warns).
+  const evening = tallinnTimeToISO(tallinnDate(demoNow) + 'T19:00');
+  const order = { id: 'RX-F', ...draftPrescription({ drugId: 'fondaparinux', route: 'Subcutaneous', dose: '2.5 mg', frequency: 'Once daily' }, record()), start: evening, status: 'Active' };
+  assert.notEqual(plannedDoses(order, tallinnDate(evening), 2)[0].date, tallinnDate(evening));
+  const now = plannedDoses({ ...order, firstDoseNow: true }, tallinnDate(evening), 2);
+  assert.equal(now[0].plannedAt, new Date(evening).toISOString());
+  // 0D10b: the form moves a single daily time to the start hour, so the next dose follows about 24 hours later, not 33.
+  const late = tallinnTimeToISO(tallinnDate(demoNow) + 'T22:55');
+  const moved = plannedDoses({ ...order, start: late, times: ['23:00'], firstDoseNow: true }, tallinnDate(late), 3);
+  assert.equal((Date.parse(moved[1].plannedAt) - Date.parse(moved[0].plannedAt)) / 3600000, 24 + 5 / 60);
+  assert.ok((Date.parse(plannedDoses({ ...order, start: late, firstDoseNow: true }, tallinnDate(late), 3)[1].plannedAt) - Date.parse(late)) / 3600000 > 30, 'kept at 08:00 a day is skipped');
+  // 0D1b: day-one loading doses fit the antiplatelet daily limits.
+  const load = { id: 'RX-T1', ...draftPrescription({ drugId: 'ticagrelor', route: 'Oral', dose: '180 mg', frequency: 'Once' }, record()), start: hours(0), status: 'Active' };
+  const maintenance = draftPrescription({ drugId: 'ticagrelor', route: 'Oral', dose: '90 mg', frequency: 'Twice daily' }, record({}, [load]));
+  assert.equal(maintenance.dailyMg, 180);
+  assert.equal(decisionSupport(maintenance, record({}, [load]), { config: { formulary: {}, chart: {} } }).filter(alert => alert.severity === 'major').length, 0);
+  assert.equal(draftPrescription({ drugId: 'ticagrelor', route: 'Oral', dose: '90 mg', frequency: 'Twice daily', firstDose: '180 mg' }, record()).dailyMg, 270);
+  assert.equal(draftPrescription({ drugId: 'clopidogrel', route: 'Oral', dose: '75 mg', frequency: 'Once daily', firstDose: '600 mg' }, record()).firstDose, '600 mg');
+  assert.equal(draftPrescription({ drugId: 'aspirin', route: 'Oral', dose: '100 mg', frequency: 'Once daily', firstDose: '300 mg' }, record()).firstDose, '300 mg');
+  assert.throws(() => draftPrescription({ drugId: 'ticagrelor', route: 'Oral', dose: '180 mg', frequency: 'Twice daily' }, record()), /270 mg limit/);
+  // IV nitroglycerin started only if chest pain recurs: the condition is written for the nurse.
+  const gtn = { drugId: 'nitroglycerin', route: 'IV infusion', dose: '50 mg in 50 mL', frequency: 'Continuous', infusion: { rate: 0.6, min: 0.6, max: 6, target: 'Chest pain relief, systolic above 100 mmHg', whenNeeded: true } };
+  assert.throws(() => draftPrescription(gtn, record()), /instructions for the nurse/);
+  assert.equal(draftPrescription({ ...gtn, nursingInstructions: 'Start if chest pain recurs' }, record()).infusion.whenNeeded, true);
+  assert.throws(() => draftPrescription({ ...gtn, infusion: { ...gtn.infusion, whenNeeded: 'yes' }, nursingInstructions: 'Start if chest pain recurs' }, record()), /when needed/);
+  // Correction insulin before meals and at bedtime; insulin sits in its own chart group.
+  const scale = [{ from: 8, units: 2 }, { from: 12, units: 4 }];
+  assert.deepEqual(draftPrescription({ drugId: 'insulin-aspart', route: 'Subcutaneous', dose: 'By correction scale', frequency: 'With meals and at night', correctionScale: scale }, record()).times, ['08:00', '13:00', '18:00', '22:00']);
+  assert.equal(groupOf('insulin-aspart'), 'diabetes');
+  assert.equal(groupOf('omeprazole'), 'gastro');
+  assert.equal(recordText('4 IU', 'et'), '4 RÜ');
+  // Atorvastatin may also be given once daily in the evening.
+  assert.deepEqual(draftPrescription({ drugId: 'atorvastatin', route: 'Oral', dose: '40 mg', frequency: 'Once daily', times: ['20:00'] }, record()).times, ['20:00']);
+  const once = { id: 'RX-O', ...draftPrescription({ drugId: 'paracetamol', route: 'Oral', dose: '1 g', frequency: 'Once' }, record()), start: hours(-1), status: 'Active' };
+  const slot = plannedDoses(once, tallinnDate(hours(-1)), 1)[0];
+  assert.throws(() => updateDose(record({}, [once]), { medicationId: 'RX-O', doseId: slot.id, action: 'given', time: hours(1) }), /The EHR time is \d{2}:\d{2}\./);
+});
+
+test('SIM13 B (API): an injection site is recorded with a subcutaneous dose and validated', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana'), maya = 'DEMO-2048';
+    const mine = response => response.data.records.find(item => item.patient.id === maya);
+    let response = await doctor('/medications', 'POST', { patientId: maya, drugId: 'enoxaparin', route: 'Subcutaneous', dose: '40 mg', frequency: 'Once', dosingIntent: 'prophylaxis' });
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+    const enoxaparin = mine(response).medications.at(-1), doseId = plannedDoses(enoxaparin, tallinnDate(enoxaparin.start), 1)[0].id;
+    const dose = site => nurse('/doses', 'POST', { patientId: maya, medicationId: enoxaparin.id, doseId, action: 'given', time: enoxaparin.start, site });
+    assert.equal((await dose('Left ear')).status, 400);
+    response = await dose('Left abdomen');
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+    assert.equal(mine(response).doseRecords.find(item => item.id === doseId).site, 'Left abdomen');
+    response = await doctor('/medications', 'POST', { patientId: maya, drugId: 'paracetamol', route: 'Oral', dose: '1 g', frequency: 'Once' });
+    const oral = mine(response).medications.at(-1);
+    assert.equal((await nurse('/doses', 'POST', { patientId: maya, medicationId: oral.id, doseId: plannedDoses(oral, tallinnDate(oral.start), 1)[0].id, action: 'given', time: oral.start, site: 'Left abdomen' })).status, 400, 'no injection site for an oral dose');
+  } finally { await app.close(); }
+});
+
+test('SIM13 E: missed dose on a route change, Estonian spellings, oxygen devices and antithrombotic checks', async () => {
+  const { missedDose, searchFormulary } = await import('../ehr/model.js');
+  const { groupOf } = await import('../ehr/medication-chart.js');
+  const { recordText } = await import('../ehr/i18n.js');
+  // 4W13: atorvastatin 08:00 not given at 10:30; the change to the tube route may give it now, keeping 08:00.
+  const statin = { id: 'RX-A', ...draftPrescription({ drugId: 'atorvastatin', route: 'Oral', dose: '80 mg', frequency: 'Once daily', times: ['08:00'] }, record()), start: hours(-30), status: 'Active', authorId: 'demo-andres' };
+  const change = { drugId: 'atorvastatin', route: 'Nasogastric', dose: '80 mg', frequency: 'Once daily', times: ['08:00'], firstDoseNow: true };
+  assert.ok(missedDose(record({}, [statin]), statin));
+  const changed = draftPrescription(change, record({}, [statin]), { replacing: statin });
+  assert.deepEqual([changed.firstDoseNow, changed.times], [true, ['08:00']]);
+  const given = { ...record({}, [statin]), doseRecords: [{ id: `RX-A@${tallinnDate(demoNow)}T08:00`, medicationId: 'RX-A', action: 'given', time: hours(-2.5) }] };
+  assert.equal(missedDose(given, statin), null);
+  assert.throws(() => draftPrescription(change, given, { replacing: statin }), /last dose of the current prescription was not given/);
+  // 2W6/5W5: doubled letters and z/s spellings still find the medicine.
+  for (const [query, id] of [['apiksaban', 'apixaban'], ['metüülprednisolon', 'methylprednisolone'], ['tsetiriz', 'cetirizine'], ['tikagreloor', 'ticagrelor']]) assert.equal(searchFormulary(query)[0]?.drug.id, id, query);
+  // 4R3/4N20: oxygen names its device and may have a fixed flow; oxygen and feeds head the chart.
+  assert.equal(draftPrescription({ drugId: 'oxygen', route: 'Nasal cannula', dose: '2 L/min', frequency: 'Continuously', spo2Target: '94–98%' }, record()).dose, '2 L/min');
+  assert.throws(() => draftPrescription({ drugId: 'oxygen', route: 'Nasal cannula', dose: '10 L/min', frequency: 'Continuously', spo2Target: '94–98%' }, record()), /listed dose/);
+  assert.deepEqual([groupOf('oxygen'), groupOf('enteral-feed')], ['support', 'support']);
+  // 4F5/2C10: ticagrelor with apixaban is a major interaction; a loading dose asks for the maintenance dose.
+  const context = { config: { formulary: {}, chart: {} } };
+  const apixaban = { id: 'RX-X', ...draftPrescription({ drugId: 'apixaban', route: 'Oral', dose: '5 mg', frequency: 'Twice daily' }, record()), start: hours(-1), status: 'Active' };
+  const ticagrelor = draftPrescription({ drugId: 'ticagrelor', route: 'Oral', dose: '90 mg', frequency: 'Twice daily' }, record({}, [apixaban]));
+  assert.ok(decisionSupport(ticagrelor, record({}, [apixaban]), context).some(alert => alert.kind === 'interaction' && alert.severity === 'major'));
+  const load = draftPrescription({ drugId: 'ticagrelor', route: 'Oral', dose: '180 mg', frequency: 'Once' }, record());
+  assert.ok(decisionSupport(load, record(), context).some(alert => alert.kind === 'maintenance'));
+  // 3R2: a second one-time methylprednisolone dose the same day names the earlier one.
+  const pre = { id: 'RX-P', ...draftPrescription({ drugId: 'methylprednisolone', route: 'IV', dose: '40 mg', frequency: 'Once' }, record()), start: hours(-2), status: 'Completed' };
+  const premed = { ...record({}, [pre]), doseRecords: [{ id: 'RX-P@x', medicationId: 'RX-P', action: 'given', time: hours(-2) }] };
+  const again = decisionSupport(draftPrescription({ drugId: 'methylprednisolone', route: 'IV', dose: '40 mg', frequency: 'Once' }, premed), premed, context).find(alert => alert.kind === 'repeat-dose');
+  assert.equal(again?.params.times, '08:30');
+  // 2W8: a premedication course is one order: every 6 hours from the first dose, three doses.
+  const course = draftPrescription({ drugId: 'prednisolone', route: 'Oral', dose: '50 mg', frequency: 'Every 6 hours', timesFromStart: true, doseCount: 3, startAt: hours(2) }, record());
+  const courseDoses = plannedDoses({ ...course, id: 'RX-C', start: course.startAt, end: course.endAt, status: 'Scheduled' }, tallinnDate(course.startAt), 3);
+  assert.deepEqual(courseDoses.map(dose => (Date.parse(dose.plannedAt) - Date.parse(course.startAt)) / 3600000), [0, 6, 12]);
+  // 1R9/4F9: a syringe strength reads without the English "in".
+  assert.equal(recordText('Nitroglycerin 50 mg in 50 mL', 'et'), 'Nitroglütseriin 50 mg / 50 mL');
+});
+
+test('SIM13 E (API): a route change gives the missed dose now; a round is skipped with one reason', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana'), maya = 'DEMO-2048';
+    const mine = response => response.data.records.find(item => item.patient.id === maya);
+    let response = await doctor('/medications', 'POST', { patientId: maya, drugId: 'cetirizine', route: 'Oral', dose: '10 mg', frequency: 'Once daily', times: ['10:00'], firstDoseNow: true });
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+    const oral = mine(response).medications.at(-1), change = { patientId: maya, drugId: 'cetirizine', route: 'Oral', dose: '10 mg', frequency: 'Once daily', times: ['09:00'], firstDoseNow: true };
+    const first = plannedDoses(oral, tallinnDate(oral.start), 1)[0];
+    response = await nurse('/doses/batch', 'POST', { patientId: maya, action: 'skipped', reason: 'Nil by mouth', reasonCode: 'Not eating or nil by mouth', items: [{ medicationId: oral.id, doseId: first.id }] });
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+    assert.equal(mine(response).doseRecords.find(item => item.id === first.id).action, 'skipped');
+    response = await doctor(`/medications/${oral.id}`, 'PUT', change);
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+    const replacement = mine(response).medications.find(item => item.replaces === oral.id);
+    assert.equal(plannedDoses(replacement, tallinnDate(replacement.start), 1)[0].plannedAt, new Date(Math.floor(Date.parse(replacement.start) / 60000) * 60000).toISOString(), 'the missed dose is due now');
+  } finally { await app.close(); }
+});

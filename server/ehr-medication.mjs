@@ -8,7 +8,7 @@ import {
   drugInfo, checkFormularyConfig, checkChartSettings, decisionSupport, requiresWarningOverride, orderWorkflow, pharmacyMessage, effectiveStatus, verbalModes, supplyStatuses, checkScan, doseWristband,
   draftOtherHomeMedicine, queryPrescriptionCentre, draftEPrescription, prescriptionCoverage, prescriptionDiscount, fhirMedicationBundle, draftAdverseReaction, reactionAllergyText,
   draftBloodOrder, bedsideMismatches, bloodMessage, checkVitals, compatible, unitGroups, reactionTypes, reactionSeverities, bloodProducts,
-  checkMtpRatio, emergencyGroupAllowed, painScored, interventionTypes, interventionDecisions, groupOf, formularyDrugNamed, advanceApproval, isInfectionSpecialist,
+  checkMtpRatio, emergencyGroupAllowed, injectionSites, injectedRoute, painScored, interventionTypes, interventionDecisions, groupOf, formularyDrugNamed, advanceApproval, isInfectionSpecialist,
 } from '../ehr/medication-chart.js';
 import { activeEncounter } from '../ehr/adt.js';
 
@@ -105,6 +105,7 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
       if (!units) fail(409, 'No insulin is due at this glucose on the correction scale. Record the dose as skipped.');
       correction = { glucose: body.glucose, units };
     } else if (body.glucose !== undefined) fail(400, 'A capillary glucose is recorded with a correction-scale insulin dose.');
+    if (body.site !== undefined && (infusion || !injectedRoute(medication.route) || !injectionSites.includes(body.site))) fail(400, 'Choose a listed injection site for a subcutaneous or intramuscular dose.');
     // An intermittent IV dose given as a short infusion may record when it ended.
     let endTime = null;
     if (body.endTime !== undefined) {
@@ -116,7 +117,7 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
       const dose = (body.prescribedDose || medication.dose).match(/^([\d.]+) (mg|g)$/), maximum = dose && Number(dose[1]) * (dose[2] === 'g' ? 1000 : 1);
       if (!info?.controlled || !maximum || body.quantity > maximum) fail(400, 'The quantity given must not exceed the prescribed controlled dose in mg.');
     }
-    return { ...(band ? { wristband: band } : {}), ...(scanned ? { scanned } : {}), ...(secondChecker ? { secondChecker } : {}), ...(body.quantity ? { quantity: body.quantity } : {}), ...(body.painScore !== undefined ? { painScore: body.painScore } : {}), ...(body.reasonCode ? { reasonCode: body.reasonCode } : {}), ...(correction || {}), ...(endTime ? { endTime } : {}) };
+    return { ...(band ? { wristband: band } : {}), ...(scanned ? { scanned } : {}), ...(secondChecker ? { secondChecker } : {}), ...(body.quantity ? { quantity: body.quantity } : {}), ...(body.painScore !== undefined ? { painScore: body.painScore } : {}), ...(body.reasonCode ? { reasonCode: body.reasonCode } : {}), ...(correction || {}), ...(endTime ? { endTime } : {}), ...(body.site ? { site: body.site } : {}) };
   }
   function administrationTasks(record, dose, user) {
     const medication = record.medications.find(item => item.id === dose.medicationId);
@@ -450,7 +451,8 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
       const record = recordOf(snapshot, entry.patientId), withdraw = user.role === 'pharmacist' && body.decision === 'Superseded';
       if (!withdraw && (!canPrescribe(user) || ![entry.assignedTo, responsibleOf(record)].includes(user.id))) fail(403, 'Only the addressee or the responsible doctor responds to this pharmacist intervention.');
       if (!interventionDecisions.includes(body.decision)) fail(400, 'Choose accepted, declined, no longer relevant or hand over.');
-      const reason = text(body.reason, 'Reason', 200), time = currentTime();
+      // SIM13 4D3: accepting needs no reason; declining, withdrawing or handing over does.
+      const reason = body.decision === 'Accepted' && [undefined, null, ''].includes(typeof body.reason === 'string' ? body.reason.trim() : body.reason) ? '' : text(body.reason, 'Reason', 200), time = currentTime();
       closeTask(entry.taskId || 'TASK-' + entry.id);
       let next;
       if (body.decision === 'Forwarded') {

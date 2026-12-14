@@ -79,10 +79,23 @@ export function navigationFor(user, workspace = 'clinician') {
   // ED staff start in their own unit through the same Ward beds destination.
   if (workspace === 'clinician' && user.wardId === 'ed' && ['doctor', 'resident', 'nurse', 'student'].includes(role))
     shown.unshift(...shown.splice(shown.indexOf('ward'), 1));
-  return [...shown, ...(workspace === 'clinician' && !student && role !== 'radiologist' ? ['consultants', 'teamwork'] : [])].map(id => labels[id] ? { ...destinations[id], ...labels[id] } : destinations[id]);
+  // SIM13 4P9: physiotherapists request no consultations; Teamwork (rota, absence, notices) is for all staff.
+  return [...shown, ...(workspace === 'clinician' && !student ? [...(role === 'physiotherapist' ? [] : ['consultants']), 'teamwork'] : [])].map(id => labels[id] ? { ...destinations[id], ...labels[id] } : destinations[id]);
 }
 
 export const defaultDestination = (user, workspace = workspacesFor(user)[0]?.id) => navigationFor(user, workspace)[0]?.id ?? null;
+
+// Keep the names and role exclusions the same in chart navigation and help.
+export function chartTabsFor(user, language, intensiveCare = false) {
+  const role = workingRoleFor(user);
+  const nursing = role === 'doctor' && language === 'et' ? 'Nursing care tab' : 'Nursing care';
+  return [
+    ['chart', 'Chart'], ['documentation', 'Documentation'], ['medications', 'Medications'],
+    ['lab', 'Lab results'], ['imaging', 'Imaging'], ['flowsheet', 'Flowsheet'],
+    ...(intensiveCare ? [['icu', 'Intensive care monitoring']] : []),
+    ['nursing-care', nursing], ['specialties', 'Specialty records'], ['exchange', 'Data exchange'],
+  ].filter(([id]) => !(role === 'radiologist' && ['nursing-care', 'exchange'].includes(id)));
+}
 
 export const signInAreas = user => navigationFor(user, workspacesFor(user)[0]?.id);
 export function signInDestination(user) {

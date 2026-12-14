@@ -1,6 +1,6 @@
 // R8 specialty records: nutrition, obstetrics, dialysis, organ donation, psychiatry, clinical studies, screening, telemedicine, cardiology.
 export default {
-  'Functioning categories (ICF)': 'Funktsioneerimisvõime kategooriad (RFK)',
+  'Functioning categories (ICF)': 'Funktsioneerimisvõime kategooriad (RFK – rahvusvaheline funktsioneerimisvõime klassifikatsioon)',
   'Dialysis booking permission': 'Dialüüsi broneerimisluba',
   'Sessions per week': 'Seansse nädalas',
   'Until date': 'Kuni kuupäevani',
@@ -31,6 +31,13 @@ export default {
   'Dialysis appointment booked by the patient': 'Patsiendi broneeritud dialüüsiaeg',
   'Screening records': 'Sõeluuringute andmed',
   'Planned activities': 'Planeeritud tegevused',
+  'Therapy frequency': 'Teraapia sagedus',
+  'Once a day': 'Kord päevas',
+  'Twice a day': 'Kaks korda päevas',
+  '3 times a week': '3 korda nädalas',
+  'Once a week': 'Kord nädalas',
+  'Shared with the ward team: doctors and nurses see this plan, and its goals and activities go into the nursing handover.': 'Ühine osakonna meeskonnaga: arstid ja õed näevad seda plaani ning selle eesmärgid ja tegevused lähevad õenduse üleandmisse.',
+  'Rehabilitation plan': 'Taastusraviplaan',
   "Health information system (demo)": "Tervise infosüsteem (demo)",
   "Safety assessment and plan": "Ohutuse hindamine ja plaan",
   "Assessment time": "Hindamise aeg",
@@ -222,7 +229,7 @@ export default {
   'Patient authentication (demo)': 'Patsiendi autentimine (demo)', 'Ask the patient to confirm this verification code in their app:': 'Palu patsiendil kinnitada see kontrollkood oma rakenduses:', 'Video connection placeholder': 'Videoühenduse asendus',
   'Video connection (demo): no call is made and nothing leaves this computer.': 'Videoühendus (demo): kõnet ei tehta ja midagi ei lahku sellest arvutist.', 'End visit and save': 'Lõpeta visiit ja salvesta', 'Choose an appointment of this patient.': 'Vali selle patsiendi vastuvõtuaeg.',
   // Cardiology
-  'Cardiology': 'Kardioloogia', 'Coronary angiography': 'Koronaarangiograafia', 'Pacemaker implantation': 'Südamestimulaatori paigaldamine', 'Modality worklist (demo)': 'Seadmete tööloend (demo)',
+  'Cardiology': 'Kardioloogia', 'Coronary angiography': 'Koronaarangiograafia', 'Percutaneous coronary intervention with stent': 'Perkutaanne koronaarinterventsioon stendiga', 'Mechanical thrombectomy of cerebral arteries': 'Ajuarterite mehaaniline trombektoomia', 'Pacemaker implantation': 'Südamestimulaatori paigaldamine', 'Modality worklist (demo)': 'Seadmete tööloend (demo)',
   'Coronary angiography and pacemaker implantation are booked in Operating rooms (Angiography suite). A bedside echocardiogram is ordered as the service “Transthoracic echocardiography” (New order); its report (LVEF, findings and valves, conclusion) is written when the performing doctor marks it done.': 'Koronaarangiograafia ja südamestimulaatori paigaldamine broneeritakse operatsiooniplokis (angiograafiaruum). Voodikõrvane ehhokardiograafia tellitakse teenusena „Transtorakaalne ehhokardiograafia“ (Uus tellimus); vastuse (LVEF, leid ja klapid, kokkuvõte) kirjutab teostav arst, kui ta märgib teenuse tehtuks.',
   'DICOM modality worklist entries the cath lab and echocardiography devices would query. Generated for display; nothing is sent.': 'DICOM tööloendi kirjed, mida angiograafia- ja ehhokardiograafiaseadmed päriksid. Koostatud kuvamiseks; midagi ei saadeta.',
   'No cath-lab or echocardiography bookings.': 'Angiograafia- ega ehhokardiograafiabroneeringuid pole.', 'Patient name': 'Patsiendi nimi', 'Patient ID': 'Patsiendi ID', 'Birth date': 'Sünnikuupäev',
@@ -299,4 +306,5 @@ export default {
   'Source control (e.g. line or port removal)': 'Infektsioonikolde kontroll (nt kateetri või pordi eemaldamine)',
   'Review and changes': 'Ülevaatus ja muudatused',
   'Estimated due date': 'Sünnituse eeldatav tähtaeg',
+  'Stroke pathway · onset {time}': 'Insuldi raviteekond · algus {time}',
 };

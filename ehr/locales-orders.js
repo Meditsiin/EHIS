@@ -476,6 +476,8 @@ export default {
   'Rhythm': 'Rütm',
   'Ventricular rate (/min)': 'Vatsakeste sagedus (/min)',
   'Save ECG and mark done': 'Salvesta EKG ja märgi tehtuks',
+  'ECG': 'EKG',
+  'ECG started: record the tracing.': 'EKG alustatud: sisesta tulemus.',
   'Transthoracic echocardiography': 'Transtorakaalne ehhokardiograafia',
   'Ejection fraction (LVEF, %)': 'Väljutusfraktsioon (LVEF, %)',
   'Save echocardiography and mark done': 'Salvesta ehhokardiograafia ja märgi tehtuks',
@@ -528,4 +530,5 @@ export default {
   "The specimen and the device can contain up to 120 characters.": "Materjal ja seade võivad olla kuni 120 tähemärki pikad.",
   "The histology order could not be linked.": "Histoloogia tellimust ei õnnestunud siduda.",
   "Record the procedure protocol once, when signing the report.": "Protseduuri protokoll salvestatakse üks kord, vastuse allkirjastamisel.",
+  'Score recorded at each check (score ID, for example puncture)': 'Igal kontrollil täidetav skoor (skoori ID, näiteks puncture)',
 };

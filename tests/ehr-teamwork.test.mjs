@@ -11,6 +11,7 @@ import { demoNow, setDemoNow } from '../ehr/model.js';
 import { calculateScore, findScore, prefillScore } from '../ehr/scores.js';
 import { staffReport, replacements, reorderQuantity, stockReplacements } from '../ehr/teamwork.js';
 import { serviceRows } from '../ehr/billing.js';
+import { clinicalWorkItems } from '../ehr/clinical-worklist.js';
 
 const maya = 'DEMO-2048', leo = 'DEMO-2051';
 const recordOf = (data, id = maya) => data.records.find(record => record.patient.id === id);
@@ -50,6 +51,18 @@ test('patient messages are private to sender/recipient and read receipts identif
     assert.equal(data.teamwork.messages.at(-1).readBy, 'Jaana Ilves');
     assert.ok((await doctor('/workspace')).data.teamwork.messages.at(-1).readAt);
     assert.equal((await nurse(`/teamwork/messages/${message.id}/read`, 'POST', {})).status, 409);
+  } finally { await app.close(); }
+});
+test('SIM13 1R3: an urgent patient message comes first in the recipient work overview', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana');
+    assert.equal((await nurse('/teamwork/messages', 'POST', { patientId: maya, recipientId: 'demo-andres', text: 'Fictional chest pain', urgent: 'yes' })).status, 400);
+    await ok(nurse, '/teamwork/messages', { patientId: maya, recipientId: 'demo-andres', text: 'Fictional routine question' });
+    await ok(nurse, '/teamwork/messages', { patientId: maya, recipientId: 'demo-andres', text: 'Fictional chest pain, please come', urgent: true });
+    const data = (await doctor('/workspace')).data, items = clinicalWorkItems({ records: data.records, state: data, user: data.currentUser });
+    assert.deepEqual([items[0].kind, items[0].critical, items[0].label], ['message', true, 'Fictional chest pain, please come']);
+    assert.equal(items.find(item => item.label === 'Fictional routine question').critical, false);
   } finally { await app.close(); }
 });
 test('ISBAR handover crosses wards for its bounded recipient, accepts once and transfers only unchanged open tasks', async () => {

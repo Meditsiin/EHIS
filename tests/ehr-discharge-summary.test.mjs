@@ -309,6 +309,45 @@ test('explicit field refresh fetches current data and undo restores authored tex
   } finally { globalThis.document = oldDocument; globalThis.addEventListener = oldListener; }
 });
 
+test('anamnesis uses eligible stay histories, linked ED notes and triage without importing plans', () => {
+  const record = structuredClone(patientRecords[0]);
+  const time = '2026-11-09T07:30:00+02:00';
+  record.encounters.push({ id: 'ED', start: time, type: 'Emergency', reason: 'Reason on arrival' });
+  record.emergency = [{ encounterId: 'ED', transfer: { admissionId: 'current' }, triage: { time, complaint: 'Triage complaint' } }];
+  const note = { kind: 'medical-history', time, encounterId: 'ED', author: 'Demo', status: 'Signed', version: 1, body: 'Excluded history' };
+  record.notes = [
+    { ...note, encounterId: 'previous' }, { ...note, status: 'Voided' }, { ...note, status: 'Draft' },
+    { ...note, status: 'Awaiting signature' }, { ...note, audience: 'author-and-named' },
+    { ...note, kind: 'emergency', body: 'Presenting complaint: Pain since yesterday.\nInvestigations: Scan\nDisposition:\nTo ward.' },
+    { ...note, kind: 'admission', time: '2026-11-09T08:30:00+02:00', encounterId: 'current', body: 'Ward admission.' },
+  ];
+  const history = () => draftSections(caseItems(record, 'current')).anamnesis;
+  assert.match(history(), /^From Emergency visit note, Demo, .*\nPresenting complaint: Pain since yesterday\.$/);
+  record.notes.push({ ...note, body: 'Haiguse anamnees:\nEilsest valu.\nHinnang ja plaan: Uuringud' });
+  assert.match(history(), /Eilsest valu\.$/);
+  record.notes = record.notes.slice(0, 5);
+  assert.match(history(), /Triage complaint$/);
+  record.emergency[0].transfer.cancelledAt = time;
+  assert.doesNotMatch(history(), /Triage complaint|Excluded history|Reason on arrival/);
+});
+
+test('summary tables keep blood count variants and samples separate, even with partial selections', () => {
+  const record = structuredClone(patientRecords[0]);
+  const sample = (id, date, ids) => ids.map(testId => ({ id: id + testId, resultId: id, encounterId: 'current', testId, value: 1, time: '2026-11-' + date + 'T09:00:00+02:00' }));
+  record.observations = [
+    ...sample('a', '12', ['hb', 'wbc', 'plt']), ...sample('b', '11', ['hb', 'wbc', 'neut']),
+    ...sample('c', '12', ['hb', 'wbc', 'neut', 'ret']), ...sample('d', '13', ['hb', 'wbc', 'plt']),
+  ];
+  const candidates = epicrisisCandidates(record, 'current');
+  assert.deepEqual(defaultSelection(candidates).labIds.filter(id => id.endsWith('hb')), ['bhb', 'dhb']);
+  const labs = candidates.labs.filter(row => row.testId === 'hb');
+  const html = documentParts({ kind: 'epicrisis', labs }).find(([key]) => key === 'labs')[2];
+  assert.equal(html.match(/<table/g).length, 3);
+  assert.match(html, /CBC · Full blood count[\s\S]*CBC-5Diff · Full blood count with differential[\s\S]*CBC-5Diff-Ret/);
+  assert.equal(html.match(/09:00/g).length, 4);
+  assert.doesNotMatch(html, /<input|White blood cell/);
+});
+
 test('each laboratory row carries its own flag: critical, high, low or none', () => {
   assert.deepEqual([labFlag('potassium', 6.7), labFlag('potassium', 5.4), labFlag('potassium', 3.1), labFlag('potassium', 4.2)].map(Boolean), [true, true, true, false]);
   assert.equal(labFlag('potassium', 6.7), 'Critical');
@@ -331,4 +370,12 @@ test('laboratory rows are grouped by discipline and analysis, and the CDA nests 
   assert.match(xml, /<title>Haematology<\/title>[\s\S]*displayName="Full blood count"[\s\S]*displayName="Haemoglobin"[\s\S]*<value [^>]*xsi:type="PQ" value="101" unit="g\/L"\/><interpretationCode code="L"/);
   assert.match(xml, /<title>Medications at discharge<\/title><text><paragraph>Amlodipine 5 mg · Oral · Once daily/);
   assert.equal(xml.match(/<title>Recommendations and follow-up<\/title>/g).length, 1);
+});
+
+test('SIM13 5D3: the procedures section lists every procedure an operation note records, not only the ordered one', () => {
+  const record = structuredClone(patientRecords.find(item => item.patient.id === maya));
+  record.events.push({ id: 'operation-T', encounterId: 'current', time: '2026-12-03T14:10:00+02:00', type: 'procedure', label: 'Coronary angiography', status: 'Done', operationId: 'T', procedureCodes: ['FYA00', 'FNG05'] });
+  const text = draftSections(caseItems(record, 'current')).procedures;
+  assert.match(text, /Coronary angiography \(NCSP FYA00\)/);
+  assert.match(text, /Percutaneous coronary intervention with stent \(NCSP FNG05\)/);
 });

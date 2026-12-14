@@ -530,6 +530,9 @@ test('urgent laboratory orders are highlighted and sorted before routine ones', 
   const cito = draftOrder({ testIds: ['crp', 'troponin'], timing: 'now', priority: 'routine', urgentTestIds: ['troponin'] }, maya);
   assert.deepEqual(cito.urgentTestIds, ['troponin']);
   assert.throws(() => draftOrder({ testIds: ['crp'], timing: 'now', priority: 'routine', urgentTestIds: ['hb'] }, maya), /only ordered tests/);
+  // SIM13 4R1: every test marked cito makes the order urgent rather than a routine order with cito tests.
+  const allCito = draftOrder({ testIds: ['crp', 'troponin'], timing: 'now', priority: 'routine', urgentTestIds: ['crp', 'troponin'] }, maya);
+  assert.deepEqual([allCito.priority, allCito.urgentTestIds], ['urgent', undefined]);
   const [citoItem] = getStaffItems({ role: 'laboratory', records: patientRecords, orders: [{ ...cito, id: 'ORD-3', status: 'ordered' }] }).filter(item => item.orderId);
   assert.deepEqual([citoItem.priority, citoItem.urgentTests], ['Urgent', ['hs-TnT']]);
 });
@@ -556,7 +559,7 @@ test('service orders: required fields, approval, filler statuses, notifications 
     const alex = await app.as('demo-andres'), jamie = await app.as('demo-jaana'), sam = await app.as('demo-siim');
     let { data } = await alex('/workspace');
     const ecg = { patientId: maya, encounterId: 'current', serviceId: service(data, 'ECG').id, priority: 'Urgent', plannedAt: slot(data, 'ECG'), fields: { 'Mobility and transport needs': 'Wheelchair' } };
-    assert.equal((await jamie('/service-orders', 'POST', ecg)).status, 403, 'Nurses do not place service orders');
+    assert.equal((await jamie('/service-orders', 'POST', { ...ecg, serviceId: service(data, 'Haemodialysis').id, plannedAt: slot(data, 'Haemodialysis') })).status, 403, 'Nurses place no service orders except an ECG');
     for (const body of [{ ...ecg, serviceId: 'nope' }, { ...ecg, plannedAt: '2020-01-01T08:00:00Z' }, { ...ecg, fields: { Unknown: 'x' } }, { ...ecg, repeat: { count: 11, everyDays: 1 } }]) assert.equal((await alex('/service-orders', 'POST', body)).status, 400, JSON.stringify(body));
     let response = await alex('/service-orders', 'POST', ecg);
     assert.equal(response.status, 200);
@@ -956,6 +959,7 @@ test('configured medication and nursing kits reuse prescription safeguards and r
   assert.deepEqual(after.records.find(item=>item.patient.id===leo).medications,before.records.find(item=>item.patient.id===leo).medications);
   result=await doctor(`/order-sets/${safe.id}/apply`,'POST',body);assert.equal(result.status,200,result.data.error);
   assert.equal(result.data.tasks.length,before.tasks.length+6,'The seeded puncture site checks repeat 15 min ×4; 30 min ×2');
+  assert.ok(result.data.tasks.slice(-6).every(item=>item.kind==='score'&&item.scoreId==='puncture'),'SIM13 2N10: each check is a recorded puncture check, not a task closed by one click');
   assert.ok(result.data.records.find(item=>item.patient.id===leo).medications.some(item=>item.drugId==='ondansetron'&&item.authorId==='demo-andres'));
   assert.equal((await doctor('/order-config/medicationOrders','POST',{expectedVersion:1,items:[]})).status,400,'Cannot remove a drug still referenced by a configured kit');
  } finally {await app.close();}

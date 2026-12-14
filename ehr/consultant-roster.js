@@ -3,11 +3,11 @@ import { getDemoNow, tallinnDate, tallinnMinute, addDays } from './model.js';
 import { h, r, icon, field, searchableSelect, footer, errorBox } from './views.js';
 import { staffPicker, staffPickerValues } from './staff-search.js';
 import { calendarNavigation, handleCalendarNavigation } from './scheduling.js';
-import { referralSpecialties } from './referrals.js';
+import { referralSpecialties, referralRecipients } from './referrals.js';
 import { coverageView, sourceName } from './coverage-view.js';
 import { eligibleConsultant, eligibleCoordinator, leader, dutyWindow, onDuty, teamMembers, absent, dutyDate, scheduledDuty, substituteFor } from './consultation-coverage.js';
 
-const ui = app => app.state.consultantsUi ||= { page:'month', date:tallinnDate(getDemoNow()), specialty:'', scope:'ed' };
+const ui = app => app.state.consultantsUi ||= { page:'month', date:tallinnDate(getDemoNow()), specialty:'', scope:app.state.currentUser?.wardId === 'ed' ? 'ed' : '' };
 const rowsOf = app => [...app.state.teamwork.coverage, ...app.state.teamwork.absences];
 const manager = (app, duty) => app.state.currentUser.admin || app.state.currentUser.headOf === duty.unitId;
 const nameOf = (app,id) => h(app.state.demoUsers.find(person => person.id === id)?.name || '—');
@@ -96,7 +96,7 @@ function monthGrid(app, rows, duties, date, now) {
   return `<div class="consult-grid" data-month="${start}" tabindex="0"><table><thead><tr><th scope="col">${h(month)}</th>${header}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 export function consultantRoster(app) {
-  const view = ui(app), rows = rowsOf(app), now = getDemoNow();
+  const view = ui(app), rows = rowsOf(app), now = view.page === 'now' && view.at || getDemoNow();
   const teams = rows.filter(row => row.kind === 'consultTeam');
   const tabs = [['month','Month'],['now','On duty now'],['settings','Consultation coverage']];
   const heading = `<div class="workspace-heading spread"><h1>${h(t('Hospital consultants'))}</h1><button class="secondary-button" data-action="refresh-worklist">${h(t('Refresh'))}</button><div class="segmented wrap">${tabs.map(([id,label]) => `<button data-roster-tab="${id}" aria-pressed="${view.page === id}">${h(t(label))}</button>`).join('')}</div></div>`;
@@ -105,7 +105,7 @@ export function consultantRoster(app) {
     && (!view.scope || ['all','onCall'].includes(row.source) || (view.scope === 'ed') === ['emergency','ward:ed','unit:emergency'].includes(row.source)));
   const options = [['',h(t('All specialties'))], ...referralSpecialties.filter(item => teams.some(team => team.specialtyId === item.id)).map(item => [item.id,r(item.label)])];
   const scopes = [['','All'],['ed','Emergency department'],['wards','Wards']];
-  const filter = `<div class="row wrap consult-filters">${view.page === 'month' ? calendarNavigation({prefix:'consult-roster',date:view.date,range:'month',ranges:[]}) : app.stamp(now)}
+  const filter = `<div class="row wrap consult-filters">${view.page === 'month' ? calendarNavigation({prefix:'consult-roster',date:view.date,range:'month',ranges:[]}) : app.timeField('consult-at','Time',now)}
     ${field(view.page === 'month' ? 'Specialty' : '',searchableSelect('consult-specialty','Specialty',options,view.specialty))}
     <div class="segmented wrap">${scopes.map(([id,label]) => `<button data-roster-scope="${id}" aria-pressed="${view.scope === id}">${h(t(label))}</button>`).join('')}</div></div>`;
   const active = duties.filter(duty => onDuty(duty,now));
@@ -116,7 +116,10 @@ export function consultantRoster(app) {
   });
   const body = view.page === 'month' && duties.length ? monthGrid(app,rows,duties,view.date,now)
     : onDutyTable(app,rows,live,now);
-  return heading + `<section class="panel consultant-roster">${filter}${body || `<p class="muted">${h(t('No matching duties.'))}</p>`}</section>`;
+  // SIM13 1R1: a service with nobody on duty now (e.g. cardiology at night) takes requests through its doctors; name them.
+  const unrostered = view.page === 'now' ? referralSpecialties.filter(item => !rows.some(row => row.kind === 'consultDuty' && row.specialtyId === item.id && onDuty(row, now)) && (!view.specialty || view.specialty === item.id)) : [];
+  const others = unrostered.length ? `<p class="small muted">${h(t('No on-call duty; consultation requests go to the service doctors'))}: ${unrostered.map(item => `${r(item.label)} (${referralRecipients({ targetType: 'specialty', targetId: item.id }).map(id => nameOf(app, id)).join(', ')})`).join(' · ')}</p>` : '';
+  return heading + `<section class="panel consultant-roster">${filter}${body || `<p class="muted">${h(t('No matching duties.'))}</p>`}${others}</section>`;
 }
 function slotEditor(app, dutyId, date) {
   const rows = rowsOf(app), duty = rows.find(row => row.id === dutyId);
@@ -166,13 +169,15 @@ export function installConsultantRoster(app) {
   document.addEventListener('change',event => {
     if (navigate(event)) return;
     if (event.target.id === 'consult-specialty') { ui(app).specialty = event.target.value; app.render(); }
+    // Leave the field before redrawing so its blur handlers don't run inside the redraw.
+    if (event.target.id === 'consult-at') { try { ui(app).at = app.readInputTime('#consult-at') || null; } catch { return; } event.target.blur(); app.render(); }
   });
   document.addEventListener('click',event => {
     if (navigate(event)) return;
     const target = event.target.closest('[data-roster-tab],[data-roster-scope],[data-duty-date]');
     if (!target) return;
     if (target.dataset.dutyDate) return slotEditor(app,target.dataset.dutyId,target.dataset.dutyDate);
-    if (target.dataset.rosterTab) ui(app).page = target.dataset.rosterTab;
+    if (target.dataset.rosterTab) Object.assign(ui(app), {page:target.dataset.rosterTab, at:null});
     else ui(app).scope = target.dataset.rosterScope;
     app.render();
     if (target.dataset.rosterTab === 'now') app.refreshConsultants();

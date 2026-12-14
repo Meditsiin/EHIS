@@ -100,10 +100,12 @@ export function consultationRoute(item, rows, people, now = getDemoNow()) {
   const wardHead = leader(rows, team.unitId, team.wardId, now);
   const departmentHead = leader(rows, team.unitId, null, now) || people.find(row => row.headOf === team.unitId)?.id;
   const onCall = substituteFor(call,call?.userId,rows,now);
-  const senior = [team.supervisorId, wardHead, departmentHead, onCall, call?.userId].find(id => available(id) && person(id).role === 'doctor');
-  const managers = [...new Set([emergency && senior, wardHead, departmentHead, onCall, call?.userId].filter(id => id && available(id)))];
+  // A person with an active cover hands their senior and allocation role to the substitute too.
+  const stand = id => rows.find(row => row.kind === 'cover' && row.userId === id && activeAt(row, now) && available(row.replacementId))?.replacementId || id;
+  const senior = [team.supervisorId, wardHead, departmentHead, onCall, call?.userId].map(stand).find(id => available(id) && person(id).role === 'doctor');
+  const managers = [...new Set([emergency && senior, wardHead, departmentHead, onCall, call?.userId].map(stand).filter(id => id && available(id)))];
   // A designated clinical senior can triage a gap. Administrative status alone never opens charts.
-  const fallback = [team.supervisorId].filter(available);
+  const fallback = [stand(team.supervisorId)].filter(available);
   const dispatch = !bound && duty?.coordinatorId && eligibleCoordinator(person(duty.coordinatorId)) && !absent(rows,duty.coordinatorId,now);
   const overdue = Date.parse(item.dueAt) < Date.parse(now);
   const accepted = item.status === 'Accepted';

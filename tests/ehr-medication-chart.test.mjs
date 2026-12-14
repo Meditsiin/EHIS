@@ -138,7 +138,8 @@ test('pharmacist verification and interventions, structured allergy and non-form
   try {
     const doctor = await app.as('demo-andres'), pharmacist = await app.as('demo-apteek'), nurse = await app.as('demo-jaana');
     assert.equal((await doctor('/medications/med-omeprazole/verify', 'POST', {})).status, 403);
-    assert.equal((await pharmacist('/medications/med-omeprazole/verify', 'POST', {})).status, 403, 'Pharmacists also need access to the patient chart');
+    // SIM13: demo-apteek is the ward 4B pharmacist, so the access reason below is not needed for this chart; other charts still need one.
+    assert.equal((await pharmacist('/patients/DEMO-2062/history')).status, 403, 'Pharmacists also need access to a chart outside their ward');
     assert.equal((await pharmacist(`/patients/${maya}/access`, 'POST', { reason: { kind: 'treatment' } })).status, 200);
     let response = await pharmacist('/medications/med-omeprazole/verify', 'POST', {});
     assert.equal(response.status, 200, JSON.stringify(response.data));
@@ -152,7 +153,8 @@ test('pharmacist verification and interventions, structured allergy and non-form
     const intervention = recordOf(response, leo).pharmacyInterventions[0];
     assert.ok(response.data.tasks.some(item => item.id === 'TASK-' + intervention.id));
     assert.equal((await nurse(`/medication/interventions/${intervention.id}`, 'POST', { decision: 'Accepted', reason: 'Checked' })).status, 403);
-    assert.equal((await doctor(`/medication/interventions/${intervention.id}`, 'POST', { decision: 'Accepted', reason: 'Reduced after review' })).status, 200);
+    assert.equal((await doctor(`/medication/interventions/${intervention.id}`, 'POST', { decision: 'Declined' })).status, 400, 'SIM13 4D3: declining needs a reason');
+    assert.equal((await doctor(`/medication/interventions/${intervention.id}`, 'POST', { decision: 'Accepted' })).status, 200, 'SIM13 4D3: accepting needs no reason');
     response = await doctor(`/patients/${leo}/details/allergyDetails`, 'PUT', { value: [{ allergen: 'Amoxicillin', reaction: 'Anaphylaxis', severity: 'Severe', certainty: 'Confirmed', onset: '2024-01-03' }] });
     assert.equal(response.status, 200, JSON.stringify(response.data));
     response = await doctor('/medications', 'POST', { patientId: leo, drugId: 'amoxicillin', dose: '500 mg', route: 'Oral', frequency: 'Every 8 hours' });

@@ -12,6 +12,7 @@ import { demoPassword } from '../server/ehr-security.mjs';
 // A stand-in OpenAI API: the dictation flow runs end to end without a real key.
 const transcriptions = [], replies = [];
 let quotaGone = false, transcript = 'Dictated sentence.';
+let releaseTranslation;
 const openai = http.createServer(async (req, res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
@@ -19,6 +20,15 @@ const openai = http.createServer(async (req, res) => {
   if (quotaGone) return res.writeHead(429, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { code: 'insufficient_quota' } }));
   const reply = req.url === '/responses' ? replies.shift() : null;
   const answer = req.url === '/responses' ? { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: typeof reply === 'string' ? reply : JSON.stringify(reply) }] }] } : { text: transcript };
+  if (reply?.translation === 'What is bothering you?' && JSON.parse(transcriptions.at(-1).body).stream) {
+    res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+    const event = data => res.write('data: ' + JSON.stringify(data) + '\n\n');
+    event({ type: 'response.output_text.delta', delta: '{"language":"ru","translation":"What is' });
+    await new Promise(resolve => { releaseTranslation = resolve; });
+    event({ type: 'response.output_text.delta', delta: ' bothering you?"}' });
+    event({ type: 'response.completed', response: answer });
+    return res.end();
+  }
   res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(answer));
 });
 openai.listen(0, '127.0.0.1');
@@ -44,13 +54,17 @@ try {
   browser = await chromium.launch({ channel: 'msedge', headless: true, args: ['--use-fake-device-for-media-stream'] });
   const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/Tallinn', permissions: ['microphone'] });
   await context.addInitScript(() => {
-    localStorage.setItem('ehis.language', 'en');
+    if (!localStorage.getItem('ehis.language')) localStorage.setItem('ehis.language', 'en');
     window.recorders = [];
     // Each stop delivers one chunk of "audio"; the real recorder would deliver Opus in WebM.
     window.MediaRecorder = class {
       constructor(stream, options) { Object.assign(this, { stream, options, state: 'inactive', mimeType: 'audio/webm;codecs=opus' }); window.recorders.push(this); }
-      start() { this.state = 'recording'; }
-      stop() { if (this.state === 'inactive') return; this.state = 'inactive'; this.ondataavailable?.({ data: new Blob(['fake audio'], { type: this.mimeType }) }); this.onstop?.(); }
+      start() { this.startTime = performance.now(); this.state = 'recording'; }
+      stop() {
+        if (this.state === 'inactive') return;
+        this.state = 'inactive';
+        setTimeout(() => { this.ondataavailable?.({ data: new Blob(['fake audio'], { type: this.mimeType }) }); this.onstop?.(); }, 30);
+      }
     };
     // Live translation listens for pauses; the test sets window.level to "speak" and back to 0 for silence.
     window.level = 0;
@@ -147,13 +161,14 @@ try {
 
   // Live translation: each utterance is cut at the pause, translated, and the conversation becomes a visit draft.
   const panel = page.locator('dialog.interpreter'), toggle = panel.locator('[data-interpret-toggle]');
-  const say = async (spoken, language, translation) => {
+  const say = async (spoken, language, translation, expected = translation) => {
     transcript = spoken;
     replies.push({ language, translation });
     await page.evaluate(() => { window.level = 0.3; });
     await page.waitForTimeout(300);
-    await page.evaluate(() => { window.level = 0; });
-    await panel.locator('.interpreter-translation', { hasText: translation }).waitFor();
+    const paused = await page.evaluate(() => { window.level = 0; return performance.now(); });
+    await panel.locator('.interpreter-translation', { hasText: expected }).waitFor({ timeout: 5000 });
+    return page.evaluate(start => window.recorders.at(-1).startTime - start, paused);
   };
   assert.equal(await toolbar.locator('[data-ai-interpret="note-body"]').count(), 1, 'Live translation is an icon in the editor toolbar');
   await page.locator('[data-ai-interpret="note-body"]').click();
@@ -161,18 +176,32 @@ try {
   await panel.locator('[data-interpret-language]').selectOption('ru');
   await toggle.click();
   await page.waitForFunction(() => document.querySelector('[data-interpret-toggle]')?.getAttribute('aria-pressed') === 'true');
-  await say('Что вас беспокоит?', 'en', 'What is bothering you?');
-  await say('У меня болит голова.', 'ru', 'My head hurts.');
+  const gap = await say('Что вас беспокоит?', 'ru', 'What is bothering you?', 'What is');
+  console.log(`Live translation closed the first clip ${Math.round(gap)} ms after the pause.`);
+  assert.ok(gap > 0 && gap < 650, `The first clip ended ${gap} ms after the pause`);
+  assert.equal(await panel.locator('.interpreter-original').innerText(), 'Что вас беспокоит?');
+  assert.equal(await panel.locator('.interpreter-translation').innerText(), 'What is');
+  assert.equal(await panel.locator('.interpreter-turn').getAttribute('aria-busy'), 'true');
+  // Stop mid-phrase. The second translation can finish while the first is still streaming.
+  transcript = 'У меня болит голова.';
+  replies.push({ language: 'ru', translation: 'My head hurts.' });
+  await page.evaluate(() => { window.level = 0.3; });
+  await page.waitForTimeout(200);
+  await toggle.click();
+  await page.evaluate(() => { window.level = 0; });
+  await panel.locator('.interpreter-translation', { hasText: 'My head hurts.' }).waitFor({ timeout: 5000 });
   const interpreted = transcriptions.filter(request => request.url === '/responses').at(-1).body;
   assert.match(Buffer.from(interpreted, 'latin1').toString('utf8'), /Patient's language: Russian/);
   assert.equal(await panel.locator('.interpreter-turn').count(), 2);
-  assert.equal(await panel.locator('[data-interpret-finish]').isDisabled(), true, 'The draft waits until translation is stopped');
-  await toggle.click();
+  assert.equal(await panel.locator('[data-interpret-finish]').isDisabled(), true, 'The draft waits for every translation to finish');
+  releaseTranslation();
+  await panel.locator('.interpreter-translation', { hasText: 'What is bothering you?' }).waitFor();
   replies.push('Subjective:\n- headache (via interpreter)');
   await page.waitForFunction(() => !document.querySelector('[data-interpret-finish]').disabled);
+  assert.equal(await panel.locator('.interpreter-turn[aria-busy]').count(), 0);
   await panel.locator('[data-interpret-finish]').click();
   await panel.locator('[data-visit-draft]').waitFor();
-  assert.match(Buffer.from(transcriptions.at(-1).body, 'latin1').toString('utf8'), /У меня болит голова[\s\S]*My head hurts/, 'The whole conversation, both languages, is formatted');
+  assert.match(Buffer.from(transcriptions.at(-1).body, 'latin1').toString('utf8'), /What is bothering you[\s\S]*У меня болит голова[\s\S]*My head hurts/, 'The draft follows speech order even when translations finish out of order');
   await panel.locator('[data-visit-consent]').check();
   await panel.locator('[data-visit-insert]').click();
   await panel.waitFor({ state: 'detached' });
@@ -213,7 +242,7 @@ try {
   await page.evaluate(() => { window.oldRecorder = window.recorders.at(-1); document.getElementById('detail-dialog').close(); });
   await page.locator('#detail-dialog').waitFor({ state: 'hidden' });
   assert.equal(await page.evaluate(() => window.oldRecorder.state), 'inactive', 'Closing the editor stops the recording');
-  assert.equal(await page.evaluate(() => window.oldRecorder.stream.getTracks().every(track => track.readyState === 'ended')), true, 'Closing the editor releases the microphone');
+  await page.waitForFunction(() => window.oldRecorder.stream.getTracks().every(track => track.readyState === 'ended'), null, { timeout: 1000 });
   await page.waitForTimeout(200);
   assert.equal(transcriptions.length, sent, 'A discarded recording is not sent');
 
@@ -221,9 +250,38 @@ try {
   await open();
   assert.equal(await button.isDisabled(), true);
   assert.match(await status.innerText(), /unavailable in this browser/);
+
+  // Automatic detection in both clinician languages, with a reply in the other direction.
+  for (const locale of ['et', 'en']) {
+    await page.evaluate(value => localStorage.setItem('ehis.language', value), locale);
+    await openChart();
+    await open();
+    await page.locator('[data-ai-interpret="note-body"]').click();
+    await panel.waitFor();
+    for (const width of [1280, 820, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.equal(await panel.evaluate(dialog => [...dialog.querySelectorAll('.dialog-body, .dialog-footer')].every(el => el.scrollWidth <= el.clientWidth + 1)), true, `${locale} at ${width}px`);
+    }
+    await toggle.click();
+    await panel.locator('[data-interpret-toggle][aria-pressed="true"]').waitFor();
+    const translated = locale === 'et' ? 'Tere hommikust.' : 'Good morning.';
+    transcript = 'Добрий ранок.';
+    replies.push({ language: 'uk', translation: translated });
+    await page.evaluate(() => { window.level = 0.3; });
+    // The patient continues speaking without a pause.
+    await panel.locator('.interpreter-translation', { hasText: translated }).waitFor({ timeout: 8000 });
+    await say(locale === 'et' ? 'Tere.' : 'Hello.', locale, 'Вітаю.');
+    const prompt = JSON.parse(Buffer.from(transcriptions.at(-1).body, 'latin1').toString('utf8')).input;
+    assert.match(prompt, locale === 'et' ? /Clinician's language: Estonian/ : /Clinician's language: English/);
+    assert.match(prompt, /Patient's language: Ukrainian/);
+    await page.keyboard.press('Escape');
+    await panel.waitFor({ state: 'detached' });
+    await page.setViewportSize({ width: 1280, height: 844 });
+  }
   assert.deepEqual(errors, []);
   console.log('Dictation: hidden without a speech model, toolbar icons, transcription through the server, input events, visit consent, live translation, permission and credit errors, cleanup and unsupported browser passed.');
 } finally {
+  releaseTranslation?.();
   await browser?.close();
   openai.close();
   if (server.exitCode === null) { const exited = once(server, 'exit'); server.kill(); await exited; }

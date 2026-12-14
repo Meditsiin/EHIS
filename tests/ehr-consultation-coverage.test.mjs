@@ -189,3 +189,28 @@ test('rotation and shared duty support a single claim and the designated residen
     assert.equal(get(ok(await sign(supervisor)),first).status,'Answered');
   } finally { await app.close(); }
 });
+
+test('out of hours, the substitute of an off-duty team supervisor allocates the request', () => {
+  const team = {kind:'consultTeam',id:'CARD',unitId,specialtyId:'cardiology',wardId:'4a',memberIds:['demo-peeter','demo-anu'],supervisorId:'demo-peeter',version:1};
+  const duty = {...initialCoverage[3],id:'CARD-DAY',teamId:'CARD',specialtyId:'cardiology',source:'all',userId:'demo-peeter',days:[1,2,3,4,5],from:'08:00',until:'16:00'};
+  const away = {kind:'cover',unitId,dutyId:'CARD-DAY',userId:'demo-peeter',replacementId:'demo-anu',start:'2026-12-04T14:00:00Z',end:'2026-12-06T22:00:00Z'};
+  const route = rows => consultationRoute({...request,targetId:'cardiology',origin:{wardId:'ed',unitId:'emergency',emergency:true}},[team,duty,...rows],staff,'2026-12-04T18:15:00Z');
+  assert.ok(route([]).allocatorIds.includes('demo-peeter'));
+  assert.deepEqual(route([away]).allocatorIds,['demo-anu']);
+});
+
+test('SIM13 0S2/0S10: team members see their team\'s open requests and the accepted owner answers from the row', async () => {
+  const { consultationPanel } = await import('../ehr/consultation-queue.js');
+  const { referralHours } = await import('../ehr/referrals.js');
+  const routing = {teamId:'IM-WARD',teamName:'IM – Inpatient',recipientIds:['demo-eleri'],allocatorIds:[],lines:[],phones:[],reason:''};
+  const base = {patientId:'P1',origin:{wardId:'4b',unitId},priority:'Routine',dueAt:'2026-12-05T08:00:00Z',question:'Fictional question',version:1};
+  const referrals = [{...base,id:'R1',status:'Requested',routing},{...base,id:'R2',status:'Accepted',handledById:senior,routing:{...routing,recipientIds:[senior]}}];
+  const records = [{patient:{id:'P1',name:'Fictional Patient'},notes:[]}];
+  const panel = user => consultationPanel({state:{currentUser:{id:user},referrals,demoUsers:staff,teamwork:{coverage:initialCoverage,absences:[]}},stamp:value => value},records);
+  const html = panel(senior);
+  assert.match(html, /data-consult-tab="Team requests"/);
+  assert.match(html, /data-referral-answer="R2"/, 'the owner answers an accepted request from the worklist');
+  assert.doesNotMatch(panel('demo-mart'), /Team requests/, 'other teams do not see the request');
+  assert.equal(referralHours('Urgent'), 2);
+  assert.equal(referralHours('Urgent', {referralHoursUrgent:4}), 4);
+});

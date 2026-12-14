@@ -142,10 +142,10 @@ export function createReferrals(db, { fail, fields, text, change, currentTime, n
     if (route === '/referrals') return create(body, user, snapshot);
     const queue = route.match(/^\/referrals\/([^/]+)\/(reprioritise|remove)$/);
     if (queue) return waitingList(queue[1], queue[2], body, user);
-    const match = route.match(/^\/referrals\/([^/]+)\/(accept|decline|cancel|acknowledge|forward|external-answer)$/);
+    const match = route.match(/^\/referrals\/([^/]+)\/(accept|decline|cancel|acknowledge|forward|external-answer|link-note)$/);
     if (!match) return null;
     const action = match[2];
-    fields(body, ['decline', 'cancel'].includes(action) ? ['expectedVersion', 'reason'] : action === 'forward' ? ['expectedVersion', 'targetType', 'targetId', 'reason'] : action === 'external-answer' ? ['expectedVersion', 'text'] : ['expectedVersion']);
+    fields(body, ['decline', 'cancel'].includes(action) ? ['expectedVersion', 'reason'] : action === 'forward' ? ['expectedVersion', 'targetType', 'targetId', 'reason'] : action === 'external-answer' ? ['expectedVersion', 'text'] : action === 'link-note' ? ['expectedVersion', 'noteId'] : ['expectedVersion']);
     const referral = find(match[1]);
     const byRequester = ['cancel', 'acknowledge', 'external-answer'].includes(action);
     if (action === 'forward' ? !canForwardReferral(referral, user) : byRequester ? referral.requesterId !== user.id : !isReferralRecipient(referral, user)) fail(403, action === 'forward' ? 'Only a recipient, or the requester before acceptance, can forward this referral.' : byRequester ? 'Only the requesting clinician can do this.' : 'Only a recipient of this referral can do this.');
@@ -161,6 +161,14 @@ export function createReferrals(db, { fail, fields, text, change, currentTime, n
       if (!known || (body.targetType === referral.targetType && body.targetId === referral.targetId)) fail(400, 'Choose another specialty or colleague.');
       const origin = referral.origin || consultationOrigin(snapshot.records.find(row => row.patient.id === referral.patientId), referral.encounterId, people().find(row => row.id === referral.requesterId) || user);
       return update(referral, 'forwarded', { origin, routing: undefined, assigneeId: undefined, handoverTo: undefined, handledBy: undefined, handledById: undefined, targetType: body.targetType, targetId: body.targetId, consultantId: undefined, status: 'Requested', forwards: [...(referral.forwards || []), { from: { targetType: referral.targetType, targetId: referral.targetId }, by: user.name, at: currentTime(), note: text(body.reason, 'Note', 500) }] });
+    }
+    // SIM13 0S13: a consultation note the recipient already signed is linked afterwards as the official answer.
+    if (action === 'link-note') {
+      const note = snapshot.records.find(row => row.patient.id === referral.patientId)?.notes.find(item => item.id === body.noteId);
+      if (!note || note.status !== 'Signed' || note.authorId !== user.id) fail(400, 'Choose a note you signed in this patient’s chart.');
+      if (list().some(item => item.noteId === note.id)) fail(409, 'This note already answers another request.');
+      if (note.audience === 'author-and-named' && !note.allowedUserIds?.includes(referral.requesterId)) fail(400, 'Include the requester in the note audience first.');
+      return answer(referral.id, note, user);
     }
     // Demo exchange: the requester records the answer an external institution sent back.
     if (action === 'external-answer') {
@@ -179,7 +187,8 @@ export function createReferrals(db, { fail, fields, text, change, currentTime, n
     // A resident's answer is countersigned by a supervising doctor, who need not be a recipient too.
     if (referral.routing ? referral.status !== 'Accepted' || (note.authorId === user.id ? !isReferralRecipient(referral, user) : !maySign(referral, user, note)) : !isReferralRecipient(referral, user) && !isReferralRecipient(referral, { id: note.authorId })) fail(403, 'Only a recipient of this referral can answer it.');
     if (note.patientId !== referral.patientId) fail(400, 'Answer the referral in the referred patient’s chart.');
-    if (note.kind !== 'consultation') fail(400, 'Answer a referral with a consultation note.');
+    // SIM13 4P: a physiotherapist answers a therapy referral with their own physiotherapy note.
+    if (!['consultation', 'physiotherapy'].includes(note.kind)) fail(400, 'Answer a referral with a consultation note.');
     if (!['Requested', 'Accepted'].includes(referral.status)) fail(409, 'This referral is closed and cannot be answered.');
     return update(referral, 'answered', { status: 'Answered', noteId: note.id, answeredAt: note.time, handledBy: user.name, handledById: user.id, ...(reply ? { reply: { messageId: reply.id, status: reply.status, at: reply.at } } : {}) });
   }

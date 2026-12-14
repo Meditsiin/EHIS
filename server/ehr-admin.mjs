@@ -37,6 +37,14 @@ export function createAdmin(db, { fail, fields, text, change, currentTime, nextI
   const [readConfig, saveConfig, readValues, saveValue, readIncidents, saveIncident] = ['admin_config', 'form_values', 'incidents'].flatMap(table => [statement(table, 'read'), statement(table, 'save')]);
   const deleteValue = db.prepare('DELETE FROM form_values WHERE id=?');
   const rows = read => read.all().map(row => JSON.parse(row.data));
+  // The assistant only needs published definitions. Avoid loading patient form values,
+  // incident reports, or other administrative catalogues for an instructional question.
+  const readPublishedFields = db.prepare("SELECT data::jsonb->>'items' AS items, data::jsonb->>'schema' AS schema FROM admin_config WHERE id='fields'");
+  function publishedFields() {
+    const saved = readPublishedFields.get();
+    if (!saved) return initialConfig.fields;
+    return migrateCatalogue('fields', JSON.parse(saved.items), Number(saved.schema) || 0);
+  }
 
   function data() {
     const saved = rows(readConfig), config = { versions: {}, history: {} };
@@ -209,5 +217,5 @@ export function createAdmin(db, { fail, fields, text, change, currentTime, nextI
     return null;
   }
 
-  return { data, payload, mutate, reset: () => db.exec('DELETE FROM form_values; DELETE FROM incidents;') };
+  return { data, payload, publishedFields, mutate, reset: () => db.exec('DELETE FROM form_values; DELETE FROM incidents;') };
 }

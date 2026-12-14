@@ -123,4 +123,7 @@ export default {
   "Medication changes · {date}": "Ravimimuudatused · {date}",
   "Filter events: {filter}": "Sündmuste filter: {filter}",
   "{count} later occurrences": "veel {count} korda hiljem",
+  "Doctor tasks due": "Arsti ülesannete tähtaeg on käes",
+  "New task": "Uus ülesanne",
+  "Plan or condition, e.g. start apixaban if Saturday’s head CT shows no bleeding": "Plaan või tingimus, nt alusta apiksabaaniga, kui laupäevane pea KT ei näita verejooksu",
 };

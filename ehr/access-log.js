@@ -1,4 +1,4 @@
-import { t, localeTag } from './i18n.js';
+import { t } from './i18n.js';
 import { careTeamFor } from './care-teams.js';
 import { departments, canReadWard } from './wards.js';
 import { getStaffItems } from './staff.js';
@@ -80,7 +80,7 @@ export const accessActionLabel = action => {
   return Object.hasOwn(accessLabels, key) ? t(accessLabels[key]) : key;
 };
 
-export const accessReasonText = after => after?.recipientId ? t('Temporary access for {name} until {time}: {reason}', { name: after.recipientName, time: new Date(after.expiresAt).toLocaleString(localeTag()), reason: after.detail || t(accessReasons[after.reason]) }) : after?.disclosure ? [accessActionLabel(after.disclosure), after.feature, after.recipient, after.reason && (after.detail || t(accessReasons[after.reason]))].filter(Boolean).join(' · ')
+export const accessReasonText = (after, stamp) => after?.recipientId ? t('Temporary access for {name} until {time}: {reason}', { name: after.recipientName, time: stamp(after.expiresAt), reason: after.detail || t(accessReasons[after.reason]) }) : after?.disclosure ? [accessActionLabel(after.disclosure), after.feature, after.recipient, after.reason && (after.detail || t(accessReasons[after.reason]))].filter(Boolean).join(' · ')
   : after?.reason ? [t(accessReasons[after.reason] || after.reason), after.detail].filter(Boolean).join(' · ') : t(after?.granted ? 'Reason given earlier' : 'Care team or ward');
 
 // `place` (the bed) stands in for the name when the chart is opened from a bed that shows no patient.
@@ -105,5 +105,5 @@ export function readAccessReason(form) {
 export function accessLogTable(entries, stamp, more) {
   if (!entries.length) return `<p class="empty">${h(t('No one has opened this chart yet.'))}</p>`;
   const role = entry => t(({ doctor: 'Doctor', nurse: 'Nurse', resident: 'Resident', student: 'Student', physiotherapist: 'Physiotherapist', laboratory: 'Laboratory staff', radiologist: 'Radiologist' })[entry.role] || entry.role);
-  return `<div class="table-scroll"><table><thead><tr><th>${h(t('Time'))}</th><th>${h(t('Person'))}</th><th>${h(t('Role'))}</th><th>${h(t('Reason'))}</th></tr></thead><tbody>${entries.map(entry => `<tr><td>${stamp(entry.time)}</td><td>${h(entry.userName)}</td><td>${h(role(entry))}</td><td>${h(accessReasonText(entry.after))}</td></tr>`).join('')}</tbody></table></div>${more ? `<p class="small muted">${h(t('Showing the latest {count} openings. The administration audit log lists all of them.', { count: entries.length }))}</p>` : ''}`;
+  return `<div class="table-scroll"><table><thead><tr><th>${h(t('Time'))}</th><th>${h(t('Person'))}</th><th>${h(t('Role'))}</th><th>${h(t('Reason'))}</th></tr></thead><tbody>${entries.map(entry => `<tr><td>${stamp(entry.time)}</td><td>${h(entry.userName)}</td><td>${h(role(entry))}</td><td>${h(accessReasonText(entry.after, stamp))}</td></tr>`).join('')}</tbody></table></div>${more ? `<p class="small muted">${h(t('Showing the latest {count} openings. The administration audit log lists all of them.', { count: entries.length }))}</p>` : ''}`;
 }

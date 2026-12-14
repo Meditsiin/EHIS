@@ -41,11 +41,12 @@ export function renderProducts({ rows, total }, page) {
 }
 
 // An ATC match offers a choice of products. Never guess a specific package from a generic order.
-export function productBrowser(atc = '', query = '', expanded = Boolean(query)) {
+// SIM13 4F11: `linked` uses the page's own search box (the formulary search), so one query searches both lists.
+export function productBrowser(atc = '', query = '', expanded = Boolean(query), linked = false) {
   return `<details class="mc-products" data-product-atc="${h(atc)}" ${expanded ? 'open' : ''}>
     <summary class="text-button">${h(t('Medicine register'))} · ${atc ? h(atc) : 'Ravimiregister'} · SPC</summary>
     <p class="small muted" data-product-note>${sample ? 'Demo' : h(t('Estonian human medicines, 12 Dec 2026. Check the product, strength and package before opening the SPC.'))}</p>
-    <input type="search" data-product-query autocomplete="off" aria-label="${h(t('Search the medicine register'))}" placeholder="${h(t('Name, active ingredient, ATC or package code'))}" value="${h(query)}"/>
+    <input type="${linked ? 'hidden' : 'search'}" data-product-query autocomplete="off" aria-label="${h(t('Search the medicine register'))}" placeholder="${h(t('Name, active ingredient, ATC or package code'))}" value="${h(query)}"/>
     <div data-product-results></div></details>`;
 }
 

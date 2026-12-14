@@ -1,6 +1,6 @@
 // W10 Operating rooms and intensive care: views, case record, catalogues, TISS-76 (Estonian version) and messages.
 export default {
-  'Operating surgeon (optional)': 'Opereeriv kirurg (valikuline)',
+  'Operating surgeon (optional)': 'Opereeriv arst (valikuline)',
   'Open study order': 'Ava uuringutellimus',
   'Missing consent needs a reason to confirm or complete the operation.': 'Nõusoleku puudumisel tuleb operatsiooni kinnitamisel või lõpetamisel lisada põhjendus.',
   'Procedure preparation': 'Protseduuri ettevalmistus',
@@ -77,7 +77,7 @@ export default {
   'Allergies and isolation': 'Allergiad ja isolatsioon',
   'Contact isolation': 'Kontaktisolatsioon',
   'Contact isolation needed': 'Vajab kontaktisolatsiooni',
-  'Surgeon': 'Kirurg',
+  'Surgeon': 'Opereeriv arst',
   'Phase': 'Faas',
   '{count} resource conflicts': 'Ressursikonflikte: {count}',
   'Open case': 'Ava juhtum',
@@ -113,7 +113,7 @@ export default {
   // Request
   'Surgery request': 'Operatsioonitellimus',
   'Operation or procedure': 'Operatsioon või protseduur',
-  'Operating surgeon': 'Opereeriv kirurg',
+  'Operating surgeon': 'Opereeriv arst',
   'Urgency': 'Kiireloomulisuse aste',
   'Indication': 'Näidustus',
   'Send request': 'Esita tellimus',
@@ -122,7 +122,7 @@ export default {
   'Within 6 hours': '6 tunni jooksul',
   'Within 24 hours': '24 tunni jooksul',
   // Case dialog
-  'Operation case': 'Operatsioonijuhtum',
+  'Operation case': 'Operatsiooni- või protseduurijuhtum',
   'Case sections': 'Juhtumi osad',
   'Planning': 'Planeerimine',
   'Preparation': 'Ettevalmistus',
@@ -875,7 +875,7 @@ export default {
   'Taken at': 'Võetud',
   'Specimens, counts and the procedure protocol are recorded once the operation is confirmed into the plan.': 'Proovimaterjalid, loendused ja protseduuri protokoll registreeritakse, kui operatsioon on plaani kinnitatud.',
   // SIM11 clinic: duplicate requests, surgeon assigned by the operating service.
-  'Operating surgeon (empty = assigned by the operating service)': 'Opereeriv kirurg (tühi = määrab opereeriv eriala)',
+  'Operating surgeon (empty = assigned by the operating service)': 'Opereeriv arst (tühi = määrab opereeriv eriala)',
   'The patient already has an open request for this operation': 'Patsiendil on sellele operatsioonile juba avatud taotlus',
   'The patient already has an open request for this operation. Open it, or give a reason for a second request.': 'Patsiendil on sellele operatsioonile juba avatud taotlus. Ava see või kirjuta teise taotluse põhjus.',
   'Reason for a second request': 'Teise taotluse põhjus',
@@ -884,4 +884,15 @@ export default {
   "Microbiology culture": "Mikrobioloogiline külv",
   "Add specimen and laboratory order": "Lisa proovimaterjal ja laboritellimus",
   "Choose histology or culture for the specimen.": "Vali proovimaterjalile histoloogia või külv.",
+  // SIM13 round 2: emergency procedures outside the operating centre.
+  "Procedures outside the operating centre": "Protseduurid väljaspool operatsioonikeskust",
+  "No operator yet": "Teostaja määramata",
+  "Emergency procedure: you are called in": "Erakorraline protseduur: sind kutsutakse kohale",
+  "Both sides": "Mõlemad pooled",
+  "Local by the operator": "Paikne tuimastus teostaja poolt",
+  "Anaesthetist decides": "Otsustab anestesioloog",
+  "Procedure start (puncture)": "Protseduuri algus (punktsioon)",
+  "Procedure end": "Protseduuri lõpp",
+  "Coronary stent (demo)": "Koronaarstent (demo)",
+  "Medicines given in the last 24 hours": "Viimase 24 tunni jooksul manustatud ravimid",
 };

@@ -21,7 +21,8 @@ export function outOfStock(record, drugId, stock = []) {
   const unitId = unitOfRecord(record), row = stock.find(item => item.unitId === unitId && item.drugId === drugId);
   return row && row.quantity <= 0 ? { replacements: stockReplacements(drugId, stock, unitId) } : null;
 }
-export const canTeamwork = user => ['doctor', 'resident', 'nurse', 'physiotherapist', 'pharmacist'].includes(user?.role);
+// SIM13 3K4/5X2: radiologists message the ordering team and see who is on call.
+export const canTeamwork = user => ['doctor', 'resident', 'nurse', 'physiotherapist', 'pharmacist', 'radiologist'].includes(user?.role);
 export const managesRoster = (user, unitId) => isAdmin(user) || user?.headOf === unitId;
 export const overlap = (left, right) => Date.parse(left.start) < Date.parse(right.end) && Date.parse(right.start) < Date.parse(left.end);
 export const hoursOf = row => Math.round((Date.parse(row.end) - Date.parse(row.start)) / 360000) / 10;

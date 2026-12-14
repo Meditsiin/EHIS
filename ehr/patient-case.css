@@ -20,7 +20,9 @@
 .header-patient-context .pc-alert-directives {position:sticky;left:0;z-index:1}
 .header-patient-context.alerts-first .pc-alert-directives {order:-2}
 .header-patient-context.alerts-first .pc-alert-allergy {order:-1}
-.pc-alert-severe,.pc-alert-isolation,.pc-alert-critical,.pc-alert-directives {border-color:#e8a597;background:#fbe4de;color:#8f2412}
+.pc-alert-staff {max-width:30ch}
+.pc-alert-staff > span[aria-hidden] {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pc-alert-severe,.pc-alert-isolation,.pc-alert-critical,.pc-alert-directives,.pc-alert-staff {border-color:#e8a597;background:#fbe4de;color:#8f2412}
 .pc-alert-allergy:not(.pc-alert-severe) {border-color:var(--accent-border);background:var(--accent-soft);color:var(--accent)}
 .pc-allergy-severe-entry {color:#8f2412}
 .chart-allergy-list {list-style:none;padding:0;margin:0;display:grid;gap:6px;font-size:.8125rem}

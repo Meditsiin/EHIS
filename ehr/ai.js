@@ -3,6 +3,7 @@
 import { t, getLanguage, recordText, localeTag } from './i18n.js';
 import { h, icon, richText, sectionHeader, editorToolButton } from './views.js';
 import { audioBase64 } from './audio.js';
+import { jsonLines } from './ai-stream.js';
 
 let app;
 const undoText = new Map();
@@ -63,11 +64,11 @@ function summaryRequest() {
   const body = { patientId: app.record().patient.id, encounterId: app.state.encounterId && app.state.encounterId !== 'all' ? app.state.encounterId : null, language: getLanguage() };
   return { body, key: [app.state.currentUser?.id, body.patientId, body.encounterId, body.language].join('|') };
 }
-function summaryText(entry) {
+export function summaryText(entry, attribute = 'data-ai-reference') {
   if (!entry.statements?.length) return richText(entry.text);
   const sentences = entry.statements.map(({ text, newParagraph }, index) => {
     const label = t('Sources for sentence {number}', { number: index + 1 });
-    const ref = `<button type="button" class="ai-reference" data-ai-reference="${index}" title="${h(label)}" aria-label="${h(label)}">${index + 1}</button>`;
+    const ref = `<button type="button" class="ai-reference" ${attribute}="${index}" title="${h(label)}" aria-label="${h(label)}">${index + 1}</button>`;
     const lastWord = text.search(/\S+$/);
     return (index === 0 ? '' : newParagraph ? '</p><p>' : ' ') + h(text.slice(0, lastWord))
       + `<span class="ai-cited-word">${h(text.slice(lastWord))}${ref}</span>`;
@@ -183,8 +184,16 @@ function undoFormat(button) {
 // ---- Live translation: each utterance is cut at the speaker's pause, written down and translated (server/ehr-ai.mjs ai/interpret). ----
 // At the end the whole conversation is formatted as the field's document, after the clinician confirms the patient agreed.
 const patientLanguages = [['auto', 'Detect automatically'], ['ru', 'Russian'], ['en', 'English'], ['uk', 'Ukrainian']];
-// shortcut: a fixed loudness threshold and 0.8 s pause end an utterance; calibrate against room noise if utterances are cut or merged.
-const speechLevel = 0.02, pauseMs = 800, longestMs = 20000;
+const speechLevel = 0.02;
+async function readTurn(response, preview) {
+  if (!response.headers.get('content-type')?.includes('application/x-ndjson')) return response.json();
+  for await (const update of jsonLines(response.body)) {
+    if (update.result) return update.result;
+    if (update.error) return update;
+    preview(update);
+  }
+  return { error: 'The AI service returned an error. Try again.' };
+}
 function openInterpreter(button) {
   const patientId = app.record().patient.id;
   const target = app.dialog.querySelector('#' + CSS.escape(button.dataset.aiInterpret));
@@ -193,89 +202,142 @@ function openInterpreter(button) {
   panel.setAttribute('aria-labelledby', 'interpreter-title');
   panel.innerHTML = `<div class="dialog-header compact-dialog-header"><div class="spread"><h2 id="interpreter-title">${h(t('Live translation'))}</h2><button type="button" class="close-button" data-interpret-close aria-label="${h(t('Close dialog'))}">${icon('close')}</button></div></div>
     <div class="dialog-body"><div class="row wrap interpreter-controls"><label class="field">${h(t('Patient’s language'))}<span class="select-wrap"><select data-interpret-language>${patientLanguages.map(([value, label]) => `<option value="${value}">${h(t(label))}</option>`).join('')}</select></span></label><button type="button" class="primary-button" data-interpret-toggle aria-pressed="false">${h(t('Start'))}</button></div>
-    <p class="small muted" role="status" data-interpret-status>${h(t('Each side speaks in turn; the translation appears after a short pause.'))}</p><ol class="interpreter-turns" data-interpret-turns aria-live="polite"></ol></div>
+    <p class="small muted" role="status" data-interpret-status>${h(t('Speak in turn. The transcript appears first, followed by the translation.'))}</p><ol class="interpreter-turns" data-interpret-turns aria-live="polite"></ol></div>
     <div class="dialog-footer"><button type="button" class="secondary-button" data-interpret-close>${h(t('Close'))}</button><button type="button" class="primary-button" data-interpret-finish disabled>${h(t('Create visit draft'))}</button></div>`;
   document.body.append(panel);
   const $ = selector => panel.querySelector(selector), status = $('[data-interpret-status]'), toggle = $('[data-interpret-toggle]'), finish = $('[data-interpret-finish]');
-  const turns = [], language = $('[data-interpret-language]');
-  let session = null, detected = null, queue = Promise.resolve();
-  const patientLanguage = () => language.value === 'auto' ? detected || 'auto' : language.value;
-  function translateTurn(audio) {
+  const turns = [], waiting = [], language = $('[data-interpret-language]');
+  const controller = new AbortController(), { signal } = controller;
+  const clinician = getLanguage();
+  let session = null, detectedAt = -1, running = 0;
+  const patientLanguage = () => language.value === 'auto' ? turns[detectedAt]?.language || 'auto' : language.value;
+  function processTurns() {
+    if (signal.aborted) return;
+    // The first reply needs to know which language the patient spoke.
+    while (waiting.length && running < (patientLanguage() === 'auto' ? 1 : 2)) {
+      running++;
+      translateTurn(waiting.shift()).finally(() => { running--; processTurns(); });
+    }
+    finish.disabled = Boolean(session || running || !turns.some(Boolean));
+  }
+  async function translateTurn({ audio, item, index }) {
+    const original = item.firstElementChild, translation = item.lastElementChild;
+    const preview = update => {
+      if (signal.aborted) return;
+      if (update.text) original.textContent = update.text;
+      if (update.translation) {
+        translation.className = 'interpreter-translation';
+        translation.textContent = update.translation;
+      }
+      if (item === item.parentElement?.lastElementChild) item.scrollIntoView({ block: 'nearest' });
+    };
+    try {
+      const blob = await audio;
+      if (signal.aborted) return;
+      const encoded = await audioBase64(blob);
+      if (signal.aborted || !target.isConnected || app.record()?.patient.id !== patientId) return;
+      const result = await app.api('ai/interpret', { patientId, recordingConsent: true, audio: encoded, type: blob.type, language: clinician, patientLanguage: patientLanguage() },
+        'POST', { Accept: 'application/x-ndjson' }, response => readTurn(response, preview), signal);
+      if (signal.aborted) return;
+      if (result.error) throw new Error(result.error);
+      if (!result.text) { item.remove(); return; }
+      turns[index] = result;
+      if (result.language) {
+        original.lang = result.language;
+        if (result.language !== clinician && index > detectedAt) detectedAt = index;
+      }
+      preview(result);
+      if (!result.translation) translation.textContent = t('The translation appears once the patient has spoken.');
+    } catch (error) {
+      translation.className = 'dialog-error';
+      translation.setAttribute('role', 'alert');
+      translation.textContent = t(error.message);
+    } finally { item.removeAttribute('aria-busy'); }
+  }
+  function endSegment(segment, cancel = false) {
+    const { recorder, chunks } = segment;
+    if (cancel || !segment.speechStart) { recorder.stop(); return; }
+    // Reserve the position before stop() dispatches its asynchronous data and stop events.
     const item = document.createElement('li');
     item.className = 'interpreter-turn';
-    item.innerHTML = `<p class="small muted">${h(t('Translating…'))}</p>`;
+    item.setAttribute('aria-busy', 'true');
+    item.innerHTML = `<p class="interpreter-original"></p><p class="small muted">${h(t('Translating…'))}</p>`;
     $('[data-interpret-turns]').append(item);
-    queue = queue.then(async () => {
-      try {
-        const result = await app.api('ai/interpret', { patientId, recordingConsent: true, audio: await audioBase64(audio), type: audio.type, language: getLanguage(), patientLanguage: patientLanguage() });
-        if (!result.text) { item.remove(); return; }
-        if (result.language && result.language !== getLanguage()) detected = result.language;
-        turns.push(result);
-        item.innerHTML = `<p class="interpreter-original" ${result.language ? `lang="${h(result.language)}"` : ''}>${h(result.text)}</p>${result.translation ? `<p class="interpreter-translation">${h(result.translation)}</p>` : `<p class="small muted">${h(t('The translation appears once the patient has spoken.'))}</p>`}`;
-        item.scrollIntoView({ block: 'nearest' });
-      } catch (error) { item.innerHTML = `<p class="dialog-error" role="alert">${h(t(error.message))}</p>`; }
-      finish.disabled = Boolean(session) || !turns.length;
+    const audio = new Promise(resolve => {
+      recorder.onstop = () => resolve(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' }));
     });
+    waiting.push({ audio, item, index: turns.push(null) - 1 });
+    recorder.stop();
+    processTurns();
   }
   async function start() {
     if (!confirmRecording()) return;
-    toggle.disabled = true;
+    toggle.disabled = finish.disabled = true;
     status.textContent = t('Requesting microphone access…');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      session = { stream, cancelled: false };
+      if (signal.aborted) { stream.getTracks().forEach(track => track.stop()); return; }
+      session = { stream };
       const context = session.context = new AudioContext(), analyser = context.createAnalyser();
       context.createMediaStreamSource(stream).connect(analyser);
       const samples = new Float32Array(analyser.fftSize);
       const record = () => {
-        const recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 }), chunks = [], segment = { recorder, heard: false, quietSince: 0, started: Date.now() };
+        const recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 }), chunks = [];
         recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
-        recorder.onstop = () => { if (segment.heard && !session?.cancelled) translateTurn(new Blob(chunks, { type: recorder.mimeType || 'audio/webm' })); };
         recorder.start();
-        session.segment = segment;
+        session.segment = { recorder, chunks, started: performance.now(), speechStart: 0, lastSound: 0 };
       };
       record();
       session.timer = setInterval(() => {
-        const segment = session.segment, now = Date.now();
+        const segment = session.segment, now = performance.now();
         analyser.getFloatTimeDomainData(samples);
         const level = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
-        if (level > speechLevel) { segment.heard = true; segment.quietSince = 0; } else if (segment.heard && !segment.quietSince) segment.quietSince = now;
-        if (segment.heard && ((segment.quietSince && now - segment.quietSince > pauseMs) || now - segment.started > longestMs)) { segment.recorder.stop(); record(); }
-      }, 100);
+        if (level > speechLevel) { segment.speechStart ||= now; segment.lastSound = now; }
+        // Prefer natural pauses. Shorten the gap for longer phrases and bound continuous speech.
+        // Rotate silent clips locally so the first word after a wait gets a full phrase window.
+        const duration = now - segment.speechStart;
+        const pause = duration >= 2000 ? 160 : 350;
+        const phraseEnded = now - segment.lastSound >= pause || duration >= 3500;
+        if (segment.speechStart ? phraseEnded : now - segment.started >= 2000) {
+          endSegment(segment);
+          record();
+        }
+      }, 40);
       toggle.setAttribute('aria-pressed', 'true'); toggle.textContent = t('Stop');
       finish.disabled = true;
-      status.textContent = t('Listening. Speak in turn and pause after each sentence.');
+      status.textContent = t('Listening. Speak in turn.');
     } catch (error) {
       stop(true);
       status.textContent = t(error?.name === 'NotAllowedError' ? 'Allow microphone access in your browser settings, then try dictation again.' : 'Dictation could not start. Check microphone permissions and try again.');
-    } finally { toggle.disabled = false; }
+    } finally { toggle.disabled = false; processTurns(); }
   }
   // Stopping translates the last utterance; closing the panel throws it away.
   function stop(cancel = false) {
     if (!session) return;
     const ending = session;
-    ending.cancelled = cancel;
     clearInterval(ending.timer);
-    if (ending.segment?.recorder.state === 'recording') ending.segment.recorder.stop();
+    if (ending.segment?.recorder.state === 'recording') endSegment(ending.segment, cancel);
     ending.stream.getTracks().forEach(track => track.stop());
     ending.context?.close().catch(() => {});
     session = null;
     toggle.setAttribute('aria-pressed', 'false'); toggle.textContent = t('Start');
     status.textContent = t('Translation stopped.');
-    queue.then(() => { finish.disabled = !turns.length; });
+    processTurns();
   }
   async function createDraft() {
-    finish.disabled = true;
+    finish.disabled = toggle.disabled = true;
     status.textContent = t('Formatting…');
-    const conversation = turns.map(turn => `${turn.language ? `[${turn.language}] ` : ''}${turn.text}${turn.translation ? `\n[${t('Translation')}] ${turn.translation}` : ''}`).join('\n\n');
+    const conversation = turns.filter(Boolean).map(turn => `${turn.language ? `[${turn.language}] ` : ''}${turn.text}${turn.translation ? `\n[${t('Translation')}] ${turn.translation}` : ''}`).join('\n\n');
     try {
-      const { text } = await app.api('ai/format', { patientId, ...aiDocument(target), text: conversation, language: getLanguage() });
-      if (!target.isConnected) return;
+      const { text } = await app.api('ai/format', { patientId, ...aiDocument(target), text: conversation, language: clinician }, 'POST', {}, 'json', signal);
+      if (signal.aborted || !target.isConnected) return;
       status.textContent = '';
       offerVisitDraft(target, status, text, () => close());
     } catch (error) { status.textContent = t(error.message); finish.disabled = false; }
+    finally { toggle.disabled = false; }
   }
-  function close() { stop(true); panel.close(); panel.remove(); }
+  function close() { controller.abort(); waiting.length = 0; stop(true); panel.close(); panel.remove(); }
+  app.dialog.addEventListener('close', close, { signal });
   panel.addEventListener('click', event => {
     if (event.target.closest('[data-interpret-close]')) return close();
     if (event.target.closest('[data-interpret-toggle]')) return session ? stop() : start();

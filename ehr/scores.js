@@ -2,7 +2,7 @@
 // Shared by the browser (score dialog, configuration) and the API (validation). Values are keyed by item id:
 // a choice item stores the index of the chosen option, a check item a boolean, a number item a number.
 import { ageOn } from './adt.js';
-import { configuredTests, tests, vitalSigns } from './model.js';
+import { configuredTests, tests, vitalSigns, drugAtc, isCurrentMedication } from './model.js';
 import { scoreFormula } from './score-formula.js';
 
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
@@ -242,6 +242,32 @@ export const builtInScores = [
   { id: 'fac', label: 'Functional Ambulation Category', short: 'FAC', group: 'Physiotherapy', items: [
     choice('level', 'Mobility level', [[0, '0 · Cannot walk, or needs two helpers'], [1, '1 · Needs continuous support of one person'], [2, '2 · Needs intermittent help of one person'], [3, '3 · Needs supervision or verbal cues only'], [4, '4 · Walks independently on level ground'], [5, '5 · Walks independently everywhere, including stairs']]),
   ], bands: [[0, 'Needs physical assistance', 'red'], [3, 'Needs supervision', 'amber'], [4, 'Independent', 'teal']] },
+  // SIM13 4P3: Medical Research Council muscle power grade (0–5) of the weakest key muscle group of each limb.
+  { id: 'mrc', label: 'MRC muscle strength (four limbs)', short: 'MRC', group: 'Physiotherapy', note: 'Grade the weakest key muscle group of each limb. The total is 0–20.', items: [['rightArm', 'Right arm'], ['leftArm', 'Left arm'], ['rightLeg', 'Right leg'], ['leftLeg', 'Left leg']].map(([id, label]) => choice(id, label, [[0, '0 · No contraction'], [1, '1 · Flicker of contraction'], [2, '2 · Movement with gravity eliminated'], [3, '3 · Movement against gravity'], [4, '4 · Movement against some resistance'], [5, '5 · Normal power']])), bands: [] },
+  // SIM13 3N9: NIH Stroke Scale for the stroke pathway and repeated neurological checks (trend under Scores). Demo wording.
+  { id: 'nihss', label: 'NIH Stroke Scale', short: 'NIHSS', group: 'Neurology', reference: 'https://www.ninds.nih.gov/health-information/stroke/assess-and-treat/nih-stroke-scale', note: 'Score what the patient does at the first attempt. An item that cannot be tested (amputation, intubation) scores 0; explain it in the note. Demo wording; use the official form.', items: [
+    choice('loc', '1a Level of consciousness', [[0, 'Alert'], [1, 'Not alert, arousable by minor stimulation'], [2, 'Not alert, needs repeated or strong stimulation'], [3, 'Unresponsive or reflex responses only']]),
+    choice('questions', '1b Questions: month and age', [[0, 'Answers both correctly'], [1, 'Answers one correctly'], [2, 'Answers neither correctly']]),
+    choice('commands', '1c Commands: open and close eyes, grip and release', [[0, 'Performs both correctly'], [1, 'Performs one correctly'], [2, 'Performs neither correctly']]),
+    choice('gaze', '2 Best gaze', [[0, 'Normal'], [1, 'Partial gaze palsy'], [2, 'Forced deviation']]),
+    choice('visual', '3 Visual fields', [[0, 'No visual loss'], [1, 'Partial hemianopia'], [2, 'Complete hemianopia'], [3, 'Bilateral hemianopia or blindness']]),
+    choice('facial', '4 Facial palsy', [[0, 'Normal'], [1, 'Minor paralysis'], [2, 'Partial paralysis'], [3, 'Complete paralysis']]),
+    ...[['armLeft', '5a Motor: left arm'], ['armRight', '5b Motor: right arm'], ['legLeft', '6a Motor: left leg'], ['legRight', '6b Motor: right leg']].map(([id, label]) => choice(id, label, [[0, 'No drift'], [1, 'Drift'], [2, 'Some effort against gravity'], [3, 'No effort against gravity'], [4, 'No movement'], [0, 'Untestable: amputation or joint fusion']])),
+    choice('ataxia', '7 Limb ataxia', [[0, 'Absent'], [1, 'Present in one limb'], [2, 'Present in two limbs']]),
+    choice('sensory', '8 Sensory', [[0, 'Normal'], [1, 'Mild to moderate loss'], [2, 'Severe or total loss']]),
+    choice('language', '9 Best language', [[0, 'No aphasia'], [1, 'Mild to moderate aphasia'], [2, 'Severe aphasia'], [3, 'Mute or global aphasia']]),
+    choice('dysarthria', '10 Dysarthria', [[0, 'Normal'], [1, 'Mild to moderate'], [2, 'Severe'], [0, 'Untestable: intubated or other barrier']]),
+    choice('extinction', '11 Extinction and inattention', [[0, 'No abnormality'], [1, 'Inattention in one sensory modality'], [2, 'Profound hemi-inattention or in more than one modality']]),
+  ], bands: [[0, 'No stroke symptoms', 'teal'], [1, 'Minor stroke', 'amber'], [5, 'Moderate stroke', 'red'], [16, 'Moderate to severe stroke', 'red'], [21, 'Severe stroke', 'red']] },
+  // SIM13 2N14: timed checks of an arterial puncture site and the limb after angiography, PCI or thrombectomy.
+  { id: 'puncture', label: 'Puncture site and limb check', short: 'Puncture check', group: 'Nursing', note: 'Check the site, the pulse below it, colour, warmth, sensation and movement of the limb. A large or growing haematoma, active bleeding or an absent pulse: press on the site and call the doctor.', items: [
+    choice('site', 'Puncture site', [[0, 'Radial artery'], [0, 'Femoral artery'], [0, 'Other site']]),
+    choice('bleeding', 'Bleeding', [[0, 'None'], [1, 'Oozing'], [3, 'Active bleeding']]),
+    choice('haematoma', 'Haematoma', [[0, 'None'], [1, 'Small, under 5 cm'], [3, 'Large or growing']]),
+    choice('pulse', 'Pulse below the site', [[0, 'Present'], [1, 'Weak'], [3, 'Absent']]),
+    choice('limb', 'Colour and warmth of the limb', [[0, 'Normal'], [2, 'Pale, cool or cyanotic']]),
+    choice('sensation', 'Sensation and movement', [[0, 'Normal'], [2, 'Numbness, tingling or weakness']]),
+  ], bands: [[0, 'No complications', 'teal'], [1, 'Minor finding: check again sooner', 'amber'], [3, 'Call the doctor', 'red']] },
 ];
 
 // The catalogue a hospital uses: built-in scores (minus the disabled ones) and the scores its administrators added.
@@ -376,14 +402,17 @@ function profileInputs(definition, record, target) {
   const creatinine = result('creatinine'), urea = result('urea'), v = vitals?.values || {};
   const seen = vitals && { label: 'Latest observations', time: vitals.time }, lab = item => item && { label: item.testId === 'creatinine' ? 'Latest creatinine' : 'Latest urea', detail: String(item.value), time: item.time };
   const out = {}, put = (id, value, source) => { if (source && value !== undefined && definition.items.some(item => item.id === id)) out[id] = [value, source]; };
+  const taken = [...(record.medications || []).filter(isCurrentMedication), ...(record.homeMedications || []).filter(item => item.status === 'Taking')];
+  const medicines = map => Object.entries(map).forEach(([itemId, classes]) => { const item = taken.find(entry => classes.some(code => drugAtc(entry.drugId).startsWith(code))); if (item) put(itemId, true, { label: 'Active medicine', detail: item.name }); });
   const conditions = (map = {}) => Object.entries(map).forEach(([itemId, ruleId]) => { const source = condition(record, ruleId); if (source) put(itemId, true, source); });
   if (definition.id === 'camicu') {
     const previous = (record.scores || []).filter(item => item.scoreId === 'rass' && !item.revision && item.status !== 'Entered in error').toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at)).at(-1);
     const level = previous && builtInScores.find(item => item.id === 'rass').items[0].options[previous.values.level]?.[0];
     put('rass', level === undefined ? undefined : level + 5, previous && { label: 'Latest RASS', time: previous.at });
   }
-  if (definition.id === 'cha2ds2vasc') conditions({ chf: 'chf', hypertension: 'hypertension', diabetes: 'diabetes', stroke: 'stroke', vascular: 'vascular' });
-  if (definition.id === 'hasbled') { conditions({ stroke: 'stroke' }); put('hypertension', v.systolic > 160, seen); put('renal', creatinine?.value >= 200, lab(creatinine)); }
+  // SIM13 4F4: an active hospital order or a home medicine taken also answers the item (ATC class); a diagnosis, when coded, is the source shown.
+  if (definition.id === 'cha2ds2vasc') { medicines({ hypertension: ['C02', 'C03', 'C07', 'C08', 'C09'], diabetes: ['A10'] }); conditions({ chf: 'chf', hypertension: 'hypertension', diabetes: 'diabetes', stroke: 'stroke', vascular: 'vascular' }); }
+  if (definition.id === 'hasbled') { medicines({ drugs: ['B01AC', 'M01A'] }); conditions({ stroke: 'stroke' }); put('hypertension', v.systolic > 160, seen); put('renal', creatinine?.value >= 200, lab(creatinine)); }
   if (definition.id === 'grace') { put('hr', bandOf(v.heartRate, [50, 70, 90, 110, 150, 200]), seen); put('sbp', bandOf(v.systolic, [80, 100, 120, 140, 160, 200]), seen); put('creatinine', creatinine && bandOf(creatinine.value, [35, 71, 106, 141, 177, 354]), lab(creatinine)); }
   if (definition.id === 'crusade') { conditions({ heartFailure: 'chf', vascular: 'vascular', diabetes: 'diabetes' }); put('hr', bandOf(v.heartRate, [71, 81, 91, 101, 111, 121]), seen); put('sbp', bandOf(v.systolic, [91, 101, 121, 181, 201]), seen); }
   if (definition.id === 'qsofa') { put('rr', v.respiratoryRate >= 22, seen); put('mentation', v.consciousness ? v.consciousness !== 'A' : undefined, seen); put('sbp', v.systolic <= 100, seen); }

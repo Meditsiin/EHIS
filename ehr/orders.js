@@ -20,6 +20,8 @@ const clean = (value, maximum, multiline = false) => typeof value === 'string' &
 export const listOf = value => String(value || '').split(';').map(item => item.trim()).filter(Boolean);
 
 export const canOrderServices = user => ['doctor', 'resident'].includes(user?.role);
+// SIM13 1N15: a nurse takes an ECG at once for chest pain (nurse-initiated under protocol) and records it on its own order.
+export const canOrderService = (user, service) => canOrderServices(user) || (user?.role === 'nurse' && service?.label === 'ECG');
 export const serviceFillers = ['Nurse', 'Doctor', 'Physiotherapist', 'Any clinician'];
 const fillerRoles = { Nurse: ['nurse'], Doctor: ['doctor', 'resident'], Physiotherapist: ['physiotherapist'], 'Any clinician': ['doctor', 'resident', 'nurse', 'physiotherapist'] };
 export const fillsService = (user, service) => Boolean(service) && (user?.baseRoles || [user?.role]).some(role => (fillerRoles[service.filler] || []).includes(role));
@@ -96,6 +98,9 @@ const searchTerms = {
   vancomycin: ['Vanco', 'Trough', 'Drug level', 'TDM', 'Vankomütsiin'],
   pdwbc: ['Dialysate', 'Effluent', 'PD fluid', 'Peritonitis', 'Dialüsaat'], pdneut: ['Dialysate', 'Effluent', 'PD fluid', 'Peritonitis', 'Dialüsaat'],
   pdgram: ['Dialysate', 'Effluent', 'PD fluid', 'Gram', 'Dialüsaat'], pdculture: ['Dialysate', 'Effluent', 'PD fluid', 'Peritonitis', 'Dialüsaat', 'Külv'],
+  // SIM13 2C6: catheter procedures by their common names and spellings.
+  'coronary-angio': ['Coronarography', 'Koronarograafia', 'Koronaarangiograafia', 'Cath lab', 'Südame kateteriseerimine'], pci: ['PCI', 'Angioplasty', 'Stenting', 'Koronarograafia', 'Koronaarangioplastika', 'Stentimine', 'PTCA'],
+  'cerebral-thrombectomy': ['Thrombectomy', 'Trombektoomia', 'Stroke', 'Insult', 'EVT'],
   bloodculture: ['Blood cultures', 'Verekülv', 'Sepsis'], cdiff: ['C. diff', 'C. difficile', 'Clostridium difficile', 'CDT', 'Stool toxin', 'Väljaheide'] };
 export const labSearchTerms = id => [...(searchTerms[id] || []), ...(immunologyTerms[id] || []), ...labTerms(id)];
 // Short queries otherwise match unrelated registry names such as HbA1c.
@@ -132,7 +137,7 @@ export function orderCatalogues(config) {
     // The questions of an order form; for a study they are its prerequisites, asked of one study or of every study of a unit.
     fields: { label: 'Order form fields', fields: [name, field('form', 'Form', { options: ['All service orders', 'Consultation', 'MDT decision', 'Aftercare', ...studyUnits.map(allStudiesForm), ...config.services.map(item => item.label), ...config.imaging.map(item => item.label)] }), field('type', 'Type', { options: ['Text', 'Number', 'Yes/No'] }), field('required', 'Required', { options: ['Yes', 'No'] })] },
     medicationOrders: { label: 'Medication orders in sets', fields: [name, field('drugId', 'Drug', { options: formulary.map(item => item.id) }), field('dose', 'Dose'), field('route', 'Route', { options: [...new Set(formulary.flatMap(item => item.products.map(product => product.route)))] }), field('frequency', 'Frequency', { options: [...new Set(formulary.flatMap(item => item.products.flatMap(product => product.frequencies)))] })] },
-    nursingOrders: { label: 'Nursing orders in sets', fields: [name, field('body', 'Instructions'), field('hours', 'Hours after the start', { number: [0, 48] }), field('priority', 'Priority', { options: ['Normal', 'High', 'Low'] }), field('repeat', 'Repeat (for example 15 min ×4; 30 min ×2)', { list: true, optional: true, pattern: /^\d{1,3} (min|h) ×\d{1,2}$/ })] },
+    nursingOrders: { label: 'Nursing orders in sets', fields: [name, field('body', 'Instructions'), field('hours', 'Hours after the start', { number: [0, 48] }), field('priority', 'Priority', { options: ['Normal', 'High', 'Low'] }), field('repeat', 'Repeat (for example 15 min ×4; 30 min ×2)', { list: true, optional: true, pattern: /^\d{1,3} (min|h) ×\d{1,2}$/ }), field('scoreId', 'Score recorded at each check (score ID, for example puncture)', { optional: true, pattern: /^[a-z0-9-]{1,40}$/ })] },
     sets: { label: 'Order sets', fields: [name, field('items', 'Orders', { list: true }), field('dayOffset', 'Days after the start date', { number: [0, 60] }), field('bedNights', 'Bed nights', { number: [0, 14] }), field('ward', 'Ward', { options: ['None', ...wardLabels()] })] },
     statuses: { label: 'Service order statuses', fields: [name] },
     reasons: { label: 'Rejection reasons', fields: [name] },
@@ -186,7 +191,7 @@ export const defaultOrderConfig = {
     { id: 'services-echo', label: 'Transthoracic echocardiography', specialty: 'Cardiology', filler: 'Doctor', minutes: 30, approval: 'Not needed', instructions: '' },
   ]),
   imaging: [['xr', 'Radiograph', 10], ['us', 'Ultrasound', 20], ['ct', 'CT', 20], ['mr', 'MRI', 40], ['nm', 'Nuclear medicine', 60]].map(([id, label, minutes]) => ({ id: `imaging-${id}`, label, modality: label, minutes }))
-    .concat([{ id: 'imaging-us-pleural', label: 'Ultrasound-guided pleural puncture', modality: 'Ultrasound', minutes: 45 }, { id: 'imaging-pet-ct', label: 'PET-CT', modality: 'Nuclear medicine', minutes: 60, approvalChain: 'Internal medicine; Cardiology' }, { id: 'imaging-ct-biopsy', label: 'CT-guided biopsy', modality: 'CT', minutes: 60 }, { id: 'imaging-cta-legs', label: 'Lower-limb CT angiography', modality: 'CT', minutes: 30 }, { id: 'imaging-xr-hip', label: 'Hip radiograph', modality: 'Radiograph', minutes: 10 },
+    .concat([{ id: 'imaging-us-pleural', label: 'Ultrasound-guided pleural puncture', modality: 'Ultrasound', minutes: 45 }, { id: 'imaging-pet-ct', label: 'PET-CT', modality: 'Nuclear medicine', minutes: 60, approvalChain: 'Internal medicine; Cardiology' }, { id: 'imaging-ct-biopsy', label: 'CT-guided biopsy', modality: 'CT', minutes: 60 }, { id: 'imaging-cta-legs', label: 'Lower-limb CT angiography', modality: 'CT', minutes: 30 }, { id: 'imaging-cta-head-neck', label: 'Head and neck CT angiography', modality: 'CT', minutes: 20 }, { id: 'imaging-xr-hip', label: 'Hip radiograph', modality: 'Radiograph', minutes: 10 },
       // SIM12 4W1: interventional radiology line procedures, on the radiologists' worklist like any imaging order.
       { id: 'imaging-port-insertion', label: 'Implanted port insertion', modality: 'Ultrasound', minutes: 60 }, { id: 'imaging-port-removal', label: 'Implanted port or central venous catheter removal', modality: 'Ultrasound', minutes: 45 }]),
   fields: seed('fields', [
@@ -205,7 +210,7 @@ export const defaultOrderConfig = {
   ]),
   medicationOrders: [],
   nursingOrders: [
-    { id: 'nursing-puncture', label: 'Post-procedure puncture site checks', body: 'Follow the signed procedure instructions; document findings and escalate complications.', hours: 0, priority: 'High', repeat: '15 min ×4; 30 min ×2' },
+    { id: 'nursing-puncture', label: 'Post-procedure puncture site checks', body: 'Follow the signed procedure instructions; document findings and escalate complications.', hours: 0, priority: 'High', repeat: '15 min ×4; 30 min ×2', scoreId: 'puncture' },
     { id: 'nursing-bedrest', label: 'Post-procedure bed rest', body: 'Confirm duration and mobilisation instructions with the procedure doctor.', hours: 0, priority: 'Normal' },
   ],
   sets: seed('sets', [
@@ -460,12 +465,13 @@ export function freeTimes(study, date, book, except = null, machineId = null) {
   return slotTimes(study, date, book.slots, machine?.id).filter(time => Date.parse(time) >= now && fits(time));
 }
 // Agreed urgent times can be outside normal opening hours, but cannot override a reservation or block.
-export function checkUrgentCapacity(study, time, book, machineId = null) {
+// queue: an as-soon-as-possible examination joins the worklist, so other bookings do not block it; blocked hours still do.
+export function checkUrgentCapacity(study, time, book, machineId = null, queue = false) {
   const start = Date.parse(time), end = start + study.minutes * 60000;
   for (const date of new Set([tallinnDate(start), tallinnDate(end)])) {
     if (blockedHours(study, date, book.slots, machineId).some(row => start < Date.parse(tallinnTimeToISO(date + 'T' + row.to)) && end > Date.parse(tallinnTimeToISO(date + 'T' + row.from)))) fail(409, 'This time is blocked.');
   }
-  if (!fitsBetweenBookings(study, book, null, machineId)(time)) fail(409, 'This time is already booked or has passed. Choose a free time.');
+  if (!queue && !fitsBetweenBookings(study, book, null, machineId)(time)) fail(409, 'This time is already booked or has passed. Choose a free time.');
 }
 // The time of an order: a free time of its study, or null for "without a time" (the performing unit schedules it).
 export function checkStudyTime(study, value, book, except = null, machineId = null) {
@@ -605,7 +611,7 @@ export function orderCatalogue(config, theatreServices = []) {
     { id: 'consultation:colleague', type: 'consultation', specialty: 'Consultations', group: 'Consultations', label: 'Named colleague', open: { target: 'colleague' }, instructions: '' },
     { id: 'consultation:external', type: 'consultation', specialty: 'Consultations', group: 'Consultations', label: 'External consultation (demo)', open: { target: 'external' }, instructions: '' },
     { id: 'consilium', type: 'consilium', specialty: 'Multidisciplinary', group: 'Consilium', label: 'Consilium or tumour board', open: {}, instructions: '' },
-    ...operationChoices(theatreServices).map(item => ({ id: `surgery:${item.id}`, type: 'surgery', specialty: 'Surgery', group: item.category, label: item.label, code: item.ncsp || item.hif, open: { serviceId: item.id }, instructions: '', terms: [item.ncsp, item.hif, item.english, ...(item.id === 'cvc' ? cvcTerms : [])].filter(Boolean) })),
+    ...operationChoices(theatreServices).map(item => ({ id: `surgery:${item.id}`, type: 'surgery', specialty: 'Surgery', group: item.category, label: item.label, code: item.ncsp || item.hif, open: { serviceId: item.id }, instructions: '', terms: [item.ncsp, item.hif, item.english, ...(item.id === 'cvc' ? cvcTerms : []), ...(searchTerms[item.id] || [])].filter(Boolean) })),
     // Outpatient haemodialysis is booked on the dialysis stations' calendar, not as a service order.
     { id: 'appointment:dialysis-series', type: 'appointment', specialty: 'Nephrology', group: 'Appointments', label: 'Dialysis series (dialysis station sessions)', open: {}, instructions: '', terms: ['Haemodialysis', 'HD', 'Dialysis', 'Dialüüs', 'Hemodialüüs'] },
   ];

@@ -237,6 +237,11 @@ test('score drafts are admin-only, publication replaces one definition and histo
   } finally { await close(); }
 });
 
+test('SIM13 4F: a clinical pharmacist records risk scores; laboratory staff do not', async () => {
+  const { canScore } = await import('../server/ehr-patient-case.mjs');
+  assert.deepEqual(['pharmacist', 'laboratory', 'nursing-student'].map(role => canScore({ role })), [true, false, false]);
+});
+
 test('scores, corrections, configuration, insurance, details, markers, notices and tasks through the API', async () => {
   const { as, close } = await fixture();
   try {
@@ -364,9 +369,74 @@ test('SIM12 3P6: TUG and functional ambulation category are physiotherapy scores
   assert.equal(calculateScore(fac, { level: 2 }).band, 'Needs physical assistance');
   assert.equal(calculateScore(fac, { level: 5 }).band, 'Independent');
 });
+test('SIM13 4P3: MRC muscle strength grades four limbs 0–5', () => {
+  const mrc = findScore({}, 'mrc');
+  assert.equal(mrc.group, 'Physiotherapy');
+  assert.equal(calculateScore(mrc, { rightArm: 5, leftArm: 2, rightLeg: 5, leftLeg: 3 }).total, 15);
+  assert.throws(() => calculateScore(mrc, { rightArm: 5 }), /Answer every item/);
+});
+test('SIM13 4F4: active medicines prefill CHA2DS2-VASc and HAS-BLED; stopped ones do not', () => {
+  const chart = { patient: { dob: '1959-06-22', sex: 'Male' }, medications: [{ drugId: 'ramipril', name: 'Ramipril', status: 'Active' }, { drugId: 'aspirin', name: 'Aspirin', status: 'Active' }, { drugId: 'insulin-glargine', name: 'Insulin glargine', status: 'Stopped' }], homeMedications: [{ drugId: 'metformin', name: 'Metformin', status: 'Taking' }] };
+  assert.deepEqual(prefillScore(findScore({}, 'cha2ds2vasc'), chart.patient, chart), { age: 1, sex: 0, hypertension: true, diabetes: true });
+  assert.deepEqual(prefillSources(findScore({}, 'cha2ds2vasc'), chart.patient, chart).diabetes, { label: 'Active medicine', detail: 'Metformin' });
+  assert.equal(prefillScore(findScore({}, 'hasbled'), chart.patient, chart).drugs, true);
+  assert.equal(prefillScore(findScore({}, 'hasbled'), chart.patient, { ...chart, medications: [] }).drugs, undefined);
+});
 
 test('SIM12 3P8: a repeated task lists its next open occurrence and counts the later ones', () => {
   const task = (id, dueAt, extra = {}) => ({ id, patientId: 'P', assignedTo: 'U', label: 'Gait training', body: '', status: 'open', dueAt, ...extra });
   const shown = nextOccurrences([task('T2', '2026-12-05T08:00:00Z'), task('T1', '2026-12-04T08:00:00Z'), task('T3', '2026-12-06T08:00:00Z'), task('T4', '2026-12-04T09:00:00Z', { label: 'Other' }), task('T5', '2026-12-03T08:00:00Z', { status: 'done' })]);
   assert.deepEqual(shown.map(item => [item.id, item.later]), [['T1', 2], ['T4', 0], ['T5', 0]]);
+});
+
+test('SIM13 3N9/2N14: NIHSS adds 15 items to 0–42; the puncture check flags a missing pulse for the doctor', () => {
+  const nihss = findScore({}, 'nihss'), worst = Object.fromEntries(nihss.items.map(item => [item.id, item.options.reduce((best, option, index) => option[0] > item.options[best][0] ? index : best, 0)]));
+  assert.equal(nihss.items.length, 15);
+  assert.equal(calculateScore(nihss, worst).total, 42);
+  assert.equal(calculateScore(nihss, Object.fromEntries(nihss.items.map(item => [item.id, 0]))).band, 'No stroke symptoms');
+  assert.equal(calculateScore(nihss, { ...Object.fromEntries(nihss.items.map(item => [item.id, 0])), armLeft: 5, language: 1 }).total, 1, 'An untestable limb scores 0');
+  const puncture = findScore({}, 'puncture');
+  assert.equal(calculateScore(puncture, { site: 0, bleeding: 0, haematoma: 0, pulse: 0, limb: 0, sensation: 0 }).band, 'No complications');
+  assert.equal(calculateScore(puncture, { site: 1, bleeding: 0, haematoma: 0, pulse: 2, limb: 0, sensation: 0 }).band, 'Call the doctor');
+});
+
+test('SIM13 4N2/4N4/3N1: staff alerts are patient details; nil by mouth and an active stroke pathway are header flags', async () => {
+  const { specialtyBadges } = await import('../ehr/specialties.js');
+  const { nilByMouth } = await import('../ehr/nursing.js');
+  assert.deepEqual(caseDetailValue('staffAlerts', [{ text: ' Aphasia: use yes/no questions ' }]), [{ text: 'Aphasia: use yes/no questions' }]);
+  assert.throws(() => caseDetailValue('staffAlerts', [{ text: 'x'.repeat(161) }]), /1 to 160/);
+  const record = { patient: { id: 'P', age: 70, sex: 'Male' }, specialties: [{ id: 'S1', kind: 'stroke', status: 'Active', values: { onset: '2027-02-08T20:15:00Z' } }] };
+  assert.deepEqual(specialtyBadges(record).filter(badge => badge.id === 'S1').map(badge => [badge.text, badge.params.time, badge.tone]), [['Stroke pathway · onset {time}', '08.02 22:15', 'red']]);
+  assert.equal(specialtyBadges({ ...record, specialties: [{ ...record.specialties[0], status: 'Completed' }] }).some(badge => badge.id === 'S1'), false);
+  const diet = (value, recordedAt) => ({ kind: 'diet', patientId: 'P', diet: value, recordedAt, status: 'Recorded' });
+  assert.equal(nilByMouth(record, [diet('Normal diet', '2027-02-09T06:00:00Z'), diet('Nil by mouth', '2027-02-09T08:00:00Z')]), true);
+  assert.equal(nilByMouth(record, [diet('Nil by mouth', '2027-02-09T06:00:00Z'), diet('Soft diet', '2027-02-09T08:00:00Z')]), false, 'The latest diet applies');
+});
+
+test('SIM13 4N2/2N10/3A1: staff alerts, hourly check tasks and a procedure end time through the API', async () => {
+  const { as, close } = await fixture();
+  try {
+    const doctor = await as('demo-andres'), nurse = await as('demo-jaana'), student = await as('demo-kai');
+    const path = `/patients/${maya}/details/staffAlerts`;
+    assert.equal((await student(path, 'PUT', { value: [{ text: 'Aphasia' }] })).status, 403);
+    let response = await nurse(path, 'PUT', { value: [{ text: 'Aphasia: use yes/no questions' }] });
+    assert.equal(response.status, 200, response.data.error);
+    assert.deepEqual(recordOf(response.data, maya).patient.staffAlerts, [{ text: 'Aphasia: use yes/no questions' }]);
+    const now = (await import('../ehr/model.js')).getDemoNow();
+    response = await doctor('/tasks', 'POST', { patientId: maya, assignedTo: 'demo-jaana', label: 'Neurological checks', body: '', dueAt: now, priority: 'High', scoreId: 'nihss', repeat: { count: 3, everyHours: 1 } });
+    assert.equal(response.status, 200, response.data.error);
+    const checks = response.data.tasks.filter(task => task.label === 'Neurological checks');
+    assert.deepEqual(checks.map(task => [task.kind, task.scoreId]), [['score', 'nihss'], ['score', 'nihss'], ['score', 'nihss']]);
+    assert.equal(Date.parse(checks[1].dueAt) - Date.parse(checks[0].dueAt), 3600000);
+    assert.equal((await doctor('/tasks', 'POST', { patientId: maya, assignedTo: 'demo-jaana', label: 'x', body: '', dueAt: now, priority: 'High', repeat: { count: 2, everyHours: 3 } })).status, 400);
+    const encounterId = recordOf(response.data, maya).encounters.find(item => item.status === 'Active').id;
+    const start = new Date(Date.parse(now) - 2 * 3600000).toISOString(), end = new Date(Date.parse(now) - 3600000).toISOString();
+    const note = { patientId: maya, encounterId, kind: 'procedure', body: 'Sedation for thrombectomy', eventTime: start, status: 'Signed' };
+    assert.equal((await doctor('/notes', 'POST', { ...note, endTime: new Date(Date.parse(start) - 60000).toISOString() })).status, 400, 'The end is after the start');
+    assert.equal((await doctor('/notes', 'POST', { ...note, endTime: new Date(Date.parse(now) + 3600000).toISOString() })).status, 400, 'The end is not in the future');
+    response = await doctor('/notes', 'POST', { ...note, endTime: end });
+    assert.equal(response.status, 200, response.data.error);
+    const saved = recordOf(response.data, maya).notes.find(item => String(item.body).includes('Sedation for thrombectomy'));
+    assert.equal(saved.endTime, end);
+  } finally { await close(); }
 });

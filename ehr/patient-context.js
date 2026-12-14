@@ -1,4 +1,4 @@
-import { getDemoNow, vitalSummary, vitalSigns, latestMeasuredWeight, news2 } from './model.js';
+import { getDemoNow, vitalSummary, vitalSigns, latestMeasuredWeight, news2, hasVitalSigns } from './model.js';
 import { encounterRows } from './adt.js';
 import { careTeamFor } from './care-teams.js';
 import { realAllergies, treatmentLimits, caseDetails } from './patient-case.js';
@@ -16,7 +16,7 @@ export function patientContext(record, { encounterId = 'all', teams = [], assign
   const team = current ? careTeamFor(record.patient.id, { teams, assignments }) : [];
   const clinicians = encounter?.responsible ? [encounter.responsible] : team.filter(person => ['doctor', 'resident'].includes(person.role)).map(person => person.name);
   const nurses = team.filter(person => person.role === 'nurse').map(person => person.name);
-  const vital = encounterRows(record.vitals || [], encounterId).filter(item => item.status !== 'Entered in error' && Number.isFinite(Date.parse(item.time)) && Date.parse(item.time) <= Date.parse(now)).toSorted((a, b) => Date.parse(b.time) - Date.parse(a.time))[0];
+  const vital = encounterRows(record.vitals || [], encounterId).filter(item => item.status !== 'Entered in error' && hasVitalSigns(item.values) && Number.isFinite(Date.parse(item.time)) && Date.parse(item.time) <= Date.parse(now)).toSorted((a, b) => Date.parse(b.time) - Date.parse(a.time))[0];
   const values = { ...vital?.values };
   if (user && fieldAccessLevel(user, 'weightKg') === 'none') delete values.weight;
   return {

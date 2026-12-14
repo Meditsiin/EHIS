@@ -15,10 +15,11 @@ import {
   prescriptionCoverage, prescriptionDiscount, register, registerSource, adverseReactionLink, drugInfo, administrationInstructions, chartGroups, groupOf, chartOrder, chartSettingsFor, chartViews, decisionSupport, requiresWarningOverride,
   renalFunction, enoxaparinPreset, prescriptionDefaults, coAmoxiclavAlert, verbalModes, checkScan, doseWristband, scannedGtin, medicationReport, homeCategories, otherRoutes, fhirMedicationBundle, reactionSeverities, reactionActions,
   bloodProducts, bloodAttributes, bloodUrgencies, unitGroups, reactionTypes, transfusionVitals, compatible, bedsideMismatches, defaultMtpRatio, checkMtpRatio, currentAlerts, groupScreenWarning,
-  painScored, bloodOrderStale, staleBloodHours, interventionTypes, interventionDecisions, drugLevels, latestValues, nurseProtocols, renallyDosed, renalStaleHours, advanceApproval, isInfectionSpecialist,
+  injectionSites, injectedRoute, painScored, bloodOrderStale, staleBloodHours, interventionTypes, interventionDecisions, drugLevels, latestValues, nurseProtocols, renallyDosed, renalStaleHours, advanceApproval, isInfectionSpecialist,
 } from './medication-chart.js';
-import { homeSources, doseTimes, titrationProtocols, homeDetailKeys, tests, doseReasonCodes, holdMeasures, correctionDose, plannedDoses, infusionState, isSingleBag, homeCourseEnded, findAllergy } from './model.js';
+import { homeSources, doseTimes, titrationProtocols, homeDetailKeys, tests, doseReasonCodes, holdMeasures, correctionDose, plannedDoses, infusionState, isSingleBag, homeCourseEnded, findAllergy, missedDose, oxygenText } from './model.js';
 import { realAllergies } from './patient-case.js';
+import { nilByMouth as isNilByMouth } from './nursing.js';
 import { addButton, inputValue, h, r, field, scanField, select, searchableSelect, footer, errorBox, showError, icon, value, decimal, decimalInput, cancel, badge } from './views.js';
 
 let app = null;
@@ -62,7 +63,7 @@ const people = () => app.state.demoUsers?.length ? app.state.demoUsers : staff;
 const translatedParams = params => Object.fromEntries(Object.entries(params || {}).map(([key, entry]) => [key, typeof entry === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry) ? new Intl.DateTimeFormat(localeTag(), { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(entry)) : typeof entry === 'string' ? t(recordText(entry)) : entry]));
 const alertText = alert => t(alert.text, translatedParams(alert.params));
 // Each alert names its kind and severity, so an interaction and a pregnancy warning read differently.
-const alertKinds = { allergy: 'Allergy', interaction: 'Interaction', pregnancy: 'Pregnancy', duplicate: 'Duplicate ingredient', 'cross-allergy': 'Cross-allergy', reaction: 'Adverse reaction', renal: 'Renal function', 'renal-check': 'Renal function', 'home-dose': 'Home medication', hepatic: 'Liver function', age: 'Age', weight: 'Body weight', stopped: 'Stopped earlier', approval: 'Restricted medicine', 'study-protocol': 'Clinical study' };
+const alertKinds = { allergy: 'Allergy', interaction: 'Interaction', pregnancy: 'Pregnancy', duplicate: 'Duplicate ingredient', 'cross-allergy': 'Cross-allergy', reaction: 'Adverse reaction', renal: 'Renal function', 'renal-check': 'Renal function', 'home-dose': 'Home medication', hepatic: 'Liver function', age: 'Age', weight: 'Body weight', stopped: 'Stopped earlier', approval: 'Restricted medicine', 'study-protocol': 'Clinical study', 'repeat-dose': 'Repeated dose', maintenance: 'Maintenance dose' };
 export const alertLabel = alert => `${t(alertKinds[alert.kind] || 'Alert')} · ${t(alert.severity === 'major' ? 'Warning' : alert.severity === 'info' ? 'For information' : 'Caution')}`;
 const printHeader = () => `<div class="print-only print-header"><strong>${h(t('Taara Regional Hospital'))}</strong><span>${h(t('Demonstration document with fictional data'))}</span></div>`;
 const patientLine = record => `${h(record.patient.name)} · ${h(record.patient.personalCode)} · ${h(record.patient.id)}`;
@@ -94,7 +95,8 @@ export function medicationFlags(item) {
     item.ownSupply ? ['Own supply, kept by patient', 'neutral'] : null,
     // SIM12 5W1: an antimicrobial's planned end stands out, so a course does not stop unnoticed.
     item.end && isCurrentMedication(item) ? [t('Ends {time}', { time: app.stamp(item.end) }), groupOf(item.drugId) === 'antimicrobial' ? 'amber' : 'neutral'] : null,
-    item.decisionSupport?.alerts.some(alert => alert.severity === 'major') ? ['Decision support alert', 'amber'] : null,
+    // SIM13 4W14: the flag names what the warning is about; the order opens with its full text.
+    item.decisionSupport?.alerts.some(alert => alert.severity === 'major') ? [`${t('Decision support alert')}: ${[...new Set(item.decisionSupport.alerts.filter(alert => alert.severity === 'major').map(alert => t(alertKinds[alert.kind] || 'Alert')))].join(', ')}`, 'amber'] : null,
     ...(isCurrentMedication(item) ? drugLevels(app.record(), item).filter(result => result.level).map(result => [levelText(result), 'neutral']) : []),
     doseFlag(item),
   ].filter(Boolean);
@@ -119,7 +121,18 @@ function doseFlag(item) {
 const weekdayName = day => new Intl.DateTimeFormat(localeTag(), { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 0, 4 + day)));
 const holdLabels = { systolic: ['Systolic blood pressure', 'mmHg'], heartRate: ['Heart rate', '/min'], glucose: ['Capillary blood glucose', 'mmol/L'] };
 const holdText = hold => t('Hold if {measure} is below {limit}', { measure: t(holdLabels[hold.measure][0]).toLowerCase(), limit: `${app.num(hold.below)} ${holdLabels[hold.measure][1]}` });
-const scaleText = scale => t('Correction scale: {scale}', { scale: scale.map(row => `≥ ${app.num(row.from)} mmol/L ${row.units} IU`).join(', ') });
+const scaleText = scale => t('Correction scale: {scale}', { scale: scale.map(row => `≥ ${app.num(row.from)} mmol/L ${recordText(`${row.units} IU`)}`).join(', ') });
+// SIM13 1N1/1N2: the administration row shows the correction scale with the dose for the latest glucose (the dose dialog asks for a
+// new bedside value), and that a high-risk medicine needs a second checker, before the nurse opens the dose.
+export function marNotes(medication) {
+  // Only a recent value (6 hours) suggests a dose; an older one would mislead.
+  const glucose = medication.correctionScale && latestValues(app.record(), medication).find(item => item.key === 'glucose' && Date.parse(getDemoNow()) - Date.parse(item.time) <= 6 * 3600000);
+  const units = glucose && correctionDose(medication, glucose.value);
+  // SIM13 4N19: an oxygen order shows the device, flow and saturation last recorded with the observations.
+  const o2 = medication.drugId === 'oxygen' && (app.record().vitals || []).filter(set => set.status !== 'Entered in error' && (set.values?.oxygenDevice || typeof set.values?.spo2 === 'number')).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
+  const o2Text = o2 && [oxygenText(o2.values), typeof o2.values.spo2 === 'number' ? `SpO₂ ${app.num(o2.values.spo2)}%` : ''].filter(Boolean).join(' · ');
+  return `${o2Text ? `<span class="small">${h(t('Latest {time}:', { time: app.stamp(o2.time) }))} ${h(o2Text)}</span>` : ''}${drugInfo(medication.drugId, config())?.highRisk || medication.infusion?.additives?.some(item => item.id === 'kcl') ? badge('Second checker required', 'amber') : ''}${medication.correctionScale ? `<span class="small">${h(scaleText(medication.correctionScale))}${glucose ? ' · ' + h(t('Latest glucose {value} mmol/L ({time}): {units} IU', { value: app.num(glucose.value), time: app.stamp(glucose.time), units })) : ''}</span>` : ''}`;
+}
 export function prescriptionExtras(item) {
   return [
     item.weekdays ? item.weekdays.toSorted((a, b) => (a + 6) % 7 - (b + 6) % 7).map(weekdayName).join(', ') : null,
@@ -206,7 +219,7 @@ export function interactionsPanel(medications) {
   const pharmacist = app.state.role === 'clinician' && user()?.role === 'pharmacist', nameOf = id => people().find(person => person.id === id)?.name || '';
   const responsible = activeEncounter(record, 'Inpatient')?.responsibleUserId;
   const canAnswer = item => item.status === 'Pending' && ([item.assignedTo, responsible].includes(user()?.id) && canPrescribe(user()) || pharmacist);
-  const review = item => `<p class="small"><strong>${h(t(item.medicationId ? 'Pharmacist intervention' : 'Pharmacist review'))}</strong>${item.kind ? ' · ' + h(t(item.kind)) : ''} · ${staleReview(record, item) ? badge('Not answered before discharge', 'neutral') : badge(item.status, item.status === 'Pending' ? 'amber' : 'neutral')} · ${h(item.by)} → ${h(nameOf(item.assignedTo))} · ${app.stamp(item.at)}${item.medicationId ? ` · ${r(record.medications.find(med => med.id === item.medicationId)?.name || '')}` : ''}<br>${h(item.message)}${item.reason ? `<br>${h(item.respondedBy)}: ${h(item.reason)}` : ''}${canAnswer(item) ? ` <button class="secondary-button" data-mc-response="${h(item.id)}">${h(t('Respond'))}</button>` : ''}</p>`;
+  const review = item => `<p class="small"><strong>${h(t(item.medicationId ? 'Pharmacist intervention' : 'Pharmacist review'))}</strong>${item.kind ? ' · ' + h(t(item.kind)) : ''} · ${staleReview(record, item) ? badge('Not answered before discharge', 'neutral') : badge(item.status, item.status === 'Pending' ? 'amber' : 'neutral')} · ${h(item.by)} → ${h(nameOf(item.assignedTo))} · ${app.stamp(item.at)}${item.medicationId ? ` · ${r(record.medications.find(med => med.id === item.medicationId)?.name || '')}` : ''}<br>${h(item.message)}${item.reason ? `<br>${h(item.respondedBy)}: ${h(item.reason)}` : ''}${canAnswer(item) ? ` <button class="secondary-button" data-mc-response="${h(item.id)}">${h(t(pharmacist ? 'Withdraw' : 'Respond'))}</button>` : ''}</p>`;
   const answered = reviews.filter(item => !pending.includes(item));
   return `<section class="panel medication-panel"><div class="panel-header"><div><h2>${h(t('Interactions and dosing checks'))}<span class="badge ${items.some(item => item.alerts.some(alert => alert.severity === 'major')) ? 'amber' : 'neutral'}">${items.reduce((sum, item) => sum + item.alerts.length, 0)}</span>${pending.length ? `<span class="badge amber">${h(t('{count} pharmacist recommendations pending', { count: pending.length }))}</span>` : ''}</h2><p>${h(t('Prescribing checks for every current prescription'))}</p></div>${pharmacist ? `<button class="secondary-button" data-mc="pharmacist-review">${h(t('Pharmacist review'))}</button>` : app.state.role === 'clinician' && canPrescribe(user()) ? `<button class="secondary-button" data-mc="request-pharmacist-review">${h(t('Request pharmacist review'))}</button>` : ''}</div><div class="panel-body">${items.map(({ medication, alerts }) => `<p><button class="source-link" data-med="${h(medication.id)}">${r(medication.name)} ${r(medication.dose)}</button></p><ul class="mc-alerts">${alerts.map(alert => `<li class="mc-alert-${alert.severity}"><strong>${h(alertLabel(alert))}:</strong> ${h(alertText(alert))}</li>`).join('')}</ul>`).join('') || `<p class="empty">${h(t('No interactions, duplicate ingredients or dose adjustments found.'))}</p>`}${pending.map(review).join('')}${answered.length ? `<details><summary>${h(t('Answered recommendations ({count})', { count: answered.length }))}</summary>${answered.map(review).join('')}</details>` : ''}</div></section>`;
 }
@@ -287,7 +300,7 @@ function scheduleFields(replacing) {
   return `<section id="rx-schedule" hidden>
     <fieldset class="rx-timing"><legend>${h(t('Dose schedule'))}</legend>
       ${choice('regular', 'At listed times')}
-      ${replacing ? '' : choice('first', 'At start, then at listed times')}
+      ${!replacing ? choice('first', 'At start, then at listed times') : missedDose(app.record(), replacing) ? choice('first', 'Missed dose now, then at listed times') : ''}
       ${choice('interval', 'Repeat at intervals from start')}
     </fieldset>
     ${!replacing || replacing.status === 'Scheduled' ? field('First dose if different', `<input id="rx-first-amount" autocomplete="off" value="${h(replacing?.firstDose || '')}"/>`) : ''}
@@ -296,6 +309,7 @@ function scheduleFields(replacing) {
       <div>${[1, 2, 3, 4, 5, 6, 0].map(day => `<label class="check-row"><input type="checkbox" name="rx-weekday" value="${day}" ${replacing?.weekdays?.includes(day) ? 'checked' : ''}/>${h(weekdayName(day))}</label>`).join('')}</div>
     </details>
     <output id="rx-next-doses" class="small"></output>
+    <p id="rx-first-warning" class="small mc-alert-major" role="note" hidden></p>
   </section>`;
 }
 
@@ -316,10 +330,27 @@ export function syncSchedule() {
   }
   schedule.hidden = !times || form.querySelector('#rx-times-field').hidden;
   form.querySelector('#rx-next-doses').textContent = '';
+  form.querySelector('#rx-first-warning').hidden = true;
   const interval = form.querySelector('[name="rx-timing"][value="interval"]');
   interval.parentElement.hidden = !/^(?:Every|Over) \d+ hours$/.test(frequency);
   if (schedule.hidden || (interval.checked && interval.parentElement.hidden)) form.querySelector('[name="rx-timing"][value="regular"]').checked = true;
   if (schedule.hidden) return;
+  // SIM13 0D10b: a first dose now on a once-a-day schedule moves its time to the start, rounded to the hour, so the next dose
+  // follows about 24 hours later instead of skipping a day. Leaving the choice restores the time; several times stay as they are.
+  const atStart = form.querySelector('[name="rx-timing"][value="first"]');
+  // SIM13 4W13: a missed dose given now with a change starts the changed prescription now and keeps its usual times.
+  const start = form.querySelector('#rx-start');
+  if (form.dataset.replacing && start) {
+    if (atStart?.checked && !('missedStart' in start.dataset)) { start.dataset.missedStart = start.value; start.value = ''; }
+    else if (!atStart?.checked && 'missedStart' in start.dataset) { start.value = start.dataset.missedStart; delete start.dataset.missedStart; }
+  } else if (atStart?.checked && !('firstMoved' in times.dataset) && times.value.split(/[\s,;]+/).filter(Boolean).length === 1) {
+    const at = new Date(Math.round(Date.parse(app.readInputTime('#rx-start') || getDemoNow()) / 3600000) * 3600000).toISOString();
+    times.dataset.firstMoved = times.value;
+    times.value = app.time(at);
+  } else if (!atStart?.checked && 'firstMoved' in times.dataset) {
+    times.value = times.dataset.firstMoved;
+    delete times.dataset.firstMoved;
+  }
   if (interval.checked && !times.readOnly) times.dataset.regular = times.value;
   if (!interval.checked && times.readOnly) times.value = times.dataset.regular;
   times.readOnly = interval.checked;
@@ -338,6 +369,20 @@ export function showSchedule(draft) {
   schedule.querySelector('output').textContent = doses.length
     ? t('Next doses: {times}', { times: doses.slice(0, 3).map(dose => `${app.date(dose.plannedAt)} ${app.time(dose.plannedAt)}${draft.firstDose ? ' (' + recordText(dose.prescribedDose || draft.dose) + ')' : ''}`).join(' · ') })
     : t('No scheduled doses in this period.');
+  // SIM13 0D10/0D16/0E11: a daily order started after today's last time has no dose today. Say so and offer a first dose now,
+  // unless a dose of the changed prescription was already given today.
+  const form = app.dialog.querySelector('#rx-form'), day = tallinnDate(start);
+  const givenToday = (app.record().doseRecords || []).some(dose => dose.medicationId === form.dataset.replacing && dose.action === 'given' && tallinnDate(dose.time) === day);
+  const warning = schedule.querySelector('#rx-first-warning'), first = form.querySelector('[name="rx-timing"][value="first"]');
+  // SIM13 4W13: a change offers today's missed dose of the current prescription now.
+  const replacing = form.dataset.replacing && app.record().medications.find(item => item.id === form.dataset.replacing), missed = replacing && first && !draft.firstDoseNow && missedDose(app.record(), replacing);
+  // SIM13 4N18: a first dose now followed by a much longer gap (every 8 hours from 03:45: 14:00) offers times from the first dose.
+  const hours = Number(draft.frequency.match(/^(?:Every|Over) (\d+) hours$/)?.[1]), gap = draft.firstDoseNow && hours && doses.length > 1 ? (Date.parse(doses[1].plannedAt) - Date.parse(doses[0].plannedAt)) / 3600000 : 0, longGap = gap > hours * 1.25;
+  warning.hidden = !missed && !longGap && (!doses.length || tallinnDate(doses[0].plannedAt) === day || draft.weekdays || ['Once weekly', 'Every other day'].includes(draft.frequency) || draft.firstDoseNow || draft.timesFromStart || givenToday);
+  if (warning.hidden) return;
+  warning.innerHTML = longGap
+    ? `${h(t('The second dose follows {hours} hours after the first.', { hours: app.num(Math.round(gap * 10) / 10) }))} <button type="button" class="secondary-button" data-mc="times-from-first">${h(t('Time the doses from the first dose'))}</button>`
+    : `${h(missed ? t('The {time} dose of the current prescription was not given.', { time: app.time(missed.plannedAt) }) : t('No dose today: the first dose is {time}.', { time: `${app.date(doses[0].plannedAt)} ${app.time(doses[0].plannedAt)}` }))}${first ? ` <button type="button" class="secondary-button" data-mc="first-dose-now">${h(t(missed ? 'Give the missed dose now' : 'Give the first dose now'))}</button>` : ''}`;
 }
 
 // End date and own supply; a verbal order adds who gave it and how.
@@ -421,7 +466,7 @@ export function doseExtras(medication) {
   const info = drugInfo(medication.drugId, config()), instructions = administrationInstructions(info, medication.route);
   // SIM12 3N1: late documentation of a dose another nurse gave.
   const givenBy = staffPicker('dose-given-by', 'Given by (if someone else gave it)', people().filter(person => person.id !== user().id && canAdminister(person)).toSorted((a, b) => (b.wardId === user().wardId) - (a.wardId === user().wardId)), null);
-  return `${medication.repeat ? `<p class="small mc-note">${h(repeatRule(medication))}</p>` : ''}${doseChecks(medication)}${administrationFields(medication)}${givenBy}${painScored(medication.drugId) ? field('Pain score before the dose (0–10, optional)', '<input type="number" min="0" max="10" step="1" id="dose-pain"/>') : ''}${info?.controlled ? field('Quantity given (mg)', `<input ${decimalInput} id="dose-quantity" value="${h(parseFloat(medication.dose))}"/>`) : ''}${instructions ? `<div class="mc-note"><strong>${h(t('Administration instructions'))}</strong><p class="small">${h(t(instructions))}</p></div>` : ''}${info ? `${scanField('dose-scan', 'Scan package (optional)', { placeholder: 'Scan or type the GTIN', attributes: `aria-label="${h(t('Package barcode'))}"` })}<p id="dose-scan-result" class="small" aria-live="polite"></p>` : ''}`;
+  return `${medication.repeat ? `<p class="small mc-note">${h(repeatRule(medication))}</p>` : ''}${doseChecks(medication)}${administrationFields(medication)}${injectedRoute(medication.route) ? field('Injection site (optional)', select('dose-site', 'Injection site', [['', ''], ...injectionSites.map(site => [site, h(t(site))])], '')) : ''}${givenBy}${painScored(medication.drugId) ? field('Pain score before the dose (0–10, optional)', '<input type="number" min="0" max="10" step="1" id="dose-pain"/>') : ''}${info?.controlled ? field('Quantity given (mg)', `<input ${decimalInput} id="dose-quantity" value="${h(parseFloat(medication.dose))}"/>`) : ''}${instructions ? `<div class="mc-note"><strong>${h(t('Administration instructions'))}</strong><p class="small">${h(t(instructions))}</p></div>` : ''}${info ? `${scanField('dose-scan', 'Scan package (optional)', { placeholder: 'Scan or type the GTIN', attributes: `aria-label="${h(t('Package barcode'))}"` })}<p id="dose-scan-result" class="small" aria-live="polite"></p>` : ''}`;
 }
 // What to check before giving: latest values (flagged below a hold limit), the hold parameter, nil by mouth for an oral dose,
 // the correction scale with the glucose it needs, and the end of a short IV infusion.
@@ -439,7 +484,7 @@ function doseSafety(record, medication) {
 }
 function doseChecks(medication) {
   const record = app.record(), levels = drugLevels(record, medication), values = latestValuesHtml(medication);
-  const nilByMouth = medication.route === 'Oral' && (record.specialties || []).some(item => item.kind === 'dietOrder' && item.status === 'Active' && item.values?.restrictions?.includes('nbm'));
+  const nilByMouth = medication.route === 'Oral' && isNilByMouth(record, app.state.nursing?.entries);
   const scale = medication.correctionScale ? `<div class="mc-note"><strong>${h(scaleText(medication.correctionScale))}</strong>${field('Capillary glucose (mmol/L)', `<input ${decimalInput} id="dose-glucose" required/>`)}<output id="dose-units" class="small" for="dose-glucose" aria-live="polite"></output></div>` : '';
   const iv = medication.route === 'IV' && !medication.infusion ? `${medication.infuseOverMinutes ? `<p class="small">${h(t('Infuse over {minutes} minutes.', { minutes: medication.infuseOverMinutes }))}</p>` : ''}${app.timeField('dose-end', 'Infusion end (optional)', null, 'Infusion end')}` : '';
   return `${doseSafety(record, medication)}${levels.length || values ? `<div class="mc-note"><strong>${h(t('Latest values'))}</strong>${levels.length ? `<p class="small">${levels.map(result => h(levelText(result))).join('<br>')}</p>` : ''}${values}</div>` : ''}${medication.holdParameter ? `<p class="small mc-note"><strong>${h(holdText(medication.holdParameter))}</strong></p>` : ''}${nilByMouth ? `<p class="mc-alert-major small" role="note">${h(t('Nil by mouth: check before giving an oral medicine.'))}</p>` : ''}${scale}${iv}`;
@@ -465,9 +510,10 @@ export function administrationFields(medication, band = true) {
   return `${band ? scanField('dose-wristband', 'Wristband scan (optional)', { placeholder: 'Scan or type the record number' }) : ''}${high || !medication ? staffPicker('dose-second', high ? 'Second checker (required for this high-risk medicine)' : 'Second checker (optional)', people().filter(person => person.id !== user().id && canAdminister(person)).toSorted((a, b) => (b.wardId === user().wardId) - (a.wardId === user().wardId)), null) + field('Second checker password', '<input id="dose-second-password" type="password" autocomplete="off"/>') : ''}`;
 }
 export function administrationValues() {
-  return { ...(value('dose-pain') ? { painScore: Number(value('dose-pain')) } : {}), ...(value('dose-quantity') ? { quantity: decimal(value('dose-quantity')) } : {}), ...(value('dose-wristband') ? { wristband: value('dose-wristband') } : {}), ...(value('dose-second') ? { secondCheckerId: value('dose-second'), secondPassword: value('dose-second-password') } : {}), ...(value('dose-glucose') ? { glucose: decimal(value('dose-glucose')) } : {}), ...(value('dose-given-by') && (app.dialog.querySelector('#dose-action')?.value ?? 'given') === 'given' ? { givenById: value('dose-given-by') } : {}), ...(app.dialog.querySelector('#dose-end') && app.readInputTime('#dose-end') ? { endTime: app.readInputTime('#dose-end') } : {}) };
+  return { ...(value('dose-pain') ? { painScore: Number(value('dose-pain')) } : {}), ...(value('dose-quantity') ? { quantity: decimal(value('dose-quantity')) } : {}), ...(value('dose-wristband') ? { wristband: value('dose-wristband') } : {}), ...(value('dose-second') ? { secondCheckerId: value('dose-second'), secondPassword: value('dose-second-password') } : {}), ...(value('dose-glucose') ? { glucose: decimal(value('dose-glucose')) } : {}), ...(value('dose-site') ? { site: value('dose-site') } : {}), ...(value('dose-given-by') && (app.dialog.querySelector('#dose-action')?.value ?? 'given') === 'given' ? { givenById: value('dose-given-by') } : {}), ...(app.dialog.querySelector('#dose-end') && app.readInputTime('#dose-end') ? { endTime: app.readInputTime('#dose-end') } : {}) };
 }
-export const doseReasons = () => field('Reason code', select('dose-reason-code', 'Reason code', ['', ...doseReasonCodes].map(item => [item, h(t(item || 'Choose'))]), ''));
+// SIM13 4N7: one reason (the code) with optional details, not two fields both called a reason.
+export const doseReasons = () => field('Reason', select('dose-reason-code', 'Reason', ['', ...doseReasonCodes].map(item => [item, h(t(item || 'Choose'))]), ''));
 export const doseBarcode = () => app.dialog.querySelector('#dose-scan')?.value.trim() || '';
 function checkDoseScan(input) {
   const medication = app.record().medications.find(item => item.id === app.dialog.querySelector('#dose-form')?.dataset.doseMed), out = app.dialog.querySelector('#dose-scan-result');
@@ -554,7 +600,7 @@ function formularyView() {
   const matches = rankByStock(searchFormulary(settings.query, formulary, drug => [drug.name, recordText(drug.name)])).filter(({ drug }) => (!settings.group || groupOf(drug.id) === settings.group) && (!settings.route || drug.products.some(product => product.route === settings.route || product.form === settings.route)));
   const admin = isAdmin(user());
   return `<section class="panel"><div class="panel-header"><div><h2>${h(t('Formulary'))}</h2><p>${h(t(registerSource))}</p></div></div><div class="panel-body"><div class="row wrap mc-controls">${field('Search', `<input type="search" id="mc-query" aria-label="${h(t('Search'))}" value="${h(settings.query)}" placeholder="${h(t('Name, product, active ingredient or ATC code'))}" autocomplete="off"/>`)}${field('Group', select('mc-group', 'Group', [['', h(t('All groups'))], ...chartGroups.map(([id, label]) => [id, h(t(label))])], settings.group))}${field('Route or form', searchableSelect('mc-route', 'Route or form', [['', h(t('All routes and forms'))], ...routes.map(item => [item, r(item)]), ...forms.map(item => [item, r(item)])], settings.route))}</div>
-  ${productBrowser('', settings.query, Boolean(settings.query) && !matches.length)}
+  ${productBrowser('', settings.query, Boolean(settings.query) && !matches.length, true)}
   <div class="table-scroll"><table class="mc-table"><thead><tr>${['Medicine', 'ATC', 'Active ingredients', 'Routes and forms', 'Ward stock', 'Restricted', 'Administration instructions', ''].map(label => `<th scope="col">${label ? h(t(label)) : ''}</th>`).join('')}</tr></thead><tbody>${matches.map(({ drug }) => { const info = drugInfo(drug.id, cfg); return `<tr class="mc-group-${groupOf(drug.id)}"><td><strong>${r(drug.name)}</strong><br><span class="small muted">${h(info.nomenclature)} · ${h(info.hifCode)}</span></td><td>${h(info.atc)}</td><td>${h(info.ingredients.map(name => t(name)).join(', '))}</td><td>${drug.products.map(product => `${r(product.route)} · ${r(product.form)} <span class="small muted">GTIN ${h(info.gtin[product.route])}</span>`).join('<br>')}</td><td>${h(t(info.inStock ? 'Yes' : 'No'))}</td><td>${h(t(info.restricted ? 'Yes' : 'No'))}</td><td class="small">${h(t(info.instructions || '–'))}</td><td>${productBrowser(info.atc)}${admin ? `<br><button class="text-button" data-mc-drug="${h(drug.id)}">${icon('edit')}${h(t('Edit'))}</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="8" class="empty">${h(t('No medicines match. Try a product name, active ingredient or ATC code.'))}</td></tr>`}</tbody></table></div></div></section>`;
 }
 function settingsView() {
@@ -973,7 +1019,7 @@ function medicineActionDialog(kind, id) {
   const choices = kind === 'antibiotic' ? ['Continue', 'Change', 'Stop'] : kind === 'response' ? (user()?.role === 'pharmacist' ? ['Superseded'] : interventionDecisions) : ['Issued', 'Returned', 'Destroyed'];
   const doctors = people().filter(person => canPrescribe(person) && person.id !== intervention?.assignedTo);
   const extra = kind === 'response' && user()?.role !== 'pharmacist' ? `<p class="small muted">${h(t('To hand it over, choose Forwarded and the doctor who takes it over.'))}</p>${staffPicker('mc-medicine-forward', 'Hand over to', doctors, null)}` : kind === 'intervene' ? field('Kind', select('mc-medicine-type', 'Kind', interventionTypes.map(item => [item, h(t(item))]), 'Dose change')) : '';
-  app.openDialog(kind === 'controlled' ? 'Controlled drug register' : kind === 'antibiotic' ? 'Antibiotic review' : 'Pharmacist intervention', `<form id="mc-medicine-action" data-kind="${kind}" data-id="${h(id)}" class="note-form">${app.patientIdentity(record.patient)}${medication ? `<p>${r(medication.name)} ${r(medication.dose)} · ${r(medication.route)} · ${r(medication.frequency)}</p>` : ''}${intervention ? `<p class="epi-text">${h(intervention.message)}</p>` : ''}${kind === 'intervene' ? '' : field('Decision', select('mc-medicine-decision', 'Decision', choices.map(item => [item, h(t(item))]), choices[0]))}${extra}${kind === 'controlled' ? field('Quantity (mg)', `<input ${decimalInput} id="mc-medicine-quantity"/>`) + administrationFields(null, false) : ''}${field(kind === 'intervene' ? 'Message' : kind === 'controlled' ? 'Reason (required)' : 'Reason', `<textarea id="mc-medicine-reason" maxlength="${kind === 'intervene' ? 500 : 200}" ${kind === 'controlled' ? 'required' : ''}></textarea>`)}${errorBox('mc-error')}</form>`, footer('mc-medicine-action', 'Save'));
+  app.openDialog(kind === 'controlled' ? 'Controlled drug register' : kind === 'antibiotic' ? 'Antibiotic review' : 'Pharmacist intervention', `<form id="mc-medicine-action" data-kind="${kind}" data-id="${h(id)}" class="note-form">${app.patientIdentity(record.patient)}${medication ? `<p>${r(medication.name)} ${r(medication.dose)} · ${r(medication.route)} · ${r(medication.frequency)}</p>` : ''}${intervention ? `<p class="epi-text">${h(intervention.message)}</p>` : ''}${kind === 'intervene' ? '' : field('Decision', select('mc-medicine-decision', 'Decision', choices.map(item => [item, h(t(item))]), choices[0]))}${extra}${kind === 'controlled' ? field('Quantity (mg)', `<input ${decimalInput} id="mc-medicine-quantity"/>`) + administrationFields(null, false) : ''}${field(kind === 'intervene' ? 'Message' : kind === 'controlled' ? 'Reason (required)' : kind === 'response' ? 'Reason (optional when accepted)' : 'Reason', `<textarea id="mc-medicine-reason" maxlength="${kind === 'intervene' ? 500 : 200}" ${kind === 'controlled' ? 'required' : ''}></textarea>`)}${errorBox('mc-error')}</form>`, footer('mc-medicine-action', 'Save'));
 }
 function saveMedicineAction(form) {
   const kind = form.dataset.kind, id = encodeURIComponent(form.dataset.id), reason = value('mc-medicine-reason');
@@ -1006,7 +1052,8 @@ export function showHomeReview(then = reviewThen) {
     }[row.kind]();
     return `<li class="stack"><span>${text}</span><span class="row wrap">${actions}</span></li>`;
   };
-  const open = rows.filter(row => row.kind !== 'new' && !row.kept).length, unprescribed = rows.filter(row => row.kind === 'unprescribed');
+  // SIM13 5D1: a hold kept for the stay still needs restart or stop at discharge, as the discharge summary counts it.
+  const open = rows.filter(row => row.kind !== 'new').length, unprescribed = rows.filter(row => row.kind === 'unprescribed');
   app.openDialog('Home medicine decisions', `${app.patientIdentity()}<p class="small muted">${h(t('On admission, decide for each home medicine whether it continues in hospital, is withheld or stopped. After discharge the home medication list is the patient’s medicine list: the discharge summary and the next visit read it. Settle each difference from the hospital prescriptions.'))}</p>${rows.length ? `<ul class="stack">${rows.map(item).join('')}</ul>` : `<p class="empty">${h(t('The home medication list matches the hospital prescriptions.'))}</p>`}${open ? `<p class="small mc-alert-major" role="note">${h(t('{count} home medicines are still undecided. They stay on the list unchanged, and the discharge asks to confirm them.', { count: open }))}</p>` : ''}${errorBox('mc-error')}`,
     `${unprescribed.length > 1 ? `<button type="button" class="secondary-button" data-mc="home-review-keep-all" data-ids="${h(unprescribed.map(row => row.home.id).join(' '))}">${h(t('Continue all {count} not prescribed after discharge', { count: unprescribed.length }))}</button>` : ''}<button type="button" class="primary-button" data-mc="home-review-done">${h(t('Done'))}</button>`, 'Medications');
 }
@@ -1031,8 +1078,9 @@ function fixHome(target) {
 }
 // The formulary medicine of a home entry: its own, or one of the same name for an entry typed before it was listed.
 const listedDrug = home => home.drugId || formulary.find(drug => drug.name.toLowerCase() === home.name.toLowerCase() && drug.products.some(product => product.route === home.route))?.id || null;
-function nonFormularyDialog(replacing) {
+export function nonFormularyDialog(replacing = null, name = '') {
   app.openDialog('Patient’s own medicine', `<form id="mc-non-formulary" class="note-form">${app.patientIdentity()}${field('Medicine', '<input id="mc-own-name" data-suggestions="mc-products" maxlength="200"/><datalist id="mc-products"></datalist>')}${field('Dose', '<input id="mc-own-dose" maxlength="200"/>')}${field('Route', select('mc-own-route', 'Route', otherRoutes.map(item => [item, h(t(item))]), 'Oral'))}${field('Frequency', frequencySelect('mc-own-frequency', Object.keys(doseTimes), replacing?.frequency || 'Once daily'))}${field('Allergy override reason', '<input id="mc-own-override" maxlength="200"/>')}${errorBox('mc-error')}</form>`, footer('mc-non-formulary', 'Prescribe'));
+  if (!replacing) app.dialog.querySelector('#mc-own-name').value = name;
   if (replacing) { const form = app.dialog.querySelector('#mc-non-formulary'); form.dataset.replacing = replacing.id; for (const key of ['name', 'dose', 'route']) form.querySelector('#mc-own-' + key).value = replacing[key]; }
 }
 function patientMedicationSheet() {
@@ -1091,7 +1139,7 @@ export function installMedicationChart(context) {
     if (dataset.mcLabel) return labelDialog(dataset.mcLabel);
     if (dataset.mcDrug) return formularyDialog(dataset.mcDrug);
     ({
-      'enoxaparin-prophylaxis': () => applyWeightDose(false), 'enoxaparin-treatment': () => applyWeightDose(true), 'non-formulary': nonFormularyDialog, 'medication-sheet': patientMedicationSheet, 'pharmacist-review': () => pharmacistReviewDialog(dataset.patientId), 'request-pharmacist-review': reviewRequestDialog,
+      'enoxaparin-prophylaxis': () => applyWeightDose(false), 'enoxaparin-treatment': () => applyWeightDose(true), 'non-formulary': () => nonFormularyDialog(), 'first-dose-now': () => { const first = app.dialog.querySelector('[name="rx-timing"][value="first"]'); first.checked = true; first.dispatchEvent(new Event('change', { bubbles: true })); }, 'times-from-first': () => { const interval = app.dialog.querySelector('[name="rx-timing"][value="interval"]'); interval.checked = true; interval.dispatchEvent(new Event('change', { bubbles: true })); }, 'medication-sheet': patientMedicationSheet, 'pharmacist-review': () => pharmacistReviewDialog(dataset.patientId), 'request-pharmacist-review': reviewRequestDialog,
       'weight-dose': () => { const dose = decimal(value('rx-mgkg')) * app.record().patient.weightKg; if (dose > 0) { const input = app.dialog.querySelector('#rx-dose'); input.value = `${Number(dose.toFixed(1))} mg`; input.dispatchEvent(new Event('input', { bubbles: true })); } },
       'verbal-order': () => app.showPrescription(null, null, false, true), reaction: () => reactionDialog(), 'query-centre': queryCentre,
       fhir: fhirDialog, 'download-fhir': downloadFhir, eprescribe: ePrescriptionDialog, 'blood-order': bloodOrderDialog, mtp: mtpDialog, 'print-page': () => print(),

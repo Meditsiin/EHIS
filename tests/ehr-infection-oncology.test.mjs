@@ -23,7 +23,7 @@ function submitLabForm(item, context, values, action) {
   }
   const match = selector => { const [, id, name, prefix, value] = selector.match(/^(?:#(.+)|\[([\w-]+)(?:(\^?)="(.*)")?\])$/); return field => id ? field.attributes.id === id : value === undefined ? name in field.attributes : prefix ? field.attributes[name]?.startsWith(value) : field.attributes[name] === value; };
   for (const [selector, value] of Object.entries(values)) { const field = fields.find(match(selector)); assert.ok(field, `${selector} in ${html.slice(0, 300)}`); field.value = value; }
-  const notice = { hidden: true, textContent: '' }, dialog = { querySelector: selector => selector === '#staff-error' ? notice : fields.find(match(selector)) || null, querySelectorAll: selector => fields.filter(match(selector)) };
+  const notice = { hidden: true, textContent: '' }, dialog = { querySelector: selector => selector === '#lab-result-error' ? notice : fields.find(match(selector)) || null, querySelectorAll: selector => fields.filter(match(selector)) };
   let body;
   handleLabClick({ dataset: { labResult: action } }, { ...context, item, dialog, saveChange: (route, sent) => { body = sent; } });
   return body || notice.textContent;

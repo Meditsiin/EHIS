@@ -137,3 +137,10 @@ test('each English key has one Estonian translation across the locale files', as
   }
   assert.deepEqual(conflicts, []);
 });
+
+test('SIM13 4R2: the listed-dose error is translated for every formulary route', async () => {
+  const { formulary } = await import('../ehr/model.js');
+  for (const route of new Set(formulary.flatMap(drug => drug.products.map(product => product.route)))) {
+    assert.match(translate('et', `Choose a listed dose for Oxygen ${route}.`), /^Vali loendist ravimi \S+ annus \(/, route);
+  }
+});

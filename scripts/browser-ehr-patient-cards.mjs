@@ -90,6 +90,28 @@ try {
     };
     await page.goto(url + '/');
     await page.locator('.user-menu').waitFor();
+    await chart(maya);
+    await nutrition();
+    await specialtyPage.locator('[data-spc-record="SPC-MAYA-PLAN"]').click();
+    const checkEntryButton = async () => {
+      const entry = dialog.locator('[data-spc-entry]');
+      await entry.waitFor();
+      assert.equal(await entry.innerText(), language === 'et' ? 'Lisa kirje' : 'Add entry');
+      const lines = await entry.evaluate(button => {
+        const range = document.createRange();
+        range.selectNodeContents(button.lastChild);
+        return range.getClientRects().length;
+      });
+      assert.equal(lines, 1, `${language} at ${page.viewportSize().width}px should keep the add-entry label on one line`);
+      await fits();
+    };
+    for (const width of [1440, 820, 481, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      await checkEntryButton();
+    }
+    await dialog.locator('[data-spc-entry]').click();
+    await dialog.locator('#spc-entry-form').waitFor();
+    await close();
     for (const width of [1440, 390]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
       await chart(leo);
@@ -175,6 +197,7 @@ try {
       assert.equal(await dialog.locator(`[data-spc-record="${homeId}"]`).count(), 1, 'The selected patient’s home service is reachable');
       await dialog.locator(`[data-spc-record="${homeId}"]`).click();
       assert.match(await dialog.innerText(), /Patient-specific nutrition check/);
+      await checkEntryButton();
       await close();
       const current = (await workspace()).records.find(record => record.patient.id === maya);
       assert.equal(current.specialties.some(item => item.id === homeId), true);

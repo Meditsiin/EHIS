@@ -46,7 +46,7 @@ export function clinicalWorkItems({ records = [], state = {}, user = state.curre
   // Unread messages about a patient addressed to this person (Teamwork).
   for (const message of state.teamwork?.messages || []) {
     if (message.recipientId !== user.id || message.readAt) continue;
-    add('message', { ...message, label: message.text.length > 120 ? message.text.slice(0, 120) + '…' : message.text, status: 'Unread', encounterId: null, time: message.at }, { actionLabel: 'Read message', owner: user.name, detail: nameOf(message.senderId) || message.by });
+    add('message', { ...message, label: message.text.length > 120 ? message.text.slice(0, 120) + '…' : message.text, status: 'Unread', encounterId: null, time: message.at }, { actionLabel: 'Read message', owner: user.name, detail: nameOf(message.senderId) || message.by, critical: message.urgent === true });
   }
   for (const task of state.tasks || []) {
     if (task.assignedTo !== user.id || task.status !== 'open' || task.referralId || nurse && !nurseIds.has(task.patientId)) continue;

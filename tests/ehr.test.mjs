@@ -234,8 +234,8 @@ test('EHR prescriptions validate route products, safety stops, overrides, start 
   for (const [allergy, expected] of [
     ['Penicillin · rash', ['amoxicillin', 'co-amoxiclav']], ['Penitsilliin · lööve', ['amoxicillin', 'co-amoxiclav']],
     ['Amoxicillin · hives', ['amoxicillin', 'co-amoxiclav']], ['Amoksitsilliin', ['amoxicillin', 'co-amoxiclav']],
-    ['Ibuprofen', ['ibuprofen', 'naproxen']], ['MSPVA-d', ['ibuprofen', 'naproxen']], ['Aspirin · bronchospasm', ['ibuprofen', 'naproxen']],
-    ['Naprokseen', ['ibuprofen', 'naproxen']], ['M01AE02', ['naproxen']],
+    ['Ibuprofen', ['aspirin', 'ibuprofen', 'naproxen']], ['MSPVA-d', ['aspirin', 'ibuprofen', 'naproxen']], ['Aspirin · bronchospasm', ['aspirin', 'ibuprofen', 'naproxen']],
+    ['Naprokseen', ['aspirin', 'ibuprofen', 'naproxen']], ['M01AE02', ['naproxen']],
     ['Paracetamol · rash', ['paracetamol']], ['Latex', []], ['No known drug allergies', []],
     // Coded allergens from the allergy editor's ATC suggestions, as structured allergies store them.
     ['J01C · Anaphylaxis (Severe)', ['amoxicillin', 'co-amoxiclav']], ['J01CR02 · Rash (Mild)', ['co-amoxiclav']], ['N02BE01', ['paracetamol']],

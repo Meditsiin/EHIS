@@ -13,6 +13,7 @@ import { createEhrApi } from '../server/ehr-api.mjs';
 import { demoPassword } from '../server/ehr-security.mjs';
 import { seedConfig, seedOperations, readiness, readinessGaps, unmetPreconditions, draftPlan, draftRequest, lastAntimicrobial, latestLabs } from '../ehr/or-icu.js';
 import { staff } from '../ehr/care-teams.js';
+import { orderCatalogue, searchCatalogue, defaultOrderConfig } from '../ehr/orders.js';
 
 const local = clock => new Date(`2026-12-04T${clock}:00+02:00`).toISOString();
 const maya = 'DEMO-2048';
@@ -142,5 +143,34 @@ test('an interventional radiologist plans, confirms and documents a procedure ou
     assert.equal(op.specimens[0].takenAt, local('10:10'));
     op = await ok('specimen-transfer', { container: 'R1', time: local('10:20') });
     assert.equal(op.specimens[0].transferredAt, local('10:20'));
+  } finally { await app.close(); }
+});
+
+test('SIM13: an emergency catheter procedure is requested without a time, calls in its team and is booked at night', async () => {
+  const people = staff;
+  const request = { patientId: maya, encounterId: 'current', priority: 'Emergency', urgency: 'Immediate', serviceId: 'cerebral-thrombectomy', surgeonId: 'demo-indrek', desiredDate: '2026-12-04', indication: 'M1 occlusion', isolation: false, diagnosisCode: null, fields: {} };
+  const record = { patient: { id: maya }, encounters: [{ id: 'current', status: 'Active' }], diagnoses: [] };
+  assert.equal(draftRequest(request, { record, config: seedConfig, people, now: local('23:00') }).surgeonId, 'demo-indrek', '3K9: an interventional radiologist operates outside the operating centre');
+  assert.throws(() => draftRequest({ ...request, serviceId: 'hip' }, { record, config: seedConfig, people, now: local('23:00') }), /operating surgeon/);
+  const catalogue = orderCatalogue(defaultOrderConfig, seedConfig.services);
+  for (const [query, id] of [['koronar', 'surgery:coronary-angio'], ['PCI', 'surgery:pci'], ['trombektoomia', 'surgery:cerebral-thrombectomy']]) assert.ok(searchCatalogue(catalogue, query).some(entry => entry.id === id), `2C6: ${query}`);
+  const app = await fixture();
+  try {
+    const eleri = await app.as('demo-eleri'), indrek = await app.as('demo-indrek');
+    let response = await eleri('/operations', 'POST', { ...request, serviceId: 'pci', surgeonId: 'demo-mart' });
+    assert.equal(response.status, 200, response.data.error);
+    assert.ok(response.data.tasks.some(task => task.assignedTo === 'demo-mart' && task.label === 'Emergency procedure: you are called in'), 'the named operator is called in');
+    response = await eleri('/operations', 'POST', request);
+    const op = response.data.orIcu.operations.at(-1);
+    assert.equal(response.data.tasks.filter(task => task.label === 'Emergency procedure: you are called in').length, 1, 'a radiologist has no task list: the radiology worklist shows the case');
+    // The angiography suite is closed at night; an emergency is booked there without a conflict.
+    // A radiologist cannot assign tasks: booking the team must not fail on the call-in.
+    response = await indrek(`/operations/${op.id}/plan`, 'POST', { theatreId: 'ANGIO', start: local('23:30'), surgeonId: 'demo-indrek', anaesthetistId: 'demo-liis', nurseId: 'demo-jaana', nurseName: '', equipmentIds: [], expectedVersion: op.version });
+    assert.equal(response.status, 200, response.data.error);
+    response = await eleri(`/operations/${op.id}/plan`, 'POST', { theatreId: 'ANGIO', start: local('23:30'), surgeonId: 'demo-indrek', anaesthetistId: 'demo-liis', nurseId: 'demo-piret', nurseName: '', equipmentIds: [], expectedVersion: op.version + 1 });
+    assert.ok(response.data.tasks.some(task => task.assignedTo === 'demo-piret' && task.label === 'Emergency procedure: you are called in'), 'a newly booked nurse is called in');
+    response = await indrek(`/operations/${op.id}/confirm`, 'POST', { override: 'Emergency without capacity', expectedVersion: op.version + 2 });
+    assert.equal(response.status, 200, response.data.error);
+    assert.equal(opOf(response, op.id).status, 'Scheduled');
   } finally { await app.close(); }
 });

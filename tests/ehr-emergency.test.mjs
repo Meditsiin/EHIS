@@ -401,6 +401,26 @@ test('departure: nurses record left-without-being-seen, doctors discharge (rever
     const admitted = recordOf(response.data, third.record.patient.id);
     assert.deepEqual(admitted.encounters.map(item => [item.type, item.status]), [['Emergency', 'Completed'], ['Inpatient', 'Active']]);
     assert.deepEqual(admitted.patient.location, { setting: 'Inpatient', ward: 'Ward 4B', bed: '11' });
+    // SIM13 0D27: the ED log reads as an admission, naming the ward.
+    assert.deepEqual(['label', 'detail'].map(key => admitted.emergency.at(-1).log.at(-1)[key]), ['Admitted from the emergency department', 'Ward 4B']);
+  } finally { await app.close(); }
+});
+
+test('an exact personal code finds a patient whose chart is withheld; ward staff check the wristband when collecting a sample (SIM13 0E1, 0E12)', async () => {
+  const app = await fixture();
+  try {
+    const admin = await app.as('demo-andres'), edNurse = await app.as('demo-toomas');
+    const registered = await admin('/patients', 'POST', { name: 'Arvo Kuusik', personalCode: '35206222744', contact: { address: null, phone: null, email: null, nextOfKin: null } });
+    assert.equal(registered.status, 200);
+    const id = registered.data.records.find(item => item.patient.personalCode === '35206222744').patient.id;
+    assert.equal(recordOf((await edNurse('/workspace')).data, id).restricted, true);
+    assert.deepEqual((await edNurse('/patients?q=35206222744')).data.patients.map(item => item.id), [id]);
+    assert.deepEqual((await edNurse('/patients?q=3520622274')).data.patients, [], 'a partial code of a withheld chart finds nothing');
+    const order = (await admin('/orders', 'POST', { patientId: maya, testIds: ['crp'], timing: 'tomorrow', priority: 'routine' })).data.orders.at(-1);
+    const collect = wristband => admin('/staff', 'POST', { id: `order:${maya}:${order.id}`, patientId: maya, role: 'laboratory', status: 'Collected', wristband });
+    assert.equal((await collect('DEMO-2051')).status, 409, 'another patient\'s wristband');
+    const collected = await collect(maya);
+    assert.equal(collected.status, 200, collected.data.error);
   } finally { await app.close(); }
 });
 

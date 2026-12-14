@@ -12,7 +12,7 @@
 <!-- 125,131,156 | transfer provider subsidiary hospital interhospital aftercare hospice rehabilitation järelravi hospiits teise haiglasse teenuseosutaja -->
 
 1. Kui patsient jätkab ravi teises asutuses, ava **Väljakirjutamine ja üleviimine → Üleviimised ja järelkontroll → Veel → Järelravi / üleviimine teise asutusse**. Sisesta asutus, vastuvõtja, üleandmisteave ja transpordivajadus. Kontrolli vastuvõtmist.
-2. Väljakirjutamisel vali tegelik sihtkoht ning täida vastuvõtva asutuse ja osakonna andmed. Kui taotlus on juba esitatud, kontrolli seda enne uue saatmist. Vaata üle teises asutuses jätkuvad ravimid ja broneeri vajalik transport eraldi.
+2. Väljakirjutamisel vali tegelik sihtkoht ning täida vastuvõtva asutuse ja osakonna andmed. Esitatud taotluse asutus ja broneeritud transport täidetakse ette. Üleandmispaketi ravimid tulevad kodusest ravimiloendist ja uuenevad väljakirjutamisel.
 3. Juriidilise teenuseosutaja vahetuseks kasuta vastava õigusega toimingut **Üleviimine teise teenuseosutaja juurde (demo)**. Kontrolli vastuvõtvat teenuseosutajat ja muudatuse põhjust ning pärast kannet episoodide ajalugu ja arveldusridade kuuluvust. Demo ei kinnita vastuvõttu välises infosüsteemis.
 
 ### Väljakirjutamise planeerimine ja viivitus
@@ -32,17 +32,18 @@
 ### Epikriis, vahekokkuvõte ja haigusloo sulgemine
 <!-- 26,138 | discharge summary epicrisis interim compile sign close case epikriis vahekokkuvõte sulge saatmine -->
 
-1. Vali **Haiguslugu** ja konkreetne haiglaravi või visiit. Jaotises **Epikriis** ava olemasolev dokument või vali **Koosta epikriis**. Käimasoleva ravi hetkeseisu jaoks vali **Vahekokkuvõte**.
-2. Kontrolli diagnoose, ravikulu, protseduure, tulemusi ja ravimiloendit. **Koosta haigusloo andmetest** võimaldab valida allika ja lisada sobivad read. Asendamisel vaata üle, milline tekst muutub. Lisa patsiendile arusaadavad juhised, järelkontroll ja oodatavate vastuste vastutajad.
-3. Kasuta **Salvesta mustand** või pärast kontrolli **Allkirjasta ja märgi saatmiseks**. Väljatrükiks vali dokumendist **Prindi** või **Prindi lühivorm**. Allkirjastamisega ei märgita patsienti lahkunuks.
-4. Pärast tegelikku lahkumist vali lõpetatud episood ja **Sulge haiguslugu**. Statsionaarse juhu sulgemine nõuab allkirjastatud epikriisi. Kontrolli saadetavate dokumentide eelvaadet ja kinnita. Saatmine toimub demos.
+1. Vali **Haiguslugu** ja ravijuht. Jaotises **Epikriis** ava dokument või vali **Koosta epikriis**. Käimasoleva ravi kirjeldamiseks vali **Vahekokkuvõte**.
+2. Kontrolli diagnoose ja piltdiagnostikat. Puuduva diagnoosi lisab **Lisa diagnoos**; mustand salvestatakse ja avaneb uuesti. Vahekaardil **Analüüsitulemused** märgi paneel (nt CBC-5Diff), proovi veerg, analüüsi rida või üksikväärtus.
+3. Vahekaardil **Dokumentatsioon** kontrolli anamneesi allikat või lisa varasem anamnees valikuga **Koosta haigusloo andmetest**. Jaotises **Haiguse kulg ja protseduurid** saad valida **Koosta tehisaruga**. Kontrolli mustandi viiteid, protseduure ja ravimiloendit. Lisa juhised, järelkontroll ja oodatavate vastuste vastutajad.
+4. Vali **Salvesta mustand** või kontrolli vahekaardil **Kokkuvõte** dokumenti ja vali **Allkirjasta ja märgi saatmiseks**. Väljatrükiks vali **Prindi** või **Prindi lühivorm**. Allkirjastamine ei registreeri lahkumist.
+5. Pärast lahkumist vali lõpetatud episood ja **Sulge haiguslugu**. Statsionaarne juht nõuab allkirjastatud epikriisi. Kontrolli dokumentide eelvaadet ja kinnita demos saatmine.
 
 ### Tegelik väljakirjutamine ja patsiendi soovil lahkumine
 <!-- 138,139 | discharge patient home leave against advice refusal discharge medication reconciliation koju kirjutada lahkub keeldumine omal soovil -->
 
 1. Vali aktiivne haiglaravi ja ava **Haiguslugu → Väljakirjutamine ja üleviimine → Kirjuta välja**. Arst või resident saab lahkumise registreerida. Registreerimisõigusega õde saab seda teha aktiivsel statsionaarsel juhul pärast arsti allkirjastatud epikriisi, kuid surma registreerimine vajab hospitaliseerimisõigust. Kontrolli tegelikku väljakirjutamise aega ja sihtkohta. Patsiendi enda otsusel lahkumiseks vali **Patsiendi soovil**, täida **Selgitused ja arutatud riskid** ning **Järelkontrolli plaan**.
 2. Vaata üle aktiivsed ravimid ja infusioonid, koduse ravimiloendi erinevused, vastust ootavad tellimused ning järelravi. **Paranda kodune ravimiloend** viib ravimite ülevaatusse. Kontrolli eraldi, millised haiglaravimid lõpetatakse.
-3. Kinnita nõutud ülevaatused ja vali **Kirjuta välja** alles tegeliku lahkumise registreerimiseks. Kontrolli episoodi lõppaega, voodi olekut ja allesjäänud ülesandeid. Epikriisi vormistamine ja haigusloo sulgemine on eraldi toimingud.
+3. Kinnita nõutud ülevaatused ja vali **Kirjuta välja** alles tegeliku lahkumise registreerimiseks. Kontrolli episoodi lõppaega ja voodi olekut. Linnuke **Sulge väljakirjutamisel … avatud ülesanded** tühistab ülesanded, välja arvatud pärast lahkumist jälgitavad. Epikriisi vormistamine ja haigusloo sulgemine on eraldi toimingud.
 
 ### Transport, korduvad sõidud ja tühistamine
 <!-- 137 | transport ambulance wheelchair recurring stretcher calendar internal transport telli transport sõit kiirabi ratastool kanderaam -->

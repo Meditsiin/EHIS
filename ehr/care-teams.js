@@ -17,7 +17,7 @@ export const staff = [
   { id: 'demo-anneli', name: 'Anneli Kõiv', role: 'laboratory' },
   { id: 'demo-indrek', name: 'Indrek Lill', role: 'radiologist' },
   // The ward pharmacist of Ward 4B: medication review of the ward's patients without a reason per chart.
-  { id: 'demo-apteek', name: 'Kadri Kask', role: 'pharmacist' },
+  { id: 'demo-apteek', name: 'Kadri Kask', role: 'pharmacist', wardId: '4b' },
   // Emergency department staff: their unit (wardId) is the ED until they choose another in their profile.
   { id: 'demo-mari', name: 'Mari Kask', role: 'doctor', wardId: 'ed' },
   { id: 'demo-toomas', name: 'Toomas Lepp', role: 'nurse', wardId: 'ed' },

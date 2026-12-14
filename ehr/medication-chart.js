@@ -6,7 +6,7 @@ import { ageOn } from './adt.js';
 import { ehifResponse } from './patient-case.js';
 import { recordText } from './i18n.js';
 import { studies } from './specialties.js';
-import { formulary, defaultDoseTimes, doseAllowed, dosesPerDay, getDemoNow, isCurrentMedication, sameRoute, doseSchedule, plannedDoses, addDays, tallinnDate, infusionState, tallinnTimeToISO, homeSources, findAllergy, homeDetails, hospitalStop, tests, vitalSigns, homeCourseEnded } from './model.js';
+import { formulary, tallinnMinute, defaultDoseTimes, doseAllowed, dosesPerDay, getDemoNow, isCurrentMedication, sameRoute, doseSchedule, plannedDoses, addDays, tallinnDate, infusionState, tallinnTimeToISO, homeSources, findAllergy, homeDetails, hospitalStop, tests, vitalSigns, homeCourseEnded } from './model.js';
 
 // ---------------------------------------------------------------- register extract (demo)
 // A demo extract shaped like the State Agency of Medicines register: ATC code, active ingredients, a pharmacy nomenclature
@@ -32,18 +32,18 @@ export const register = {
   enoxaparin: entry('B01AB05', ['enoxaparin'], '10111', ['Subcutaneous'], { instructions: 'Inject deep subcutaneously into the abdominal wall; do not expel the air bubble; rotate sites.' }),
   furosemide: entry('C03CA01', ['furosemide'], '10112', ['Oral', 'IV'], { instructions: 'IV: give slowly, no faster than 4 mg per minute.' }),
   amlodipine: entry('C08CA01', ['amlodipine'], '10113', ['Oral', 'Nasogastric']),
-  ramipril: entry('C09AA05', ['ramipril'], '10114', ['Oral'], { instructions: 'Check blood pressure before giving.' }),
+  ramipril: entry('C09AA05', ['ramipril'], '10114', ['Oral', 'Nasogastric'], { instructions: 'Check blood pressure before giving.' }),
   insulin: entry('A10AB01', ['insulin'], '10122', ['IV'], { highRisk: true }),
   heparin: entry('B01AB01', ['heparin'], '10123', ['IV'], { highRisk: true }),
   telmisartan: entry('C09CA07', ['telmisartan'], '10121', ['Oral']),
-  atorvastatin: entry('C10AA05', ['atorvastatin'], '10115', ['Oral']),
+  atorvastatin: entry('C10AA05', ['atorvastatin'], '10115', ['Oral', 'Nasogastric']),
   lactulose: entry('A06AD11', ['lactulose'], '10116', ['Oral', 'Nasogastric']),
   saline: entry('B05BB01', ['sodium chloride'], '10117', ['IV']),
   ringer: entry('B05BB01', ['sodium lactate', 'sodium chloride', 'potassium chloride', 'calcium chloride'], '10118', ['IV']),
   'plasma-lyte': entry('B05BB01', ['sodium chloride', 'sodium gluconate', 'sodium acetate', 'potassium chloride', 'magnesium chloride'], '10158', ['IV']),
   glucose: entry('B05BA03', ['glucose'], '10119', ['IV']),
   noradrenaline: entry('C01CA03', ['noradrenaline'], '10120', ['IV'], { inStock: true, instructions: 'Central line preferred, on a dedicated lumen. Never flush the line.' }),
-  apixaban: entry('B01AF02', ['apixaban'], '10125', ['Oral']), // high-alert, but an oral dose needs no second checker; pharmacy may set the flag
+  apixaban: entry('B01AF02', ['apixaban'], '10125', ['Oral', 'Nasogastric']), // high-alert, but an oral dose needs no second checker; pharmacy may set the flag
   bisoprolol: entry('C07AB07', ['bisoprolol'], '10126', ['Oral'], { instructions: 'Check heart rate and blood pressure before giving; withhold if the pulse is under 50/min.' }),
   metoprolol: entry('C07AB02', ['metoprolol'], '10127', ['Oral', 'IV'], { instructions: 'IV: give slowly over 1 to 2 minutes with heart rate and blood pressure monitoring.' }),
   metformin: entry('A10BA02', ['metformin'], '10128', ['Oral'], { instructions: 'Give with meals. Withhold while fasting and before iodinated contrast.' }),
@@ -88,7 +88,16 @@ export const register = {
   salbutamol: entry('R03AC02', ['salbutamol'], '10166', ['Inhaled']),
   loperamide: entry('A07DA03', ['loperamide'], '10167', ['Oral'], { instructions: 'Exclude infective diarrhoea first (C. difficile in hospital).' }),
   filgrastim: entry('L03AA02', ['filgrastim'], '10168', ['Subcutaneous'], { inStock: false }),
-  oxygen: entry('V03AN01', ['oxygen'], '10157', ['Inhaled'], { instructions: 'Titrate the flow within the prescribed range to keep SpO₂ in the target range; record the device and flow with the observations.' }),
+  aspirin: entry('B01AC06', ['acetylsalicylic acid'], '10170', ['Oral', 'Nasogastric'], { instructions: 'Give with or after food.' }),
+  ticagrelor: entry('B01AC24', ['ticagrelor'], '10171', ['Oral', 'Nasogastric']),
+  clopidogrel: entry('B01AC04', ['clopidogrel'], '10172', ['Oral', 'Nasogastric']),
+  fondaparinux: entry('B01AX05', ['fondaparinux'], '10173', ['Subcutaneous'], { highRisk: true }),
+  nitroglycerin: entry('C01DA02', ['glyceryl trinitrate'], '10174', ['Sublingual', 'IV infusion'], { instructions: 'Check blood pressure before each dose; hold if systolic pressure is 100 mmHg or below.' }),
+  tamsulosin: entry('G04CA02', ['tamsulosin'], '10175', ['Oral'], { instructions: 'Give after the same meal each day; swallow whole.' }),
+  cetirizine: entry('R06AE07', ['cetirizine'], '10176', ['Oral']),
+  clemastine: entry('R06AA04', ['clemastine'], '10177', ['IV'], { instructions: 'IV: give slowly over 2 to 3 minutes; causes drowsiness.' }),
+  methylprednisolone: entry('H02AB04', ['methylprednisolone'], '10178', ['IV'], { instructions: 'IV: give over at least 5 minutes; it raises blood glucose.' }),
+  oxygen: entry('V03AN01', ['oxygen'], '10157', ['Nasal cannula', 'Simple face mask', 'Non-rebreather mask'], { instructions: 'Titrate the flow within the prescribed range to keep SpO₂ in the target range; record the device and flow with the observations.' }),
 };
 // Admin-maintained values (restricted, ward stock, nurse instructions) override the extract.
 export const configurableFields = ['restricted', 'inStock', 'instructions', 'highRisk', 'controlled', 'correctionScale'];
@@ -112,14 +121,18 @@ export function checkFormularyConfig(items) {
 
 // ---------------------------------------------------------------- chart order, groups and configuration
 // Groups follow the ATC tree; vasoactive drugs get their own (red) group.
-export const chartGroups = [['vasoactive', 'Vasoactive drugs'], ['antimicrobial', 'Antimicrobials'], ['fluids', 'Infusion fluids'], ['anticoagulant', 'Anticoagulants'], ['analgesic', 'Analgesics'], ['gastro', 'Gastrointestinal'], ['cardiovascular', 'Cardiovascular'], ['other', 'Other']];
+// SIM13 4N10/4N17: oxygen and tube feeds come first, so a nurse finds them above the medicine groups.
+export const chartGroups = [['support', 'Oxygen and feeds'], ['vasoactive', 'Vasoactive drugs'], ['antimicrobial', 'Antimicrobials'], ['fluids', 'Infusion fluids'], ['anticoagulant', 'Anticoagulants'], ['analgesic', 'Analgesics'], ['diabetes', 'Diabetes medicines'], ['gastro', 'Gastrointestinal'], ['cardiovascular', 'Cardiovascular'], ['other', 'Other']];
 export function groupOf(drugId) {
   const atc = register[drugId]?.atc || '';
+  if (['oxygen', 'enteral-feed'].includes(drugId)) return 'support';
   if (atc.startsWith('C01CA')) return 'vasoactive';
   if (atc.startsWith('J')) return 'antimicrobial';
   if (atc.startsWith('B05')) return 'fluids';
   if (atc.startsWith('B01')) return 'anticoagulant';
   if (/^(N02|M01)/.test(atc)) return 'analgesic';
+  // SIM13 0D7: insulin and other ATC A10 medicines are not read as gastrointestinal.
+  if (atc.startsWith('A10')) return 'diabetes';
   if (atc.startsWith('A')) return 'gastro';
   if (atc.startsWith('C')) return 'cardiovascular';
   return 'other';
@@ -212,6 +225,14 @@ export const interactions = [
   { drugs: ['ramipril', 'telmisartan'], severity: 'major', text: 'ACE inhibitor and ARB: avoid dual blockade because of hypotension, hyperkalaemia and renal injury.' },
   { drugs: ['enoxaparin', 'ibuprofen'], severity: 'major', text: 'Bleeding risk: an NSAID adds antiplatelet effect and gastric injury to the anticoagulant. Avoid the combination or add gastric protection and monitor.' },
   { drugs: ['clarithromycin', 'warfarin'], severity: 'major', text: 'Clarithromycin inhibits warfarin metabolism and raises the INR: bleeding risk. Avoid the combination or check the INR within 3 to 5 days and adjust the warfarin dose.' },
+  // SIM13 4F5/2C10: an antiplatelet with an oral anticoagulant (e.g. atrial fibrillation after a coronary stent), and two P2Y12 inhibitors.
+  { drugs: ['ticagrelor', 'apixaban'], severity: 'major', text: 'Ticagrelor with an oral anticoagulant: high bleeding risk. When an anticoagulant is needed after a coronary stent, guidelines prefer clopidogrel; keep triple therapy as short as possible.' },
+  { drugs: ['ticagrelor', 'warfarin'], severity: 'major', text: 'Ticagrelor with an oral anticoagulant: high bleeding risk. When an anticoagulant is needed after a coronary stent, guidelines prefer clopidogrel; keep triple therapy as short as possible.' },
+  { drugs: ['clopidogrel', 'apixaban'], severity: 'moderate', text: 'Antiplatelet with an oral anticoagulant: bleeding risk. Set the duration of combined therapy (triple therapy usually up to one week after a stent) and consider a proton pump inhibitor.' },
+  { drugs: ['clopidogrel', 'warfarin'], severity: 'moderate', text: 'Antiplatelet with an oral anticoagulant: bleeding risk. Set the duration of combined therapy (triple therapy usually up to one week after a stent) and consider a proton pump inhibitor.' },
+  { drugs: ['aspirin', 'apixaban'], severity: 'moderate', text: 'Antiplatelet with an oral anticoagulant: bleeding risk. Set the duration of combined therapy (triple therapy usually up to one week after a stent) and consider a proton pump inhibitor.' },
+  { drugs: ['aspirin', 'warfarin'], severity: 'moderate', text: 'Antiplatelet with an oral anticoagulant: bleeding risk. Set the duration of combined therapy (triple therapy usually up to one week after a stent) and consider a proton pump inhibitor.' },
+  { drugs: ['ticagrelor', 'clopidogrel'], severity: 'major', text: 'Two P2Y12 inhibitors: give only one. When switching, stop the current one at the first dose of the other.' },
   { drugs: ['ceftriaxone', 'ringer'], severity: 'major', text: 'Ceftriaxone precipitates with calcium: do not give it in the same line as a calcium-containing solution; flush between them.' },
   { drugs: ['sertraline', 'apixaban'], severity: 'moderate', text: 'Bleeding risk: an SSRI impairs platelet function; with an anticoagulant it raises the risk of bleeding, mostly gastrointestinal. Monitor for bleeding; consider gastric protection.' },
   { drugs: ['sertraline', 'enoxaparin'], severity: 'moderate', text: 'Bleeding risk: an SSRI impairs platelet function; with an anticoagulant it raises the risk of bleeding, mostly gastrointestinal. Monitor for bleeding; consider gastric protection.' },
@@ -274,6 +295,17 @@ function localChecks(draft, record, { config = {}, replacingId = null, reactions
   // A hospital dose that differs from the home dose is named, so the difference is deliberate (glargine 10 IU here, 18 IU at home).
   const home = !draft.source && draft.frequency !== 'Once' && (record.homeMedications || []).find(item => item.status === 'Taking' && item.drugId === draft.drugId && sameRoute(item, draft) && (item.dose !== draft.dose || item.frequency !== draft.frequency));
   if (home) alerts.push({ kind: 'home-dose', severity: 'moderate', text: 'Home dose {dose} {frequency} differs from this prescription.', params: { dose: home.dose, frequency: home.frequency } });
+  // SIM13 3R2: another one-time dose of a medicine given or ordered once in the last 24 hours (a repeated premedication) is named.
+  if (draft.frequency === 'Once') {
+    const same = (record.medications || []).filter(item => item.drugId === draft.drugId && item.id !== replacingId && item.status !== 'Entered in error'), since = Date.parse(getDemoNow()) - 24 * 3600000;
+    const given = (record.doseRecords || []).filter(dose => dose.action === 'given' && Date.parse(dose.time) >= since && same.some(item => item.id === dose.medicationId));
+    const due = same.filter(item => item.frequency === 'Once' && isCurrentMedication(item) && !(record.doseRecords || []).some(dose => dose.medicationId === item.id && dose.action === 'given'));
+    const times = [...given.map(dose => dose.time), ...due.map(item => item.start)].toSorted((a, b) => Date.parse(a) - Date.parse(b)).map(at => tallinnMinute(at).slice(11)).join(', ');
+    if (times) alerts.push({ kind: 'repeat-dose', severity: 'moderate', text: 'Also given or ordered once in the last 24 hours: {times}. Check that another dose is intended.', params: { times } });
+  }
+  // SIM13 2C10: a P2Y12 loading dose needs its maintenance dose prescribed too.
+  const maintenance = { ticagrelor: ['90 mg', 'Twice daily'], clopidogrel: ['75 mg', 'Once daily'] }[draft.drugId];
+  if (maintenance && draft.frequency === 'Once' && !['ticagrelor', 'clopidogrel'].some(id => (record.medications || []).some(item => item.drugId === id && item.frequency !== 'Once' && isCurrentMedication(item)))) alerts.push({ kind: 'maintenance', severity: 'info', text: 'Loading dose: prescribe the maintenance dose too ({dose} · {frequency}).', params: { dose: maintenance[0], frequency: maintenance[1] } });
   if (drugInfo(draft.drugId, config)?.restricted) alerts.push({ kind: 'approval', severity: 'info', text: 'Restricted medicine: an infectious disease specialist or clinical pharmacist (not the prescriber) approves it before the pharmacy supplies it; it may be given for the first 24 hours while waiting.', params: {} });
   return alerts;
 }
@@ -445,6 +477,9 @@ export const interventionTypes = ['Dose change', 'Stop medicine', 'Start medicin
 export const interventionDecisions = ['Accepted', 'Declined', 'Superseded', 'Forwarded'];
 // A protocol (standing) order is started by the nurse under a hospital protocol and countersigned by the doctor named.
 export const verbalModes = ['Verbal', 'Telephone', 'Protocol order'];
+// SIM13 0E16: where a subcutaneous or intramuscular dose was injected, to rotate sites.
+export const injectionSites = ['Left abdomen', 'Right abdomen', 'Left thigh', 'Right thigh', 'Left upper arm', 'Right upper arm', 'Left buttock', 'Right buttock'];
+export const injectedRoute = route => ['Subcutaneous', 'Intramuscular'].includes(route);
 // SIM12 2N2: nurse-initiated protocols, as order templates: the nurse starts one, the responsible doctor countersigns it.
 export const nurseProtocols = [
   { id: 'hypoglycaemia', label: 'Hypoglycaemia protocol', drugId: 'glucose-20', route: 'IV', dose: '100 mL', frequency: 'Once', indication: 'Hypoglycaemia (capillary glucose below 4 mmol/L): nurse-initiated protocol', repeat: { count: 2, afterMinutes: 15, criterion: 'Capillary glucose still below 4 mmol/L' } },

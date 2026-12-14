@@ -437,4 +437,9 @@ export default {
   'Saving routine times replaces this frequency.': 'Tavapäraste mõõtmisaegade salvestamine asendab selle sageduse.',
   'Save routine times': 'Salvesta mõõtmisajad',
   'Observation schedule saved.': 'Mõõtmisajad salvestatud.',
+  'Staff alerts': 'Hoiatused personalile',
+  'Alert for staff': 'Hoiatus personalile',
+  'Change staff alerts': 'Muuda hoiatusi personalile',
+  'Staff alert': 'Hoiatus personalile',
+  'End time (optional)': 'Lõpuaeg (valikuline)',
 };

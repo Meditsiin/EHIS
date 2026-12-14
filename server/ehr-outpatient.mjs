@@ -56,12 +56,12 @@ export function createOutpatient(db, { mutateAdt, fail, fields, text, change, cu
   const notify = (appointment, label, user) => user.id === 'svc-vdr' ? [] : [vdr(appointment, label, user)];
 
   function book(body, user, snapshot) {
-    fields(body, ['patientId', 'templateId', 'start', 'visitType', 'priority', 'reason', 'referralId', 'confirmWarnings', 'staffIds']);
+    fields(body, ['patientId', 'templateId', 'start', 'visitType', 'priority', 'reason', 'instructions', 'referralId', 'confirmWarnings', 'staffIds']);
     const time = currentTime();
-    const { slot, referral, reason, warnings } = checkBooking(body, { user, records: snapshot.records, calendar: { ...snapshot.outpatient, staffEntries: snapshot.teamwork || [] }, people: people(), referrals: snapshot.referrals, now: time });
+    const { slot, referral, reason, instructions, warnings } = checkBooking(body, { user, records: snapshot.records, calendar: { ...snapshot.outpatient, staffEntries: snapshot.teamwork || [] }, people: people(), referrals: snapshot.referrals, now: time });
     if (warnings.length && body.confirmWarnings !== true) fail(409, 'Review the booking warnings before saving.', { code: 'booking_warnings', warnings });
     const { restriction, ruleMode, overbooking, ...place } = slot;
-    const appointment = { id: `APT-${String(nextId('appointment')).padStart(6, '0')}`, patientId: body.patientId, ...place, visitType: body.visitType, priority: body.priority, reason, referralId: referral?.id ?? null, encounterId: null, status: 'Booked', ...(warnings.length ? { warningsConfirmed: warnings } : {}), createdAt: time, createdBy: user.name, createdById: user.id, version: 1 };
+    const appointment = { id: `APT-${String(nextId('appointment')).padStart(6, '0')}`, patientId: body.patientId, ...place, visitType: body.visitType, priority: body.priority, reason, ...(instructions ? { instructions } : {}), referralId: referral?.id ?? null, encounterId: null, status: 'Booked', ...(warnings.length ? { warningsConfirmed: warnings } : {}), createdAt: time, createdBy: user.name, createdById: user.id, version: 1 };
     store(appointment);
     const entry = change('appointment.booked', 'appointment', appointment.id, appointment.patientId, null, appointment);
     return [entry, ...notify(appointment, 'Appointment booked', user), ...(referral ? [referrals.book(referral.id, appointment.id)] : [])];

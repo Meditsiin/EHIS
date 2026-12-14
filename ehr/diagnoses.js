@@ -124,7 +124,10 @@ export function diagnosesBlock() {
 
 const option = (value, selected) => `<option value="${h(value)}" ${value === selected ? 'selected' : ''}>${h(t(value))}</option>`;
 const results = rows => rows.map(item => `<button type="button" class="rx-result" data-dx-pick="${h(item.code)}"><strong>${h(item.code)} · ${h(name(item.code, item))}</strong>${item.release ? `<span class="small muted">${h(item.release)}</span>` : ''}</button>`).join('') || `<p class="empty">${h(t('No diagnoses match. Try a code or another word.'))}</p>`;
+// Runs once after a diagnosis opened by newDiagnosis(code, then) is saved (e.g. the discharge summary reopens).
+let diagnosisSaved = null;
 function showDiagnosis(id, encounterId) {
+  diagnosisSaved = null;
   const record = app.record(), current = id ? record.diagnoses.find(item => item.id === id) : null;
   if (id && !current) return;
   if (!current && !writer()) return;
@@ -159,10 +162,11 @@ function showSuggestions(encounterId, selectedNote = '') {
   app.openDialog('Suggest from note', `<div id="note-suggestions" class="stack" data-encounter="${h(encounterId)}" data-note="${h(note?.id || '')}"><p class="small muted">${h(t('Keyword suggestions (demo). Review the source and clinical context before accepting. No diagnosis or order is saved automatically.'))}</p><label class="field">${h(t('Source note'))}<span class="select-wrap"><select data-searchable id="suggest-note" aria-label="${h(t('Source note'))}">${notes.map(item => `<option value="${h(item.id)}" ${item.id === note?.id ? 'selected' : ''}>${h(recordText(item.title))} · ${h(app.stamp(item.time))}</option>`).join('')}</select></span></label>${note ? `<p class="small">${h(note.body)}</p>` : ''}<label class="field">${h(t('Decision reason (optional)'))}<input id="suggest-reason" maxlength="500"/></label>${entries.map(item => `<article class="encounter-item"><strong>${h(item.code)} · ${h(item.type === 'diagnosis' && getLanguage() === 'et' ? item.et : recordText(item.label))}</strong><p class="small muted">${h(t('Matching phrase: {phrase}', { phrase: item.phrase }))}</p><div class="row wrap"><button class="secondary-button" data-suggestion="${h(item.type + '|' + item.code)}" data-decision="accepted">${h(t('Accept and review'))}</button><button class="secondary-button" data-suggestion="${h(item.type + '|' + item.code)}" data-decision="rejected">${h(t('Reject suggestion'))}</button></div></article>`).join('') || `<p class="empty">${h(t('No keyword suggestions for this note.'))}</p>`}${errorBox('suggest-error')}</div>`, '', 'Diagnoses', showSuggestions);
 }
 // A new diagnosis of the selected encounter (else the active one) with the code chosen, for review; false when none can be added.
-export function newDiagnosis(code) {
+export function newDiagnosis(code, then = null) {
   const record = app.record(), encounterId = record.encounters.some(item => item.id === app.state.encounterId) ? app.state.encounterId : activeEncounter(record)?.id;
   if (!encounterId || !writer()) return false;
   showDiagnosis(null, encounterId);
+  diagnosisSaved = then;
   if (code) pick(code);
   return true;
 }
@@ -239,7 +243,10 @@ function save() {
   try { draftDiagnosis(current ? input : { ...input, encounterId: form.dataset.encounter }, record, current, app.state.admin?.config?.diagnosisCodes); }
   catch (error) { const notice = dialog.querySelector('#dx-error'); notice.textContent = t(error.message); notice.hidden = false; return; }
   const body = { patientId: record.patient.id, ...input, ...(current ? { expectedVersion: current.version } : { encounterId: form.dataset.encounter, ...(form.dataset.sourceDiagnosis ? { sourceDiagnosisId: form.dataset.sourceDiagnosis } : {}) }) };
-  app.saveChange(current ? 'diagnoses/' + encodeURIComponent(current.id) : 'diagnoses', body, current ? 'Diagnosis changed.' : 'Diagnosis added.', { method: current ? 'PUT' : 'POST', errorId: 'dx-error' });
+  // SIM13 0D22: the toast names the diagnosis and the new values of the changed choices.
+  const changes = current && ['code', 'kind', 'certainty', 'status'].filter(key => input[key] !== current[key]).map(key => key === 'code' ? input.code : recordText(input[key]));
+  const message = !current ? 'Diagnosis added.' : changes.length ? t('Diagnosis {code} changed: {changes}.', { code: current.code, changes: changes.join(', ') }) : t('Diagnosis {code} changed.', { code: current.code });
+  app.saveChange(current ? 'diagnoses/' + encodeURIComponent(current.id) : 'diagnoses', body, message, { method: current ? 'PUT' : 'POST', errorId: 'dx-error', afterSave: () => { const then = diagnosisSaved; diagnosisSaved = null; then?.(); } });
 }
 export function bindDiagnoses(context) {
   app = context;

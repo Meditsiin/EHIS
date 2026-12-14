@@ -1,6 +1,6 @@
 // W10 Operating room and intensive care: catalogues, surgery requests and the operation plan, the shared case record
 // (assessment, timestamps, checklists, anaesthesia, operation note, materials, recovery) and ICU entries.
-import { getDemoNow } from '../ehr/model.js';
+import { getDemoNow, tallinnTimeToISO } from '../ehr/model.js';
 import { readScan } from '../ehr/barcode.js';
 import { canAdmit, activeEncounter } from '../ehr/adt.js';
 import { getWardBeds } from '../ehr/wards.js';
@@ -14,6 +14,7 @@ import {
 const overlay = (seed, saved) => [...seed.map(item => saved.find(row => row.id === item.id) || item), ...saved.filter(row => !seed.some(item => item.id === row.id))];
 const documenting = ['Scheduled', 'In progress', 'Completed'];
 import { isProcedure } from '../ehr/procedure-codes.js';
+import { canScore } from './ehr-patient-case.mjs';
 import { findIcd10 } from '../ehr/icd10.js';
 // Who may take each case action, in which statuses, and with which fields.
 const actions = {
@@ -76,8 +77,9 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
     const cases = Map.groupBy(operations, item => item.patientId), monitors = Map.groupBy(icu.filter(item => item.kind === 'monitor'), item => item.patientId);
     for (const record of records) {
       for (const op of cases.get(record.patient.id) || []) {
+        // SIM13 2C2: before a plan exists, the chart shows the requested time, not when the request was sent.
         const room = config.theatres.find(item => item.id === op.theatreId)?.label;
-        record.events.push({ id: `operation-${op.id}`, patientId: op.patientId, encounterId: op.encounterId, time: eventTime(op, 'incision') || op.start || op.requestedAt, type: 'procedure', label: op.label, status: chartStatus[op.status], operationId: op.id, detail: [op.priority, room, op.status].filter(Boolean).join(' · '), ...(op.note?.signedAt ? { result: op.note.description } : {}) });
+        record.events.push({ id: `operation-${op.id}`, patientId: op.patientId, encounterId: op.encounterId, time: eventTime(op, 'incision') || op.start || (op.desiredTime ? tallinnTimeToISO(`${op.desiredDate}T${op.desiredTime}`) : op.requestedAt), type: 'procedure', label: op.label, status: chartStatus[op.status], operationId: op.id, detail: [op.priority, room, op.status].filter(Boolean).join(' · '), ...(op.note?.signedAt ? { result: op.note.description } : {}), ...(op.note ? { procedureCodes: [...new Set([op.note.primary || op.ncsp, ...(op.note.secondary || [])].filter(Boolean))] } : {}) });
         record.events.push(...op.services.map((service, index) => ({ id: `operation-${op.id}-service-${index}`, patientId: op.patientId, encounterId: op.encounterId, time: service.at, type: 'workflow', label: `Service ${service.code} · ${service.label}`, status: 'Done', operationId: op.id, detail: service.trigger })));
       }
       for (const row of monitors.get(record.patient.id) || []) {
@@ -106,7 +108,15 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
     const record = snapshot.records.find(item => item.patient.id === body.patientId);
     const op = { ...blankCase(), id: `OP-${String(nextId('operation')).padStart(6, '0')}`, ...draftRequest(body, { record, config: snapshot.orIcu.config, people: people(), diagnosisCodes: snapshot.admin?.config?.diagnosisCodes, operations: snapshot.orIcu.operations }), status: 'Requested', requestedBy: user.name, requestedById: user.id, requestedAt: currentTime(), version: 1 };
     saveOperation.run(op.id, JSON.stringify(op));
-    return change('operation.requested', 'operation', op.id, op.patientId, null, op);
+    return [...callIn(op, { surgeonId: op.surgeonId }, user, op.requestedAt), change('operation.requested', 'operation', op.id, op.patientId, null, op)];
+  }
+  // SIM13 3X11: an emergency (e.g. a thrombectomy at night) calls in the named operator and nurse through Tasks;
+  // a radiologist has no task list and finds the case on the radiology worklist instead.
+  // shortcut: staff who cannot assign tasks (a radiologist) book the team without the call-in task; phone the team until radiologists can assign tasks.
+  function callIn(op, team, user, time) {
+    if (op.priority !== 'Emergency' || !canScore(user)) return [];
+    return Object.entries(team).filter(([, id]) => id && id !== user.id && canScore(people().find(person => person.id === id)))
+      .flatMap(([, id]) => [post('/tasks', { patientId: op.patientId, assignedTo: id, label: 'Emergency procedure: you are called in', body: `${op.label} · ${op.urgency || ''}`, dueAt: time, priority: 'High' }, user)].flat());
   }
 
   // Moves an inpatient to a bed: the first free one of the recovery room or ICU, or back to the bed before recovery.
@@ -203,7 +213,9 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
         if (op.postCare) fail(409, 'Post-procedure care has already been ordered.');
         if (!people().some(person => person.id === body.nurseId && person.role === 'nurse') || !Number.isFinite(body.bedRestHours) || body.bedRestHours <= 0 || body.bedRestHours > 24) fail(400, 'Choose a nurse and bed rest duration up to 24 hours.');
         const checks = text(body.punctureChecks, 'Puncture site checks', 500), antithrombotic = text(body.antithrombotic, 'Antithrombotic regimen', 500), extra = [];
-        for (const [label, detail] of [['Post-procedure puncture site checks', checks], ['Post-procedure bed rest', `${body.bedRestHours} h`], ['Post-procedure antithrombotic regimen', antithrombotic]]) extra.push(...[post('/tasks', { patientId: op.patientId, assignedTo: body.nurseId, label, body: detail, dueAt: time, priority: 'Normal' }, user)].flat());
+        // SIM13 2N10: puncture checks are hourly check entries over the bed rest (a recorded check closes each), not one task closed at once.
+        const hourly = { scoreId: 'puncture', repeat: { count: Math.min(14, Math.ceil(body.bedRestHours) + 1), everyHours: 1 } };
+        for (const [label, detail, extraFields] of [['Post-procedure puncture site checks', checks, hourly], ['Post-procedure bed rest', `${body.bedRestHours} h`], ['Post-procedure antithrombotic regimen', antithrombotic]]) extra.push(...[post('/tasks', { patientId: op.patientId, assignedTo: body.nurseId, label, body: detail, dueAt: time, priority: 'Normal', ...extraFields }, user)].flat());
         extra.push(...[post('/orders', { patientId: op.patientId, encounterId: op.encounterId, panelId: 'renal', timing: 'tomorrow', priority: 'routine' }, user)].flat());
         return { postCare: { nurseId: body.nurseId, bedRestHours: body.bedRestHours, punctureChecks: checks, antithrombotic, ...stamp }, extra };
       }
@@ -216,7 +228,8 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
         const wardNurses = careTeamFor(op.patientId, snapshot).filter(person => person.role === 'nurse').map(person => person.id);
         const extra = moved && reason ? [...new Set([op.surgeonId, op.anaesthetistId, op.nurseId, plan.surgeonId, plan.anaesthetistId, plan.nurseId, ...wardNurses].filter(Boolean))].flatMap(assignedTo => [post('/tasks', { patientId: op.patientId, assignedTo, label: 'Operation plan changed', body: `${op.label}: ${op.start} → ${plan.start}. ${reason}`, dueAt: time, priority: 'High' }, user)].flat()) : [];
         // Booking or changing the anaesthetist of an emergency operation calls her through Tasks.
-        if (op.priority === 'Emergency' && plan.anaesthetistId && plan.anaesthetistId !== op.anaesthetistId) extra.push(...[post('/tasks', { patientId: op.patientId, assignedTo: plan.anaesthetistId, label: 'Emergency operation: anaesthetist called', body: `${op.label} · ${op.urgency || ''} · ${plan.start}`, dueAt: time, priority: 'High' }, user)].flat());
+        extra.push(...callIn(op, Object.fromEntries(['surgeonId', 'nurseId'].map(key => [key, plan[key] !== op[key] && plan[key]])), user, time));
+        if (op.priority === 'Emergency' && canScore(user) && plan.anaesthetistId && plan.anaesthetistId !== op.anaesthetistId) extra.push(...[post('/tasks', { patientId: op.patientId, assignedTo: plan.anaesthetistId, label: 'Emergency operation: anaesthetist called', body: `${op.label} · ${op.urgency || ''} · ${plan.start}`, dueAt: time, priority: 'High' }, user)].flat());
         if (moved && reason) try { extra.push(...[post('/order-instructions/send', { patientId: op.patientId, label: 'Operation time changed', instructions: `${op.label}: ${plan.start}. ${reason}` }, user)].flat()); } catch { /* no e-mail address: the ward nurse tells the patient */ }
         // A changed plan needs confirming again.
         return { ...plan, planChanges: history, extra, ...(op.status === 'Scheduled' ? { status: op.approval ? 'Approved' : 'Requested', confirmation: null } : {}) };

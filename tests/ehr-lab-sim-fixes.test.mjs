@@ -7,6 +7,7 @@ import { draftMicro } from '../ehr/infection-oncology.js';
 import { demoNow, draftOrderSeries } from '../ehr/model.js';
 import { orderCatalogue, searchCatalogue, defaultOrderConfig } from '../ehr/orders.js';
 import { findImagingStudies } from '../ehr/radiology.js';
+import { orderLifecycle } from '../ehr/order-context.js';
 
 const maya = 'DEMO-2048';
 const minutesAgo = minutes => new Date(Date.parse(demoNow) - minutes * 60000).toISOString();
@@ -65,14 +66,18 @@ test('lab steps keep their actual times, results start on a received specimen an
     const update = response.data.staffUpdates.find(item => item.id === id);
     assert.deepEqual([update.collectedAt, update.receivedAt], [minutesAgo(25), minutesAgo(10)]);
     const values = { sodium: 133, potassium: 4.2, creatinine: 80, urea: 6, egfr: 70 };
-    response = await lab(`${route}/save`, 'POST', { patientId: maya, values, expectedVersion: 0 }, 'laboratory');
+    assert.equal((await lab(`${route}/save`, 'POST', { patientId: maya, values, expectedVersion: 0, at: minutesAgo(15) }, 'laboratory')).status, 400, 'SIM13 0L1: analysis not before receipt');
+    response = await lab(`${route}/save`, 'POST', { patientId: maya, values, expectedVersion: 0, at: minutesAgo(5) }, 'laboratory');
     assert.equal(response.status, 200, 'results can be entered on a received specimen');
-    assert.equal(response.data.staffUpdates.find(item => item.id === id).status, 'In progress');
+    assert.deepEqual((({ status, at }) => [status, at])(response.data.staffUpdates.find(item => item.id === id)), ['In progress', minutesAgo(5)], 'SIM13 0L1: the typed analysis time is the In progress time');
     response = await lab(`${route}/release`, 'POST', { patientId: maya, values, expectedVersion: 1 }, 'laboratory');
     const row = response.data.labResults.find(item => item.id === id);
     assert.deepEqual([row.status, row.collectedAt, row.receivedAt], ['Released', minutesAgo(25), minutesAgo(10)]);
     response = await lab(`${route}/phone`, 'POST', { recipient: 'Ward 4B doctor', at: demoNow, readBack: true }, 'laboratory');
     assert.equal(response.status, 200, 'an abnormal, non-critical result can be phoned');
+    // SIM13 0L2: the order lifecycle lists the documented call as a notification.
+    const phoned = response.data.labResults.find(item => item.id === id);
+    assert.deepEqual(orderLifecycle('laboratory', order, { result: phoned }).notifications, [{ status: 'Phoned', channel: 'Phone', event: 'Read-back confirmed', to: 'Ward 4B doctor', at: new Date(demoNow).toISOString() }]);
 
     // Group and screen is ordered on its own and released as a chosen blood group and antibody screen.
     const gs = (await doctor('/orders', 'POST', { patientId: maya, testIds: ['groupscreen'], timing: 'now', priority: 'urgent' })).data.orders.at(-1);
@@ -102,8 +107,7 @@ test('a critical imaging report written on a running examination marks it perfor
     assert.equal(report.time, minutesAgo(20), 'the actual acquisition time');
     assert.deepEqual(response.data.staffUpdates.find(item => item.id === id).history.map(item => item.status), ['In progress', 'Performed', 'Released']);
     assert.equal((await ed('/acknowledgements', 'POST', { sourceType: 'imaging', sourceId: id })).status, 403);
-    assert.equal((await ward('/acknowledgements', 'POST', { sourceType: 'imaging', sourceId: id, expectedVersion: report.version })).status, 403, 'the organisation default ward is not an assignment');
-    assert.equal((await doctor('/admin/users/demo-siim', 'PUT', { role: 'doctor', admin: false, headOf: 'medicine', wardId: '4b' })).status, 200);
+    // SIM13 4L6: a doctor with chart access acknowledges a critical finding on behalf of the care team.
     response = await ward('/acknowledgements', 'POST', { sourceType: 'imaging', sourceId: id, expectedVersion: report.version });
     assert.equal(response.status, 200, 'a doctor of the patient\'s ward acknowledges the critical finding');
   } finally { await app.close(); }
@@ -125,6 +129,12 @@ test('a nurse records a 12-lead ECG at once, and the chart event shows it', asyn
     assert.deepEqual([done.status, done.doneAt, done.ecg.rate, done.ecg.by], ['Done', minutesAgo(15), 112, 'Jaana Ilves']);
     const event = response.data.records.find(record => record.patient.id === maya).events.find(item => item.serviceOrderId === order.id);
     assert.deepEqual([event.status, event.detail, event.result], ['Done', 'Atrial fibrillation · 112/min · Jaana Ilves', ecg.interpretation]);
+    // SIM13 1N15: a nurse starts an ECG herself, but no other service.
+    const other = (await doctor('/workspace')).data.orderConfig.services.find(item => item.label !== 'ECG');
+    assert.equal((await nurse('/service-orders', 'POST', { patientId: maya, encounterId: 'current', serviceId: other.id, priority: 'Urgent', plannedAt: null })).status, 403);
+    response = await nurse('/service-orders', 'POST', { patientId: maya, encounterId: 'current', serviceId: ecgService.id, priority: 'Urgent', plannedAt: null });
+    assert.equal(response.status, 200);
+    assert.equal(response.data.serviceOrders.at(-1).status, 'Requested');
   } finally { await app.close(); }
 });
 
@@ -290,5 +300,40 @@ test('SIM12 1D13: cultures and group and screen chosen in one dialog are saved a
     const placed = response.data.orders.slice(-4), of = id => placed.find(item => item.testIds.join() === id);
     assert.deepEqual(placed.map(item => item.testIds.join()).sort(), ['bloodculture', 'crp', 'culture', 'groupscreen']);
     assert.deepEqual([of('bloodculture').sets, of('culture').material, of('crp').material], [2, 'Urine', undefined]);
+  } finally { await app.close(); }
+});
+
+test('SIM13 3X2/5X1: an imaging study keeps its typed start time beside the finish time of its report', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), radiologist = await app.as('demo-indrek');
+    const order = (await doctor('/imaging-orders', 'POST', { patientId: maya, encounterId: 'current', modality: 'xr', region: 'pelvis', contrast: false, priority: 'Urgent', question: 'Fall. Fracture?', scheduledAt: null })).data.imagingOrders.at(-1);
+    const id = `event:${maya}:imaging-${order.id}`, route = `/imaging-reports/${encodeURIComponent(id)}/sign`;
+    assert.equal((await radiologist('/staff', 'POST', { id, patientId: maya, role: 'radiology', status: 'In progress', at: minutesAgo(30) }, 'radiology')).status, 200);
+    const draft = { patientId: maya, report: { findings: 'No fracture.', impression: 'Normal pelvis.' }, expectedVersion: 0 };
+    const response = await radiologist(route, 'POST', { ...draft, performedAt: minutesAgo(20) }, 'radiology');
+    assert.equal(response.status, 200, response.data.error);
+    assert.deepEqual(response.data.staffUpdates.find(item => item.id === id).history.slice(0, 2).map(item => [item.status, item.at]), [['In progress', minutesAgo(30)], ['Performed', minutesAgo(20)]]);
+  } finally { await app.close(); }
+});
+
+test('SIM13 3X3: the radiologist records the contrast volume, batch and reaction of a contrast study', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), radiologist = await app.as('demo-indrek');
+    const create = await doctor('/imaging-orders', 'POST', { patientId: maya, encounterId: 'current', modality: 'ct', region: 'head', contrast: true, priority: 'Urgent', question: 'Sudden weakness. Stroke?', scheduledAt: null });
+    assert.equal(create.status, 200, create.data.error);
+    const order = create.data.imagingOrders.at(-1), id = `event:${maya}:imaging-${order.id}`, route = `/imaging-reports/${encodeURIComponent(id)}/sign`;
+    assert.equal((await radiologist('/staff', 'POST', { id, patientId: maya, role: 'radiology', status: 'In progress' }, 'radiology')).status, 200);
+    const draft = { patientId: maya, report: { findings: 'No haemorrhage.', impression: 'No acute finding.' }, expectedVersion: 0 };
+    assert.equal((await radiologist(route, 'POST', { ...draft, contrastUse: { volumeMl: 0, lot: 'A1', reaction: 'None' } }, 'radiology')).status, 400);
+    assert.equal((await radiologist(route, 'POST', { ...draft, contrastUse: { volumeMl: 80, lot: 'A1', reaction: 'Anaphylaxis' } }, 'radiology')).status, 400);
+    const response = await radiologist(route, 'POST', { ...draft, contrastUse: { volumeMl: 80, lot: ' LOT-7 ', reaction: 'Mild' } }, 'radiology');
+    assert.equal(response.status, 200, response.data.error);
+    assert.deepEqual(response.data.imagingReports.find(item => item.id === id).contrastUse, { volumeMl: 80, lot: 'LOT-7', reaction: 'Mild' });
+    const plain = (await doctor('/imaging-orders', 'POST', { patientId: maya, encounterId: 'current', modality: 'xr', region: 'chest', contrast: false, priority: 'Urgent', question: 'Cough. Pneumonia?', scheduledAt: null })).data.imagingOrders.at(-1);
+    const plainId = `event:${maya}:imaging-${plain.id}`;
+    assert.equal((await radiologist('/staff', 'POST', { id: plainId, patientId: maya, role: 'radiology', status: 'In progress' }, 'radiology')).status, 200);
+    assert.equal((await radiologist(`/imaging-reports/${encodeURIComponent(plainId)}/sign`, 'POST', { ...draft, contrastUse: { volumeMl: 80, lot: '', reaction: 'None' } }, 'radiology')).status, 400, 'no contrast on a plain study');
   } finally { await app.close(); }
 });

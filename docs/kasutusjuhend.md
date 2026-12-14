@@ -181,7 +181,9 @@ Ava **Abi → Töövood** ja vali teema ning tegevus. Otsing hõlmab kõiki doku
 
 Ava vestlus paremas alanurgas olevast nupust või klahviga `/`. Esc minimeerib vestluse. Nupp **Peida abiline ekraani servale** jätab paremale servale väikese saki.
 
-Küsi näiteks „Kuidas tellin analüüse pärast väljakirjutamist?“ või „Kuidas lisan patsiendile Child–Pugh skoori?“. Abiline kasutab töövoogude juhiseid, kasutusjuhendit, vormide välju ja sinu õigusi. Vaate vahetamisel jääb avatud vestlus nähtavale. Skooride kohta küsides arvestab abiline ka haiglas kasutusel olevate skooride loendit.
+Küsi näiteks „Mida ma siin teha saan?“, „Kus tellida kopsuröntgenit?“ või „Kuidas lisan Child–Pugh skoori?“. Vestlus jääb vaate vahetamisel avatuks.
+
+Abiline võrdleb küsimust juhendite, sinu õiguste, vormide väljade, tellimuste kataloogi ja asutuse seadetega. Vajadusel küsib ta ühe lisapäringuga täpsemaid tööjuhiseid. Abiline ei näe salvestamata sisestusi ega kõiki ekraanil olevaid nuppe.
 
 Valik **Kaasa haiguslugu** lubab saata valitud raviepisoodi lubatud kliinilised andmed tehisintellekti teenusele. Kui abiline tuvastab kasutusjuhiste küsimuse, edastab ta haigusloost ainult valitud raviepisoodi liigi ja oleku. Sõnum ja varasemad küsimused lähevad teenusele ka siis. Andmete edastamine logitakse. Üldküsimuse korral eemalda valik. Patsiendi, raviepisoodi või selle valiku muutmine tühjendab vestluse. Nimekirjades patsiendi andmeid ei kaasata.
 

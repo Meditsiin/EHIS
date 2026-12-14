@@ -1,7 +1,7 @@
 // Round 2 beds (r5): bed profiles with alerts and restrictions, bed bookings for a patient and dates, planned
 // discharge times, the all-wards bed overview, the bed calendar and moving patients by drag and drop.
 import { t, recordText } from './i18n.js';
-import { tallinnDate, addDays, today } from './model.js';
+import { tallinnDate, addDays, today, getDemoNow } from './model.js';
 import { departments, getWardBeds, settableBedStatuses, bedStatusDescription, canReadWard, bedChoices, wardRooms, roomKinds, roomKindLabels } from './wards.js';
 import { canManageBeds, canFinishCleaning, canManageCare, assignmentFor, staff } from './care-teams.js';
 import { staffPicker } from './staff-search.js';
@@ -102,7 +102,8 @@ function bedOptions(wardLabel, record, selected) {
   const text = bed => [recordText(bed.label), single(bed) ? '⊘ ' + t('Isolation room') : '', t(bed.patient ? 'Current bed' : 'Free')].filter(Boolean).join(' · ');
   return `<option value="">${h(t('Allocate a bed later'))}</option>${beds.length ? `<optgroup label="${h(t('Free beds · {ward}', { ward: recordText(wardLabel) }))}">${beds.map(bed => `<option value="${h(bed.number)}" ${bed.number === pick ? 'selected' : ''}>${h(text(bed))}</option>`).join('')}</optgroup>` : ''}`;
 }
-export const bedField = (id, wardLabel, record = null, selected = null) => field('Bed', `<span class="select-wrap"><select data-searchable id="${id}" data-ward="${h(wardLabel)}" aria-label="${h(t('Bed'))}">${bedOptions(wardLabel, record, selected == null ? null : String(selected))}</select></span>`);
+// SIM13 0D18: the label says that occupied and closed beds are not listed.
+export const bedField = (id, wardLabel, record = null, selected = null) => field('Bed (free beds only)', `<span class="select-wrap"><select data-searchable id="${id}" data-ward="${h(wardLabel)}" aria-label="${h(t('Bed (free beds only)'))}">${bedOptions(wardLabel, record, selected == null ? null : String(selected))}</select></span>`);
 // A changed ward lists its beds; choosing the same ward again keeps the chosen bed (SIM12 1N2: the bed was silently reset).
 export function refreshBedField(bedSelect, wardLabel, record = null) {
   if (!bedSelect || bedSelect.dataset.ward === wardLabel) return;
@@ -114,9 +115,12 @@ export function bedMarks(bed, ward, masked = false) {
   if (!app || !config()) return {};
   const profile = profileOfBed(bedLabel(ward.label, bed.number), config()), booking = nextBooking(ward, bed);
   const record = !masked && bed.patient && app.records().find(item => item.patient.id === bed.patient.id), until = record && planFor(record, plans())?.plannedDischarge;
+  // SIM13 1N4: a patient admitted from the emergency department in the last 24 hours is marked with the handover time.
+  const admission = record && activeEncounter(record, 'Inpatient'), fromEd = admission && (record.emergency || []).find(visit => visit.transfer?.admissionId === admission.id && !visit.transfer.cancelledAt && Date.parse(getDemoNow()) - Date.parse(visit.departedAt) < 86400000);
+  const arrival = fromEd ? t('From ED {time}', { time: app.time(fromEd.departedAt) }) : '';
   return {
-    marks: [record ? isolationText(record.patient.id) : '', record && limitsLabel(record.patient) ? `${treatmentLimits(record.patient).dnr ? 'DNR' : '⚑'} ${limitsDecision(record.patient)}`.trim() : '', profile.isolation === 'Yes' ? '⊘' : '', profile.sex === 'Female' ? '♀' : profile.sex === 'Male' ? '♂' : '', profile.alert ? '!' : '', booking ? '⧗' : ''].filter(Boolean).join(' '),
-    details: [record ? isolationText(record.patient.id) : '', record && limitsLabel(record.patient) ? t('Treatment limitations') + ': ' + [limitsLabel(record.patient), limitsDecision(record.patient)].filter(Boolean).join(' · ') : '', profile.label !== 'General' ? recordText(profile.label) : '', recordText(profile.alert), until ? t('Planned discharge {time}', { time: app.stamp(until) }) : '', booking ? bookingText(booking) : ''].filter(Boolean).join(' · '),
+    marks: [arrival, record ? isolationText(record.patient.id) : '', record && limitsLabel(record.patient) ? `${treatmentLimits(record.patient).dnr ? 'DNR' : '⚑'} ${limitsDecision(record.patient)}`.trim() : '', profile.isolation === 'Yes' ? '⊘' : '', profile.sex === 'Female' ? '♀' : profile.sex === 'Male' ? '♂' : '', profile.alert ? '!' : '', booking ? '⧗' : ''].filter(Boolean).join(' '),
+    details: [fromEd ? [t('From ED {time}', { time: app.stamp(fromEd.departedAt) }), fromEd.transfer.receivingNurse].filter(Boolean).join(' · ') : '', record ? isolationText(record.patient.id) : '', record && limitsLabel(record.patient) ? t('Treatment limitations') + ': ' + [limitsLabel(record.patient), limitsDecision(record.patient)].filter(Boolean).join(' · ') : '', profile.label !== 'General' ? recordText(profile.label) : '', recordText(profile.alert), until ? t('Planned discharge {time}', { time: app.stamp(until) }) : '', booking ? bookingText(booking) : ''].filter(Boolean).join(' · '),
   };
 }
 // Lines in the bed dialog: profile, isolation, sex, alert, booking and planned discharge.

@@ -93,6 +93,9 @@ export const seedConfig = {
     { id: 'cataract', label: 'Cataract extraction with lens implant', category: 'Outside operating centre', ncsp: 'CJE20', hif: '7106', minutes: 30, cleaning: 10 },
     { id: 'epidural', label: 'Epidural catheter insertion', category: 'Anaesthesia procedure', ncsp: 'ABE10', hif: '7107', minutes: 20, cleaning: 5 },
     { id: 'coronary-angio', label: 'Coronary angiography', category: 'Outside operating centre', ncsp: 'FYA00', hif: '7109', minutes: 45, cleaning: 15 },
+    // SIM13: catheter interventions; NCSP codes are demo values, the HIF code 7811 is the national tariff for cerebral thrombectomy.
+    { id: 'pci', label: 'Percutaneous coronary intervention with stent', category: 'Outside operating centre', ncsp: 'FNG05', hif: '7117', minutes: 60, cleaning: 15 },
+    { id: 'cerebral-thrombectomy', label: 'Mechanical thrombectomy of cerebral arteries', category: 'Outside operating centre', ncsp: 'AAL10', hif: '7811', minutes: 90, cleaning: 15 },
     { id: 'pacemaker', label: 'Pacemaker implantation', category: 'Outside operating centre', ncsp: 'FPE10', hif: '7110', minutes: 60, cleaning: 15 },
     { id: 'cvc', label: 'Central venous catheter insertion', category: 'Operation', ncsp: 'TPX40', hif: '7108', minutes: 30, cleaning: 5 },
     // Dialysis access work for kidney patients; the NCSP codes here are demo values, not checked against the classification.
@@ -101,7 +104,7 @@ export const seedConfig = {
     { id: 'av-fistula', label: 'Arteriovenous fistula formation for haemodialysis', category: 'Operation', ncsp: 'PAH10', hif: '7117', minutes: 90, cleaning: 15 },
   ],
   materials: [
-    { id: 'coronary-stent', label: 'Coronary stent (demo)', kind: 'Implant', barcode: '04012345000086', stock: 5, minimum: 5 },
+    { id: 'coronary-stent', label: 'Coronary stent', kind: 'Implant', barcode: '04012345000086', stock: 5, minimum: 5 },
     { id: 'clip', label: 'Laparoscopic clip cartridge', kind: 'Material', barcode: '04012345000048', stock: 40, minimum: 10 },
     { id: 'suture', label: 'Absorbable suture 2-0', kind: 'Material', barcode: '04012345000062' },
     { id: 'lap-set', label: 'Laparoscopy instrument set', kind: 'Instrument set', barcode: '04012345000055' },
@@ -256,7 +259,8 @@ export function draftRequest(input, { record, config, people, now = getDemoNow()
   if (!priorities.includes(input.priority)) fail(400, 'Choose elective or emergency.');
   if (input.priority === 'Emergency' ? !urgencies.includes(input.urgency) : input.urgency !== null) fail(400, 'Choose how urgent the emergency operation is.');
   // The operating surgeon may be left for the operating service to assign (e.g. a nephrologist asking for a fistula).
-  if (input.surgeonId !== null && !canAdmit(people.find(person => person.id === input.surgeonId))) fail(400, 'Choose a doctor or resident as the operating surgeon.');
+  // SIM13 3K9: an interventional radiologist may be named as the operator of a procedure outside the operating centre.
+  if (input.surgeonId !== null && !(person => canAdmit(person) || canPerformOutside(person, service))(people.find(person => person.id === input.surgeonId))) fail(400, 'Choose a doctor or resident as the operating surgeon.');
   const duplicateReason = optionalText(input.duplicateReason, 'Reason for a second request', 200);
   const duplicates = openDuplicates(operations, record.patient.id, service.id);
   if (duplicates.length && !duplicateReason) fail(409, 'The patient already has an open request for this operation. Open it, or give a reason for a second request.', { code: 'duplicate', duplicates: duplicates.map(op => op.id) });

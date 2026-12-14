@@ -163,6 +163,9 @@ export function recordText(value, selected = language) {
   if (/^-?\d+\.\d+(?: ?[^\s\d.][^\s.]*)?$/.test(text)) return text.replace('.', ',');
   // "1,000 mL": an English thousands comma would read as a decimal comma.
   if (/^\d{1,3}(?:,\d{3})+(?: ?[^\s\d.,][^\s.,]*)?$/.test(text)) return text.replaceAll(',', '');
+  // SIM13 1R9/4F9: a syringe "Nitroglycerin 50 mg in 50 mL" reads "Nitroglütseriin 50 mg / 50 mL", without the English "in".
+  const strength = !own(catalogue, text) && text.match(/^(.*?\d+(?:\.\d+)? (?:mg|g|mcg|IU|mmol)) in (\d+ mL)$/);
+  if (strength) return `${recordText(strength[1], selected)} / ${strength[2]}`;
   if (!own(catalogue, text)) {
     // "Dexamethasone 4 mg": the medicine name and the amount, each in the reader's language.
     const dose = text.match(doseAmount);

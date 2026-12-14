@@ -31,7 +31,7 @@ test('new lab orders resolve component shortcuts to one count and link creatinin
   for (const id of ['creatinine', 'egfr']) {
     const draft = draftOrder({ testIds: [id], urgentTestIds: [id], timing: 'now', priority: 'routine' });
     assert.deepEqual(draft.testIds, ['creatinine', 'egfr']);
-    assert.deepEqual(draft.urgentTestIds, draft.testIds);
+    assert.deepEqual([draft.priority, draft.urgentTestIds], ['urgent', undefined], 'cito on the linked pair makes the whole order urgent');
     assert.deepEqual(testLabels(draft.testIds), ['Creatinine + eGFR']);
   }
 });

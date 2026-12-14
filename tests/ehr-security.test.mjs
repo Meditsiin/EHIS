@@ -593,6 +593,16 @@ test('log tampering without the key is detected: cleared seals, a cut tail, a mo
   } finally { await app.close(); }
 });
 
+test('the ward pharmacist reads the ward patients without a reason, other wards stay withheld (SIM13 4F3)', async () => {
+  const app = await fixture();
+  try {
+    const records = (await (await app.as('demo-apteek'))('/workspace')).data.records;
+    const ward = label => records.filter(record => record.patient.location?.ward === label);
+    assert.ok(ward('Ward 4B').length && ward('Ward 4B').every(record => !record.restricted));
+    assert.ok(records.some(record => record.restricted), 'Charts outside the ward still need a reason');
+  } finally { await app.close(); }
+});
+
 test('the workspace leaves out theatre and appointment rows of charts the person may not read', async () => {
   const app = await fixture();
   try {

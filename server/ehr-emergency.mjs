@@ -192,7 +192,7 @@ export function createEmergency(db, { fail, fields, text, roleRequired, change, 
       // The ward's nursing team takes the patient too, so the ward nurses have them in My patients without a named receiving nurse.
       const wardId = departments.flatMap(item => item.wards).find(ward => ward.label === body.ward)?.id, teamIds = [...new Set([...current.teamIds, ...(snapshot.teams || []).filter(team => team.wardId && team.wardId === wardId).map(team => team.id)])];
       const careChange = staffIds.length > current.staffIds.length || teamIds.length > current.teamIds.length ? [{ ...assignCare({ ...current, staffIds, teamIds }, care), admissionId: admission.entityId }] : [];
-      return [...entries, update(visit, 'departed', { departedAt: end, transfer: wardTransfer }, 'Left the emergency department', [disposition, nurse?.name, handoverNote].filter(Boolean).join(' · '), user), { ...admission, locationBefore: notInCare }, ...profileChanges, ...careChange];
+      return [...entries, update(visit, 'departed', { departedAt: end, transfer: wardTransfer }, 'Admitted from the emergency department', [body.ward, nurse?.name, handoverNote].filter(Boolean).join(' · '), user), { ...admission, locationBefore: notInCare }, ...profileChanges, ...careChange];
     }
     return null;
   }

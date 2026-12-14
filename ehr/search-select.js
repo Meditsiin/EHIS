@@ -153,7 +153,8 @@ function enhance(select) {
   input.setAttribute('aria-haspopup', 'listbox'); input.setAttribute('aria-expanded', 'false');
   input.setAttribute('aria-controls', id + '-choices');
   const label = select.labels?.[0]?.cloneNode(true);
-  label?.querySelectorAll('select,input,textarea,button').forEach(element => element.remove());
+  // Hints inside the label (.small) are not part of the name (SIM13 3A6: "KiirtekstIsiklikud tekstilõigud").
+  label?.querySelectorAll('select,input,textarea,button,.small').forEach(element => element.remove());
   input.setAttribute('aria-label', select.getAttribute('aria-label') || label?.textContent.trim() || t('Search options'));
   if (!previous) input.placeholder = t('Search options');
   const describedBy = select.getAttribute('aria-describedby');

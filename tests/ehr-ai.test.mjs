@@ -13,6 +13,7 @@ import { createEhrApi } from '../server/ehr-api.mjs';
 import { demoPassword } from '../server/ehr-security.mjs';
 import { sectionsOf, createAi } from '../server/ehr-ai.mjs';
 import { createAiUsage } from '../server/ehr-ai-usage.mjs';
+import { defaultOrderConfig } from '../ehr/orders.js';
 import { createHmac } from 'node:crypto';
 import { codex } from '../server/ehr-codex.mjs';
 import { patientRecords } from '../ehr/model.js';
@@ -247,6 +248,7 @@ test('AI requests are refused while the service is off, and patient data needs c
     assert.equal((await admin('/ai/format', 'POST', { patientId: maya, kind: 'clinical', text: 'pt c/o pain', language: 'en' })).status, 503);
     assert.equal((await admin('/ai/summary', 'POST', { patientId: maya, encounterId: 'no-such-encounter' })).status, 400);
     assert.equal((await admin('/ai/format', 'POST', { kind: 'clinical', text: '' })).status, 400);
+    assert.equal((await admin('/ai/format', 'POST', { patientId: maya, kind: 'epicrisis', section: 'anamnesis', text: 'History from ED.' })).status, 400);
     assert.equal((await admin('/ai/format', 'GET')).status, 405);
   } finally { await ehr.close(); }
 });
@@ -367,6 +369,13 @@ test('a recorded visit comes back only as a draft, and live translation translat
     for await (const chunk of req) chunks.push(chunk);
     const body = Buffer.concat(chunks).toString(req.url === '/responses' ? 'utf8' : 'latin1');
     requests.push({ url: req.url, body });
+    if (req.url === '/responses' && JSON.parse(body).stream) {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      const event = delta => 'data: ' + JSON.stringify({ type: 'response.output_text.delta', delta }) + '\r\n\r\n';
+      res.write(event('{"language":"uk","translation":"Ütlesin: \\'));
+      res.end(event('"tere\\"'));
+      return;
+    }
     const answer = req.url === '/audio/transcriptions' ? { text: transcripts.shift() } : { status: 'completed', output: [{ type: 'message', content: [{ type: 'output_text', text: JSON.stringify(replies.shift()) }] }] };
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(answer));
   });
@@ -380,7 +389,8 @@ test('a recorded visit comes back only as a draft, and live translation translat
     const ai = createAi(new PostgresDatabase(':memory:'), { localAllowed: () => true,
       fail, fields() {}, text: value => value, json: async req => req.body, send: (res, status, value) => sent.push(value),
       settings: () => ({ aiProvider: 'openai', aiModel: 'gpt-6-luna', dictation: 'gpt-transcribe' }), seal: () => 'ab'.repeat(32), isAdmin: () => false, event() {},
-      canRead: () => true, presentedWorkspace: () => ({ records: patientRecords }), disclose(...args) { disclosures.push(args); }, currentTime: () => new Date().toISOString(),
+      canRead: (_, id) => id !== 'denied', patientExists: id => id === maya, processingAllowed: id => id !== 'restricted',
+      presentedWorkspace: () => assert.fail('A recording should not load the workspace'), disclose(...args) { disclosures.push(args); }, currentTime: () => new Date().toISOString(),
     });
     const user = { id: 'demo-siim', name: 'S', baseRoles: ['doctor'] };
     const call = (route, body) => ai.handle({ method: 'POST', body: { patientId: maya, ...(route === '/ai/format' ? {} : { recordingConsent: true }), ...body } }, {}, route, user, {});
@@ -415,6 +425,7 @@ test('a recorded visit comes back only as a draft, and live translation translat
     assert.ok(disclosures.slice(-2).every(([id, , kind, , , details]) => id === maya && kind === 'ai' && details.feature === 'interpret' && details.recordingConsent === true));
     assert.doesNotMatch(requests.at(-2).body, /name="language"/, 'Each utterance may be in either language');
     assert.match(JSON.parse(requests.at(-1).body).input, /Patient's language: unknown/);
+    assert.equal(JSON.parse(requests.at(-1).body).reasoning.effort, 'none');
 
     transcripts.push('  ');
     const before = requests.length;
@@ -422,11 +433,80 @@ test('a recorded visit comes back only as a draft, and live translation translat
     assert.deepEqual(sent.at(-1), { text: '', language: null, translation: '' });
     assert.equal(requests.length, before + 1, 'Silence is not translated');
     await assert.rejects(call('/ai/interpret', { audio, type: 'audio/webm', language: 'et', patientLanguage: 'klingon' }), { status: 400 });
+
+    const stream = (overrides = {}) => {
+      const events = [];
+      const collect = value => events.push(JSON.parse(value));
+      const body = { patientId: maya, recordingConsent: true, audio, type: 'audio/webm', language: 'et', patientLanguage: 'auto', ...overrides };
+      return ai.handle({ method: 'POST', headers: { accept: 'application/x-ndjson' }, body },
+        { writeHead() {}, write: collect, end: collect }, '/ai/interpret', user, {}).then(() => events);
+    };
+    await assert.rejects(stream({ recordingConsent: false }), { status: 400 });
+    await assert.rejects(stream({ patientId: 'denied' }), { status: 403 });
+    await assert.rejects(stream({ patientId: 'restricted' }), { status: 403 });
+    await assert.rejects(stream({ patientId: 'missing' }), { status: 404 });
+    await assert.rejects(stream({ audio: 'bad clip' }), { status: 400 });
+    assert.equal(requests.length, before + 1);
+    transcripts.push('Я сказав привіт.', 'Я сказав привіт.');
+    const first = stream();
+    await assert.rejects(stream({ patientId: 'other' }), { status: 429 });
+    await assert.rejects(call('/ai/format', { kind: 'clinical', text: 'Example.' }), { status: 429 });
+    const second = stream();
+    await assert.rejects(stream(), { status: 429 });
+    for (const events of await Promise.all([first, second])) {
+      assert.deepEqual(events, [
+        { text: 'Я сказав привіт.' }, { translation: 'Ütlesin: "tere"' },
+        { error: 'The AI service returned an error. Try again.' },
+      ], 'A broken stream never commits a partial translation');
+    }
+    assert.equal(disclosures.length, requests.length);
   } finally {
     [process.env.OPENAI_BASE_URL, process.env.OPENAI_API_KEY] = saved;
     for (const [index, name] of ['OPENAI_BASE_URL', 'OPENAI_API_KEY'].entries()) if (saved[index] === undefined) delete process.env[name];
     openai.close();
   }
+});
+
+test('discharge section drafts use shareable evidence from the selected stay and require summary rights', async () => {
+  const record = structuredClone(patientRecords[0]), prompts = [], disclosures = [], sent = [];
+  const note = { ...record.notes[0], encounterId: 'current', status: 'Signed', authorId: 'doc', body: 'Excluded note' };
+  record.emergency = [{ encounterId: 'ed', transfer: { admissionId: 'current' } }];
+  record.notes = [{ ...note, audience: 'author-and-named' }, { ...note, status: 'Draft' }, { ...note, status: 'Voided' },
+    { ...note, status: 'Awaiting signature' }, { ...note, encounterId: 'previous' }, { ...note, encounterId: 'ed', body: 'ED history' }];
+  let allowed = true, statements = [{ text: 'Example course.', sources: [1], newParagraph: false }];
+  const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
+  const ai = createAi(new PostgresDatabase(':memory:'), {
+    fail, fields() {}, json: async req => req.body, send: (res, status, value) => sent.push(value),
+    settings: () => ({ aiProvider: 'fake', aiModel: 'demo' }), seal: () => 'ab'.repeat(32), localAllowed: () => true,
+    canRead: () => allowed, presentedWorkspace: () => ({ records: [record] }), disclose: (...args) => disclosures.push(args),
+    currentTime: () => '2026-12-04T08:30:00Z', providers: { fake: async request => { prompts.push(request); return { statements }; } },
+  });
+  const ask = (extra = {}, permissions = ['writeSummary']) => ai.handle({ method: 'POST', body: {
+    patientId: record.patient.id, encounterId: 'current', kind: 'epicrisis', section: 'course', language: 'et', ...extra,
+  } }, {}, '/ai/discharge-section', { id: 'doc', baseRoles: ['doctor'], permissions }, {});
+  await assert.rejects(ask({}, []), { status: 403 });
+  await assert.rejects(ask({ encounterId: null }), { status: 400 });
+  await assert.rejects(ask({ kind: 'autopsy', section: 'clinical' }), { status: 400 });
+  await assert.rejects(ask({ section: 'labs' }), { status: 400 });
+  for (const kind of ['epicrisis', 'interim']) await assert.rejects(ask({ kind, section: 'anamnesis' }), { status: 400 });
+  allowed = false;
+  await assert.rejects(ask(), { status: 403 });
+  assert.equal(disclosures.length, 0);
+  allowed = true;
+  await ask();
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0].system, /Course and procedures.*Estonian/);
+  assert.match(prompts[0].system, /hospital course.*treatment response and unresolved problems/);
+  assert.match(prompts[0].prompt, /ED history/);
+  assert.doesNotMatch(prompts[0].prompt, /Excluded note/);
+  assert.equal(disclosures[0][3], 'fake/demo');
+  assert.equal(disclosures[0][5].feature, 'discharge-section');
+  assert.equal(sent[0].text, 'Example course.');
+  assert.deepEqual(Object.keys(sent[0].sources), ['1']);
+  statements = [];
+  await assert.rejects(ask({ kind: 'interim' }), { status: 422 });
+  statements = [{ text: 'Unlinked.', sources: [999999] }];
+  await assert.rejects(ask(), { status: 502 });
 });
 
 test('an AI summary is kept for the day, updated on request, and never reused for a reader of fewer notes', async () => {
@@ -457,6 +537,7 @@ test('an AI summary is kept for the day, updated on request, and never reused fo
 
 test('chat scopes the record, grounds answers and only proposes validated draft fields', async () => {
   const sent = [], prompts = [], disclosures = [];
+  let attachedAllowed = true, afterReply;
   const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
   const reply = { action: 'book-transport', message: 'Transport prepared.', sources: [1, 1, -1, 99999], values: [
     { field: 'transport-to', value: 'Keila Hooldekodu' }, { field: 'transport-mode', value: 'Helicopter' }, { field: 'transport-time', value: 'tomorrow' },
@@ -465,9 +546,9 @@ test('chat scopes the record, grounds answers and only proposes validated draft 
   const ai = createAi(new PostgresDatabase(':memory:'), { localAllowed: () => true,
     fail, fields() {}, text: value => value, json: async req => req.body, send: (res, status, value) => sent.push(value),
     roles: () => [{ id: 'doctor', basedOn: 'doctor' }], settings: () => ({ aiProvider: 'anthropic', aiModel: 'claude-haiku-5-5' }), seal: () => 'ab'.repeat(32), isAdmin: () => false, event() {},
-    canRead: (_, id) => id === maya || id === 'restricted', processingAllowed: id => id !== 'restricted',
-    presentedWorkspace: () => ({ records: patientRecords }), disclose(...args) { disclosures.push(args); }, currentTime: () => new Date().toISOString(),
-    providers: { anthropic: async ({ prompt, schema, system }) => { prompts.push({ prompt, schema, system }); return reply; } },
+    canRead: (_, id) => id === maya || id === 'restricted', processingAllowed: id => attachedAllowed && id !== 'restricted',
+    orderConfig: () => defaultOrderConfig, presentedWorkspace: () => ({ records: patientRecords }), disclose(...args) { disclosures.push(args); }, currentTime: () => new Date().toISOString(),
+    providers: { anthropic: async ({ prompt, schema, system }) => { prompts.push({ prompt, schema, system }); afterReply?.(); return reply; } },
   });
   const user = { id: 'demo-andres', name: 'A', role: 'doctor', roles: ['doctor'], baseRoles: ['doctor'] };
   const ask = extra => ai.handle({ method: 'POST', body: { text: 'telli transport Keila hooldekodusse', view: 'chart', patientId: maya, encounterId: 'current', model: 'claude-haiku-5-5', effort: 'medium', ...extra } }, {}, '/ai/chat', user, {});
@@ -546,6 +627,49 @@ test('chat scopes the record, grounds answers and only proposes validated draft 
   assert.equal(death.workflows[0].labels.Surnud, 'Deceased');
   assert.ok(death.workflows.some(article => article.steps.includes('Allkirjasta ja saada')));
   assert.deepEqual(prompts.at(-1).schema.properties.action.enum, ['none']);
+
+  // The destination is on another chart tab. The last navigation request must not pull in lab procedures.
+  await ask({ text: 'Näita kus kopsuröntgenit tellida', language: 'et', view: 'lab all admission',
+    history: [{ question: 'Näita laboritulemusi', answer: 'Avan laboritulemuste vaate.' }] });
+  const xray = JSON.parse(prompts.at(-1).prompt);
+  assert.equal(xray.workflow, true);
+  assert.equal(xray.ui.canOrderImaging, true);
+  assert.deepEqual(xray.ui.orderSearch.imagingPath, ['Piltdiagnostika', 'Uus radioloogiatellimus', 'Uuring']);
+  assert.deepEqual(xray.ui.orderSearch.matches, [{ type: 'imaging', name: 'Röntgenülesvõte' }]);
+  assert.ok(xray.ui.orderSearch.bodyRegions.includes('Rindkere'));
+  assert.equal(xray.context.view, 'lab all admission');
+  assert.deepEqual(xray.workflows.map(item => item.heading), ['Kopsuröntgeni tellimine']);
+  assert.match(xray.workflows[0].steps, /Piltdiagnostika → Uus radioloogiatellimus/);
+  assert.match(xray.workflows[0].steps, /Uuring.*Röntgenülesvõte.*Piirkond.*Rindkere/);
+  assert.equal(xray.chart, '');
+  assert.deepEqual(xray.actions, []);
+  assert.deepEqual(prompts.at(-1).schema.properties.action.enum, ['none']);
+
+  await ask({ text: 'How do I order a colonoscopy?', patientId: null, encounterId: null, view: 'patients' });
+  const noChart = JSON.parse(prompts.at(-1).prompt);
+  assert.equal(noChart.chart, '');
+  assert.equal(noChart.ui.orderSearch.matches[0].name, 'Colonoscopy');
+  assert.equal(noChart.ui.orderSearch.matches[0].type, 'service');
+  const topic = noChart.handbookTopics.find(([, title]) => title === 'Kopsuröntgeni tellimine')[0];
+  const before = prompts.length, logged = disclosures.length;
+  reply.lookup = [topic, topic];
+  await ask({ text: 'Where do I find the form for a chest film?' });
+  assert.equal(prompts.length, before + 2, 'The same reply cannot trigger a loop');
+  assert.equal(disclosures.length, logged + 2);
+  const second = JSON.parse(prompts.at(-1).prompt);
+  assert.equal(second.handbookTopics, undefined);
+  assert.equal(prompts.at(-1).schema.properties.lookup, undefined);
+  assert.equal(second.workflows[0].heading, 'Kopsuröntgeni tellimine');
+  assert.equal(second.chart, '');
+  assert.deepEqual(second.actions, []);
+  assert.doesNotMatch(prompts.at(-1).prompt, /Transport prepared|Keila Hooldekodu|Helicopter/);
+  assert.deepEqual(sent.at(-1), { message: 'Transport prepared.', sources: [] });
+  await ask({ text: 'Show lab results' });
+  assert.equal(prompts.length, before + 3, 'Clinical and navigation turns cannot request extra calls');
+  assert.equal(JSON.parse(prompts.at(-1).prompt).handbookTopics, undefined);
+  afterReply = () => { attachedAllowed = false; };
+  await assert.rejects(ask({ text: 'Where do I find the form for a chest film?' }), { status: 403 });
+  assert.equal(prompts.length, before + 4, 'Processing permission is checked again before sending another prompt');
 });
 
 test('chat effort grants stay with their assigned model, including with multiple roles', () => {
@@ -621,9 +745,23 @@ test('only admins grant chat models, and the API checks fresh grants and the act
     const disabled = await scores('Kuidas lisada patsiendile Child–Pugh skoori?');
     assert.equal(disabled.find(item => item.short === 'Child-Pugh').enabled, false);
     assert.doesNotMatch(calls.at(-1).input, /Fixture only/);
+    const form = 'Teaching assessment';
+    const items = (await admin('/workspace')).data.admin.config.fields;
+    const definition = { label: 'Mobility index', form, type: 'Number', options: '', required: 'Yes', min: 0, max: 10, shownWhen: 'Always', code: 'LOCAL|demo-index' };
+    const staged = await admin('/admin/catalogues/fields', 'POST', { items: [...items, definition], expectedVersion: 0, expectedDraftVersion: 0, label: 'Draft version' });
+    assert.equal(staged.status, 200, staged.data.error);
+    const formQuestion = { text: 'Which fields are required for Teaching assessment?' };
+    assert.equal((await ask(admin, formQuestion)).status, 200);
+    assert.doesNotMatch(calls.at(-1).input, /Mobility index|Draft version/);
+    assert.equal((await admin('/admin/catalogues/fields/publish', 'POST', { expectedVersion: 0, expectedDraftVersion: 1 })).status, 200);
+    assert.equal((await ask(admin, formQuestion)).status, 200);
+    const published = JSON.parse(calls.at(-1).input).ui.forms.find(item => item.name === form);
+    assert.deepEqual(published.fields, [{ name: 'Mobility index', type: 'Number', required: true }]);
+    assert.doesNotMatch(calls.at(-1).input, /LOCAL\|demo-index|Draft version/);
+    const count = calls.length;
     assert.equal((await grant(admin, { chatModels: [] })).status, 200);
     assert.equal((await ask(admin)).status, 403);
-    assert.equal(calls.length, 4);
+    assert.equal(calls.length, count);
   } finally {
     if (previous === undefined) delete process.env.OPENAI_BASE_URL;
     else process.env.OPENAI_BASE_URL = previous;

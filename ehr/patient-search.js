@@ -65,7 +65,9 @@ export function patientPicker(id, label, records, selected, { blankLabel = '', a
   return `<div class="field patient-picker" data-patient-picker="${h(id)}"><label for="${h(id)}-search">${h(t(label))}</label>${searchInput(id + '-search', query ?? '', `data-patient-filter aria-controls="${h(id)}" aria-describedby="${h(id)}-matches"`)}<span class="select-wrap"><select data-searchable data-search-filtered data-search-committed="${h(current)}" id="${h(id)}" aria-label="${h(t(label))}" ${blankLabel ? '' : 'required'} ${attributes}>${options(matches, query === undefined ? current : '', blankLabel, query !== undefined, extraOptions)}</select></span><span class="small muted" id="${h(id)}-matches" role="status" ${showStatus ? '' : 'hidden'}>${showStatus ? h(matchStatus(matches)) : ''}</span></div>`;
 }
 
-export function installPatientPickers(surfaces) {
+// lookup(code): the server's patient search. It resolves a whole personal code that the
+// browser cannot match because the chart (and so the code) is withheld from this user.
+export function installPatientPickers(surfaces, lookup = null) {
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: new URL('./patient-search.css', import.meta.url).href }));
   const parts = target => {
     const wrapper = target.closest('[data-patient-picker]');
@@ -91,6 +93,15 @@ export function installPatientPickers(surfaces) {
       select.selectedIndex = 0;
       status.textContent = matchStatus(matches);
       status.hidden = false;
+      const code = input.value.trim();
+      if (matches.length || !lookup || !/^\d{11}$/.test(code)) return;
+      lookup(code).then(({ patients }) => {
+        const found = patients.length === 1 && picker.records.find(record => record.patient.id === patients[0].id);
+        if (!found || picker.query !== input.value || !input.isConnected) return;
+        picker.matches = [found];
+        select.innerHTML = options([found], '', picker.blankLabel, true, picker.extraOptions);
+        status.textContent = matchStatus([found]);
+      }, () => {});
     });
     surface.addEventListener('change', event => {
       if (!event.target.matches('[data-patient-picker] select')) return;

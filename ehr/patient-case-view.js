@@ -12,7 +12,7 @@ import { implantsOf, isIntensiveCare } from './or-icu.js';
 import { activeIsolation } from './infection-oncology.js';
 import { documentationTypes, caseForm, documentTemplate } from './documents.js';
 import { documentAccessLevel, fieldAccessLevel, allows } from './permissions.js';
-import { study } from './specialties.js';
+import { study, canWrite as canWriteSpecialty } from './specialties.js';
 import { enabledScores, scoreCatalogue, findScore, calculateScore, partialScore, prefillScore, prefillSources, recordedScore } from './scores.js';
 import { openScoreEditor } from './score-editor.js';
 import {
@@ -27,7 +27,7 @@ import { parseDateInput } from './date-input.js';
 let app = null, lastWorkspace = '', workspaceTag;
 const config = () => app.state.patientCase || { overview: { ...defaultOverview, version: 0 }, scores: { disabled: [], custom: [], version: 0 }, notices: { seenAt: null, enabled: true } };
 const user = () => app.state.currentUser;
-const canRecord = () => app.state.role === 'clinician' && ['doctor', 'resident', 'nurse', 'physiotherapist'].includes(user()?.role);
+const canRecord = () => app.state.role === 'clinician' && ['doctor', 'resident', 'nurse', 'physiotherapist', 'pharmacist'].includes(user()?.role);
 const day = value => app.date(value + 'T12:00:00Z', { year: 'numeric' });
 const encounterOf = record => record.encounters.find(item => item.id === app.state.encounterId)?.id ?? activeEncounter(record)?.id ?? record.encounters[0]?.id ?? null;
 
@@ -100,8 +100,11 @@ export function headerStrip(record, badges = '', clinicalContext = '', primaryBa
     const button = `<button type="button" class="pc-alert pc-alert-${alert.kind}${severe ? ' pc-alert-severe' : ''}" popovertarget="pc-pop-${alert.kind}" title="${h(accessible)}" aria-label="${h(accessible)}"><span aria-hidden="true">${visible}</span></button><div popover id="pc-pop-${alert.kind}" class="pc-popover"><strong>${h(label)}</strong><ul>${alert.entries.map(entry => `<li>${entry.severe ? `<strong class="pc-allergy-severe-entry">${symbols.allergy} ${h(t('Severe'))}</strong> · ` : ''}${entryText(entry)}</li>`).join('')}</ul><button type="button" class="text-button" data-action="${alert.kind === 'allergy' ? 'manage-allergies' : 'patient-details'}">${h(t(alert.kind === 'allergy' ? 'Allergies and drug reactions' : 'Patient details'))}</button></div>`;
     icons[alert.kind === 'study' ? 'primary' : 'secondary'].push(button);
   }
+  // SIM13 4N2: staff alerts lead the clinical badges, in words; the add path sits in the ⋯ details.
+  const staffAlerts = caseDetail(record.patient, 'staffAlerts'), editAlerts = app.state.role === 'clinician' && !record.restricted && allows(user(), 'editPatient');
+  if (staffAlerts.length) icons.secondary.unshift(`<button type="button" class="pc-alert pc-alert-staff" popovertarget="pc-pop-staff" title="${h(t('Staff alerts') + ': ' + staffAlerts.map(item => item.text).join('; '))}"><span aria-hidden="true">⚠ ${h(staffAlerts[0].text)}${staffAlerts.length > 1 ? ` +${staffAlerts.length - 1}` : ''}</span><span class="sr-only">${h(t('Staff alerts') + ': ' + staffAlerts.map(item => item.text).join('; '))}</span></button><div popover id="pc-pop-staff" class="pc-popover"><strong>${h(t('Staff alerts'))}</strong><ul>${staffAlerts.map(item => `<li>${h(item.text)}</li>`).join('')}</ul>${editAlerts ? `<button type="button" class="text-button" data-edit-detail="staffAlerts">${icon('edit')}${h(t('Change staff alerts'))}</button>` : ''}</div>`);
   const fields = fieldChips(record), moreLabel = h(t('More patient details'));
-  const more = fields.secondary || clinicalContext ? `<button type="button" class="pc-chip" popovertarget="pc-pop-context" aria-label="${moreLabel}" title="${moreLabel}">⋯</button><div popover id="pc-pop-context" class="pc-popover"><strong>${h(t('Patient details'))}</strong>${clinicalContext}<div class="pc-context-fields">${fields.secondary}</div><button type="button" class="text-button" data-action="patient-details">${h(t('Patient details'))}</button></div>` : '';
+  const more = fields.secondary || clinicalContext ? `<button type="button" class="pc-chip" popovertarget="pc-pop-context" aria-label="${moreLabel}" title="${moreLabel}">⋯</button><div popover id="pc-pop-context" class="pc-popover"><strong>${h(t('Patient details'))}</strong>${clinicalContext}<div class="pc-context-fields">${fields.secondary}</div><button type="button" class="text-button" data-action="patient-details">${h(t('Patient details'))}</button>${editAlerts && !staffAlerts.length ? addButton('Staff alert', 'data-edit-detail="staffAlerts"') : ''}</div>` : '';
   return {
     primary: `${fields.duration}${primaryBadges}${fields.studies}${icons.primary.join('')}${more}`,
     secondary: `<div class="pc-header-strip">${icons.secondary.join('')}${badges}${fields.primary}</div>`,
@@ -145,7 +148,7 @@ export function caseDetailRows(patient, row) {
   return [
     row('Height', value('heightCm') + (bmi ? ` · ${h(t('BMI {value}', { value: bmi }))}` : ''), 'heightCm'),
     `<dt>${h(t('EHIF insurance (demo)'))}</dt><dd>${insurance}</dd>`,
-    ...['otherInsurance', 'isolation', 'language', 'directives', 'disabilities', 'contacts'].map(type => type === 'directives' ? directivesRow(patient, row, value(type)) : type === 'isolation' && register ? row(caseDetails[type].label, (caseDetail(patient, type).length ? value(type) + '<br>' : '') + register, type) : row(caseDetails[type].label, value(type), type)),
+    ...['staffAlerts', 'otherInsurance', 'isolation', 'language', 'directives', 'disabilities', 'contacts'].map(type => type === 'directives' ? directivesRow(patient, row, value(type)) : type === 'isolation' && register ? row(caseDetails[type].label, (caseDetail(patient, type).length ? value(type) + '<br>' : '') + register, type) : row(caseDetails[type].label, value(type), type)),
     studiesRow,
     row(caseDetails.belongings.label, value('belongings'), 'belongings'),
   ];
@@ -238,9 +241,11 @@ export function caseActions() {
   if (!record || app.state.role !== 'clinician') return '';
   const encounter = activeEncounter(record), form = encounter && caseForm(encounter.type);
   const formButton = form && documentAccessLevel(user(), form.id) === 'write' && !record.notes.some(note => note.kind === form.id && note.encounterId === encounter.id) ? addButton(recordText(form.label), `data-pc-form="${h(form.id)}"`) : '';
-  return formButton;
+  // SIM13 3R1/3K3: the stroke pathway starts from the chart where the acute event is handled (also under Specialty records).
+  const stroke = encounter && ['Emergency', 'Inpatient'].includes(encounter.type) && canWriteSpecialty('stroke', user()) && !(record.specialties || []).some(item => item.kind === 'stroke' && item.status === 'Active') ? addButton('Stroke pathway', 'data-spc-new="stroke"') : '';
+  return formButton + stroke;
 }
-export const caseTools = () => app.record() && app.state.role === 'clinician' ? `<button class="secondary-button" data-pc-scores>${h(t('Scores'))}</button><button class="secondary-button" data-pc-body>${h(t('Body diagram'))}</button><button class="secondary-button" data-spc-hub="screening">${h(t('Screening records'))}</button>${canRecord() ? `<button class="secondary-button" data-pc-task-new>${h(t('Assign task'))}</button>` : ''}` : '';
+export const caseTools = () => app.record() && app.state.role === 'clinician' ? `<button class="secondary-button" data-pc-scores>${h(t('Scores'))}</button><button class="secondary-button" data-pc-body>${h(t('Body diagram'))}</button><button class="secondary-button" data-spc-hub="screening">${h(t('Screening records'))}</button>${canRecord() ? `<button class="secondary-button" data-pc-task-new>${icon('plus')}${h(t('New task'))}</button>` : ''}` : '';
 export function priorCasesBlock() {
   const record = app.record(), cases = record?.legacyCases || [];
   if (!cases.length) return '';
@@ -313,7 +318,7 @@ function showScore(id, taskId = '') {
   if (!definition) return;
   const last = latest(record, definition), values = prefillScore(definition, record.patient, record), sources = prefillSources(definition, record.patient, record);
   const previous = last ? `<p class="pc-previous">${h(t('Previous'))}: <strong>${resultText(last)}</strong> · ${app.stamp(last.at)} · ${h(last.by)}</p>` : `<p class="small muted">${h(t('No earlier result for this patient.'))}</p>`;
-  app.openDialog(definition.label, `<form id="pc-score-form" class="note-form" data-score="${h(definition.id)}" data-revision="${definition.revision || 0}" data-task="${h(taskId)}">${app.patientIdentity(record.patient)}${previous}${definition.reference ? `<p class="small"><a href="${h(definition.reference)}" target="_blank" rel="noopener">${h(t('Source criteria'))}</a></p>` : ''}${definition.note ? `<p class="small muted">${r(definition.note)}</p>` : ''}${Object.keys(values).length ? `<p class="small muted">${h(t('Prefilled from the patient record; check each value.'))}</p>` : ''}<div class="pc-score-items">${definition.items.map(item => itemInput(item, values[item.id], definition.signed) + (sources[item.id] ? `<small class="muted pc-source">${h(t('Source'))}: ${sourceText(sources[item.id])}</small>` : '')).join('')}</div>${definition.quickTotal ? `<label class="field">${h(t('Total only, when the items were not recorded (e.g. from a paper form)'))}<input ${decimalInput} id="pc-quick-total" autocomplete="off"/></label>` : ''}<div id="pc-score-result" class="pc-score-result" aria-live="polite"></div><label class="check-row"><input type="checkbox" id="pc-correct"/>${h(t('Correct the calculated result'))}</label><div id="pc-correction-fields" class="field-grid" hidden><label class="field">${h(t('Corrected result'))}<input ${decimalInput} id="pc-correction"/></label><label class="field">${h(t('Reason for correction'))}<input id="pc-correction-reason" maxlength="200"/></label></div>${errorBox('pc-score-error')}</form>`,
+  app.openDialog(definition.label, `<form id="pc-score-form" class="note-form" data-score="${h(definition.id)}" data-revision="${definition.revision || 0}" data-task="${h(taskId)}">${app.patientIdentity(record.patient)}${previous}${definition.reference ? `<p class="small"><a href="${h(definition.reference)}" target="_blank" rel="noopener">${h(t('Source criteria'))}</a></p>` : ''}${definition.note ? `<p class="small muted">${r(definition.note)}</p>` : ''}${Object.keys(values).length ? `<p class="small muted">${h(t('Prefilled from the patient record; check each value.'))}</p>` : ''}<div class="pc-score-items">${definition.items.map(item => itemInput(item, values[item.id], definition.signed) + (sources[item.id] ? `<small class="muted pc-source">${h(t('Source'))}: ${sourceText(sources[item.id])}</small>` : '')).join('')}</div>${definition.quickTotal ? `<label class="field">${h(t('Total only (e.g. from a paper form); a total entered here replaces the items above'))}<input ${decimalInput} id="pc-quick-total" autocomplete="off"/></label>` : ''}<div id="pc-score-result" class="pc-score-result" aria-live="polite"></div><label class="check-row"><input type="checkbox" id="pc-correct"/>${h(t('Correct the calculated result'))}</label><div id="pc-correction-fields" class="field-grid" hidden><label class="field">${h(t('Corrected result'))}<input ${decimalInput} id="pc-correction"/></label><label class="field">${h(t('Reason for correction'))}<input id="pc-correction-reason" maxlength="200"/></label></div>${errorBox('pc-score-error')}</form>`,
     `<button class="secondary-button" data-pc-scores>${h(t('All scores'))}</button>${canRecord() ? `<button type="submit" form="pc-score-form" class="primary-button">${h(t('Save to chart'))}</button>` : ''}`, 'Scores');
   updateScoreResult();
 }
@@ -326,7 +331,9 @@ function saveScore(form) {
   if (correcting && (Number.isNaN(total) || !app.dialog.querySelector('#pc-correction-reason').value.trim())) return showError('Enter the corrected result and the reason.', 'pc-score-error');
   const encounterId = encounterOf(record);
   if (!encounterId) return showError('Choose an encounter belonging to this patient.', 'pc-score-error');
-  app.saveChange('scores', { patientId: record.patient.id, encounterId, scoreId: definition.id, revision: Number(form.dataset.revision), values, ...(form.dataset.task ? { taskId: form.dataset.task } : {}), correction: correcting ? { total, reason: app.dialog.querySelector('#pc-correction-reason').value } : null }, 'Score saved to the chart.', { errorId: 'pc-score-error' });
+  app.saveChange('scores', { patientId: record.patient.id, encounterId, scoreId: definition.id, revision: Number(form.dataset.revision), values, ...(form.dataset.task ? { taskId: form.dataset.task } : {}), correction: correcting ? { total, reason: app.dialog.querySelector('#pc-correction-reason').value } : null }, 'Score saved to the chart.', { errorId: 'pc-score-error',
+    // SIM13 4F12: show the saved result with its trend instead of only a toast.
+    afterSave: () => { const saved = (app.record()?.scores || []).filter(item => item.scoreId === definition.id && item.byId === user()?.id).toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at)).at(-1); if (saved) showResult(saved.id); } });
 }
 function scoreTrend(record, scoreId, revision) {
   const values = comparableScores(record, scoreId, revision).toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -356,7 +363,7 @@ export function taskDialog(task = null, defaults = {}) {
   const who = staffPicker('pc-task-assignee', 'Assigned to', targets, (task ? targets[0]?.id : defaults.assignedTo || (user().role === 'doctor' ? nurse?.id : user().id)) || targets[0]?.id, { required: true });
   if (task) return app.openDialog('Hand over task', `<form id="pc-task-assign-form" data-id="${h(task.id)}" class="stack">${app.patientIdentity(app.records().find(record => record.patient.id === task.patientId)?.patient)}<p>${h(task.label)} · ${app.stamp(task.dueAt)}</p>${who}${field('Reason', '<input id="pc-task-reason" maxlength="200" required/>')}${errorBox()}</form>`, footer('pc-task-assign-form', 'Hand over'), 'Tasks');
   const scores = enabledScores(config().scores);
-  app.openDialog('Assign patient task', `<form id="pc-task-create-form" class="stack" data-source="${h(JSON.stringify(defaults.source || null))}">${patientPicker('pc-task-patient', 'Patient', app.records().filter(record => !record.restricted), defaults.patientId || app.chartPatientId())}${who}${field('Task', `<input id="pc-task-label" maxlength="120" value="${h(defaults.label || '')}" required/>`)}${field('Task details', `<textarea id="pc-task-body" rows="3" maxlength="1000">${h(defaults.body || '')}</textarea>`)}${app.timeField('pc-task-time', 'Due time', getDemoNow())}${field('Priority', select('pc-task-priority', 'Priority', ['High', 'Normal', 'Low'].map(value => [value, h(t(value))]), defaults.source ? 'High' : 'Normal'))}${field('Score assessment (optional)', select('pc-task-score', 'Score assessment (optional)', [['', h(t('None'))], ...scores.map(score => [score.id, h(recordText(score.short))])], ''))}<div class="field-grid">${field('Occurrences', '<input id="pc-task-count" type="number" min="1" max="14" value="1" required/>')}${field('Every', select('pc-task-every', 'Every', [2, 4, 6, 8, 12, 24].map(hours => [hours, h(t('Every {hours} hours', { hours }))]), 24))}</div>${allows(user(), 'refer') && app.chartPatientId() ? `<p class="small muted">${h(t('A specialist opinion is asked as a consultation: it reaches the service and is answered with a consultation note.'))} <button type="button" class="text-button" data-action="new-referral">${h(t('Request consultation'))}</button></p>` : ''}${errorBox()}</form>`, footer('pc-task-create-form', 'Assign task'), 'Tasks');
+  app.openDialog('Assign patient task', `<form id="pc-task-create-form" class="stack" data-source="${h(JSON.stringify(defaults.source || null))}">${patientPicker('pc-task-patient', 'Patient', app.records().filter(record => !record.restricted), defaults.patientId || app.chartPatientId())}${who}${field('Task', `<input id="pc-task-label" maxlength="120" value="${h(defaults.label || '')}" required/>`)}${field('Task details', `<textarea id="pc-task-body" rows="3" maxlength="1000" placeholder="${h(t('Plan or condition, e.g. start apixaban if Saturday’s head CT shows no bleeding'))}">${h(defaults.body || '')}</textarea>`)}${app.timeField('pc-task-time', 'Due time', getDemoNow())}${field('Priority', select('pc-task-priority', 'Priority', ['High', 'Normal', 'Low'].map(value => [value, h(t(value))]), defaults.source ? 'High' : 'Normal'))}${field('Score assessment (optional)', select('pc-task-score', 'Score assessment (optional)', [['', h(t('None'))], ...scores.map(score => [score.id, h(recordText(score.short))])], ''))}<div class="field-grid">${field('Occurrences', '<input id="pc-task-count" type="number" min="1" max="14" value="1" required/>')}${field('Every', select('pc-task-every', 'Every', [1, 2, 4, 6, 8, 12, 24].map(hours => [hours, h(hours === 1 ? t('Every hour') : t('Every {hours} hours', { hours }))]), 24))}</div>${allows(user(), 'refer') && app.chartPatientId() ? `<p class="small muted">${h(t('A specialist opinion is asked as a consultation: it reaches the service and is answered with a consultation note.'))} <button type="button" class="text-button" data-action="new-referral">${h(t('Request consultation'))}</button></p>` : ''}${errorBox()}</form>`, footer('pc-task-create-form', 'Assign task'), 'Tasks');
 }
 
 // ---- Body diagram ----
@@ -428,7 +435,7 @@ export function prescriptionNoticesBlock() {
   if (!user() || app.state.role !== 'clinician') return '';
   const toggle = `<label class="check-row"><input type="checkbox" data-pc-notices ${notices.enabled ? 'checked' : ''}/>${h(t('Notify me about prescription changes'))}</label>`;
   const items = notices.enabled ? prescriptionNotices(app.records(), user(), app.careContext(), notices.seenAt) : [];
-  const list = notices.enabled ? `<div class="work-task-list">${items.map(item => `<article class="work-task"><div><strong>${r(item.label)}</strong><p><button class="source-link" data-patient="${h(item.patientId)}">${h(item.patientName)}</button> · ${app.stamp(item.time)}</p><p class="small muted">${h(item.detail || '')}</p></div></article>`).join('') || `<p class="empty">${h(t('No prescription changes since you last checked.'))}</p>`}</div>` : '';
+  const list = notices.enabled ? `<div class="work-task-list">${items.map(item => `<article class="work-task"><div><strong>${r(item.label)}</strong><p><button class="source-link" data-patient="${h(item.patientId)}">${h(item.patientName)}</button> · ${app.stamp(item.time)}</p><p class="small muted">${r(item.detail || '')}</p></div></article>`).join('') || `<p class="empty">${h(t('No prescription changes since you last checked.'))}</p>`}</div>` : '';
   return `<section class="panel"><div class="panel-header spread"><div><h2>${h(t('Prescription changes'))}</h2><p>${h(notices.seenAt ? t('Since {time}', { time: app.stamp(notices.seenAt) }) : t('Last 24 hours'))}</p></div><div class="row wrap">${toggle}${items.length ? `<button class="secondary-button" data-pc-seen>${h(t('Mark as seen'))}</button>` : ''}</div></div>${list}</section>`;
 }
 
@@ -451,7 +458,7 @@ export function taskToolbar(items) {
   const kinds = [...new Set(items.map(task => task.kind))], patients = [...new Set(items.map(task => task.patientId))];
   const select = (id, label, options, selected) => `<label class="field">${h(t(label))}<span class="select-wrap"><select data-pc-task="${id}" aria-label="${h(t(label))}">${options.map(([value, text]) => `<option value="${h(value)}" ${value === selected ? 'selected' : ''}>${h(text)}</option>`).join('')}</select></span></label>`;
   const selectable = selectedTasks(items);
-  return `<div class="pc-task-tools row wrap">${canRecord() ? `<button class="secondary-button" data-pc-task-new>${h(t('Assign task'))}</button>` : ''}${select('ward', 'Ward', [...(app.state.taskScope === 'ward' ? [] : [['', t('All wards')]]), ...[...new Set([taskView.ward, ...app.records().map(record => record.patient.location.ward)].filter(Boolean))].map(ward => [ward, recordText(ward)])], taskView.ward)}${select('kind', 'Type', [['', t('All types')], ...kinds.map(kind => [kind, recordText(kind[0].toUpperCase() + kind.slice(1))])], taskView.kind)}${patientPicker('task-filter-patient', 'Patient', app.records().filter(record => patients.includes(record.patient.id)), taskView.patient, { blankLabel: 'All patients', attributes: 'data-pc-task="patient"' })}${select('sort', 'Sort by', [['due', t('Due time')], ['priority', t('Priority')], ['patient', t('Patient')]], taskView.sort)}<button class="secondary-button" data-pc-complete-selected ${selectable.length ? '' : 'disabled'}>${h(t('Complete selected ({count})', { count: selectable.length }))}</button></div>`;
+  return `<div class="pc-task-tools row wrap">${canRecord() ? addButton('New task', 'data-pc-task-new') : ''}${select('ward', 'Ward', [...(app.state.taskScope === 'ward' ? [] : [['', t('All wards')]]), ...[...new Set([taskView.ward, ...app.records().map(record => record.patient.location.ward)].filter(Boolean))].map(ward => [ward, recordText(ward)])], taskView.ward)}${select('kind', 'Type', [['', t('All types')], ...kinds.map(kind => [kind, recordText(kind[0].toUpperCase() + kind.slice(1))])], taskView.kind)}${patientPicker('task-filter-patient', 'Patient', app.records().filter(record => patients.includes(record.patient.id)), taskView.patient, { blankLabel: 'All patients', attributes: 'data-pc-task="patient"' })}${select('sort', 'Sort by', [['due', t('Due time')], ['priority', t('Priority')], ['patient', t('Patient')]], taskView.sort)}<button class="secondary-button" data-pc-complete-selected ${selectable.length ? '' : 'disabled'}>${h(t('Complete selected ({count})', { count: selectable.length }))}</button></div>`;
 }
 export function taskControls(task) {
   if (task.referralId || task.status !== 'open') return '';
@@ -632,8 +639,17 @@ export function installPatientCase(context) {
       return saveSettings('admin/score-config', { disabled: scoreCatalogue(scores).map(item => item.id).filter(id => !enabled.includes(id)), expectedVersion: scores.version }, form, 'pc-scores-error');
     }
   };
-  app.root.addEventListener('submit', submit);
-  app.dialog.addEventListener('submit', submit);
+  // SIM13 4D1: a field that cannot be read (e.g. a mistyped due time) is named in the form instead of failing silently.
+  const guarded = event => {
+    try { submit(event); }
+    catch (error) {
+      let box = event.target.querySelector('.dialog-error');
+      if (!box) { box = document.createElement('div'); box.className = 'dialog-error'; box.setAttribute('role', 'alert'); event.target.append(box); }
+      box.textContent = error.message; box.hidden = false; box.scrollIntoView({ block: 'nearest' });
+    }
+  };
+  app.root.addEventListener('submit', guarded);
+  app.dialog.addEventListener('submit', guarded);
   setInterval(poll, 30000);
 }
 // Changes made outside a dialog report through the page's feedback line.

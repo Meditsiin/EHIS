@@ -53,8 +53,8 @@ test('insulin by correction scale, hold parameters and oxygen with a saturation 
   assert.deepEqual(latestValues(glucoseChart, { ...aspart, id: 'RX-A' }).map(item => [item.key, item.value, item.low]), [['glucose', 3.4, true]]);
   const holdGlucose = { ...aspart, id: 'RX-A2', holdParameter: { measure: 'glucose', below: 4 } };
   assert.deepEqual(latestValues({ ...glucoseChart, observations: [{ id: 'O3', testId: 'glucose', value: 9.1, time: hours(-0.5) }] }, holdGlucose).map(item => [item.value, item.low]), [[9.1, false]]);
-  assert.throws(() => draftPrescription({ drugId: 'oxygen', route: 'Inhaled', dose: '1–4 L/min', frequency: 'Continuously' }, record()), /saturation target/);
-  const oxygen = draftPrescription({ drugId: 'oxygen', route: 'Inhaled', dose: '1–4 L/min', frequency: 'Continuously', spo2Target: '88–92%' }, record());
+  assert.throws(() => draftPrescription({ drugId: 'oxygen', route: 'Nasal cannula', dose: '1–4 L/min', frequency: 'Continuously' }, record()), /saturation target/);
+  const oxygen = draftPrescription({ drugId: 'oxygen', route: 'Nasal cannula', dose: '1–4 L/min', frequency: 'Continuously', spo2Target: '88–92%' }, record());
   assert.deepEqual([oxygen.spo2Target, oxygen.times], ['88–92%', null], 'no planned doses');
   assert.equal(draftPrescription({ drugId: 'glucose-20', route: 'IV', dose: '50 mL', frequency: 'Once' }, record()).infusion, undefined, 'an IV push is a one-time dose, not a pump');
 });
@@ -103,7 +103,7 @@ test('API: a correction-scale dose stores the glucose and units; an IV push of g
     assert.equal(response.status, 200, JSON.stringify(response.data));
     const saved = recordOf(response).doseRecords.find(item => item.medicationId === aspart.id);
     assert.deepEqual([saved.glucose, saved.units], [13.2, 4]);
-    response = await doctor('/medications', 'POST', { patientId: maya, encounterId: 'current', drugId: 'oxygen', route: 'Inhaled', dose: '1–4 L/min', frequency: 'Continuously', spo2Target: '88–92%' });
+    response = await doctor('/medications', 'POST', { patientId: maya, encounterId: 'current', drugId: 'oxygen', route: 'Nasal cannula', dose: '1–4 L/min', frequency: 'Continuously', spo2Target: '88–92%' });
     assert.equal(response.status, 200, JSON.stringify(response.data));
     assert.equal(recordOf(response).medications.find(item => item.drugId === 'oxygen').spo2Target, '88–92%');
   } finally { await app.close(); }

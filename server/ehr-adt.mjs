@@ -254,7 +254,7 @@ export function createAdt(db, { fail, fields, text, roleRequired, contactValue, 
     if (method === 'POST' && match) {
       roleRequired(role, 'clinician');
       if (!appointmentId && !canAdmit(user) && !canRegister(user)) fail(403, 'Only doctors and residents admit and discharge patients.');
-      fields(body, ['time', 'destination', 'confirmWarnings', 'explanations', 'followUp', 'receivingHospital', 'transport', 'escort', 'stopMedications']);
+      fields(body, ['time', 'destination', 'confirmWarnings', 'explanations', 'followUp', 'receivingHospital', 'transport', 'escort', 'stopMedications', 'closeTasks']);
       const current = snapshotRecord(snapshot, match[1]);
       const encounter = current.encounters.find(item => item.id === match[2]);
       if (!encounter) fail(404, 'The encounter was not found for this patient.');
@@ -274,6 +274,7 @@ export function createAdt(db, { fail, fields, text, roleRequired, contactValue, 
       const departure = body.destination === 'At own request' ? { explanations: text(body.explanations, 'Explanations and risks discussed', 2000, true), followUp: text(body.followUp, 'Follow-up plan', 2000, true) } : {};
       // Optional departure details; stopMedications is acted on by the API after the discharge is saved.
       if (body.stopMedications !== undefined && typeof body.stopMedications !== 'boolean') fail(400, 'Choose whether to end the active prescriptions.');
+      if (body.closeTasks !== undefined && typeof body.closeTasks !== 'boolean') fail(400, 'Choose whether to close the open tasks.');
       const optional = (value, label, maximum) => value == null || value === '' ? null : text(value, label, maximum);
       Object.assign(departure, Object.fromEntries(Object.entries({ receivingHospital: receivingDestinations.includes(body.destination) ? optional(body.receivingHospital, 'Receiving institution and unit', 160) : null, departureTransport: optional(body.transport, 'Departure transport', 120), escort: optional(body.escort, 'Escort', 120) }).filter(([, value]) => value)));
       const place = current.patient.location;

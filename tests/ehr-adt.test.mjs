@@ -467,8 +467,16 @@ test('a temporary location records where the patient is while the ward bed stays
     const away = recordOf(response.data, maya).patient.location.away;
     assert.deepEqual([away.place, away.by, Boolean(away.since)], ['Examination room', 'Jaana Ilves', true]);
     assert.equal(getWardBeds('4b', response.data.records, response.data.bedStatuses).find(bed => bed.number === '12').patient.id, maya, 'The bed stays occupied by the patient');
-    response = await location({ setting: 'Inpatient', ward: 'Ward 4B', bed: '12' });
-    assert.deepEqual(recordOf(response.data, maya).patient.location, { setting: 'Inpatient', ward: 'Ward 4B', bed: '12' }, 'Back on the ward');
+    // SIM13 2N12: the return (and the departure) may be back-dated, but not to before the patient left.
+    const before = new Date(Date.parse(away.since) - 60000).toISOString();
+    assert.equal((await location({ setting: 'Inpatient', ward: 'Ward 4B', bed: '12', at: before })).status, 400, 'A return before leaving is refused');
+    assert.equal((await location({ setting: 'Inpatient', ward: 'Ward 4B', bed: '12', at: 'soon' })).status, 400);
+    response = await location({ setting: 'Inpatient', ward: 'Ward 4B', bed: '12', at: away.since });
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+    assert.deepEqual(recordOf(response.data, maya).patient.location, { setting: 'Inpatient', ward: 'Ward 4B', bed: '12', lastAway: { ...away, until: away.since, returnedBy: 'Jaana Ilves' } }, 'Back on the ward');
+    response = await location({ setting: 'Inpatient', ward: 'Ward 4B', bed: '12', away: 'CT', at: before });
+    assert.equal(recordOf(response.data, maya).patient.location.away.since, before, 'The departure is back-dated');
+    assert.equal((await location({ setting: 'Inpatient', ward: 'Ward 4B', bed: '12', away: 'CT', at: '2020-01-01T10:00:00Z' })).status, 400, 'Not older than 7 days');
   } finally { await app.close(); }
 });
 

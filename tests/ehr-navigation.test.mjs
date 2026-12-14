@@ -44,12 +44,12 @@ test('staff roles determine available workspaces and starting destination', () =
     'demo-katrin': { clinician: ['worklist', 'patients', 'ward', 'teamwork'] },
     'demo-apteek': { clinician: ['medicines', 'tasks', 'patients', 'ward', 'oncology', 'teamwork'] },
     'demo-anneli': { laboratory: ['worklist'] },
-    'demo-indrek': { radiology: ['worklist', 'schedule'], clinician: ['patients'] },
+    'demo-indrek': { radiology: ['worklist', 'schedule'], clinician: ['patients', 'teamwork'] },
   };
   for (const user of staff) {
     // Other ward doctors work in the ward and its clinics.
     const allowed = expected[user.id] || { clinician: ward };
-    if (allowed.clinician?.includes('teamwork')) allowed.clinician = allowed.clinician.flatMap(id => id === 'teamwork' ? ['consultants', 'teamwork'] : [id]);
+    if (allowed.clinician?.includes('teamwork') && user.role !== 'physiotherapist') allowed.clinician = allowed.clinician.flatMap(id => id === 'teamwork' ? ['consultants', 'teamwork'] : [id]);
     assert.deepEqual(workspacesFor(user).map(item => item.id), Object.keys(allowed), user.name);
     assert.equal(defaultDestination(user), Object.values(allowed)[0][0], user.name);
     for (const workspace of ['clinician', 'laboratory', 'radiology']) {

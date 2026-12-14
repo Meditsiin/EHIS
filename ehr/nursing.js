@@ -2,7 +2,7 @@ import { mayCompileNote } from './note-access.js';
 // R6 nursing process and chart: needs assessment, a demo nursing-diagnosis catalogue written for this demo (not NANDA-I),
 // care plan, interventions and evaluation; inserted devices with dwell times and reminders; fluid balance; the flowsheet
 // (configurable rows, limits and timeline) and compiled handover and nursing discharge summaries. Shared by the browser and the API.
-import { getDemoNow, tallinnDate, tallinnTimeToISO, addDays, infusionState, vitalSigns, vitalSummary, news2, tests as labTests, doseSchedule, getCareEvents, observationIntervals, oxygenText } from './model.js';
+import { getDemoNow, tallinnDate, tallinnTimeToISO, addDays, infusionState, vitalSigns, vitalSummary, news2, hasVitalSigns, tests as labTests, doseSchedule, getCareEvents, observationIntervals, oxygenText } from './model.js';
 import { plainText as unformatText } from './rich-text.js';
 import { treatmentLimits } from './patient-case.js';
 import { respiratoryTimeline, respiratoryText } from './specialties.js';
@@ -41,6 +41,9 @@ export const assessmentItems = [
   { id: 'selfCare', label: 'Washing and dressing', options: [['independent', 'Independent'], ['some', 'Needs some help'], ['full', 'Needs full help']] },
   { id: 'sleep', label: 'Sleep', options: [['normal', 'Normal'], ['poor', 'Sleeps poorly']] },
   { id: 'mood', label: 'Mood', options: [['calm', 'Calm'], ['anxious', 'Anxious or worried']] },
+  // SIM13 1N7: aids and the home situation; the contact person is the next of kin in the patient's registration.
+  { id: 'aids', label: 'Glasses and hearing aids', options: [['none', 'None'], ['glasses', 'Glasses'], ['hearing', 'Hearing aid'], ['both', 'Glasses and hearing aid']] },
+  { id: 'home', label: 'Home situation', options: [['family', 'Lives with family'], ['alone', 'Lives alone'], ['help', 'Lives alone with home help'], ['care-home', 'Care home']] },
 ];
 // Interventions: how often they are planned, the nursing specialty and the outcome they work towards.
 export const nursingInterventions = [
@@ -119,7 +122,7 @@ export const suggestOutcomes = interventionIds => [...new Set(interventionIds.ma
 // checkHours: how often the site is checked; changeHours: maximum dwell time before a change (null: no fixed limit);
 // reviewDays: how often someone must confirm the device is still needed.
 export const deviceTypes = [
-  { id: 'pvc', label: 'Peripheral venous cannula', checkHours: 8, changeHours: 96, reviewDays: 1, checklist: ['Hand hygiene done', 'Skin disinfected and left to dry', 'Sterile transparent dressing applied', 'Insertion date on the dressing'] },
+  { id: 'pvc', label: 'Peripheral venous cannula', checkHours: 8, changeHours: 96, reviewDays: 1, checklist: ['Hand hygiene done', 'Skin disinfected with chlorhexidine-alcohol and left to dry', 'Flushed with saline', 'Sterile transparent dressing applied', 'Insertion date on the dressing'] },
   { id: 'cvc', label: 'Central venous catheter', checkHours: 24, changeHours: null, reviewDays: 1, checklist: ['Full barrier precautions', 'Chlorhexidine skin preparation', 'Ultrasound guidance used', 'Tip position confirmed'] },
   { id: 'arterial', label: 'Arterial line', checkHours: 8, changeHours: null, reviewDays: 1, checklist: ['Allen test or ultrasound check', 'Aseptic technique', 'Transducer zeroed', 'Line labelled as arterial'] },
   { id: 'urinary', label: 'Urinary catheter', checkHours: 24, changeHours: 30 * 24, reviewDays: 1, checklist: ['Indication documented', 'Aseptic insertion', 'Closed drainage system', 'Balloon filled with sterile water'] },
@@ -253,7 +256,7 @@ export function deviceUse(records, entries, from, to) {
 }
 
 // ---- Validation, shared by the dialogs and the API ----
-export function checkAssessment(input) {
+export function checkAssessment(input, now = getDemoNow()) {
   if (!input || typeof input.answers !== 'object' || Array.isArray(input.answers) || !input.answers) fail(400, 'Answer the assessment questions.');
   const answers = {};
   for (const [key, value] of Object.entries(input.answers)) {
@@ -263,7 +266,8 @@ export function checkAssessment(input) {
   }
   // A partial assessment is kept; unanswered questions read as not assessed.
   if (!Object.keys(answers).length) fail(400, 'Answer at least one assessment question.');
-  return { answers, note: plainText(input.note, 'Note', 1000) };
+  // SIM13 1N5: the assessment time can be set back, like observations (within 24 hours).
+  return { answers, note: plainText(input.note, 'Note', 1000), ...(input.time !== undefined ? { time: pastTime(input.time, now) } : {}) };
 }
 export function checkProblem(input, problems = []) {
   const diagnosis = diagnosisById(input?.diagnosisId) || fail(400, 'Choose a nursing diagnosis from the catalogue.');
@@ -303,7 +307,14 @@ export function checkDevice(input, now = getDemoNow()) {
   // The maximum dwell time can be set per device (null: no fixed limit); left out, the type's value applies.
   const changeHours = input.changeHours === undefined ? type.changeHours : input.changeHours;
   if (changeHours !== null && !(Number.isInteger(changeHours) && changeHours >= 1 && changeHours <= 90 * 24)) fail(400, 'Enter a change interval of up to 90 days, or leave it empty for no fixed limit.');
-  return { typeId: type.id, site, size, insertedAt, checklist: type.checklist, ...(notApplicable.length ? { checklistNotApplicable: notApplicable } : {}), ...(elsewhere ? { insertedElsewhere: true } : {}), ...(input.insertedTimeUnknown ? { insertedTimeUnknown: true } : {}), ...(notDocumented.length ? { checklistNotDocumented: notDocumented } : {}), checkHours: input.checkHours, changeHours };
+  // SIM13 4N5: a nasogastric tube records its length at the nose and the aspirate pH that confirmed the position.
+  const tube = {};
+  for (const [key, min, max] of [['lengthCm', 10, 150], ['ph', 1, 14]]) {
+    if (input[key] === undefined || input[key] === null) continue;
+    if (type.id !== 'ngt' || typeof input[key] !== 'number' || !Number.isFinite(input[key]) || input[key] < min || input[key] > max) fail(400, 'Enter the tube length from 10 to 150 cm and the aspirate pH from 1 to 14.');
+    tube[key] = input[key];
+  }
+  return { typeId: type.id, site, size, insertedAt, ...tube, checklist: type.checklist, ...(notApplicable.length ? { checklistNotApplicable: notApplicable } : {}), ...(elsewhere ? { insertedElsewhere: true } : {}), ...(input.insertedTimeUnknown ? { insertedTimeUnknown: true } : {}), ...(notDocumented.length ? { checklistNotDocumented: notDocumented } : {}), checkHours: input.checkHours, changeHours };
 }
 // Correcting the type, site or size of a registered device; the earlier values are kept on the entry.
 export function checkDeviceCorrection(input, device, now = getDemoNow()) {
@@ -391,6 +402,8 @@ export function checkDiet(input, now = getDemoNow()) {
   return { diet: input.diet, from: new Date(from).toISOString(), note: plainText(input.note, 'Note', 300), fluidLimitMl: limit ?? null };
 }
 export const currentDiet = (entries, patientId) => entries.filter(item => item.kind === 'diet' && item.patientId === patientId && live(item)).toSorted(byTime('recordedAt')).at(-1) || null;
+// SIM13 4N4: nil by mouth from the nursing diet instruction or a diet order, for the chart header and the oral dose check.
+export const nilByMouth = (record, entries = []) => currentDiet(entries, record.patient.id)?.diet === 'Nil by mouth' || (record.specialties || []).some(item => item.kind === 'dietOrder' && item.status === 'Active' && item.values?.restrictions?.includes('nbm'));
 const dietLine = diet => ({ text: '{diet} from {time}{note}', params: { diet: diet.diet, time: diet.from, note: [diet.fluidLimitMl ? ` · ≤ ${diet.fluidLimitMl} mL/24 h` : '', diet.note ? ` · ${diet.note}` : ''].join('') } });
 
 // ---- Flowsheet: configurable rows, limits and the observation variables ----
@@ -415,7 +428,7 @@ export const flowsheetRows = [
 ];
 export const limitFields = ['min', 'max', 'normalLow', 'normalHigh', 'decimals'];
 export const seedNursingConfig = {
-  rows: ['news2', 'heartRate', 'bp', 'respiratoryRate', 'spo2', 'oxygen', 'temperature', 'pain', 'weight', 'capillaryGlucose', 'intake', 'output', 'net', 'lab:hb', 'lab:crp', 'lab:sodium', 'lab:potassium', 'lab:creatinine', 'medications', 'interventions', 'respiratory'],
+  rows: ['news2', 'heartRate', 'bp', 'respiratoryRate', 'spo2', 'oxygen', 'temperature', 'pain', 'weight', 'capillaryGlucose', 'intake', 'output', 'net', 'lab:hb', 'lab:wbc', 'lab:crp', 'lab:lactate', 'lab:sodium', 'lab:potassium', 'lab:creatinine', 'medications', 'interventions', 'respiratory'],
   limits: Object.fromEntries(vitalSigns.map(sign => [sign.id, { min: sign.min, max: sign.max, normalLow: sign.normal?.[0] ?? null, normalHigh: sign.normal?.[1] ?? null, decimals: sign.decimals ?? 0 }])),
   version: 0,
 };
@@ -490,7 +503,7 @@ const removalLines = (device, tasks) => { const task = !device.removedAt && plan
 const rehabLines = record => (record.specialties || []).filter(item => item.kind === 'rehabilitation' && item.status === 'Active').map(item => ({ text: 'Rehabilitation plan: {goals} · {activities}', params: { goals: String(item.values?.goals || '').slice(0, 160), activities: String(item.values?.activities || '').slice(0, 160) } }));
 export function handoverSections(record, { chemo = [], entries = [], orders = [], tasks = [], dayStart = '07:00', since, now = getDemoNow() }) {
   const mine = entries.filter(item => item.patientId === record.patient.id && live(item));
-  const latest = (record.vitals || []).filter(live).toSorted(byTime('time')).at(-1), score = latest && news2(latest.values);
+  const latest = (record.vitals || []).filter(item => live(item) && hasVitalSigns(item.values)).toSorted(byTime('time')).at(-1), score = latest && news2(latest.values);
   const dates = [tallinnDate(since), tallinnDate(now)].filter((date, index, all) => all.indexOf(date) === index);
   const doses = doseSchedule(record, dates[0], dates.length).flatMap(({ medication, doses }) => doses.filter(dose => !dose.prn && (Date.parse(dose.effectiveAt) >= Date.parse(since) || (['Not recorded', 'Planned', 'Rescheduled'].includes(dose.status) && Date.parse(dose.effectiveAt) >= Date.parse(now) - day && ['Active', 'Scheduled'].includes(medication.status))) && Date.parse(dose.effectiveAt) <= Date.parse(now) + 4 * hour).map(dose => ({ medication, dose })));
   const ended = medication => !['Active', 'Scheduled', 'Paused'].includes(medication.status) || (medication.end && Date.parse(medication.end) <= Date.parse(now));
@@ -513,7 +526,7 @@ export function handoverSections(record, { chemo = [], entries = [], orders = []
     { id: 'observations', label: 'Observations', lines: latest ? [{ text: 'Latest {time}: {values}', params: { time: latest.time, values: `${score ? `NEWS2 ${score.score} · ` : ''}${vitalSummary(latest.values)}` } }] : [{ text: 'No observations recorded.' }] },
     { id: 'medications', label: 'Medications', lines: doses.length ? doses.map(({ medication, dose }) => ({ text: '{medicine} {dose} at {time}: {status}', params: { medicine: medication.name, dose: dose.prescribedDose || medication.dose, time: dose.effectiveAt, status: dose.status } })) : [{ text: 'No planned doses in this shift.' }] },
     { id: 'infusions', label: 'Infusions', lines: infusions.length || chemo.length ? chemo.map(medicine => ({ text: '{medicine}: chemotherapy infusion running', params: { medicine } })).concat(infusions.map(({ medication, state, ended }) => ended ? { text: '{medicine}: prescription ended; record the stop of the pump', params: { medicine: medication.name } } : { text: '{medicine} running at {rate} mL/h', params: { medicine: medication.name, rate: Math.round(state.mlPerHour * 10) / 10 } })) : [{ text: 'No infusion running.' }] },
-    { id: 'fluids', label: 'Fluid balance', lines: [{ text: 'In {intake} mL · out {output} mL · net {net} mL', params: balance }] },
+    { id: 'fluids', label: 'Fluid balance', lines: [Object.keys(balance.byRoute).length ? { text: 'In {intake} mL · out {output} mL · net {net} mL', params: balance } : { text: 'Not recorded' }] },
     { id: 'plan', label: 'Care plan', lines: (currentDiet(entries, record.patient.id) ? [dietLine(currentDiet(entries, record.patient.id))] : []).concat(problems.length ? problems.map(problem => ({ text: '{diagnosis}: {open} interventions not done', params: { diagnosis: diagnosisById(problem.diagnosisId).label, open: slots.filter(item => item.problemId === problem.id).length } })) : [{ text: 'No active nursing diagnoses.' }]).concat(rehabLines(record)) },
     { id: 'devices', label: 'Lines and devices', lines: devices.length || accesses.length ? devices.map(device => { const status = deviceStatus(device, now); return { text: '{device} ({site}), day {days}{due}', params: { device: status.type.label, site: device.site, days: Math.floor(status.days) + 1, due: status.due.length ? ` · ${status.due.map(item => item.label).join(' · ')}` : '' } }; }).flatMap((line, index) => [line, ...removalLines(devices[index], tasks)]).concat(accesses.map(accessLine)) : [{ text: 'No devices in place.' }] },
     { id: 'results', label: 'New results', lines: results.length ? results.map(item => ({ text: '{test} {value} {unit}', params: { test: labTests[item.testId]?.label || item.testId, value: item.value, unit: labTests[item.testId]?.unit || '' } })) : [{ text: 'No new results.' }] },

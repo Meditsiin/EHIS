@@ -118,7 +118,7 @@ function resultMarkers({ record, encounter }) {
     + (critical ? `<span class="badge red">${h(t('Critical results: {count}', { count: critical }))}</span>` : '');
 }
 const wristbandRequired = () => (app.state.settings?.identificationCheck ?? 'required') === 'required';
-const wristbandField = () => wristbandRequired() ? `${scanField('ed-wristband', 'Wristband code', { attributes: 'required' })}<p class="small muted">${h(t('Scan the wristband, or type its code, to confirm this is the right patient.'))}</p>` : '';
+const wristbandField = () => wristbandRequired() ? `${scanField('ed-wristband', 'Wristband code', { attributes: 'required' })}<p class="small muted">${h(t('At the bedside, scan the wristband the patient is wearing or type the code printed on it. This identity check cannot be done from the chart.'))}</p>` : '';
 // Units read the same in both languages.
 const waitText = minutes => minutes === null ? '—' : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
 function triageBadge(visit) {
@@ -239,8 +239,8 @@ export function emergencyWorkspace() {
 
 const visitPath = entry => `emergency/${encodeURIComponent(entry.record.patient.id)}/${encodeURIComponent(entry.encounter.id)}`;
 const identity = entry => app.patientIdentity(entry.record.patient);
-// The chosen patient's age and sex, shown in place of the unknown patient's fields.
-const patientSummary = id => { const patient = app.records().find(record => record.patient.id === id)?.patient; return patient ? h(t('{age} years · {sex}', { age: patient.age, sex: recordText(patient.sex) })) : ''; };
+// The chosen patient's age and sex, shown in place of the unknown patient's fields (unknown for a chart this user cannot read yet).
+const patientSummary = id => { const patient = app.records().find(record => record.patient.id === id)?.patient; return patient?.age != null ? h(t('{age} years · {sex}', { age: patient.age, sex: recordText(patient.sex) })) : ''; };
 // selected: a patient just registered from this form ("Register new patient" returns here).
 function showArrival(expected, selected = 'unknown') {
   const available = app.records().filter(record => !hasRecordedDeath(record) && !record.encounters.some(item => item.status === 'Active' && ['Emergency', 'Inpatient'].includes(item.type)));
@@ -279,7 +279,9 @@ function showVisit(key) {
   const extra = canWorkInEmergency(app.state.currentUser) ? [expected ? button('arrive', 'Record arrival') : button('triage', visit.triage ? 'Re-triage' : 'Triage'), expected ? '' : button('call', 'Call in'), expected ? '' : `<button class="secondary-button" data-spc-resus="${h(record.patient.id)}">${h(t('Resuscitation / trauma protocol'))}</button>`, button('depart', 'ED departure or admission')].join('') : '';
   app.openDialog('Emergency visit', `${identity(entry)}<dl class="source-details">${rows.map(([label, value]) => `<dt>${h(t(label))}</dt><dd>${value}</dd>`).join('')}</dl>${form}`, `<button class="secondary-button" data-patient-chart="${h(record.patient.id)}">${h(t('Open chart'))}</button>${extra}${form ? `<button type="submit" form="ed-update-form" class="primary-button">${h(t('Save changes'))}</button>` : ''}`, 'Emergency department');
 }
-const levelChoices = (systemId, selected) => triageSystems.find(system => system.id === systemId).levels.map(item => `<label class="ed-level triage-${item.colour}"><input type="radio" name="ed-level" value="${item.level}" ${item.level === selected ? 'checked' : ''} required/><span><strong>${r(item.label)}</strong> <span class="muted small">${h(t('Doctor within {minutes} min', { minutes: item.minutes }))}</span></span></label>`).join('');
+// SIM13 0E7: the colour is named too, so the category reads the same without colour vision.
+const colourNames = { red: 'Red', orange: 'Orange', yellow: 'Yellow', green: 'Green', blue: 'Blue' };
+const levelChoices = (systemId, selected) => triageSystems.find(system => system.id === systemId).levels.map(item => `<label class="ed-level triage-${item.colour}"><input type="radio" name="ed-level" value="${item.level}" ${item.level === selected ? 'checked' : ''} required/><span><strong>${r(item.label)}</strong> <span class="muted small">${h(t(colourNames[item.colour]))} · ${h(t('Doctor within {minutes} min', { minutes: item.minutes }))}</span></span></label>`).join('');
 function showTriage(key) {
   const entry = findEntry(key);
   if (!entry) return;
@@ -332,6 +334,10 @@ function toggleDeparture() {
   const review = app.dialog.querySelector('#ed-review');
   if (review) review.hidden = disposition === 'Admitted to ward';
   app.dialog.querySelector('#ed-wristband')?.toggleAttribute('required', disposition !== 'Left without being seen');
+  // SIM13 0D21: for an admission the same time is when the inpatient stay starts.
+  const timeLabel = t(disposition === 'Admitted to ward' ? 'Admission time' : 'Departure time');
+  app.dialog.querySelector('#ed-time-field').firstChild.textContent = timeLabel;
+  app.dialog.querySelector('#ed-time').setAttribute('aria-label', timeLabel);
 }
 
 function readTime() {
@@ -372,7 +378,7 @@ function save(form) {
     if (time === undefined) return;
     const disposition = value('ed-disposition'), admitted = disposition === 'Admitted to ward', leaflet = disposition === 'Home' && value('ed-leaflet');
     if (disposition === 'Other hospital' && (!value('ed-hospital') || !value('ed-transfer-reason'))) return showError('Enter the receiving hospital and reason for transfer.');
-    return app.saveChange(`${visitPath(entry)}/depart`, { ...base, time, disposition, ...(disposition === 'Other hospital' ? { receivingHospital: value('ed-hospital'), transferReason: value('ed-transfer-reason') } : {}), ...(admitted ? { ward: value('ed-ward'), bed: value('ed-bed') || null, reason: value('ed-reason'), responsibleUserId: value('ed-responsible'), ...(value('ed-receiving-nurse') ? { receivingNurseId: value('ed-receiving-nurse') } : {}), ...(value('ed-handover') ? { handoverNote: value('ed-handover') } : {}) } : { confirmWarnings: Boolean(app.dialog.querySelector('#ed-confirm')?.checked) }), ...(wristbandRequired() && disposition !== 'Left without being seen' ? { wristband: value('ed-wristband') } : {}) }, 'Departure recorded.', { errorId: 'dialog-error', afterSave: () => { if (leaflet) { app.state.patientId = entry.record.patient.id; showLeaflet(leaflet); } } });
+    return app.saveChange(`${visitPath(entry)}/depart`, { ...base, time, disposition, ...(disposition === 'Other hospital' ? { receivingHospital: value('ed-hospital'), transferReason: value('ed-transfer-reason') } : {}), ...(admitted ? { ward: value('ed-ward'), bed: value('ed-bed') || null, reason: value('ed-reason'), responsibleUserId: value('ed-responsible'), ...(value('ed-receiving-nurse') ? { receivingNurseId: value('ed-receiving-nurse') } : {}), ...(value('ed-handover') ? { handoverNote: value('ed-handover') } : {}) } : { confirmWarnings: Boolean(app.dialog.querySelector('#ed-confirm')?.checked) }), ...(wristbandRequired() && disposition !== 'Left without being seen' ? { wristband: value('ed-wristband') } : {}) }, admitted ? 'Admission recorded.' : 'Departure recorded.', { errorId: 'dialog-error', afterSave: () => { if (leaflet) { app.state.patientId = entry.record.patient.id; showLeaflet(leaflet); } } });
   }
 }
 function scan(code) {

@@ -324,6 +324,9 @@ test('the shared demo starts with twelve ER cases, preserves work on reopen and 
   }
   try {
     const doctor = await app.as('demo-mari');
+    // The shared demo starts in Estonian for staff and patients until a person chooses a language.
+    assert.equal((await doctor('/session')).data.defaultLanguage, 'et');
+    assert.equal((await doctor('/portal/session/status')).data.defaultLanguage, 'et');
     const { record, visit } = checkBoard((await doctor()).data);
     const route = '/emergency/' + record.patient.id + '/' + visit.encounterId + '/call';
     assert.equal((await doctor(route, 'POST', { expectedVersion: visit.version })).status, 200);

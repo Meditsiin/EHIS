@@ -149,3 +149,24 @@ test('SIM12 1G1/1D18: a service request reaches the doctors of that specialty, n
   assert.ok(serviceConsultants('specialty', 'gastroenterology').some(person => person.id === 'demo-jaan'));
   assert.ok(referralRecipients({ targetType: 'specialty', targetId: 'gastroenterology' }).includes('demo-siim'), 'Listed members still receive it');
 });
+
+test('SIM13 0S13: a recipient links a consultation note they signed earlier as the answer to the request', async () => {
+  const app = await fixture();
+  try {
+    const alex = await app.as('demo-andres'), elena = await app.as('demo-eleri'), sam = await app.as('demo-siim');
+    const earlier = await elena('/notes', 'POST', { patientId: maya, encounterId: 'current', kind: 'consultation', body: 'Fictional bedside opinion given before the request.' });
+    const note = earlier.data.records.flatMap(record => record.notes).find(item => item.authorId === 'demo-eleri' && item.kind === 'consultation');
+    const { id } = (await alex('/referrals', 'POST', consult)).data.referrals[0];
+    const link = (request, noteId, expectedVersion = 1) => request(`/referrals/${id}/link-note`, 'POST', { expectedVersion, noteId });
+    assert.equal((await link(sam, note.id)).status, 403, 'Only a recipient links an answer');
+    assert.equal((await link(alex, note.id)).status, 403, 'The requester does not answer their own request');
+    assert.equal((await link(elena, 'NOTE-999999')).status, 400, 'An unknown note is refused');
+    const response = await link(elena, note.id);
+    assert.equal(response.status, 200);
+    const saved = referral(response.data, id);
+    assert.deepEqual([saved.status, saved.noteId, saved.handledBy], ['Answered', note.id, 'Eleri Raud']);
+    assert.equal((await alex(`/patients/${maya}/history`)).data.history.find(item => item.entityId === id).action, 'referral.answered');
+    const second = (await alex('/referrals', 'POST', consult)).data.referrals.find(item => item.status === 'Requested');
+    assert.equal((await elena(`/referrals/${second.id}/link-note`, 'POST', { expectedVersion: second.version, noteId: note.id })).status, 409, 'A note answers one request');
+  } finally { await app.close(); }
+});

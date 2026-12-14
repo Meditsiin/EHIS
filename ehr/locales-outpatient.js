@@ -248,4 +248,8 @@ export default {
   'Pregnancy': 'Rasedus',
   'To rebook: {list}': 'Ümber broneerida: {list}',
   'Device maintenance saved. Rebook the bookings in this time: {list}.': 'Seadme hooldus salvestatud. Broneeri selle aja broneeringud ümber: {list}.',
+  // SIM13 5C5
+  'Patient instructions (optional)': 'Juhised patsiendile (valikuline)',
+  'Preparation shown to the patient in the portal, e.g. bring your home blood pressure readings': 'Ettevalmistus, mida patsient näeb portaalis, nt kodused vererõhu mõõtmised kaasa',
+  'Patient instructions can have at most 500 characters.': 'Juhised patsiendile võivad olla kuni 500 märki.',
 };

@@ -33,7 +33,7 @@ export function allocationActions(item, user) {
 }
 export function routingText(route, state) {
   const duty = state.teamwork?.coverage?.find(row => row.id === route.dutyId);
-  const values = [r(route.teamName), ...(duty?.title ? [r(duty.title)] : []), ...(route.phones || []).map(h)];
+  const values = [r(route.teamName), ...(duty?.title ? [r(duty.title)] : []), ...(duty?.from ? [duty.from + '–' + duty.until] : []), ...(route.phones || []).map(h)];
   if (route.shared) values.push(h(t('Team queue')));
   if (route.covering) values.push(h(t('Substitute')));
   if (route.recipientIds.length) values.push(route.recipientIds.map(id => personName(state,id)).join(', '));
@@ -44,12 +44,17 @@ export function routingText(route, state) {
   if (route.handoverTo) values.push(h(t('Handover offered to')) + ' · ' + personName(state,route.handoverTo));
   return values.join(' · ');
 }
+// The accepted owner answers from the row, unless an answer already awaits a supervisor's signature.
+const answerable = (item, user, record) => item.status === 'Accepted' && item.routing.recipientIds.includes(user.id) &&
+  !record?.notes?.some(note => note.pendingReferralId === item.id && note.status === 'Awaiting signature');
 export function consultationPanel(app, records) {
   const { state, stamp } = app, user = state.currentUser;
-  const labels = ['Unallocated','Overdue','Awaiting assignment','Handover required','My consultations','Team queue','Supervising','Completed'];
+  const labels = ['Unallocated','Overdue','Awaiting assignment','Handover required','My consultations','Team queue','Supervising','Team requests','Completed'];
   const groups = new Map(labels.map(label => [label,[]]));
+  const rows = [...(state.teamwork?.coverage || []), ...(state.teamwork?.absences || [])], now = getDemoNow();
+  const myTeam = item => { const team = rows.find(row => row.id === item.routing?.teamId); return !!team && teamMembers(team,rows,now).includes(user.id); };
   for (const item of state.referrals) {
-    const role = consultationRole(item,user);
+    const role = consultationRole(item,user) || (openConsultation(item) && myTeam(item) ? 'Team requests' : '');
     if (role) groups.get(role).push(item);
   }
   const visible = labels.filter(label => groups.get(label).length);
@@ -69,7 +74,7 @@ export function consultationPanel(app, records) {
     return `<article class="work-task"><div>${selection} <button class="source-link" data-referral="${h(item.id)}">${h(patient?.name || item.patientId)}</button>
       · ${r(item.priority)} · ${stamp(item.dueAt)} ${warning} ${reason} ${item.routing.unallocated && openConsultation(item) ? h(t('Unallocated')) : ''}
       <p>${r(source?.label || item.requester)} → ${r(item.routing.teamName)}${intended} · ${r(item.status)}</p>${richText(item.question)}</div>
-      <div class="work-task-actions">${allocationActions(item,user)}<button class="secondary-button" data-referral="${h(item.id)}">${h(t('Open referral'))}</button></div></article>`;
+      <div class="work-task-actions">${allocationActions(item,user)}${item.status === 'Requested' && item.routing.recipientIds.includes(user.id) ? `<button class="secondary-button" data-referral-action="accept" data-referral-id="${h(item.id)}">${h(t('Accept'))}</button>` : ''}${answerable(item,user,record) ? `<button class="primary-button" data-referral-answer="${h(item.id)}">${h(t('Answer'))}</button>` : ''}<button class="secondary-button" data-referral="${h(item.id)}">${h(t('Open request'))}</button>${user.role === 'physiotherapist' && record && !record.restricted ? `<button class="secondary-button" data-spc-rehab="${h(item.patientId)}">${h(t('Rehabilitation plan'))}</button>` : ''}</div></article>`;
   }).join('');
   return panel('Consultations', `${alert}<div class="segmented wrap">${tabs}</div>${list}`, (bulk ? actionButton('Assign selected','assign','') : '') + `<button class="secondary-button" data-action="refresh-worklist">${h(t('Refresh'))}</button>`);
 }
@@ -92,7 +97,7 @@ export function allocationClick(target, app) {
   const title = { assign:'Assign consultation', take:'Accept consultation', offer:'Offer handover', override:'Reassign with reason' }[action];
   const save = (userId, reason) => app.saveChange('referrals/assign',{ items,action,userId,reason },'Consultation updated.',{errorId:'dialog-error'});
   if (action === 'take') {
-    app.saveChange('referrals/assign',{items,action,userId:state.currentUser.id},'Referral accepted.',{errorId:'referral-error'});
+    app.saveChange('referrals/assign',{items,action,userId:state.currentUser.id},'Consultation request accepted.',{errorId:'referral-error'});
     return true;
   }
   if (!items.length || !eligible.length) {

@@ -24,6 +24,8 @@ export default {
   'Changed by {author}': 'Muutis {author}',
   'Diagnosis added.': 'Diagnoos lisatud.',
   'Diagnosis changed.': 'Diagnoos muudetud.',
+  'Diagnosis {code} changed: {changes}.': 'Diagnoos {code} muudetud: {changes}.',
+  'Diagnosis {code} changed.': 'Diagnoos {code} muudetud.',
   'Choose a diagnosis from the ICD-10 list.': 'Vali diagnoos RHK-10 loendist.',
   'Choose the diagnosis type.': 'Vali diagnoosi liik.',
   'Choose whether the diagnosis is confirmed or suspected.': 'Vali, kas diagnoos on kinnitatud või kahtlustatav.',

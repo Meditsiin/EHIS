@@ -1,7 +1,7 @@
 import { rfk } from './catalogue-data.js';
 // R8 Specialty records: nutrition, obstetrics, dialysis, organ donation, psychiatry, clinical studies, screening and telemedicine.
 // Every record is a form from `kinds` below; the browser and the API share these checks, and the API repeats them.
-import { getDemoNow, tallinnDate, tallinnTimeToISO, searchFormulary, tests } from './model.js';
+import { getDemoNow, tallinnDate, tallinnMinute, tallinnTimeToISO, searchFormulary, tests } from './model.js';
 import { staff } from './care-teams.js';
 import { departments } from './wards.js';
 import { parsePersonalCode } from './adt.js';
@@ -236,7 +236,7 @@ export const kinds = {
   ], entries: [f('time', 'Time', 'datetime', { required: true }), f('assessment', 'Review and agreed changes', 'area', { required: true })] },
   rehabilitation: { group: 'rehabilitation', title: 'Shared rehabilitation plan', writers: 'rehabilitation', status: 'Active', transitions: { Active: ['Completed'] }, fields: [
     f('rfk', 'Functioning categories (ICF)', 'multi', { source: 'rfk' }),
-    f('baseline', 'Functional baseline', 'area', { required: true }), f('goals', 'Rehabilitation goals', 'area', { required: true }), f('activities', 'Planned activities', 'area', { required: true }), f('responsibleId', 'Responsible', 'select', { source: 'rehabStaff', required: true }), f('handover', 'Follow-up care handover', 'area'),
+    f('baseline', 'Functional baseline', 'area', { required: true }), f('goals', 'Rehabilitation goals', 'area', { required: true }), f('activities', 'Planned activities', 'area', { required: true }), f('frequency', 'Therapy frequency', 'select', { options: ['Once a day', 'Twice a day', '3 times a week', 'Once a week', 'As needed'] }), f('responsibleId', 'Responsible', 'select', { source: 'rehabStaff', required: true }), f('handover', 'Follow-up care handover', 'area'),
   ], entries: [f('time', 'Time', 'datetime', { required: true }), f('discipline', 'Discipline', 'select', { options: ['Physiotherapy', 'Occupational therapy'], required: true }), f('goal', 'Goal reviewed', 'text', { required: true }), f('result', 'Achieved result and next activities', 'area', { required: true })], messages: [['rehabilitationHandover', 'Rehabilitation handover', 'Follow-up care (demo)']] },
   // SIM12 4I6: the infectious disease specialist's running plan (antimicrobials, duration, source control such as line removal, isolation).
   infectionPlan: { group: 'infectious', title: 'Infectious disease treatment plan', writers: 'doctor', status: 'Active', transitions: { Active: ['Completed'] }, fields: [
@@ -269,8 +269,9 @@ export const kinds = {
     f('authConfirmed', 'The patient confirmed the verification code', 'check', { required: true }), f('verificationCode', 'Verification code', 'text', { required: true }), f('note', 'Visit note', 'area', { required: true }),
   ] },
   // Resuscitation or trauma: team roles and a timed event log (one tap per event in the view); entries made later are marked retrospective.
-  stroke: { group: 'emergency', title: 'Stroke pathway', writers: 'clinical', status: 'Active', fields: [
-    f('onset', 'Stroke onset', 'datetime', { required: true }), f('advanceNotification', 'Advance notification', 'datetime'), f('ctOrderId', 'CT angiography order', 'text'), f('angiographyAt', 'Cerebral angiography', 'datetime'), f('thrombectomyAt', 'Thrombectomy', 'datetime'), f('anaesthetistId', 'On-call anaesthetist', 'select', { source: 'doctors', required: true }), f('callAt', 'Anaesthetist called', 'datetime', { required: true }), f('note', 'Note', 'area'),
+  // SIM13 3R1: onset (or last known well) is the one required item; the anaesthetist is called only for a thrombectomy.
+  stroke: { group: 'emergency', title: 'Stroke pathway', writers: 'clinical', status: 'Active', transitions: { Active: ['Completed'] }, fields: [
+    f('onset', 'Stroke onset', 'datetime', { required: true }), f('advanceNotification', 'Advance notification', 'datetime'), f('ctOrderId', 'CT angiography order', 'text'), f('angiographyAt', 'Cerebral angiography', 'datetime'), f('thrombectomyAt', 'Thrombectomy', 'datetime'), f('anaesthetistId', 'On-call anaesthetist', 'select', { source: 'doctors' }), f('callAt', 'Anaesthetist called', 'datetime'), f('note', 'Note', 'area'),
   ], entries: [f('time', 'Time', 'datetime', { required: true }), f('event', 'Event', 'text', { required: true })] },
   // A draft opened by mistake is discarded as entered in error (NW5); a signed protocol stays.
   resuscitation: { group: 'emergency', title: 'Resuscitation / trauma protocol', writers: 'clinical', status: 'Draft', sign: 'Sign protocol', transitions: { Draft: ['Entered in error'] }, fields: [
@@ -571,6 +572,7 @@ export function screeningDue(record, on = tallinnDate(getDemoNow())) {
 }
 
 // Badges for the chart header.
+const tallinnClock = instant => { const value = tallinnMinute(instant); return `${value.slice(8, 10)}.${value.slice(5, 7)} ${value.slice(11)}`; };
 export function specialtyBadges(record, now = getDemoNow()) {
   const active = (record.specialties || []).filter(item => !['Withdrawn', 'Completed', 'Closed', 'Ended', 'Stopped', 'Not proceeding', 'Recovery completed'].includes(item.status));
   const badges = [];
@@ -582,6 +584,8 @@ export function specialtyBadges(record, now = getDemoNow()) {
     if (item.kind === 'involuntary') { const state = involuntaryState(item, now); badges.push(state.expired ? { text: 'Involuntary treatment: time limit passed', tone: 'red', id: item.id } : { text: 'Involuntary treatment: {hours} h left', params: { hours: Math.floor(state.hoursLeft) }, tone: 'amber', id: item.id }); }
     if (item.kind === 'pregnancy') { const age = gestation(item.values.lmp, tallinnDate(now)); badges.push({ text: 'Pregnancy {weeks}+{days} weeks', params: age, tone: 'teal', id: item.id }); }
     if (item.kind === 'dietOrder' && item.values.restrictions.includes('nbm')) badges.push({ text: 'Nil by mouth', tone: 'amber', id: item.id });
+    // SIM13 3N1: an active stroke pathway is a time-critical flag for everyone who opens the chart.
+    if (item.kind === 'stroke' && item.status === 'Active') badges.push({ text: 'Stroke pathway · onset {time}', params: { time: tallinnClock(item.values.onset) }, tone: 'red', id: item.id });
     if (item.kind === 'kidneyReplacement') {
       const values = item.values;
       if (values.transplantedOn) badges.push({ text: 'Kidney transplant', tone: 'teal', id: item.id });

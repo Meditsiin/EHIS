@@ -119,6 +119,7 @@ export default {
   'You can change only the prerequisites of your own studies.': 'Saad muuta ainult enda uuringute eeldustingimusi.',
   'CT-guided biopsy': 'KT-juhitud biopsia',
   'Lower-limb CT angiography': 'Alajäsemete KT-angiograafia',
+  'Head and neck CT angiography': 'Pea ja kaela KT-angiograafia',
   'Colonoscopy': 'Koloskoopia',
   'Endoscopy': 'Endoskoopia',
   'Anticoagulant or antiplatelet medicine in use': 'Antikoagulandi või antiagregandi kasutamine',

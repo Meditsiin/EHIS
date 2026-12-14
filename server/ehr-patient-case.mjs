@@ -7,7 +7,8 @@ import { findIcd10 } from '../ehr/icd10.js';
 import { findScore, scoreCatalogue, recordedScore, editableScore, validateScoreDraft, calculateScore, parseCustomScore } from '../ehr/scores.js';
 import { defaultOverview, checkOverview, ehifResponse, draftBodyMark, legacyCases } from '../ehr/patient-case.js';
 
-export const canScore = user => ['doctor', 'resident', 'nurse', 'physiotherapist'].includes(user?.role);
+// SIM13 4F: a clinical pharmacist records risk scores (CHA2DS2-VASc, HAS-BLED) for the anticoagulation review.
+export const canScore = user => ['doctor', 'resident', 'nurse', 'physiotherapist', 'pharmacist'].includes(user?.role);
 export const taskPriorities = ['High', 'Normal', 'Low'];
 
 export function createPatientCase(db, { fail, fields, text, change, currentTime, nextId, roleRequired, saveDetail, saveTask, post, people, notice }) {
@@ -68,7 +69,7 @@ export function createPatientCase(db, { fail, fields, text, change, currentTime,
         const label = text(body.label, 'Task', 120), detail = body.body ? text(body.body, 'Task details', 1000, true) : '';
         const due = Date.parse(body.dueAt), now = Date.parse(currentTime()), repeat = body.repeat || { count: 1, everyHours: 24 };
         if (!Number.isFinite(due) || due < now - 7 * 86400000 || due > now + 90 * 86400000) fail(400, 'Choose a task time within the last week or next 90 days.');
-        if (!['High', 'Normal', 'Low'].includes(body.priority || 'Normal') || !Number.isInteger(repeat.count) || repeat.count < 1 || repeat.count > 14 || ![2, 4, 6, 8, 12, 24].includes(repeat.everyHours)) fail(400, 'Choose a priority and 1 to 14 occurrences every 2 to 24 hours.');
+        if (!['High', 'Normal', 'Low'].includes(body.priority || 'Normal') || !Number.isInteger(repeat.count) || repeat.count < 1 || repeat.count > 14 || ![1, 2, 4, 6, 8, 12, 24].includes(repeat.everyHours)) fail(400, 'Choose a priority and 1 to 14 occurrences every 1 to 24 hours.');
         const definition = body.scoreId && findScore(config().scores, body.scoreId);
         if (body.scoreId && (!definition || config().scores.disabled.includes(definition.id))) fail(400, 'Choose an enabled score.');
         let source = null;

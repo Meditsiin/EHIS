@@ -75,5 +75,7 @@ export function orderLifecycle(kind, order, { workItem = {}, update = {}, result
     }
   }
   return { steps: steps.toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at)), nextActor, nextAction, reason: update.reason || workItem.reason || order.cancelReason || order.reason || null,
-    notifications: notifications.filter(item => item.patientId === order.patientId && item.orderId === order.id && item.orderKind === kind) };
+    // SIM13 0L2: the laboratory's documented phone calls are notifications too.
+    notifications: [...notifications.filter(item => item.patientId === order.patientId && item.orderId === order.id && item.orderKind === kind),
+      ...(result?.phoneCalls || []).map(call => ({ status: 'Phoned', channel: 'Phone', event: call.readBack ? 'Read-back confirmed' : 'Read-back not confirmed', to: call.recipient, at: call.at }))] };
 }

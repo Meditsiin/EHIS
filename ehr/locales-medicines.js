@@ -22,6 +22,8 @@ export default {
   "Prescription centre": "Retseptikeskus",
   "Add home medicine": "Lisa kodune ravim",
   "Change home medicine": "Muuda kodust ravimit",
+  // SIM13 5D10: matched "Change {field}" before and showed "Muuda: reason".
+  "Change reason": "Muutmise põhjus",
   "Indication (optional)": "Näidustus (valikuline)",
   "Add to list": "Lisa loendisse",
   "Home medicine added: {medicine} {dose}.": "Kodune ravim lisatud: {medicine} {dose}.",
@@ -245,6 +247,7 @@ export default {
   "Prefilled pen": "Pen-süstel",
   "Dialysis solution": "Dialüüsilahus",
   "With meals": "Söögikordade ajal",
+  "With meals and at night": "Söögikordade ajal ja ööseks",
   "Dose by vancomycin levels.": "Annusta vankomütsiini kontsentratsiooni järgi.",
   "IV: infuse over at least 60 minutes, no faster than 10 mg per minute. Dose by vancomycin levels.": "IV: infundeerida vähemalt 60 minuti jooksul, mitte kiiremini kui 10 mg minutis. Annusta vankomütsiini kontsentratsiooni järgi.",
   "IV: inject over 3 to 5 minutes or infuse over 15 to 30 minutes.": "IV: süstida 3–5 minuti jooksul või infundeerida 15–30 minuti jooksul.",

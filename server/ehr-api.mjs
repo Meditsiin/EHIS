@@ -13,7 +13,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { tests as labTests, patientRecords, kinRelations, bloodTypes, emptyListText, getDemoNow, tallinnDate, tallinnTimeToISO, workTasks, draftOrder, confirmOrder, draftOrderSeries, confirmOrderSeries, splitOrderCommand, addOnTests, updateCareEvent, draftPrescription, isCurrentMedication, updateDose, pauseMedication, draftVitals, latestMeasuredWeight, vitalSummary, news2, updateInfusion, plannedDoses, infusionState, singleBagDone, importCandidates, activeObservationPlan } from '../ehr/model.js';
 import { createDemoClock } from './ehr-clock.mjs';
 import { getStaffItems, staffStatuses, withWorkflowHistory, partnerLab, partnerLabs } from '../ehr/staff.js';
-import { actualTime } from '../ehr/lab-results.js';
+import { actualTime, criticalImagingRecipients } from '../ehr/lab-results.js';
 import { staff as demoUsers, staffRoles, isAdmin, canManageBeds, canFinishCleaning,mergeTeams, mergeAssignments, careTeamFor, defaultNurse, canManageCare, canPrescribe, canRecordHomeMedication, canAdminister } from '../ehr/care-teams.js';
 import { alertOrganismTasks } from '../ehr/infection-oncology.js';
 import { departments, hospitals, clinics, getWardBeds, findBed, settableBedStatuses, useWardLayouts, useWardStructure, wardStructure, wardLayout, wardRooms, roomKinds, validBedName, canReadWard } from '../ehr/wards.js';
@@ -22,7 +22,7 @@ import { documentationTypes, documentationType, authoredDocumentKinds } from '..
 import { canUseWorkspace, signInAreas, workingRoleFor, workingRolesFor } from '../ehr/navigation.js';
 import { checkViewDefaults } from '../ehr/profile-settings.js';
 import { defaultSettings, settingDefinitions, settingError, demoSignInEnvironments, localAiEnvironments } from '../ehr/settings.js';
-import { activeEncounter, encounterObservationRecord, parsePersonalCode } from '../ehr/adt.js';
+import { activeEncounter, encounterObservationRecord, parsePersonalCode, dischargeClosesTask } from '../ehr/adt.js';
 import { news2Alert } from '../ehr/deterioration.js';
 import { createAdt } from './ehr-adt.mjs';
 import { chartRecord, createAccessLog } from './ehr-access-log.mjs';
@@ -51,7 +51,7 @@ import { createOrders } from './ehr-orders.mjs';
 import { createBeds } from './ehr-beds.mjs';
 import { createInfectionOncology } from './ehr-infection-oncology.mjs';
 import { createMedication } from './ehr-medication.mjs';
-import { canSwitch, switchTime, draftOtherHomeMedicine, drugInfo, requiresWarningOverride } from '../ehr/medication-chart.js';
+import { canSwitch, switchTime, draftOtherHomeMedicine, drugInfo, requiresWarningOverride, doseWristband } from '../ehr/medication-chart.js';
 import { createSecurity, openSecurity, demoPassword, hashPassword, passwordMatches, needsRehash, newTotpSecret, totp, totpStep, ocspCheck, securityHeaders, toCsv } from './ehr-security.mjs';
 import { needsAccessReason, stayIdOf } from '../ehr/access-log.js';
 import { effectiveHead, isAllocator, isSupervisor, openConsultation } from '../ehr/consultation-coverage.js';
@@ -507,6 +507,14 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     if (!Number.isFinite(instant) || instant < Date.parse(time) - 7 * 86400000) fail(400, 'Choose an event time within the last 7 days.');
     return new Date(instant).toISOString();
   };
+  // SIM13 3A1: a procedure or sedation note can carry its end time: after the start, within 24 hours, not in the future.
+  const noteEndTime = (value, start, time) => {
+    if (value == null || value === '') return null;
+    const instant = typeof value === 'string' ? Date.parse(value) : NaN;
+    if (!Number.isFinite(instant) || instant <= Date.parse(start) || instant > Date.parse(start) + 86400000) fail(400, 'The end time must be after the start and within 24 hours.');
+    if (instant > Date.parse(time) + 60000) fail(400, 'The time cannot be in the future.');
+    return new Date(instant).toISOString();
+  };
   const isClinical = id => staffById.has(id) && accessOf(staffById.get(id)).baseRoles.length > 0;
   const authorRole = note => note.authorRole || (staffById.has(note.authorId) ? accessOf(staffById.get(note.authorId)).role : undefined);
   // Trainee notes are countersigned by a doctor; a supervised student's (nursing student's) notes by a mentor of their base role.
@@ -549,7 +557,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   const emergency = createEmergency(db, { fail, fields, text, roleRequired, change, currentTime, nextId, adt, saveDetail, post: (route, body, user) => mutate('POST', route, body, 'clinician', user), settings, people: allStaff,
     assignCare });
   const orIcu = createOrIcu(db, { fail, fields, text, change, currentTime, nextId, roleRequired, saveDetail, sterileKit: (...args) => interop.sterileKit(...args), people: allStaff, post: (route, body, user, role = 'clinician') => mutate('POST', route, body, role, user) });
-  const nursing = createNursing(db, { fail, fields, change, currentTime, nextId, roleRequired, saveTask });
+  const nursing = createNursing(db, { fail, fields, change, currentTime, nextId, roleRequired, saveTask, people: allStaff });
   // Department stock follows administration; an empty stock never blocks a dose (the dose dialog warns).
   const doseStock = (record, medicationId, previous, after, user) => {
     // A dose given before admission (elsewhere) did not come from the ward stock.
@@ -584,7 +592,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   }
   const billing = createBilling(db, { fail, fields, text, change, currentTime, nextId });
   // r3: interfaces, FHIR/CDA, attachments and the patient portal; inbound messages act through mutate() like people do.
-  const interop = createInterop(db, { disclose: accessLog.disclose, fail, fields, text, change, currentTime, nextId, roleRequired, post: (route, body, role, user) => mutate('POST', route, body, role, user), workspace, audit: appendAudit, readJson: json, send, readableBy: (user, snapshot) => readableBy(user, snapshot), fileDetail: (patientId, field, value) => saveDetail.run(patientId, field, JSON.stringify(value)), labResultRows: labResults.rows, labPayload: labResults.payload, demoSignIn: () => demoSignIn(), event: (...args) => security.event(...args), locked: (...args) => security.locked(...args), notice: (...args) => teamwork.notice(...args) });
+  const interop = createInterop(db, { defaultLanguage: () => settings().defaultLanguage, disclose: accessLog.disclose, fail, fields, text, change, currentTime, nextId, roleRequired, post: (route, body, role, user) => mutate('POST', route, body, role, user), workspace, audit: appendAudit, readJson: json, send, readableBy: (user, snapshot) => readableBy(user, snapshot), fileDetail: (patientId, field, value) => saveDetail.run(patientId, field, JSON.stringify(value)), labResultRows: labResults.rows, labPayload: labResults.payload, demoSignIn: () => demoSignIn(), event: (...args) => security.event(...args), locked: (...args) => security.locked(...args), notice: (...args) => teamwork.notice(...args) });
   // r5: order catalogue, service orders, order sets, consilia, forms and bed bookings; their nested saves reuse mutate() like the ED does.
   const post = (route, body, user) => mutate('POST', route, body, 'clinician', user);
   const beds = createBeds(db, { fail, fields, text, change, currentTime, nextId, roleRequired, post, config: () => orderBook.config(), notify: (...args) => orderBook.notify(...args) });
@@ -629,13 +637,16 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   // The shared demo locks the settings page, so there an API key in the environment turns its service on (with both keys
   // Anthropic writes and OpenAI only dictates). Elsewhere an administrator turns it on, and the audit log records who did.
   const keyedAi = process.env.ANTHROPIC_API_KEY ? 'anthropic' : process.env.OPENAI_API_KEY ? 'openai' : null;
+  // The shared demo starts in Estonian until a person chooses a language (its settings page is locked).
+  if (ops.environment === 'demo') deploymentSettings = { defaultLanguage: 'et' };
   if (ops.environment === 'demo' && keyedAi) {
     const models = settingDefinitions.aiModel.options({ aiProvider: keyedAi });
     const aiModel = process.env.EHR_AI_MODEL || (models.some(([id]) => id === defaultSettings.aiModel) ? defaultSettings.aiModel : models[0][0]);
     if (settingError('aiModel', aiModel, { aiProvider: keyedAi })) throw new Error(`EHR_AI_MODEL must be one of the models of the service whose API key is set (${keyedAi}).`);
-    deploymentSettings = { aiProvider: keyedAi, aiModel };
+    deploymentSettings = { ...deploymentSettings, aiProvider: keyedAi, aiModel };
   }
-  const ai = createAi(db, { scoreConfig: patientCase.scoreConfig, billingAllowed: () => ops.environment !== 'demo', roles: () => security.roles(), localAllowed: () => localAiEnvironments.includes(ops.environment), processingAllowed: id => interop.processingAllowed(id), fail, fields, text, json, send, settings, seal: sealing.seal, isAdmin, event: (...args) => security.event(...args), canRead: (...args) => canRead(...args), presentedWorkspace: (...args) => presentedWorkspace(...args), disclose: (...args) => accessLog.disclose(...args), currentTime });
+  const ai = createAi(db, { scoreConfig: patientCase.scoreConfig, orderConfig: orderBook.config, publishedFields: admin.publishedFields, billingAllowed: () => ops.environment !== 'demo', roles: () => security.roles(), localAllowed: () => localAiEnvironments.includes(ops.environment), processingAllowed: id => interop.processingAllowed(id), fail, fields, text, json, send, settings, seal: sealing.seal, isAdmin, event: (...args) => security.event(...args),
+    canRead: (...args) => canRead(...args), patientExists: id => Boolean(chartRecord(workspace(), id)), presentedWorkspace: (...args) => presentedWorkspace(...args), disclose: (...args) => accessLog.disclose(...args), currentTime });
   // Every module above has created its tables: the change log for sharing can now watch the clinical ones.
   const syncAudit = (entry, user) => appendAudit(entry, 'clinician', user, auditContext.get(user));
   const hospitalIncidents = createHospitalIncidents(db, { partners: () => sync.partners(), fail, fields, text, change, audit: syncAudit });
@@ -1089,7 +1100,10 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       const { id, name, personalCode } = record.patient;
       // Public identifiers already match the SQL directory query. Only an
       // exact personal code could further promote this row in the ordering.
-      if (personalCode?.toLowerCase() !== query.toLowerCase() && patientMatches({ patient: { id, name }, encounters: [] }, query)) continue;
+      const exactCode = personalCode?.toLowerCase() === query.toLowerCase();
+      if (!exactCode && patientMatches({ patient: { id, name }, encounters: [] }, query)) continue;
+      // SIM13 0E1: a whole personal code identifies any patient (registration's duplicate check already does), returning only the directory name.
+      if (exactCode && !readable(record)) { extra.push(id); exact.push(id); continue; }
       if (!readable(record)) continue;
       const visible = scopeNotes({ records: [record] }, user).records[0];
       if (patientMatches(visible, query)) extra.push(record.patient.id);
@@ -1469,10 +1483,9 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     const imagingResult = radiology.mutate(method, route, body, role, user, snapshot);
     const imagingExtra = Array.isArray(imagingResult) && imagingResult.at(-1)?.entityType === 'imagingReport' ? imagingResult.slice(0, -1) : [];
     const imagingChange = imagingExtra.length ? imagingResult.at(-1) : imagingResult;
-    // F26: a critical finding is an active staff notification for the requesting clinician, besides the result in their work list.
+    // F26: a critical finding is an active staff notification for the requesting clinician and the responsible doctor, besides the work list.
     if (imagingChange?.after?.critical && (imagingChange.action === 'imaging.signed' || imagingChange.action === 'imaging.amended' && !imagingChange.before?.critical)) {
-      const requesterId = radiology.payload(null).imagingOrders.find(item => item.id === imagingChange.after.imagingOrderId)?.requesterId || demoUsers.find(person => person.name === imagingChange.after.requester)?.id;
-      if (requesterId) teamwork.notice(requesterId, 'Critical imaging finding', imagingChange.after.id);
+      for (const id of criticalImagingRecipients(imagingChange.after, { records: snapshot.records, imagingOrders: radiology.payload(null).imagingOrders, people: demoUsers })) teamwork.notice(id, 'Critical imaging finding', imagingChange.after.id);
     }
     if (imagingChange) return imagingChange.action === 'imaging.signed' ? [...imagingExtra, imagingChange, ...orderBook.notifyOrder('Imaging report signed', patient(imagingChange.patientId), imagingChange.after.requester, imagingChange.after.label, '', { orderKind: 'imaging', orderId: imagingChange.after.imagingOrderId })] : imagingChange;
     const theatreChange = orIcu.mutate(method, route, body, role, user, snapshot);
@@ -1514,7 +1527,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     }
     if (method === 'POST' && route === '/notes') {
       roleRequired(role, 'clinician');
-      fields(body, ['patientId', 'encounterId', 'kind', 'body', 'referralId', 'eventTime', 'copiedFrom', 'copyReviewed', 'audience', 'allowedUserIds', 'status']);
+      fields(body, ['patientId', 'encounterId', 'kind', 'body', 'referralId', 'eventTime', 'endTime', 'copiedFrom', 'copyReviewed', 'audience', 'allowedUserIds', 'status']);
       const record = chartRecord(snapshot, body.patientId) || fail(400, 'Choose a known demo patient.');
       if (!record.encounters.some(encounter => encounter.id === body.encounterId)) fail(400, 'Choose an encounter belonging to this patient.');
       if (!documentationTypes.some(type => type.id === body.kind)) fail(400, 'Choose a documentation type.');
@@ -1524,7 +1537,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       if (!workingRolesFor(user).some(item => authoredDocumentKinds(item).includes(body.kind))) fail(403, 'Your role does not write this document type.');
       const time = currentTime();
       // A note written after the event (resuscitation, stabilisation) carries the event's time, up to 7 days back.
-      const eventTime = noteEventTime(body.eventTime, time);
+      const eventTime = noteEventTime(body.eventTime, time), endTime = noteEndTime(body.endTime, eventTime || time, time);
       // Text copied forward from an earlier entry keeps its source and date, and is saved only after the author confirms reviewing it.
       const source = body.copiedFrom === undefined ? null : record.notes.find(item => item.id === body.copiedFrom && !['Voided', 'Draft'].includes(item.status));
       if (body.copiedFrom !== undefined && !source) fail(400, "Copy from an entry in this patient's chart.");
@@ -1538,10 +1551,10 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         requireAnswerAudience(referral,audience,user);
         if (referral.routing && referral.status !== 'Accepted') fail(409, 'Accept the consultation before answering.');
         if (!isReferralRecipient(referral, user)) fail(403, 'Only a recipient of this referral can answer it.');
-        if (referral.patientId !== record.patient.id || body.kind !== 'consultation') fail(400, 'Answer the referral with a consultation note in the referred patient chart.');
+        if (referral.patientId !== record.patient.id || !['consultation', 'physiotherapy'].includes(body.kind)) fail(400, 'Answer the referral with a consultation or physiotherapy note in the referred patient’s chart.');
         if (!['Requested', 'Accepted'].includes(referral.status)) fail(409, 'This referral is closed and cannot be answered.');
       }
-      const created = createNote(record.patient.id, body.encounterId, body.kind, body.body, user, { ...audience, status, ...(user.supervised ? { supervised: true } : {}), ...(body.referralId !== undefined && status !== 'Signed' ? { pendingReferralId: body.referralId } : {}), ...(eventTime ? { eventTime } : {}), ...(source ? { copiedFrom: { id: source.id, time: source.time, author: source.author } } : {}) }, time);
+      const created = createNote(record.patient.id, body.encounterId, body.kind, body.body, user, { ...audience, status, ...(user.supervised ? { supervised: true } : {}), ...(body.referralId !== undefined && status !== 'Signed' ? { pendingReferralId: body.referralId } : {}), ...(eventTime ? { eventTime } : {}), ...(endTime ? { endTime } : {}), ...(source ? { copiedFrom: { id: source.id, time: source.time, author: source.author } } : {}) }, time);
       // A consultation note can answer a referral; both are saved or neither.
       if (body.referralId === undefined || status !== 'Signed') return created;
       const reply = interop.referralReply(referrals.list().find(item => item.id === body.referralId), created.after, user, snapshot);
@@ -1641,7 +1654,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     match = route.match(/^\/notes\/([^/]+)$/);
     if (method === 'PUT' && match) {
       roleRequired(role, 'clinician');
-      fields(body, ['body', 'expectedVersion', 'audience', 'allowedUserIds', 'status', 'eventTime']);
+      fields(body, ['body', 'expectedVersion', 'audience', 'allowedUserIds', 'status', 'eventTime', 'endTime']);
       const note = noteById(match[1]);
       if (!note) fail(404, 'Only notes created in this demo can be edited.');
       if (documentAccessLevel(user, note.kind) !== 'write') fail(403, 'Your role cannot change this document type.');
@@ -1655,8 +1668,9 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       const status = noteStatus(body.status, note.supervised ? 'student' : authorRole(note));
       const time = currentTime();
       const eventTime = body.eventTime === undefined || body.eventTime === note.eventTime ? note.eventTime : noteEventTime(body.eventTime, time);
-      const { signedById, signedBy, signedAt, eventTime: previousEventTime, ...unsigned } = note;
-      const updated = { ...unsigned, ...audience, ...(eventTime ? { eventTime } : {}), status, body: noteBody(body.body, status), updatedAt: time, version: note.version + 1 };
+      const endTime = body.endTime === undefined ? note.endTime : noteEndTime(body.endTime, eventTime || note.time, time);
+      const { signedById, signedBy, signedAt, eventTime: previousEventTime, endTime: previousEndTime, ...unsigned } = note;
+      const updated = { ...unsigned, ...audience, ...(eventTime ? { eventTime } : {}), ...(endTime ? { endTime } : {}), status, body: noteBody(body.body, status), updatedAt: time, version: note.version + 1 };
       if (status === 'Signed' && updated.pendingReferralId) {
         const referralId = updated.pendingReferralId;
         delete updated.pendingReferralId;
@@ -1992,7 +2006,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     if (method === 'POST' && route === '/doses') {
       roleRequired(role, 'clinician');
       if (!canAdminister(user)) fail(403, 'Your staff role cannot record medication administration.');
-      fields(body, ['patientId', 'medicationId', 'doseId', 'action', 'time', 'reason', 'barcode', 'wristband', 'secondCheckerId', 'secondPassword', 'reasonCode', 'quantity', 'painScore', 'glucose', 'endTime', 'givenById', 'elsewhere']);
+      fields(body, ['patientId', 'medicationId', 'doseId', 'action', 'time', 'reason', 'barcode', 'wristband', 'secondCheckerId', 'secondPassword', 'reasonCode', 'quantity', 'painScore', 'glucose', 'endTime', 'givenById', 'elsewhere', 'site']);
       // SIM12 3N1: late documentation names the nurse who gave the dose; the signed-in user stays the recorder.
       const givenBy = body.givenById === undefined ? null : demoUsers.find(item => item.id === body.givenById && item.id !== user.id && canAdminister(item)) || fail(400, 'Choose the nurse or doctor who gave the dose.');
       if (givenBy && body.action !== 'given') fail(400, 'Choose the nurse or doctor who gave the dose.');
@@ -2046,7 +2060,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       return change('procedure.updated', 'procedure', update.eventId, update.patientId, previous, update);
     }
     if (method === 'POST' && route === '/staff') {
-      fields(body, ['id', 'patientId', 'role', 'status', 'reason', 'at', 'lateReason', 'collectedBy', 'site', 'performingLabId']);
+      fields(body, ['id', 'patientId', 'role', 'status', 'reason', 'at', 'lateReason', 'collectedBy', 'site', 'performingLabId', 'wristband']);
       // Ward staff (clinician role) may record specimen collection; every later step belongs to the department.
       const collecting = role === 'clinician' && body.role === 'laboratory' && body.status === 'Collected';
       // X18: the ward undoes a collection recorded on the wrong order, with a reason, until the laboratory receives the sample.
@@ -2063,6 +2077,8 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       if (body.performingLabId !== undefined && (!routing || !partnerLab(body.performingLabId))) fail(400, 'Choose a partner laboratory at specimen receipt.');
       const performingLabId = routing ? body.performingLabId || partnerLabs[0].id : item.performingLabId;
       if (collecting && item.status !== 'Awaiting collection') fail(409, 'Only specimens awaiting collection can be marked collected.');
+      // SIM13 0E12: an optional wristband scan at collection, checked like a dose's.
+      if (body.wristband !== undefined && (!collecting || doseWristband(snapshot.records.find(record => record.patient.id === item.patientId).patient, body.wristband) === null)) fail(409, 'Wrong patient: the wristband does not match this chart.');
       if (uncollecting && item.status !== 'Collected') fail(409, 'Only a collection the laboratory has not yet received can be undone.');
       if (body.status === 'Released' && !item.results.length && !item.report) fail(409, 'A result or report is required before release.');
       const before = currentEntity(snapshot, { entityType: 'workflow', entityId: item.id, patientId: item.patientId, role: department });
@@ -2071,8 +2087,8 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       // The laboratory and radiology reject an order only with a reason from the rejection reasons catalogue, which the orderer sees.
       if (body.status === 'Cancelled' && role === department && ['laboratory', 'radiology'].includes(department) && !orderBook.config().reasons.some(item => item.label === reason)) fail(400, 'Choose a cancellation reason from the list.');
       // R9: who collected the specimen, and when, stays with the work item through later steps.
-      // Collection, receipt and performance keep the actual time given (default now); receipt also keeps its time through later steps.
-      if ((body.at !== undefined || body.lateReason !== undefined) && !['Collected', 'Specimen received', 'Performed'].includes(body.status)) fail(400, 'The request contains an unsupported field.');
+      // Collection, receipt, processing (SIM13 0L1) and performance keep the actual time given (default now); receipt also keeps its time through later steps.
+      if ((body.at !== undefined || body.lateReason !== undefined) && !['Collected', 'Specimen received', 'In progress', 'Performed'].includes(body.status)) fail(400, 'The request contains an unsupported field.');
       // M6/L4: the collector is whoever drew the sample (a clinic or ward nurse), named when the laboratory records it; receipt of an uncollected sample records its collection too.
       const namesCollector = body.status === 'Collected' || (body.status === 'Specimen received' && !item.collectedAt);
       if ((body.collectedBy !== undefined || body.site !== undefined) && !namesCollector) fail(400, 'The request contains an unsupported field.');
@@ -2080,7 +2096,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       const site = body.site ? text(body.site, 'Collection site', 120) : uncollecting ? null : item.collectionSite || null;
       const lateReason = body.lateReason ? text(body.lateReason, 'Late-entry reason', 200) : '';
       let at = currentTime();
-      if (body.at !== undefined) try { at = actualTime(body.at, at, body.status === 'Collected' ? null : item.collectedAt, lateReason); } catch (error) { fail(400, error.message); }
+      if (body.at !== undefined) try { at = actualTime(body.at, at, body.status === 'Collected' ? null : body.status === 'In progress' && item.receivedAt || item.collectedAt, lateReason); } catch (error) { fail(400, error.message); }
       const collectedBy = body.collectedBy ? text(body.collectedBy, 'Collected by', 120) : body.status === 'Collected' ? user.name : null;
       // Receipt of a sample nobody marked collected keeps the named collector; its collection time stays unknown (the planned time stands).
       // In fixed mode the audit sequence adds milliseconds to at. A sample collected now must already be visible at the clinical clock time.
@@ -2213,9 +2229,17 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         for (const key of allergyFields) saveDetail.run(record.patient.id, key, JSON.stringify(after[key]));
         return change('allergies.updated', 'allergies', `${record.patient.id}-allergies`, record.patient.id, before, after);
       }
-      const input = field === 'contact' && body.value && typeof body.value === 'object' && !Array.isArray(body.value) ? { ...current, ...body.value } : body.value;
+      let input = field === 'contact' && body.value && typeof body.value === 'object' && !Array.isArray(body.value) ? { ...current, ...body.value } : body.value;
+      // SIM13 2N12: leaving for and returning from a temporary location may be back-dated.
+      let movedAt = null;
+      if (field === 'location' && input && typeof input === 'object' && Object.hasOwn(input, 'at')) { const { at, ...rest } = input; input = rest; movedAt = noteEventTime(at, currentTime()); }
       let after = patientDetailValue(field, input, record, snapshot);
-      if (field === 'location' && after.away) after = { ...after, away: { ...after.away, since: currentTime(), by: user.name } };
+      if (field === 'location' && after.away) after = { ...after, away: { ...after.away, since: movedAt || currentTime(), by: user.name } };
+      else if (field === 'location' && current?.away && after.ward === current.ward && after.bed === current.bed) {
+        const until = movedAt || currentTime();
+        if (Date.parse(until) < Date.parse(current.away.since)) fail(400, 'The return time must be after the patient left.');
+        after = { ...after, lastAway: { ...current.away, until, returnedBy: user.name } };
+      } else if (movedAt) fail(400, 'A time is only recorded for a temporary location.');
       const before = current;
       if (field === 'directives' && after) {
         if (after.consiliumId && !orderBook.payload(user).consilia.some(item => item.id === after.consiliumId && item.patientId === record.patient.id)) fail(400, 'Choose a consilium of this patient.');
@@ -2472,6 +2496,15 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
           saveMedication.run(medication.id, JSON.stringify(stopped));
           cancelled.push(change('medication.stopped', 'medication', medication.id, discharged.patientId, medication, stopped));
         }
+      }
+      // SIM13 5D20: the aftercare package of the stay carries the settled discharge (home) list.
+      const left = !death && entries.find(entry => entry.action === 'encounter.discharged' && entry.after.type === 'Inpatient');
+      if (left) cancelled.push(...careTransitions.refreshAtDischarge(workspace().records.find(record => record.patient.id === left.patientId), left.entityId));
+      // SIM13 5D12: the stay's open tasks (old alerts, dose and infusion checks) close with the discharge when the dialog ticks this.
+      if (left && body?.closeTasks === true) {
+        const after = workspace(), record = after.records.find(item => item.patient.id === left.patientId);
+        // The task route's own rule: a doctor cancels any task, others their own.
+        for (const task of after.tasks.filter(task => dischargeClosesTask(task, record) && (['doctor', 'resident'].includes(user.role) || [task.assignedTo, task.assignedById].includes(user.id)))) cancelled.push(...[post(`/tasks/${task.id}/cancel`, { expectedVersion: task.version, reason: 'Patient discharged' }, user)].flat());
       }
       return cancelled.length ? [...entries, ...cancelled] : adtChanges;
     }

@@ -58,11 +58,13 @@
 .mc-legend .mc-group-label {margin:4px 6px 0 0}
 .mc-group-row th {padding:6px 12px;font-size:.75rem;font-weight:600;color:#34435b;background:#f6f7fa;border-left:4px solid var(--mc-group, #8a94a6);text-align:left}
 .mar tr[class^="mc-group-"] th[scope=row], .mc-table tr[class^="mc-group-"] td:first-child {box-shadow:inset 4px 0 0 var(--mc-group, transparent)}
+.mc-group-support {--mc-group:#1b7fb8}
 .mc-group-vasoactive {--mc-group:#c0392b}
 .mc-group-antimicrobial {--mc-group:#2f6fb3}
 .mc-group-fluids {--mc-group:#2a9d8f}
 .mc-group-anticoagulant {--mc-group:#8e44ad}
 .mc-group-analgesic {--mc-group:#c08a1e}
+.mc-group-diabetes {--mc-group:#1f7a8c}
 .mc-group-gastro {--mc-group:#6b8e23}
 .mc-group-cardiovascular {--mc-group:#d35400}
 .mc-group-other {--mc-group:#8a94a6}

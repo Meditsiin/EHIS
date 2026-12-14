@@ -113,8 +113,8 @@ test('staff revalidation only reads session timing and rights, activity renews i
 
 test('portal revalidation never extends either session and logout, switching and inactivity have independent lifetimes', async t => {
   const { db, browser } = await fixture(t);
-  const here = browser(), status = '/portal/session/status';
-  assert.deepEqual(await here(status), empty);
+  const here = browser(), status = '/portal/session/status', signedOut = { ...empty, defaultLanguage: 'browser' };
+  assert.deepEqual(await here(status), signedOut);
   const { session } = await here('/session', staff('demo-andres'));
   const first = await here('/portal/session', patient('DEMO-2048'));
   const second = await here('/portal/session/id-card', patient('DEMO-2051'));
@@ -129,7 +129,7 @@ test('portal revalidation never extends either session and logout, switching and
   await here('/portal/session/activity', { body: {}, label: first.sessionId, expected: 409 });
   const current = await here(status);
   assert.equal(current.sessionId, second.sessionId);
-  assert.deepEqual(Object.keys(current).sort(), ['authenticated', 'expiresAt', 'idleExpiresAt', 'serverNow', 'sessionId']);
+  assert.deepEqual(Object.keys(current).sort(), ['authenticated', 'defaultLanguage', 'expiresAt', 'idleExpiresAt', 'serverNow', 'sessionId']);
   assert.equal(current.idleExpiresAt, seen + 15 * 60_000);
   assert.equal((await here('/portal/me')).idleExpiresAt, current.idleExpiresAt);
   const active = await here('/portal/session/activity', { body: {}, label: current.sessionId });
@@ -137,14 +137,14 @@ test('portal revalidation never extends either session and logout, switching and
   assert.equal(active.expiresAt, second.expiresAt);
   assert.equal((await here('/session/status')).expiresAt, session.expiresAt);
   await here('/portal/logout', { body: {}, label: current.sessionId });
-  assert.deepEqual(await here(status), empty);
+  assert.deepEqual(await here(status), signedOut);
   await here('/portal/session', patient('DEMO-2048'));
   db.prepare('UPDATE portal_sessions SET last_seen=?').run(Date.now() - 15 * 60_000);
-  assert.deepEqual(await here(status), empty);
+  assert.deepEqual(await here(status), signedOut);
   await here('/portal/me', { expected: 401 });
   await here('/portal/session', patient('DEMO-2048'));
   db.prepare('UPDATE portal_sessions SET expires_at=?').run(Date.now());
-  assert.deepEqual(await here(status), empty);
+  assert.deepEqual(await here(status), signedOut);
   assert.equal(db.prepare('SELECT count(*) AS n FROM portal_sessions').get().n, 0);
   assert.equal((await here('/session/status')).sessionId, session.sessionId);
 });

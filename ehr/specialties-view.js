@@ -12,6 +12,7 @@ import {
   singleOpenKinds, canAddEntry,
 } from './specialties.js';
 import { dialysisSeriesPlan } from './dialysis.js';
+import { nilByMouth } from './nursing.js';
 import { inputValue, richText, h, errorBox, showError, icon, addButton, sectionHeader, sectionList, cancel, decimal, decimalText, decimalInput, csvText, downloadFile, searchableSelect, footer } from './views.js';
 import { canSearchRecords } from './reports.js';
 import { accessComplications, followUpState, cultureOrganisms, dialysisReport, latestResult, nephrologyVisitWithin, predialysisCandidate, krtPaused } from './nephrology.js';
@@ -104,6 +105,8 @@ const recordButton = item => `<button class="encounter-item" data-spc-record="${
 export function specialtyBadges() {
   const record = app.record();
   const allBadges = badgesFor(record);
+  // SIM13 4N4: a nil-by-mouth diet set by the nurse shows like a diet order's.
+  if (!allBadges.some(badge => badge.text === 'Nil by mouth') && nilByMouth(record, app.state?.nursing?.entries)) allBadges.push({ text: 'Nil by mouth', tone: 'amber', care: 'nursing-care' });
   const label = badge => {
     const params = Object.fromEntries(Object.entries(badge.params || {}).map(([key, value]) => [key, typeof value === 'string' ? t(value) : value]));
     return t(badge.text, params);
@@ -113,7 +116,7 @@ export function specialtyBadges() {
   const studyIds = new Set((record.specialties || []).filter(item => item.kind === 'studyEnrolment').map(item => item.id));
   for (const badge of allBadges) {
     if (badge.group === 'screening') continue;
-    (studyIds.has(badge.id) ? primary : secondary).push(`<button class="badge ${badge.tone}" ${badge.id ? `data-spc-record="${h(badge.id)}"` : `data-spc-hub="${badge.group}"`}>${h(label(badge))}</button>`);
+    (studyIds.has(badge.id) ? primary : secondary).push(`<button class="badge ${badge.tone}" ${badge.care ? `data-care="${badge.care}"` : badge.id ? `data-spc-record="${h(badge.id)}"` : `data-spc-hub="${badge.group}"`}>${h(label(badge))}</button>`);
   }
   if (screening.length) {
     const screeningDetails = h(screening.map(label).join('; '));
@@ -421,6 +424,8 @@ export function openSpecialty(id) {
   if (can && open) {
     if (!expired && !(definition.sign && item.status === 'Signed' && item.kind === 'brainDeath')) actions.push(`<button class="secondary-button" data-spc-edit="${h(item.id)}">${icon('edit')}${h(t('Edit'))}</button>`);
     if (definition.sign && item.status === 'Draft') actions.push(button(definition.sign, `data-spc-act="sign" data-spc-id="${h(item.id)}"`, true));
+    // SIM13 3N9: the NIH Stroke Scale (a score with its trend) is one click from the stroke pathway.
+    if (item.kind === 'stroke') actions.push(button('NIHSS', 'data-pc-score="nihss"'));
     for (const to of definition.transitions?.[item.status] || []) actions.push(button(t('Set status: {status}', { status: t(to) }), `data-spc-status="${h(to)}" data-spc-id="${h(item.id)}"`));
     for (const [key, label] of definition.messages || []) if (!item.messages.some(message => message.key === key) && (!definition.sign || item.status === 'Signed')) actions.push(button(t('Send: {message}', { message: t(label) }), `data-spc-send="${key}" data-spc-id="${h(item.id)}"`));
     if (item.kind === 'birth' && item.status === 'Signed') {
@@ -472,7 +477,9 @@ function showForm(kind, item = null, patient = null, preset = {}) {
   const record = item ? recordOf(item.patientId) : patient || app.record(), definition = kinds[kind];
   // A respiratory support edit is a new change at now by default, so the earlier setting stays in the history.
   const values = item ? (kind === 'respiratorySupport' ? { ...item.values, changedAt: new Date(Date.parse(getDemoNow())).toISOString() } : item.values) : { ...defaults(kind, record), ...preset };
-  const hint = kind === 'nutritionPlan' && !item ? `<p class="small muted">${h(t('Weight from patient details; usual targets 20–35 kcal/kg, 0.8–2 g protein/kg and 25–40 mL fluid/kg.'))}</p>` : '';
+  const hint = kind === 'nutritionPlan' && !item ? `<p class="small muted">${h(t('Weight from patient details; usual targets 20–35 kcal/kg, 0.8–2 g protein/kg and 25–40 mL fluid/kg.'))}</p>`
+    // SIM13 4P4: "shared" means the ward team sees it.
+    : kind === 'rehabilitation' ? `<p class="small muted">${h(t('Shared with the ward team: doctors and nurses see this plan, and its goals and activities go into the nursing handover.'))}</p>` : '';
   app.openDialog(item ? t('Edit: {record}', { record: t(definition.title) }) : definition.title, `<form id="spc-form" class="stack" data-kind="${kind}" data-id="${h(item?.id || '')}" data-patient="${h(record.patient.id)}">${identity(record)}${hint}<div class="field-grid">${definition.fields.filter(field => !['area', 'multi', 'check'].includes(field.type)).map(field => control(field, values[field.key], { ...record, values }, 'spc')).join('')}</div>${definition.fields.filter(field => ['area', 'multi', 'check'].includes(field.type)).map(field => control(field, values[field.key], { ...record, values }, 'spc')).join('')}${errorBox('spc-error')}</form>`,
     footer('spc-form', 'Save'), 'Specialty records');
   if (kind === 'respiratorySupport') showRespiratoryFields(false);
@@ -635,7 +642,7 @@ export function installSpecialties(appContext) {
   const click = event => {
     const trend = event.target.closest('.resp-plot, [data-resp-step]');
     if (trend) return inspectRespiratoryTrend(event, trend);
-    const target = event.target.closest('[data-spc-candidates-csv], [data-spc-hub], [data-spc-record], [data-spc-new], [data-spc-edit], [data-spc-entry], [data-spc-act], [data-spc-status], [data-spc-send], [data-spc-done], [data-spc-extend], [data-spc-end], [data-spc-print], [data-spc-resus], [data-spc-quick], [data-spc-kitchen], [data-spc-home], [data-spc-catalogue], [data-spc-studies], [data-spc-video], [data-spc-worklist], [data-spc-report], [data-spc-screening], [data-spc-dialysis-series], [data-spc-session], [data-spc-status-form], [data-cat-add], [data-cat-remove], [data-cat-save]');
+    const target = event.target.closest('[data-spc-candidates-csv], [data-spc-hub], [data-spc-record], [data-spc-new], [data-spc-rehab], [data-spc-edit], [data-spc-entry], [data-spc-act], [data-spc-status], [data-spc-send], [data-spc-done], [data-spc-extend], [data-spc-end], [data-spc-print], [data-spc-resus], [data-spc-quick], [data-spc-kitchen], [data-spc-home], [data-spc-catalogue], [data-spc-studies], [data-spc-video], [data-spc-worklist], [data-spc-report], [data-spc-screening], [data-spc-dialysis-series], [data-spc-session], [data-spc-status-form], [data-cat-add], [data-cat-remove], [data-cat-save]');
     if (!target) return;
     const data = target.dataset, item = allRecords().find(entry => entry.id === (data.spcId || data.spcEdit || data.spcEntry || data.spcExtend || data.spcEnd));
     if (data.spcHub) return showHub(data.spcHub);
@@ -653,6 +660,11 @@ export function installSpecialties(appContext) {
     if (data.spcExtend) return showCourtForm(item, false);
     if (data.spcEnd) return showCourtForm(item, true);
     if (data.spcPrint) return showPrint(data.spcPrint, item);
+    // SIM13 4P5: the physiotherapy worklist opens the patient's shared rehabilitation plan, or starts one.
+    if (data.spcRehab) {
+      const open = allRecords().find(entry => entry.patientId === data.spcRehab && entry.kind === 'rehabilitation' && isOpen(entry));
+      return open ? openSpecialty(open.id) : showForm('rehabilitation', null, recordOf(data.spcRehab));
+    }
     if (data.spcResus) {
       const open = allRecords().find(entry => entry.patientId === data.spcResus && entry.kind === 'resuscitation' && isOpen(entry) && entry.status !== 'Signed');
       return open ? openSpecialty(open.id) : showForm('resuscitation', null, recordOf(data.spcResus));

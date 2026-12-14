@@ -374,9 +374,7 @@ a:hover {
 .main {
   min-width:0;
   padding:27px 34px 32px;
-  max-width:1770px;
-  width:100%;
-  margin:0 auto
+  width:100%
 }
 .topbar {
   margin-bottom:28px
@@ -1269,6 +1267,7 @@ body:has(.camera-dialog[open]) {overflow:hidden}
   bottom:0;
   z-index:2;
   display:flex;
+  flex-wrap:wrap;
   justify-content:flex-end;
   gap:9px;
   padding:18px 26px;
@@ -2170,7 +2169,7 @@ button.document-row:hover {background:#f4faff}
 .reversal-preview .eyebrow {margin-bottom:10px}
 dialog:has(.note-form),dialog:has(.revision-list) {width:min(720px,calc(100vw - 32px))}
 dialog[aria-busy=true] {cursor:progress}
-@media(max-width:480px) {.dialog-footer{flex-wrap:wrap}.dialog-footer>*{flex:1 1 auto}.revision-item .spread{flex-wrap:wrap}}
+@media(max-width:480px) {.dialog-footer>*{flex:1 1 auto}.revision-item .spread{flex-wrap:wrap}}
 .field input:not([type=checkbox],[type=radio]),.field textarea,.list-row-input input {
   width:100%;
   border:1px solid #dfe3ed;
@@ -2726,11 +2725,11 @@ button.admin-user:hover strong,button.admin-user:focus-visible strong {color:var
 .ed-wait.overdue {color:#9a5b00;font-weight:650}
 .ed-flags {gap:4px}
 .ed-triage {display:inline-block;padding:1px 7px;border-radius:999px;font-size:.75rem;font-weight:650;background:#e6eaf1;color:#3a465e}
-.ed-tile.triage-red, .ed-level.triage-red {border-left-color:#c62828}
-.ed-tile.triage-orange, .ed-level.triage-orange {border-left-color:#ef7d00}
-.ed-tile.triage-yellow, .ed-level.triage-yellow {border-left-color:#f2c200}
-.ed-tile.triage-green, .ed-level.triage-green {border-left-color:#2e8b3e}
-.ed-tile.triage-blue, .ed-level.triage-blue {border-left-color:#2f6fca}
+.ed-tile.triage-red, .ed-level.triage-red, .choice-list .ed-level.triage-red:has(input:checked) {border-left-color:#c62828}
+.ed-tile.triage-orange, .ed-level.triage-orange, .choice-list .ed-level.triage-orange:has(input:checked) {border-left-color:#ef7d00}
+.ed-tile.triage-yellow, .ed-level.triage-yellow, .choice-list .ed-level.triage-yellow:has(input:checked) {border-left-color:#f2c200}
+.ed-tile.triage-green, .ed-level.triage-green, .choice-list .ed-level.triage-green:has(input:checked) {border-left-color:#2e8b3e}
+.ed-tile.triage-blue, .ed-level.triage-blue, .choice-list .ed-level.triage-blue:has(input:checked) {border-left-color:#2f6fca}
 .ed-triage.triage-red {background:#c62828;color:#fff}
 .ed-triage.triage-orange {background:#ef7d00;color:#fff}
 .ed-triage.triage-yellow {background:#f2c200;color:#2b2200}
@@ -2892,3 +2891,4 @@ dialog.interpreter {width:min(720px,calc(100vw - 32px))}
   .consult-grid td,.consult-grid th {width:10rem}
 }
 .interpreter-translation {font-size:1.25rem;line-height:1.4}
+.interpreter-turn[aria-busy="true"] .interpreter-translation::after {content:"…";color:var(--muted, #57606a)}

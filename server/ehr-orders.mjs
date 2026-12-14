@@ -6,7 +6,7 @@ import { isAdmin } from '../ehr/care-teams.js';
 import { canAdmit } from '../ehr/adt.js';
 import { checkCatalogue, canDocumentTheatre, isAnaesthetist } from '../ehr/or-icu.js';
 import {
-  defaultOrderConfig, orderConfigKeys, orderCatalogues, bedCatalogueKeys, canOrderServices, fillsService, approversOf, approvalChainOf, serviceStatuses, closedServiceStatuses,
+  defaultOrderConfig, orderConfigKeys, orderCatalogues, bedCatalogueKeys, canOrderServices, canOrderService, fillsService, approversOf, approvalChainOf, serviceStatuses, closedServiceStatuses,
   monitoringKind, isProcedureStudy, functionalMeasurements, hasFastingCheck, draftServiceOrders, orderSetPlan, repeatOffsets, patientOrders, fillTemplate, stayPlaceholders, formFields, checkFieldValues, isoDay,
   approvalOptions, studiesOf, studyOrders, seedSlotsAround, freeTimes, checkSlot, checkStudyTime, performsStudy, configuresStudies, openSlotById, studyHoursRows, studyHoursVersion, checkStudyHours, isEcg, draftEcg, isEcho, draftEcho, draftProcedureProtocol,
 } from '../ehr/orders.js';
@@ -160,7 +160,7 @@ export function createOrders(db, { fail, fields, text, change, currentTime, next
 
   // ---- Service orders ----
   function createServiceOrders(body, user, snapshot, { source = null, deviation = null } = {}) {
-    if (!canOrderServices(user)) fail(403, 'Only doctors and residents place service orders.');
+    if (!canOrderService(user, !source && serviceChoices(config()).find(item => item.id === body?.serviceId))) fail(403, 'Only doctors and residents place service orders.');
     fields(body, ['patientId', 'encounterId', 'serviceId', 'priority', 'plannedAt', 'note', 'fields', 'repeat']);
     const record = recordOf(snapshot, body.patientId);
     const drafts = draftServiceOrders(body, { record, book: book() });
@@ -302,7 +302,7 @@ export function createOrders(db, { fail, fields, text, change, currentTime, next
       } else if (item.kind === 'nursing') {
         if (!people().some(person => person.id === body.nurseId && person.role === 'nurse')) fail(400, 'Choose a nurse for the nursing orders.');
         const start = startOf() + item.nursing.hours * 3600000, offsets = repeatOffsets(item.nursing.repeat);
-        for (const [index, minutes] of offsets.entries()) entries.push(...[post('/tasks', { patientId: record.patient.id, assignedTo: body.nurseId, label: offsets.length > 1 ? `${item.nursing.label} (${index + 1}/${offsets.length})` : item.nursing.label, body: item.nursing.body, dueAt: new Date(start + minutes * 60000).toISOString(), priority: item.nursing.priority }, user)].flat());
+        for (const [index, minutes] of offsets.entries()) entries.push(...[post('/tasks', { patientId: record.patient.id, assignedTo: body.nurseId, label: offsets.length > 1 ? `${item.nursing.label} (${index + 1}/${offsets.length})` : item.nursing.label, body: item.nursing.body, dueAt: new Date(start + minutes * 60000).toISOString(), priority: item.nursing.priority, ...(item.nursing.scoreId ? { scoreId: item.nursing.scoreId } : {}) }, user)].flat());
       } else if (item.kind === 'laboratory') {
         const now = Date.parse(getDemoNow()), at = startOf() + item.hours * 3600000;
         for (let copy = 0; copy < item.count; copy++) entries.push(...[post('/orders', { patientId: record.patient.id, ...(item.panelId ? { panelId: item.panelId } : { testIds: item.testIds }), ...(at <= now ? { timing: 'now' } : { timing: 'scheduled', scheduledAt: new Date(at).toISOString() }), priority: urgent ? 'urgent' : 'routine' }, user)].flat());

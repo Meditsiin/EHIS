@@ -71,7 +71,9 @@ test('paged search, scoped chart reads and incremental note delivery across work
     assert((await doctor(1, '/workspace', undefined, 200, poll)).unchanged);
   }
   await doctor(1, chart, undefined, 403);
-  assert.deepEqual((await doctor(1, '/patients?q=' + code)).patients, []);
+  // SIM13 0E1: a whole personal code finds the directory row (name only, chart still 403); a partial code finds nothing.
+  assert.deepEqual((await doctor(1, '/patients?q=' + code)).patients.map(item => item.id), [id]);
+  assert.deepEqual((await doctor(1, '/patients?q=' + code.slice(0, 7))).patients, []);
   // A queued access log entry must not stall unrelated reads on this worker.
   const writer = new PostgresDatabase(databasePath);
   writer.exec('BEGIN');
@@ -81,7 +83,7 @@ test('paged search, scoped chart reads and incremental note delivery across work
   try {
     await received;
     const search = await doctor(1, '/patients?q=' + code);
-    assert.deepEqual(search.patients, [], 'An uncommitted opening grants no access');
+    assert.deepEqual(search.patients.map(item => Object.keys(item).sort()), [['id', 'initials', 'name']], 'An uncommitted opening grants no access beyond the directory row');
   } finally { writer.exec('ROLLBACK'); writer.close(); }
   assert.equal((await pending).repeat, false);
   assert.equal((await doctor(0, '/patients?q=' + code)).patients[0].id, id);

@@ -55,6 +55,9 @@ await withEhrBrowser(async ({browser,url}) => {
     await admin.locator('.consult-grid').waitFor();
     const ed = admin.locator('[data-roster-scope="ed"]');
     const wards = admin.locator('[data-roster-scope="wards"]');
+    // Only emergency department staff start on the ED scope; others see every duty (SIM13 0H7).
+    assert.equal(await admin.locator('[data-roster-scope=""]').getAttribute('aria-pressed'),'true');
+    await ed.click();
     assert.equal(await ed.getAttribute('aria-pressed'),'true');
     assert.ok(await admin.locator('[data-duty-id="IM-ED-DUTY"]').count() > 0);
     assert.equal(await admin.locator('[data-duty-id="IM-CALL"]').count(),0);
@@ -145,9 +148,11 @@ await withEhrBrowser(async ({browser,url}) => {
     const assigned = await signIn('demo-siim',lang,390);
     await navigate(assigned,'tasks');
     const task = assigned.locator('.work-task').filter({hasText:'Fictional review ' + lang}).first();
-    await task.locator('button[data-referral]').last().click();
-    await assigned.locator('[data-referral-action="accept"]').click();
-    await assigned.locator('[data-referral-answer]').waitFor();
+    // SIM13 0S10: the recipient accepts from the row; the request opens with Answer and the row offers Answer too.
+    await task.locator('[data-referral-action="accept"]').click();
+    await assigned.locator('dialog [data-referral-answer]').waitFor();
+    await assigned.locator('dialog .close-button').click();
+    await task.locator('[data-referral-answer]').waitFor();
     await assigned.close();
     await head.close();
     await admin.close();

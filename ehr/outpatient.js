@@ -60,6 +60,8 @@ export const seedTemplates = [
   { ...validity, id: 'TPL-RT-LINAC2', userId: 'demo-mari', clinic: 'Radiotherapy', room: 'Linac 2', deviceId: 'linac-2', weekdays: [1, 2, 3, 4, 5], from: '08:00', to: '16:00', slotMinutes: 15 },
   // SIM12 5W10: an oncology clinic calendar, so oncology follow-ups can be booked.
   { ...validity, id: 'TPL-SIRJE-ONC', userId: 'demo-sirje', clinic: 'Oncology', room: 'Oncology consultation', weekdays: [1, 2, 3, 4, 5], from: '08:00', to: '12:00', slotMinutes: 30 },
+  // SIM13 5C1: a cardiology clinic calendar, so cardiology follow-ups (including video visits) can be booked.
+  { ...validity, id: 'TPL-PEETER-CARD', userId: 'demo-peeter', clinic: 'Cardiology', room: 'Cardiology consultation', weekdays: [1, 3], from: '09:00', to: '12:00', slotMinutes: 30 },
   { ...validity, id: 'TPL-ALEX-OWN', userId: 'demo-andres', clinic: 'Internal medicine', room: 'Consultation 1', weekdays: [2], from: '13:00', to: '15:00', slotMinutes: 30, restriction: 'own' },
 ];
 export const seedBlocks = [
@@ -142,6 +144,9 @@ export function checkBooking(input, { user, records, calendar, referrals = [], p
   if (!bookingPriorities.includes(input.priority)) fail(400, 'Choose a booking priority.');
   const reason = typeof input.reason === 'string' ? input.reason.trim() : '';
   if (reason.length > 200 || /[\u0000-\u001f\u007f]/.test(reason)) fail(400, 'The reason can have at most 200 characters on one line.');
+  // SIM13 5C5: preparation and instructions the patient sees with the appointment in the portal.
+  const instructions = typeof input.instructions === 'string' ? input.instructions.trim() : '';
+  if ((input.instructions !== undefined && typeof input.instructions !== 'string') || instructions.length > 500 || /[\u0000-\u0009\u000b-\u001f\u007f]/.test(instructions)) fail(400, 'Patient instructions can have at most 500 characters.');
   const additional = input.staffIds || [];
   if (!Array.isArray(additional) || additional.length > 10 || new Set(additional).size !== additional.length || additional.some(id => id === slot.userId || !people.some(person => person.id === id && ['doctor', 'resident', 'nurse', 'physiotherapist'].includes(person.role)))) fail(400, 'Choose up to ten different additional clinical staff.');
   if (additional.length) slot.staffIds = [...additional];
@@ -160,7 +165,7 @@ export function checkBooking(input, { user, records, calendar, referrals = [], p
   if (booked.some(item => tallinnDate(item.start) === tallinnDate(slot.start))) warnings.push('The patient has another appointment on this day.');
   if (!referral && open.some(item => specialtyLabel(item.targetId) === slot.clinic)) warnings.push('The patient has an open referral to this clinic. Book from the referral to close it.');
   if (referral && referral.priority !== 'Routine' && Date.parse(slot.start) > Date.parse(referral.dueAt)) warnings.push('This slot is later than the urgent referral is due.');
-  return { slot, record, referral, reason, warnings };
+  return { slot, record, referral, reason, instructions, warnings };
 }
 // Moving re-checks the booking as if the appointment's own slot and referral were free again.
 export function checkMove(appointment, input, { calendar, referrals = [], ...context }) {
@@ -520,11 +525,12 @@ function showBook({ slotKey = null, referralId = null, patientId: forPatient = n
   const from = settings.date < today() ? today() : settings.date;
   bookingContext = { filters: referral ? { clinic: specialtyLabel(referral.targetId) } : { by: settings.by, id: settings.id } };
   // SIM12 5O2: booking for another clinician from a calendar without free slots (e.g. the ward doctor's own) shows every calendar.
-  if (!chosen && !referral && !freeSlots(calendar(), { ...bookingContext.filters, from, limit: 1 }).length) bookingContext.filters = {};
+  // SIM13 5C2: clinician calendars only, so a dialysis station slot is never the first time offered.
+  if (!chosen && !referral && !freeSlots(calendar(), { ...bookingContext.filters, from, limit: 1 }).length) bookingContext.filters = { by: 'doctor' };
   const first = chosen || freeSlots(calendar(), { ...bookingContext.filters, from, limit: 1 })[0];
   const picker = bookingPicker(first ? tallinnDate(first.start) : from, slotKey);
   const patients = app.records();
-  app.openDialog('Book appointment', `<form id="op-book-form" class="stack"><div class="field-grid">${patientPicker('op-patient', 'Patient', patients, patientId)}<div class="op-register"><button type="button" class="text-button" data-adt="register">${app.icon('plus')}${h(t('Register patient'))}</button></div></div><div id="op-booking-picker">${picker}</div><div class="field-grid">${field('Visit type', select('op-type', 'Visit type', visitTypes.map(item => [item, r(item)]), 'Outpatient visit'))}${field('Priority', select('op-priority', 'Priority', bookingPriorities.map(item => [item, r(item)]), referral?.priority && referral.priority !== 'Routine' ? 'Urgent' : 'Routine'))}</div>${additionalStaffFields()}${field('Referral', searchableSelect('op-referral', 'Referral', referralOptions(patientId), referralId || ''))}${field('Reason for the visit', `<input id="op-reason" aria-label="${h(t('Reason for the visit'))}" maxlength="200" autocomplete="off"/>`)}<div id="op-warnings"></div>${errorBox()}</form>`, footer('op-book-form', 'Book'), 'Outpatient schedule');
+  app.openDialog('Book appointment', `<form id="op-book-form" class="stack"><div class="field-grid">${patientPicker('op-patient', 'Patient', patients, patientId)}<div class="op-register"><button type="button" class="text-button" data-adt="register">${app.icon('plus')}${h(t('Register patient'))}</button></div></div><div id="op-booking-picker">${picker}</div><div class="field-grid">${field('Visit type', select('op-type', 'Visit type', visitTypes.map(item => [item, r(item)]), 'Outpatient visit'))}${field('Priority', select('op-priority', 'Priority', bookingPriorities.map(item => [item, r(item)]), referral?.priority && referral.priority !== 'Routine' ? 'Urgent' : 'Routine'))}</div>${additionalStaffFields()}${field('Referral', searchableSelect('op-referral', 'Referral', referralOptions(patientId), referralId || ''))}${field('Reason for the visit', `<input id="op-reason" aria-label="${h(t('Reason for the visit'))}" maxlength="200" autocomplete="off"/>`)}${field('Patient instructions (optional)', `<textarea id="op-instructions" aria-label="${h(t('Patient instructions (optional)'))}" maxlength="500" rows="2" placeholder="${h(t('Preparation shown to the patient in the portal, e.g. bring your home blood pressure readings'))}"></textarea>`)}<div id="op-warnings"></div>${errorBox()}</form>`, footer('op-book-form', 'Book'), 'Outpatient schedule');
   syncAdditionalStaff();
 }
 function showMove(id, slotKey = null) {
@@ -635,7 +641,7 @@ function save(form) {
     return app.saveChange('calendar/blocks', body, 'Time blocked.', { errorId: 'dialog-error' });
   }
   const [templateId, start] = value('op-slot').split('|');
-  const body = { patientId: value('op-patient'), templateId, start, visitType: value('op-type'), priority: value('op-priority'), reason: value('op-reason'), staffIds: staffPickerValues(form, 'op-staff'), referralId: value('op-referral') || null };
+  const body = { patientId: value('op-patient'), templateId, start, visitType: value('op-type'), priority: value('op-priority'), reason: value('op-reason'), ...(value('op-instructions') ? { instructions: value('op-instructions') } : {}), staffIds: staffPickerValues(form, 'op-staff'), referralId: value('op-referral') || null };
   let checked;
   try { checked = checkBooking(body, { user: app.state.currentUser, records: app.records(), calendar: calendar(), referrals: app.state.referrals }); } catch (error) { return showError(error.message); }
   const confirm = app.dialog.querySelector('#op-confirm');

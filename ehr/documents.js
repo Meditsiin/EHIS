@@ -42,7 +42,12 @@ export function withoutSections(text, kind, drop, translate = value => value) {
   const names = section => [section, translate(section)].map(name => `${name}:`.toLocaleLowerCase());
   const all = (documentationType(kind).sections || []).flatMap(names), dropped = drop.flatMap(names);
   let skipping = false;
-  return String(text).split('\n').filter(line => { const head = line.trim().toLocaleLowerCase(); if (all.includes(head)) skipping = dropped.includes(head); return !skipping; }).join('\n').trim();
+  return String(text).split('\n').filter(line => {
+    const head = line.trim().toLocaleLowerCase();
+    const heading = all.find(name => head.startsWith(name));
+    if (heading) skipping = dropped.includes(heading);
+    return !skipping;
+  }).join('\n').trim();
 }
 // A patient with no entries yet starts with the history (anamnesis) form of the role.
 export function defaultDocumentationType(role, firstEntry = false) {

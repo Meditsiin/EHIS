@@ -1,6 +1,6 @@
 import { dischargeDelayReasons, treatmentLimits, limitsLabel, observationTimesEvery } from '../ehr/patient-case.js';
 import { monitoringKind, closedServiceStatuses } from '../ehr/orders.js';
-import { isCurrentMedication, tallinnDate } from '../ehr/model.js';
+import { isCurrentMedication, tallinnDate, homeCourseEnded } from '../ehr/model.js';
 import { activeEncounter } from '../ehr/adt.js';
 import { mayCompileNote } from '../ehr/note-access.js';
 import { isAcknowledged } from '../ehr/lab-results.js';
@@ -35,8 +35,11 @@ export function createCareTransitions(db, { fail, fields, text, change, currentT
       ...(treatmentLimits(record.patient) ? [{ id: `${id}-limits`, kind: 'limits', label: limitsLabel(record.patient) }] : []),
     ];
   }
-  function packageOf(record, snapshot) {
-    return { at: currentTime(), location: record.patient.location, careProfile: record.patient.careProfile, medications: record.medications.filter(isCurrentMedication), homeMedications: record.homeMedications.filter(row => row.status === 'Taking'), latestVitals: record.vitals.toSorted((a, b) => Date.parse(b.time) - Date.parse(a.time))[0] || null, fluidEntries: snapshot.nursing.entries.filter(row => row.patientId === record.patient.id && row.kind === 'fluid'), notes: record.notes.filter(row => row.status !== 'Voided' && mayCompileNote(row)), openTasks: snapshot.tasks.filter(row => row.patientId === record.patient.id && row.status === 'open').map(row => ({ id: row.id, label: row.label, assignedTo: row.assignedTo, dueAt: row.dueAt })) };
+  // SIM13 5D20: a patient leaving for another institution (Aftercare) takes the home medication list, which is the discharge list,
+  // never the hospital orders (once-only premedication, oxygen, feeds, IV doses).
+  const dischargeList = record => record.homeMedications.filter(row => row.status === 'Taking' && !homeCourseEnded(row));
+  function packageOf(record, snapshot, kind) {
+    return { at: currentTime(), location: record.patient.location, careProfile: record.patient.careProfile, medications: kind === 'Aftercare' ? dischargeList(record) : record.medications.filter(isCurrentMedication), homeMedications: record.homeMedications.filter(row => row.status === 'Taking'), latestVitals: record.vitals.toSorted((a, b) => Date.parse(b.time) - Date.parse(a.time))[0] || null, fluidEntries: snapshot.nursing.entries.filter(row => row.patientId === record.patient.id && row.kind === 'fluid'), notes: record.notes.filter(row => row.status !== 'Voided' && mayCompileNote(row)), openTasks: snapshot.tasks.filter(row => row.patientId === record.patient.id && row.status === 'open').map(row => ({ id: row.id, label: row.label, assignedTo: row.assignedTo, dueAt: row.dueAt })) };
   }
   function flow(snapshot, user = null) {
     const today = tallinnDate(currentTime()), tomorrow = new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10), known = new Map(snapshot.records.filter(record => !record.restricted).map(record => [record.patient.id, record]));
@@ -64,7 +67,7 @@ export function createCareTransitions(db, { fail, fields, text, change, currentT
       if (['Transfer', 'Level change', 'Aftercare'].includes(body.kind)) {
         if (body.careLevel !== undefined && ![0, 1, 2, 3].includes(body.careLevel)) fail(400, 'Choose general care or intensive care level I, II or III.');
         if (body.monitoringHours !== undefined && (!Number.isFinite(body.monitoringHours) || body.monitoringHours < 0.25 || body.monitoringHours > 24)) fail(400, 'Enter a monitoring interval from 0.25 to 24 hours.');
-        Object.assign(entry, { targetWard: body.targetWard ? text(body.targetWard, 'Destination', 120) : null, targetBed: body.targetBed ? text(body.targetBed, 'Bed', 20) : null, careLevel: body.careLevel ?? null, monitoringHours: body.monitoringHours ?? null, handover: text(body.handover, 'Medical handover', 4000, true), nursingHandover: body.nursingHandover ? text(body.nursingHandover, 'Nursing handover', 4000, true) : '', package: packageOf(record, snapshot), transportRequired: body.transportRequired === true });
+        Object.assign(entry, { targetWard: body.targetWard ? text(body.targetWard, 'Destination', 120) : null, targetBed: body.targetBed ? text(body.targetBed, 'Bed', 20) : null, careLevel: body.careLevel ?? null, monitoringHours: body.monitoringHours ?? null, handover: text(body.handover, 'Medical handover', 4000, true), nursingHandover: body.nursingHandover ? text(body.nursingHandover, 'Nursing handover', 4000, true) : '', package: packageOf(record, snapshot, body.kind), transportRequired: body.transportRequired === true });
         if (body.kind === 'Transfer' && !entry.targetWard) fail(400, 'Choose the receiving ward.');
         if (body.receivingUserId && !people().some(person => person.id === body.receivingUserId && clinical(person))) fail(400, 'Choose a receiving clinician or nurse.');
         entry.receivingUserId = body.receivingUserId || null;
@@ -146,5 +149,13 @@ export function createCareTransitions(db, { fail, fields, text, change, currentT
       if (record.careTransitions.some(row => row.status === 'Accepted' && !['Discharge delay', 'Pending result'].includes(row.kind))) record.transitionReview = reviewItems(record);
     }
   }
-  return { data, flow, applyTo, mutate, reset: () => db.exec('DELETE FROM care_transitions') };
+  // At discharge the aftercare package of the stay is refreshed with the settled discharge list.
+  function refreshAtDischarge(record, encounterId) {
+    return rows().filter(row => row.patientId === record.patient.id && row.encounterId === encounterId && row.kind === 'Aftercare' && row.package).map(before => {
+      const after = { ...before, package: { ...before.package, medications: dischargeList(record), homeMedications: record.homeMedications.filter(row => row.status === 'Taking'), medicationsAt: currentTime() }, version: before.version + 1 };
+      save(after);
+      return change('care-transition.package-refreshed', 'careTransition', after.id, after.patientId, before, after);
+    });
+  }
+  return { data, flow, applyTo, mutate, refreshAtDischarge, reset: () => db.exec('DELETE FROM care_transitions') };
 }

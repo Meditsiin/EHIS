@@ -245,7 +245,7 @@ export default {
   'Select at least one dose.': 'Valige vähemalt üks annus.',
   'Record the doses as given or skipped.': 'Märkige annused manustatuks või vahelejäetuks.',
   'Dose moved.': 'Annus teisaldatud.',
-  'Dose recorded as skipped.': 'Annus märgiti vahelejäetuks.',
+  'Dose recorded as skipped.': 'Annus jäeti vahele.',
   'Dose reset to planned.': 'Annus taastati plaanituks.',
   'Only active or scheduled prescriptions can be paused.': 'Peatada saab ainult aktiivseid või plaanitud ravimimääranguid.',
   'This prescription is not paused.': 'See ravimimäärang ei ole peatatud.',

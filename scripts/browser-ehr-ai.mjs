@@ -41,6 +41,11 @@ try {
     const kind = new URL(route.request().url()).pathname.split('/').at(-1);
     requests.push({ kind, body: route.request().postDataJSON() });
     const answers = {
+      'discharge-section': {
+        text: 'Improving after ERCP.', createdAt: '2026-12-04T08:30:00Z',
+        statements: [{ text: 'Improving after ERCP.', sources: [1] }],
+        sources: { 1: { label: 'Morning review', fields: { body: 'Improving after ERCP.' } } },
+      },
       format: route.request().postDataJSON().section ? { text: 'Uneventful recovery after ERCP.' } : { text: 'Subjective:\n- Abdominal pain for 3 days\n\nObjective:\n- T 37.8\n\nAssessment:\n\nPlan:\n- Ultrasound' },
       summary: { text: `Admitted with ${route.request().postDataJSON().refresh ? 'Gallstones, updated' : 'Gallstones'}; ERCP on 4 Dec, recovering.\n\nOpen: bilirubin trend.`, createdAt: '2026-12-04T08:30:00.000Z', model: 'claude-haiku-5-5', modelName: 'Claude Haiku 5.5', cached: false },
       chat: { action: 'book-transport', message: 'Transport prepared.', values: [{ field: 'transport-to', value: 'Keila Hooldekodu' }, { field: 'transport-mode', value: 'Wheelchair' }, { field: 'transport-time', value: '2026-12-05T10:00' }, { field: 'transport-oxygen', value: 'true' }] },
@@ -219,10 +224,54 @@ try {
 
   // A discharge summary section is formatted as that section, without the note headings.
   await page.locator('[data-epi-new="epicrisis"]').evaluate(button => button.click());
+  const editor = page.locator('#detail-dialog');
+  const position = await editor.boundingBox();
+  await page.locator('[data-epi-tab="labs"]').click();
+  const labs = page.locator('[data-epi-panel="labs"]');
+  const defaults = await labs.locator('[data-epi-lab]:checked').count();
+  assert.ok(defaults > 0);
+  await labs.locator('[data-epi-select="none"]').click();
+  await labs.locator('[data-epi-search]').fill('CBC-5Diff');
+  const diff = labs.locator('table:visible');
+  assert.equal(await diff.count(), 1);
+  await diff.locator('[data-epi-group="sample"]').first().check();
+  assert.ok(await diff.locator('[data-epi-lab]:checked').count() > 1);
+  assert.ok(await diff.locator('[data-epi-group="panel"]').evaluate(box => box.indeterminate));
+  await diff.locator('[data-epi-group="panel"]').check();
+  assert.equal(await diff.locator('[data-epi-lab]:not(:checked)').count(), 0);
+  await diff.locator('[data-epi-group="test"]').first().uncheck();
+  assert.equal(await diff.locator('tbody tr:first-child [data-epi-lab]:checked').count(), 0);
+  await labs.locator('[data-epi-search]').clear();
+  await labs.locator('[data-epi-select="default"]').click();
+  assert.equal(await labs.locator('[data-epi-lab]:checked').count(), defaults);
+  await page.locator('[data-epi-tab="imaging"]').click();
+  assert.deepEqual(await editor.boundingBox(), position);
   await page.locator('[data-epi-tab="summary"]').click();
+  assert.ok(await page.locator('#epi-preview .epi-labs').count());
+  await page.locator('[data-epi-jump]').selectOption('course');
+  const courseTop = (await page.locator('[data-epi-part="course"]').boundingBox()).y;
+  assert.ok(courseTop > (await page.locator('[data-epi-jump]').boundingBox()).y && courseTop < position.y + position.height / 2);
   await page.locator('[data-epi-tab="documentation"]').click();
+  assert.match(await page.locator('#epi-section-anamnesis').inputValue(), /Admission assessment/);
+  const history = page.locator('.epi-field:has(#epi-section-anamnesis)');
+  assert.equal(await history.locator('[data-epi-generate], [data-ai-format], [data-ai-interpret], [data-epi-suggestion]').count(), 0);
+  assert.ok(await history.locator('[data-epi-refresh="anamnesis"]').isVisible());
   const course = page.locator('#epi-section-course');
+  const initial = await course.inputValue();
+  await page.locator('[data-epi-generate="course"]').click();
+  await page.locator('[data-epi-reference]').click();
+  assert.match(await page.locator('[data-epi-sources]').innerText(), /Morning review/);
+  assert.equal(await course.inputValue(), initial);
+  assert.deepEqual(requests.at(-1).body, { patientId: 'DEMO-2048', kind: 'epicrisis', encounterId: 'current', section: 'course', language: 'en' });
+  await page.locator('[data-epi-apply]').click();
+  assert.equal(await course.inputValue(), 'Improving after ERCP.');
+  await page.locator('[data-epi-undo="course"]').click();
+  assert.equal(await course.inputValue(), initial);
+  await page.locator('[data-epi-generate="course"]').click();
+  await page.locator('[data-epi-apply]').waitFor();
   await page.locator('.rich-text-editor:has(#epi-section-course) .rich-text-surface').fill('uneventful recovery after ercp');
+  await page.locator('[data-epi-apply]').click();
+  assert.equal(await course.inputValue(), 'uneventful recovery after ercp', 'Later typing survives an outdated draft');
   await page.locator('[data-ai-format="epi-section-course"]').click();
   await page.locator('[data-ai-undo="epi-section-course"]').waitFor();
   assert.equal(await course.inputValue(), 'Uneventful recovery after ERCP.');

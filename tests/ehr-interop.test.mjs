@@ -656,6 +656,11 @@ test('patient portal: own data, access log, consents, messages, measurements, qu
     assert.ok(mayaView.homeMedications.every(item => item.status === 'Taking' && !Object.hasOwn(item, 'patientId')), 'Home medicines contain the patient-facing projection');
     assert.deepEqual([procedure.ncsp, procedure.signedBy, procedure.attachments], ['JKE18', 'Siim Pärn', ['ERCP report scan']]);
     assert.match(procedure.description, /two small stones/);
+    // SIM13 5P2, 5P3: a home medicine stopped during the stay reaches the patient with its reason.
+    assert.deepEqual(mayaView.stoppedMedications, []);
+    assert.equal((await alex('/home-medications/home-maya-ibuprofen/stop', 'POST', { reason: 'Kidney function' })).status, 200);
+    const afterStop = (await app.request('/portal/me', { cookie: mayaLogin.cookie })).data;
+    assert.deepEqual(afterStop.stoppedMedications.map(item => [item.name, item.reason]), [['Ibuprofen', 'Kidney function']]);
 
     assert.equal((await portal('/consents', { consents: { restrictProcessing: true } })).status, 200);
     const restricted = await alex('/ai/format', 'POST', { patientId: nora, kind: 'clinical', text: 'Example', language: 'en' });

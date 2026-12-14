@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PostgresDatabase } from '../server/ehr-postgres.mjs';
 import { sample } from '../ehr/catalogue-data.js';
-import { externalResultButton, qualitativeObservations, criticalFlag, draftResult, resultDetail, isAcknowledged, draftPocResult, mayAcknowledge, escalationDue, handleLabClick, changesSinceYesterday } from '../ehr/lab-results.js';
+import { externalResultButton, qualitativeObservations, criticalFlag, draftResult, resultDetail, isAcknowledged, draftPocResult, mayAcknowledge, escalationDue, handleLabClick, changesSinceYesterday, resultOwner, mayAcknowledgeOnBehalf, criticalImagingRecipients } from '../ehr/lab-results.js';
 import { draftOrder, getCareEvents } from '../ehr/model.js';
 import { h, surgicalSpecimenText } from '../ehr/views.js';
 
@@ -351,4 +351,16 @@ test('late specimen collection is the result and trend time, separate from the p
     assert.equal(migrated.labResults.find(item => item.id === id).time, collectedAt);
     assert.equal(observation(migrated, `${id}:potassium`).time, collectedAt);
   } finally { await app.close(); }
+});
+
+test('SIM13 4L6/1R2/5X2: result owners, acknowledging on behalf and critical imaging recipients', () => {
+  const records = [{ patient: { id: 'P1' }, encounters: [{ type: 'Inpatient', status: 'Active', responsible: 'Helen Vaher', responsibleUserId: 'helen' }] }];
+  const context = { records, orders: [{ id: 'O1', requester: 'Jaana Ilves', requesterRole: 'nurse' }, { id: 'O2', requester: 'Rasmus Kuusk', requesterRole: 'resident' }], imagingOrders: [{ id: 'I1', requesterId: 'rasmus' }], people: [] };
+  assert.equal(resultOwner({ patientId: 'P1', orderId: 'O1', critical: true }, context), 'Helen Vaher', 'a nurse-placed order reports to the responsible doctor');
+  assert.equal(resultOwner({ patientId: 'P1', orderId: 'O2', critical: true }, context), 'Rasmus Kuusk', 'a doctor orderer still acts first on a critical result');
+  assert.equal(mayAcknowledgeOnBehalf({ id: 'x', role: 'resident' }, 'P1', { patientId: 'P1', critical: true }), true, 'the covering resident acknowledges on behalf');
+  assert.equal(mayAcknowledgeOnBehalf({ id: 'x', role: 'resident' }, 'P1', { patientId: 'P1' }), false, 'routine results stay with the care team');
+  assert.equal(mayAcknowledgeOnBehalf({ id: 'x', role: 'nurse' }, 'P1', { patientId: 'P1', critical: true }), false);
+  assert.deepEqual(criticalImagingRecipients({ patientId: 'P1', imagingOrderId: 'I1' }, context), ['rasmus', 'helen']);
+  assert.deepEqual(criticalImagingRecipients({ patientId: 'P1', imagingOrderId: 'I9', requester: 'Nobody' }, context), ['helen']);
 });

@@ -118,6 +118,7 @@ export default {
   'Select a previous code, then review it for this encounter. Nothing is saved automatically.': 'Vali varasem diagnoosikood ja vaata see selle ravijuhu jaoks üle. Midagi ei salvestata automaatselt.',
   'Selected from {encounter}, {time}. Review this diagnosis for the current encounter before saving.': 'Valitud ravijuhust {encounter}, {time}. Enne salvestamist vaata diagnoos käesoleva ravijuhu jaoks üle.',
   'Check with the doctor before mobilising': 'Enne mobiliseerimist konsulteeri arstiga',
+  'Record the doctor’s advice': 'Dokumenteeri arsti vastus',
   'The alerts below are open for this patient.': 'Allolevad hoiatused on selle patsiendi kohta avatud.',
   'Patient portal messages': 'Patsiendiportaali sõnumid',
   'Read and reply': 'Loe ja vasta',

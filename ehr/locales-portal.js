@@ -166,4 +166,19 @@ export default {
   'Instructions from your care team': 'Juhised sinu ravimeeskonnalt',
   'No instructions from your care team yet.': 'Ravimeeskond ei ole sulle veel juhiseid kirjutanud.',
   'Choose a clinician of your care team.': 'Vali oma ravimeeskonna liige.',
+  // SIM13 5P2, 5P4
+  'Changed': 'Muudetud',
+  'Stopped during your last hospital stay': 'Viimase haiglaravi ajal lõpetatud',
+  'Video visit: open this appointment on your phone or computer at the booked time. Your doctor joins you here; if the connection fails, the clinic calls you.': 'Videovisiit: ava see vastuvõtt broneeritud ajal oma telefonis või arvutis. Arst liitub sinuga siin; kui ühendus ei toimi, helistab kliinik sulle.',
+  'How to prepare': 'Kuidas valmistuda',
+  'Have your list of medicines and your home measurements at hand.': 'Hoia käepärast oma ravimite nimekiri ja kodused mõõtmistulemused.',
+  // SIM13 5P5
+  'PCI': 'PCI (pärgarterite perkutaanne sekkumine)',
+  'Percutaneous coronary intervention: a narrowed heart artery is opened with a small balloon through a thin tube, usually leaving a small mesh tube (stent).': 'Ahenenud südamearter avatakse peenikese toru kaudu väikese ballooniga; tavaliselt jäetakse sinna väike võrktoru (stent).',
+  'DAPT': 'DAPT (kahekordne trombotsüütidevastane ravi)',
+  'Two medicines that stop blood platelets sticking together (for example aspirin and clopidogrel), usually taken for months after a stent.': 'Kaks ravimit, mis takistavad vereliistakute kokkukleepumist (nt aspiriin ja klopidogreel); pärast stenti võetakse neid tavaliselt mitu kuud.',
+  'Troponin (hs-TnT)': 'Troponiin (hs-TnT)',
+  'A blood test that rises when the heart muscle is damaged, for example in a heart attack.': 'Vereanalüüs, mille väärtus tõuseb südamelihase kahjustuse korral, näiteks infarkti ajal.',
+  'NIHSS': 'NIHSS',
+  'A score of stroke symptoms such as speech, strength and vision; a higher score means a more severe stroke.': 'Insuldi sümptomite (nt kõne, jõud ja nägemine) skoor; mida suurem skoor, seda raskem insult.',
 };

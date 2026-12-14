@@ -141,9 +141,9 @@
 ### Insulditeekond ja protseduurijärgsed korraldused
 <!-- 93,95 | stroke pathway thrombectomy post procedure care anaesthetist insulditeekond trombektoomia järelhooldus valveanestesioloog -->
 
-1. Ava õige patsiendi erialakirjete **Erakorraline** rühm ja insulditeekonna kirje. Dokumenteeri eelteate ja tegelike sündmuste ajad.
+1. Alusta raviteekonda patsiendi **Veel → + Insuldi raviteekond** kaudu. Dokumenteeri eelteate ja tegelike sündmuste ajad. Aktiivne teekond on päises punase märgina koos sümptomite algusajaga. NIHSS-i hindamise avad kirjelt.
 2. Tee vajalikud uuringutellimused vastavate tellimusvormide kaudu ning seo invasiivse protseduuri juhtum. Broneeri ruum ja meeskond ning dokumenteeri anestesioloogi kaasamine.
-3. Protseduuri järel ava juhtumi **Protseduurijärgne hooldus**. Määra vastutav õde, punktsioonikoha kontrollid, voodirežiimi kestus ja dokumenteeritav raviskeem.
+3. Protseduuri järel ava juhtumi **Protseduurijärgne hooldus**. Määra vastutav õde, punktsioonikoha kontrollid, voodirežiimi kestus ja dokumenteeritav raviskeem. Punktsioonikoha kontrollid tekivad iga tunni järel tehtavate hindamistena. Õde salvestab hindamise ja ülesanne sulgub. Korduva NIHSS-i saad määrata patsiendi **Määra ülesanne** kaudu.
 4. Vali **Telli protseduurijärgne hooldus** ning kontrolli tekkinud õendustegevusi ja järgmiste uuringute tellimusi. Eraldi ravimikorraldused vormista ravimivaates.
 5. Õde dokumenteerib tehtud kontrollid ja kõrvalekalded. Kontrolli, et protseduuri ajamärgid ning järelhoolduse täitmine on nähtavad samas patsiendiloos.
 

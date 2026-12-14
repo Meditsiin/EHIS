@@ -173,3 +173,32 @@ test('a receiving off-team clinician gets a direct handover task and notice, the
   assert.equal(data.tasks.find(item=>item.id===task.id).status,'done');assert.ok(!data.records.find(record=>record.patient.id===maya).restricted,'Accepting the handover retains the documented treatment relationship');
  }finally{await ehr.close();}
 });
+
+test('SIM13 5D20: the aftercare package lists the home (discharge) medication list, refreshed at discharge, never the hospital orders',async()=>{
+ const ehr=await startEhr();try{
+  const doctor=ehr.client('demo-andres');
+  let data=good(await doctor('/care-transitions','POST',{patientId:maya,kind:'Aftercare',targetWard:'Rehabilitation centre (demo)',reason:'Rehabilitation',handover:'Stroke rehabilitation'}));
+  let row=data.careTransitions.rows.at(-1),record=data.records.find(r=>r.patient.id===maya);
+  const taking=record.homeMedications.filter(m=>m.status==='Taking');
+  assert.ok(record.medications.some(isCurrentMedication),'The patient has hospital orders');
+  assert.deepEqual(row.package.medications.map(m=>m.id),taking.map(m=>m.id),'Hospital orders stay out of the package');
+  data=good(await doctor(`/home-medications/${taking[0].id}/stop`,'POST',{reason:'Stopped before transfer'}));
+  record=data.records.find(r=>r.patient.id===maya);
+  data=good(await doctor(`/patients/${maya}/encounters/current/discharge`,'POST',{destination:'Inpatient rehabilitation',confirmWarnings:true}));
+  row=data.careTransitions.rows.find(r=>r.id===row.id);
+  assert.ok(!row.package.medications.some(m=>m.id===taking[0].id),'A medicine stopped before discharge leaves the package');
+  assert.equal(row.package.medications.length,taking.length-1);
+ }finally{await ehr.close();}
+});
+
+test('SIM13 5D12: a discharge can close the stay\'s open tasks, keeping those a care transition needs after discharge',async()=>{
+ const ehr=await startEhr();try{
+  const doctor=ehr.client('demo-andres');
+  let data=good(await doctor('/tasks','POST',{patientId:maya,assignedTo:'demo-jaana',label:'Assess the patient',body:'Old NEWS2 alert',dueAt:at,priority:'High'}));const stale=data.tasks.at(-1);
+  data=good(await doctor('/care-transitions','POST',{patientId:maya,kind:'Discharge delay',delayReason:'Awaiting care placement',delayedSince:'2026-12-03T10:00:00+02:00',reason:'Placement delayed',responsibleId:'demo-andres',dueAt:'2026-12-05T10:00:00+02:00'}));const kept=data.careTransitions.rows.at(-1).taskId;
+  assert.equal((await doctor(`/patients/${maya}/encounters/current/discharge`,'POST',{destination:'Home',confirmWarnings:true,closeTasks:'yes'})).status,400);
+  data=good(await doctor(`/patients/${maya}/encounters/current/discharge`,'POST',{destination:'Home',confirmWarnings:true,closeTasks:true}));
+  assert.equal(data.tasks.find(t=>t.id===stale.id).status,'Cancelled');
+  assert.equal(data.tasks.find(t=>t.id===kept).status,'open','The barrier task stays with its owner');
+ }finally{await ehr.close();}
+});

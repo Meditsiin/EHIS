@@ -45,6 +45,8 @@ export const caseDetails = {
   // Preferred language and whether an interpreter is needed (N7), shown in the header when it matters.
   language: { label: 'Language and interpreter', single: true, columns: [{ key: 'language', label: 'Preferred language', options: languageChoices }, { key: 'interpreter', label: 'Interpreter needed', options: ['No', 'Yes'] }, { key: 'note', label: 'Note', max: 120, optional: true }] },
   disabilities: { label: 'Disabilities and impairments', rows: 10, columns: [{ key: 'text', label: 'Disability or impairment', max: 120 }] },
+  // SIM13 4N2: a short safety note every staff member sees in the chart header (e.g. aphasia: use yes/no questions).
+  staffAlerts: { label: 'Staff alerts', rows: 5, columns: [{ key: 'text', label: 'Alert for staff', max: 160 }] },
   directives: { label: 'Treatment limitations and directives', single: true, columns: [
     { key: 'resuscitation', label: 'Resuscitation', options: resuscitationChoices }, { key: 'limitations', label: 'Treatment limitations', multi: limitationChoices },
     { key: 'organDonor', label: 'Organ donation wish', options: donorChoices }, { key: 'advanceDirective', label: 'Advance directive', max: 300, optional: true },
@@ -266,7 +268,8 @@ export function patientAlerts(record, overview = defaultOverview, implants = [],
   const codes = (record.diagnoses || []).filter(item => item.status === 'Active' && overview.criticalCodes.includes(item.code));
   add('critical', [...new Set(codes.map(item => item.code))].map(code => ({ code })));
   add('disability', caseDetail(patient, 'disabilities').map(item => ({ text: item.text, user: true })));
-  add('implant', implants.filter(item => item.patientId === patient.id).map(item => ({ text: item.label || item.name, detail: item.operation, user: true })));
+  // SIM13 2C14: a catalogue implant label is translated; serial and size identify it (the operation label stays on the case).
+  add('implant', implants.filter(item => item.patientId === patient.id).map(item => ({ text: item.label || item.name, detail: [item.serial || item.lot, item.size].filter(Boolean).join(' · ') || item.operation, user: !item.itemId || item.itemId === 'other' })));
   add('conditions', realConditions(patient).map(text => ({ text, user: true })));
   add('study', caseDetail(patient, 'studies').map(item => ({ text: item.study, user: true })));
   // Signed consent and refusal forms (chart → Forms), so a refusal of treatment is visible in every view.

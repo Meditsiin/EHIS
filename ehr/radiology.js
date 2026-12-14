@@ -13,11 +13,11 @@ import { plainText } from './rich-text.js';
 import { canPrescribe } from './care-teams.js';
 import { getStaffItems } from './staff.js';
 import { activeEncounter, encounterRows } from './adt.js';
-import { releasedStatuses, isAcknowledged, mayAcknowledge, acknowledgeButton } from './lab-results.js';
+import { releasedStatuses, isAcknowledged, mayAcknowledge, acknowledgeButton, criticalImagingRecipients } from './lab-results.js';
 import { approversOf, machinesOf, checkStudyMachine, imagingAvailableAt, imagingHospitalsFor, isProcedure, isProcedureStudy } from './orders.js';
 import { studyAnswerRows } from './study-scheduling.js';
 import { commentThread, orderGuides, renderOrderLifecycle, protocolFields, readProtocol, protocolRows } from './orders-view.js';
-import { actionMenu, addButton, footer, inputValue, h, r, richText, icon, errorBox, selectOptions } from './views.js';
+import { actionMenu, addButton, footer, inputValue, h, r, richText, icon, errorBox, showError, selectOptions } from './views.js';
 import { externalInstitutions } from './referrals.js';
 import { textMatches } from './search.js';
 import { staffPicker } from './staff-search.js';
@@ -115,6 +115,12 @@ export function imagingWarnings(input, record, operations = app?.state?.orIcu?.o
   for (const row of activeIsolation(patient.id, infections)) add('warn', '{type} isolation: {agent}. Plan precautions for transport, the examination room and cleaning afterwards.', { type: t(row.isolation), agent: row.agent });
   const allergy = input.contrast ? contrastAllergy(input.modality, patient) : null;
   if (allergy) add('stop', 'Recorded contrast allergy: {allergy}. Ordering contrast needs an override reason.', { allergy });
+  // SIM13 3R9: with a contrast allergy the order names the premedication prescribed in the last 24 hours, or its absence.
+  if (allergy) {
+    const since = Date.parse(getDemoNow()) - 24 * 3600000, premeds = record.medications.filter(item => ['methylprednisolone', 'prednisolone', 'dexamethasone', 'clemastine', 'cetirizine'].includes(item.drugId) && item.status !== 'Entered in error' && (isCurrentMedication(item) || Date.parse(item.start) >= since));
+    if (premeds.length) for (const item of premeds) add('info', 'Premedication: {medicine} {dose} · {route} · {frequency}', { medicine: item.name, dose: item.dose, route: item.route, frequency: item.frequency });
+    else add('warn', 'No premedication (corticosteroid or antihistamine) is prescribed.');
+  }
   if (input.contrast) {
     const egfr = latestEgfr(record);
     if (!egfr) add('warn', 'No eGFR on record. Check renal function before contrast.');
@@ -199,6 +205,16 @@ export function draftImagingReport(input, complete = false, region = null) {
   for (const flag of ['critical', 'registry']) if (input[flag] !== undefined && typeof input[flag] !== 'boolean') throw new Error('The request contains an unsupported field.');
   return { report, measurements, entered, critical: input.critical === true, registry: input.registry === true };
 }
+// SIM13 3X3: contrast given for the examination: volume, batch and any reaction (null clears it).
+export const contrastReactions = [['None', 'None'], ['Mild', 'Mild'], ['Moderate', 'Moderate'], ['Severe', 'Severe']];
+export function draftContrastUse(input) {
+  if (input === null) return undefined;
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key => !['volumeMl', 'lot', 'reaction'].includes(key))) throw new Error('The request contains an unsupported field.');
+  if (!Number.isInteger(input.volumeMl) || input.volumeMl < 1 || input.volumeMl > 500) throw new Error('Enter the contrast volume as a whole number from 1 to 500 ml.');
+  if (typeof input.lot !== 'string' || input.lot.length > 40 || controlCharacters.test(input.lot)) throw new Error('Enter a batch number of up to 40 characters.');
+  if (!contrastReactions.some(([id]) => id === input.reaction)) throw new Error('Choose the contrast reaction.');
+  return { volumeMl: input.volumeMl, lot: input.lot.trim(), reaction: input.reaction };
+}
 export const measureFlag = (id, value) => { const [low, high] = imagingMeasures[id].reference; return value > high ? '↑' : value < low ? '↓' : ''; };
 
 // Seeded order from outside the hospital (a family doctor's referral received through the national system), for the filler's view.
@@ -220,7 +236,7 @@ export const imagingEvent = order => ({
 export const reportEntry = row => ({
   id: row.id, version: row.version, resultId: row.id, imagingOrderId: row.imagingOrderId, title: row.label, modality: row.modality, time: row.time, encounterId: row.encounterId,
   status: row.status === 'Amended' ? 'Amended' : 'Final', indication: row.indication, technique: row.report.technique, findings: row.report.findings || '', impression: row.report.impression || '',
-  author: `${row.releasedBy} · Radiologist`, requester: row.requester, accession: row.accession, measurements: row.measurements, entered: row.entered, critical: row.critical, doseMsv: row.doseMsv,
+  author: `${row.releasedBy} · Radiologist`, requester: row.requester, accession: row.accession, measurements: row.measurements, entered: row.entered, critical: row.critical, doseMsv: row.doseMsv, contrastUse: row.contrastUse,
 });
 
 // Mock HL7 v2.5 messages to the national PACS / RIS, the health information system and the cancer registry. Nothing is sent.
@@ -284,8 +300,9 @@ function priorHtml(record, item) {
   const list = priorStudies(record, item);
   return `<div class="eyebrow">${h(t('Previous imaging studies ({count})', { count: list.length }))}</div>${list.map(report => reportDetails(report, `${app.stamp(report.time)} · ${r(report.title)} · ${r(report.modality)}`)).join('') || `<p class="small muted">${h(t('No earlier imaging studies for this patient.'))}</p>`}`;
 }
+// SIM13 3X7: raw interface messages are a technical tool for administrators, not part of the clinical study view.
 function messagesHtml(order, row, patient) {
-  const messages = interfaceMessages(order, row, patient);
+  const messages = app.state.currentUser?.admin ? interfaceMessages(order, row, patient) : [];
   return messages.length ? `<details><summary>${h(t('Interface messages ({count}) · demo, not sent', { count: messages.length }))}</summary>${messages.map(item => `<p class="small"><strong>${h(item.type)}</strong> → ${r(item.system)} · ${app.stamp(item.at)}</p><pre class="imaging-hl7">${h(item.text)}</pre>`).join('')}</details>` : '';
 }
 const viewButton = (accession, modality) => `<button class="secondary-button" data-img-view="${h(accession)}" data-img-modality="${h(modality)}">${h(t('View images (demo PACS)'))}</button>`;
@@ -316,7 +333,9 @@ export function imagingReportExtras(report) {
   if (!app) return '';
   const row = report.resultId ? app.state.imagingReports.find(item => item.id === report.resultId) : null;
   const measures = Object.entries(report.measurements || {}).map(([id, value]) => { const measure = imagingMeasures[id], flag = measureFlag(id, value); return `<span class="result-chip"><span>${r(measure.label)}</span><strong>${app.num(value)} ${h(measure.unit)}${flag ? ` ${flag}` : ''}</strong>${report.entered?.[id] ? `<small class="muted">${h(t('entered as {value}', { value: report.entered[id] }))}</small>` : ''}${flag ? `<small>${h(t('Outside the reference range'))}</small>` : ''}</span>`; }).join('');
-  return `${report.critical ? `<p><span class="badge news-high">${h(t('Critical finding'))}</span></p>` : ''}${row?.protocol ? rows(protocolRows(row.protocol, row.patientId)) : ''}${report.technique ? `<div class="report-block"><div class="eyebrow">${h(t('Technique'))}</div>${richText(report.technique)}</div>` : ''}${measures ? `<div class="event-results">${measures}</div>` : ''}`
+  // SIM13 3X1: who the signed critical finding was sent to (the same rule as the server's notification).
+  const notified = row?.critical && releasedStatuses.includes(row.status) ? criticalImagingRecipients(row, { records: app.records(), imagingOrders: app.state.imagingOrders, people: app.state.demoUsers }).map(id => app.state.demoUsers.find(person => person.id === id)?.name).filter(Boolean) : [];
+  return `${report.critical ? `<p><span class="badge news-high">${h(t('Critical finding'))}</span>${notified.length ? ` <span class="small">${h(t('Notified: {names}', { names: notified.join(', ') }))}</span>` : ''}</p>` : ''}${row?.protocol ? rows(protocolRows(row.protocol, row.patientId)) : ''}${report.contrastUse ? `<p class="small">${h(t('Contrast given'))}: ${h(report.contrastUse.volumeMl)} ml${report.contrastUse.lot ? ` · ${h(t('Batch number'))} ${h(report.contrastUse.lot)}` : ''} · ${h(t('Contrast reaction'))}: ${report.contrastUse.reaction === 'None' ? h(t('None')) : `<strong>${h(t(report.contrastUse.reaction))}</strong>`}</p>` : ''}${measures ? `<div class="event-results">${measures}</div>` : ''}`
     + `<p class="small muted">${[report.accession ? `${h(t('Accession number'))} ${h(report.accession)}` : '', report.requester ? h(t('Requested by {name}', { name: report.requester })) : ''].filter(Boolean).join(' · ')}</p>`
     + (row?.amendments.length ? `<details><summary>${h(t('Earlier versions ({count})', { count: row.amendments.length }))}</summary>${row.amendments.map(item => `<p class="small muted">${app.stamp(item.at)} · ${h(item.by)} · ${h(t('Reason'))}: ${h(item.reason)}</p>${richText(item.report.impression || '')}`).join('')}</details>` : '')
     + `<div class="row wrap">${viewButton(report.accession || report.id, report.modality)}${row ? acknowledgeButton({ ...app.state, records: app.records(), h: app.h }, 'imaging', row) : ''}</div>`
@@ -406,7 +425,7 @@ export function imagingWorkItem(item) {
   if (order) html += commentThread('imaging', order.id, order.patientId);
   if (order && order.approvalState !== 'Awaiting approval' && item.status === 'Scheduled') html += `<button type="button" class="secondary-button" data-study-assign="imaging|${h(order.id)}">${icon('calendar')}${h(t('Schedule examination'))}</button>`;
   // The radiologist adds another examination to the order (a linked order without a time).
-  if (order && ['Scheduled', 'In progress'].includes(item.status)) html += `<div class="row wrap"><span class="select-wrap"><select data-searchable id="img-add-study" aria-label="${h(t('Examination'))}">${app.state.orderConfig.imaging.filter(study => study.modality !== 'Nuclear medicine').map(study => `<option value="${h(study.id)}">${r(study.label)}</option>`).join('')}</select></span><span class="select-wrap"><select id="img-add-region" aria-label="${h(t('Body region'))}">${imagingRegions.map(region => `<option value="${region.id}" ${region.id === order.region ? 'selected' : ''}>${h(t(region.label))}</option>`).join('')}</select></span>${addButton('Add examination', `data-img-add-study="${h(order.id)}"`)}</div>`;
+  if (order && ['Scheduled', 'In progress'].includes(item.status)) html += `<div class="row wrap"><span class="select-wrap"><select data-searchable id="img-add-study" aria-label="${h(t('Examination'))}">${app.state.orderConfig.imaging.filter(study => study.modality !== 'Nuclear medicine').map(study => `<option value="${h(study.id)}" ${study.id === `imaging-${order.modality}` ? 'selected' : ''}>${r(study.label)}</option>`).join('')}</select></span><span class="select-wrap"><select id="img-add-region" aria-label="${h(t('Body region'))}">${imagingRegions.map(region => `<option value="${region.id}" ${region.id === order.region ? 'selected' : ''}>${h(t(region.label))}</option>`).join('')}</select></span>${addButton('Add examination', `data-img-add-study="${h(order.id)}"`)}</div>`;
   if (['Performed', 'Released'].includes(item.status) && !item.report) html += `<div class="row wrap">${viewButton(row?.accession || order?.accession || item.id, modalityOf(input.modality).label)}</div>`;
   if (item.report && !row) return html;
   if (item.status === 'Cancelled') return html;
@@ -421,12 +440,14 @@ export function imagingWorkItem(item) {
   const actions = released
     ? `<label class="field">${h(t('Amendment reason'))}<input id="img-reason" maxlength="200"/></label><div class="row wrap"><button class="secondary-button" data-img-report="amend">${icon('edit')}${h(t('Amend report'))}</button></div>`
     : `<div class="row wrap"><button class="secondary-button" data-img-report="save">${h(t('Save draft'))}</button><button class="primary-button" data-img-report="sign">${h(t('Sign report'))}</button></div>`;
-  // Saving the report of an examination still in progress marks it performed at this time.
-  const performed = item.status === 'In progress' && !released ? app.timeField('img-performed-at', 'Examination performed at', getDemoNow()) : '';
+  // Saving the report of an examination still in progress marks it performed at this time (SIM13 3X4: the end of the examination; its start is the In progress status time).
+  const performed = item.status === 'In progress' && !released ? app.timeField('img-performed-at', 'Examination finished at', getDemoNow()) : '';
   const countLabel = order?.modality === 'xr' ? 'Standard X-ray views (optional)' : order?.modality === 'mr' ? 'Standard single-coil MRI work units (leave blank for other protocols)' : '';
   const count = countLabel ? `<label class="field">${h(t(countLabel))}<input type="number" id="img-acquisition-count" min="1" max="99" step="1" value="${h(row?.acquisitionCount ?? '')}"/></label>` : '';
   const protocol = order && isProcedure(order) && !released && !row?.protocol ? protocolFields() : '';
-  return html + `<section class="stack"><div class="eyebrow">${h(t('Radiology report'))}${row ? ` · ${r(row.status)}` : ''}</div>${performed}${fields}${count}${protocol}${actions}${released ? ackHtml(row) : ''}</section>${messagesHtml(order, row, record.patient)}`;
+  const used = row?.contrastUse;
+  const contrast = order?.contrast ? `<div class="field-grid three"><label class="field">${h(t('Contrast given (ml)'))}<input type="number" id="img-contrast-ml" min="1" max="500" step="1" value="${h(used?.volumeMl ?? '')}"/></label><label class="field">${h(t('Batch number'))}<input id="img-contrast-lot" maxlength="40" value="${h(used?.lot ?? '')}"/></label><label class="field">${h(t('Contrast reaction'))}<select id="img-contrast-reaction">${contrastReactions.map(([id, label]) => `<option value="${id}" ${id === (used?.reaction || 'None') ? 'selected' : ''}>${h(t(label))}</option>`).join('')}</select></label></div>` : '';
+  return html + `<section class="stack"><div class="eyebrow">${h(t('Radiology report'))}${row ? ` · ${r(row.status)}` : ''}</div>${performed}${fields}${count}${contrast}${protocol}${actions}${errorBox('img-report-error')}${released ? ackHtml(row) : ''}</section>${messagesHtml(order, row, record.patient)}`;
 }
 function readReport() {
   const { dialog } = app, value = selector => dialog.querySelector(selector);
@@ -444,11 +465,15 @@ function saveReport(action) {
     const input = readReport();
     const count = app.dialog.querySelector('#img-acquisition-count');
     if (count) input.acquisitionCount = count.value === '' ? null : Number(count.value);
+    const ml = app.dialog.querySelector('#img-contrast-ml');
+    if (ml) input.contrastUse = ml.value === '' ? null : { volumeMl: Number(ml.value), lot: app.dialog.querySelector('#img-contrast-lot').value, reaction: app.dialog.querySelector('#img-contrast-reaction').value };
+    if (input.contrastUse) draftContrastUse(input.contrastUse);
     draftImagingReport(input, action !== 'save', event?.region || null);
     const performedAt = app.dialog.querySelector('#img-performed-at') ? app.readInputTime('#img-performed-at') : '';
     const body = { patientId: item.patientId, expectedVersion: row?.version || 0, ...input, ...(action === 'amend' ? { reason: app.dialog.querySelector('#img-reason').value } : {}), ...(performedAt ? { performedAt } : {}), ...(action === 'sign' && app.dialog.querySelector('#protocol-operator') ? { protocol: readProtocol() } : {}) };
-    app.saveChange(`imaging-reports/${encodeURIComponent(item.id)}/${action}`, body, { save: 'Report draft saved.', sign: 'Report signed.', amend: 'Report amended.' }[action], { errorId: 'staff-error', ...(action === 'save' ? { afterSave: () => app.showStaffItem(item.id, item.patientId) } : {}) });
-  } catch (error) { const notice = app.dialog.querySelector('#staff-error'); notice.textContent = t(error.message); notice.hidden = false; }
+    app.saveChange(`imaging-reports/${encodeURIComponent(item.id)}/${action}`, body, { save: 'Report draft saved.', sign: 'Report signed.', amend: 'Report amended.' }[action], { errorId: 'img-report-error', ...(action === 'save' ? { afterSave: () => app.showStaffItem(item.id, item.patientId) } : {}) });
+  // SIM13 3K1/3X10: a refused sign shows beside the report buttons, and no earlier success message stays on screen.
+  } catch (error) { app.dismissFeedback?.(); showError(error, 'img-report-error'); }
 }
 
 // Composer: modality, region (or nuclear medicine examination), contrast, priority, time, question; live safety warnings.
@@ -463,9 +488,9 @@ export function showImagingComposer(studyId) {
   const select = (id, label, inner) => `<label class="field" id="img-${id}-field">${h(t(label))}<span class="select-wrap"><select id="img-${id}" ${['destination', 'exam', 'encounter'].includes(id) ? 'data-searchable' : ''} aria-label="${h(t(label))}">${inner}</select></span></label>`;
   const studyPicker = `<section class="imaging-study-picker"><input type="hidden" id="img-study" value="${h(firstStudy?.id || '')}"/><label class="field">${h(t('Study'))}<input type="search" id="img-study-search" aria-label="${h(t('Search studies'))}" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="img-study-results" placeholder="${h(t('Study name or modality'))}" value="${firstStudy ? r(firstStudy.label) : ''}" autocomplete="off" required/></label><div id="img-study-browser" class="search-popup" popover="manual" hidden><div class="row wrap imaging-study-modalities search-popup-header" role="group" aria-label="${h(t('Modality'))}">${[['all', 'All'], ...imagingModalities.map(item => [item.id, item.label])].map(([id, label]) => `<button type="button" class="text-button" data-img-study-modality="${id}" aria-pressed="${id === 'all'}">${h(t(label))}</button>`).join('')}</div><div id="img-study-results" class="imaging-study-results" role="listbox" aria-label="${h(t('Matching studies'))}"></div><p id="img-study-empty" class="small muted" role="status" hidden>${h(t('No matching studies.'))}</p><p id="img-study-count" class="small muted" role="status"></p></div></section>`;
   app.openDialog('New imaging order', `<form id="img-form" class="note-form">${identity(record.patient)}${select('destination', 'Performing hospital', `<option value="">${r(currentHospital().label)}</option>${options(imagingHospitals.filter(item => item.id !== currentHospital().id))}`)}<p id="img-hospital-context" class="small muted" role="status"></p>${studyPicker}<div class="field-grid">${select('region', 'Body region', options(imagingRegions, 'chest'))}${select('side', 'Side', `<option value="">–</option>${imagingSides.map(item => `<option value="${h(item)}">${r(item)}</option>`).join('')}`)}${select('exam', 'Nuclear medicine examination', options(nuclearExams))}${select('priority', 'Priority', imagingPriorities.map(item => `<option value="${h(item)}">${r(item)}</option>`).join(''))}${select('encounter', 'Encounter', record.encounters.map(item => `<option value="${h(item.id)}" ${item.id === encounterId ? 'selected' : ''}>${r(item.label)}</option>`).join(''))}${asksPregnancy(record.patient) ? select('pregnancy', 'Pregnancy status', `<option value="">${h(t('Choose…'))}</option>${pregnancyStatuses.map(item => `<option value="${h(item)}">${r(item)}</option>`).join('')}`) : ''}</div>`
-    + `<div id="img-calendar"></div><p id="img-asap" class="small muted" hidden>${h(t('Urgent and emergency examinations are not booked into a time: they go to the radiology worklist as soon as possible.'))}</p><div id="img-prerequisites"></div><label class="check-row" id="img-contrast-row"><input type="checkbox" id="img-contrast"/><span id="img-contrast-label"></span></label><label class="field">${h(t('Clinical question'))}<textarea data-rich-text id="img-question" aria-label="${h(t('Clinical question'))}" maxlength="2000" rows="3" required></textarea></label>`
+    + `<div id="img-calendar"></div><div id="img-asap" class="stack" hidden><p class="small muted">${h(t('Urgent orders are not booked into a slot: leave the time empty for as soon as possible, or enter the agreed time.'))}</p>${app.timeField('img-urgent-at', 'Agreed time (optional)', null)}</div><div id="img-prerequisites"></div><label class="check-row" id="img-contrast-row"><input type="checkbox" id="img-contrast"/><span id="img-contrast-label"></span></label><label class="field">${h(t('Clinical question'))}<textarea data-rich-text id="img-question" aria-label="${h(t('Clinical question'))}" maxlength="2000" rows="3" required></textarea></label>`
     + `<div class="eyebrow">${h(t('Warnings'))}</div><div id="img-safety" aria-live="polite"></div><label class="field" id="img-override-field" hidden>${h(t('Reason for ordering contrast despite the allergy'))}<input id="img-override" maxlength="200"/></label>${radiationHtml(record)}${errorBox('img-error')}`
-    + `<p class="disclaimer">${h(t('Confirming saves a demo order on the local server. The PACS and RIS messages are shown but not sent.'))}</p></form>`,
+    + `</form>`,
   footer('img-form', 'Send imaging order'), 'Imaging order');
   if (studyId) chooseComposerStudy(studyId);
   else syncComposer();
@@ -524,7 +549,7 @@ function filterComposerStudies() {
   let option = 0;
   function render(shown) {
     matches.push(...shown);
-    const pick = (item, destination) => `<button type="button" id="img-study-option-${option}" class="${destination ? 'text-button' : 'imaging-study-result'} ${option++ === 0 ? 'active' : ''}" role="option" tabindex="-1" data-img-study-pick="${h(item.id)}" ${destination ? `data-img-study-hospital="${h(destination.id)}" aria-label="${h(t('Choose {study} at {hospital}', { study: recordText(item.label), hospital: recordText(destination.label) }))}"` : ''} aria-selected="${!destination && item.id === selected?.id}">${destination ? r(destination.label) : `<span>${r(item.label)}</span><small>${r(item.modality)}</small>`}</button>`;
+    const pick = (item, destination) => `<button type="button" id="img-study-option-${option}" class="${destination ? 'text-button' : 'imaging-study-result'} ${option++ === 0 ? 'active' : ''}" role="option" tabindex="-1" data-img-study-pick="${h(item.id)}" ${destination ? `data-img-study-hospital="${h(destination.id)}" aria-label="${h(t('Choose {study} at {hospital}', { study: recordText(item.label), hospital: recordText(destination.label) }))}"` : ''} aria-selected="${!destination && item.id === selected?.id}">${destination ? r(destination.label) : `<span>${r(item.label)}</span>${item.modality === item.label ? '' : `<small>${r(item.modality)}</small>`}`}</button>`;
     const html = shown.map(item => {
       if (imagingAvailableAt(config, item, hospital.id)) return pick(item);
       const destinations = imagingHospitalsFor(config, item);
@@ -591,6 +616,9 @@ function chooseComposerStudy(id, hospitalId) {
   }
   app.dialog.querySelector('#img-study').value = study.id;
   const search = app.dialog.querySelector('#img-study-search');
+  // SIM13 4W9: a body region typed in the search ("head CT", "pea KT") becomes the region of the study.
+  const typed = search.value.toLowerCase(), region = study.code ? null : imagingRegions.filter(item => [item.label, t(item.label)].some(label => typed.includes(label.toLowerCase()))).sort((a, b) => b.label.length - a.label.length)[0];
+  if (region) app.dialog.querySelector('#img-region').value = region.id;
   search.value = recordText(study.label);
   search.setCustomValidity('');
   search.focus({ preventScroll: true });
@@ -638,6 +666,7 @@ function syncComposer() {
     if (previousStudy && previousStudy.modality !== study.modality) dialog.querySelector('#img-contrast').checked = false;
     if (study.id === 'imaging-cta-legs') { dialog.querySelector('#img-region').value = 'extremity'; dialog.querySelector('#img-contrast').checked = true; }
     if (study.id === 'imaging-xr-hip') dialog.querySelector('#img-region').value = 'hip';
+    if (study.id === 'imaging-cta-head-neck') { dialog.querySelector('#img-region').value = 'head'; dialog.querySelector('#img-contrast').checked = true; }
     dialog.querySelector('#img-exam').innerHTML = examsOf(study).map(item => `<option value="${h(item.id)}">${r(item.label)}</option>`).join('');
     const answers = Object.fromEntries(tools.prerequisites(app.state.orderConfig, study).filter(definition => composerAnswers.has(answerKey(definition))).map(definition => [definition.label, composerAnswers.get(answerKey(definition))]));
     dialog.querySelector('#img-prerequisites').innerHTML = tools.prerequisiteFields(study, app.state.orderConfig, answers, 'img-prereq', app.record());
@@ -661,7 +690,7 @@ function submitComposer() {
   try {
     const tools = app.studyScheduling, study = composerStudy();
     if (!study) throw new Error('Choose a study from the list.');
-    const body = { ...readComposer(), scheduledAt: externalComposer() ? app.readInputTime('#img-external-time') || null : asapComposer() ? null : tools.readStudyTime(app.dialog, 'img-slot'), fields: tools.readPrerequisites(app.dialog, study, app.state.orderConfig, 'img-prereq') };
+    const body = { ...readComposer(), scheduledAt: externalComposer() ? app.readInputTime('#img-external-time') || null : asapComposer() ? app.readInputTime('#img-urgent-at') || null : tools.readStudyTime(app.dialog, 'img-slot'), fields: tools.readPrerequisites(app.dialog, study, app.state.orderConfig, 'img-prereq') };
     const reused = app.dialog.querySelector('[data-order-reuse][data-source-order-id]');
     if (reused) Object.assign(body, { sourceOrderId: reused.dataset.sourceOrderId, reuseReviewed: app.dialog.querySelector('#order-reuse-reviewed').checked });
     if (!body.destinationId && !asapComposer()) body.machineId = tools.readStudyMachine(app.dialog, 'img-slot');

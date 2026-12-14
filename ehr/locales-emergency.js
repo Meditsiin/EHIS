@@ -86,7 +86,7 @@ export default {
   'Characteristics': 'Tunnused',
   'Wristband code': 'Käepaela kood',
   'Wristband {code}': 'Käepael {code}',
-  'Scan the wristband, or type its code, to confirm this is the right patient.': 'Skanni käepael või sisesta selle kood, et kinnitada õige patsient.',
+  'At the bedside, scan the wristband the patient is wearing or type the code printed on it. This identity check cannot be done from the chart.': 'Skanni patsiendi randmel olev käepael või sisesta sellele trükitud kood patsiendi juures. Seda isikutuvastust ei saa teha haigusloo põhjal.',
   'Record arrival': 'Märgi saabunuks',
   'Call in': 'Kutsu sisse',
   'ED departure or admission': 'EMO lahkumine või hospitaliseerimine',
@@ -96,6 +96,7 @@ export default {
   'Triage system': 'Triaažisüsteem',
   'Triage category': 'Triaažikategooria',
   'Doctor within {minutes} min': 'Arsti juurde {minutes} min jooksul',
+  Red: 'Punane', Orange: 'Oranž', Yellow: 'Kollane', Green: 'Roheline', Blue: 'Sinine',
   'Discriminator': 'Diskriminaator',
   'Triage observations (optional)': 'Triaaži mõõtmised (valikuline)',
   'On supplemental oxygen': 'Saab lisahapnikku',
@@ -109,6 +110,7 @@ export default {
   'Reason for transfer': 'Üleviimise põhjus',
   'Enter the receiving hospital and reason for transfer.': 'Sisesta vastuvõttev haigla ja üleviimise põhjus.',
   'Departure time': 'Lahkumisaeg',
+  'Admission time': 'Hospitaliseerimise aeg',
   'Record departure': 'Salvesta lahkumine',
   // Messages
   'Arrival registered.': 'Saabumine registreeritud.',
@@ -135,6 +137,8 @@ export default {
   'Moved': 'Ümber paigutatud',
   'Emergency visit updated': 'Erakorraline pöördumine uuendatud',
   'Left the emergency department': 'Lahkus erakorralise meditsiini osakonnast',
+  'Admitted from the emergency department': 'Hospitaliseeritud erakorralise meditsiini osakonnast',
+  'Admission recorded.': 'Hospitaliseerimine salvestatud.',
   // Organisation setting
   'Patient identification': 'Patsiendi tuvastamine',
   'Wristband check in the emergency department': 'Käepaela kontroll erakorralise meditsiini osakonnas',

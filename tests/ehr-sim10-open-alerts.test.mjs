@@ -50,6 +50,8 @@ test('a critical imaging finding notifies the requester; an urgent examination j
     const order = response.data.imagingOrders.at(-1);
     assert.equal(order.asap, true);
     assert.ok(Math.abs(Date.parse(order.scheduledAt) - Date.parse(order.createdAt)) < 1000, 'queued at the time of ordering');
+    // SIM13 3R: a second emergency examination on the same machine in the same minute queues too.
+    assert.equal((await doctor('/imaging-orders', 'POST', { ...base, priority: 'Emergency' })).status, 200, 'a second emergency order is not refused for a taken slot');
     const routine = (await doctor('/imaging-orders', 'POST', { ...base, priority: 'Routine' })).data.imagingOrders.at(-1);
     assert.equal(routine.scheduledAt, null, 'a routine order without a time waits for radiology to book it');
     assert.equal(routine.asap, undefined);

@@ -1,6 +1,6 @@
 // W3 laboratory result cycle: result entry, release and amendment, plus the shared result acknowledgement.
 import { getStaffItems, withWorkflowHistory, partnerLab } from '../ehr/staff.js';
-import { canEnterExternalResult, draftExternalResult, draftResult, workItemTestIds, releasedStatuses, mayAcknowledge, isAcknowledged, defaultAnalyser, draftPocResult, criticalFlag, notifiable, positiveBloodCulture, phonedContent } from '../ehr/lab-results.js';
+import { canEnterExternalResult, draftExternalResult, draftResult, workItemTestIds, releasedStatuses, mayAcknowledge, mayAcknowledgeOnBehalf, isAcknowledged, defaultAnalyser, draftPocResult, criticalFlag, notifiable, positiveBloodCulture, phonedContent, actualTime } from '../ehr/lab-results.js';
 import { activeEncounter } from '../ehr/adt.js';
 import { staff, canAdminister, canPrescribe } from '../ehr/care-teams.js';
 import { analysers, referenceFor, seedConfig } from '../ehr/infection-oncology.js';
@@ -117,7 +117,7 @@ export function createLabResults({ db, fail, fields, text, change, currentTime, 
     const match = route.match(/^\/lab-results\/([^/]+)\/(save|release|amend)$/);
     if (method === 'POST' && match) {
       if (role !== 'laboratory') fail(403, 'Only laboratory staff enter and release results.');
-      fields(body, ['patientId', 'values', 'notDone', 'report', 'snomedCodes', 'micro', 'qualitative', 'groupScreen', 'analyserId', 'reason', 'expectedVersion']);
+      fields(body, ['patientId', 'values', 'notDone', 'report', 'snomedCodes', 'micro', 'qualitative', 'groupScreen', 'analyserId', 'reason', 'expectedVersion', 'at', 'lateReason']);
       const action = match[2];
       const item = getStaffItems({ role: 'laboratory', ...snapshot }).find(item => item.id === match[1] && item.patientId === body.patientId);
       if (!item) fail(404, 'The department work item was not found.');
@@ -125,8 +125,11 @@ export function createLabResults({ db, fail, fields, text, change, currentTime, 
       if (body.expectedVersion !== (previous?.version || 0)) fail(409, 'These results changed in another session. Review the saved values.', { code: 'version_conflict', current: previous });
       // Entering results on a received specimen starts its processing (In progress) in the same step.
       if (action === 'amend' ? !released : released || !['Specimen received', 'In progress'].includes(item.status)) fail(409, action === 'amend' ? 'Only released results can be amended.' : 'Enter results once the specimen is received.');
-      if (action !== 'amend' && body.reason !== undefined) fail(400, 'The request contains an unsupported field.');
+      if (action !== 'amend' ? body.reason !== undefined : body.at !== undefined || body.lateReason !== undefined) fail(400, 'The request contains an unsupported field.');
       const time = currentTime(), testIds = workItemTestIds(item, snapshot), patient = snapshot.records.find(record => record.patient.id === item.patientId)?.patient;
+      const lateReason = body.lateReason ? text(body.lateReason, 'Late-entry reason', 200) : '';
+      let performedAt = time;
+      if (body.at !== undefined && action !== 'amend' && item.status === 'Specimen received') try { performedAt = actualTime(body.at, time, item.receivedAt || item.collectedAt, lateReason); } catch (error) { fail(400, error.message); }
       let entered;
       try { entered = draftResult(testIds, body, action !== 'save', patient); } catch (error) { fail(400, error.message); }
       if (entered.report) {
@@ -164,8 +167,11 @@ export function createLabResults({ db, fail, fields, text, change, currentTime, 
       if (action !== 'save') scheduleEscalation(after, time, snapshot);
       saveResult.run(after.id, JSON.stringify(after));
       const carried = { ...(item.performingLabId ? { performingLabId: item.performingLabId } : {}), ...(item.collectedBy ? { collectedBy: item.collectedBy } : {}), ...(item.collectedAt ? { collectedAt: item.collectedAt } : {}), ...(item.receivedAt ? { receivedAt: item.receivedAt } : {}), ...(item.collectionSite ? { collectionSite: item.collectionSite } : {}) };
-      const status = action === 'release' ? 'Released' : action === 'save' && item.status === 'Specimen received' ? 'In progress' : null;
-      if (status) saveStaff.run(item.id, JSON.stringify(withWorkflowHistory(snapshot.staffUpdates.find(row => row.id === item.id && row.patientId === item.patientId), { id: item.id, patientId: item.patientId, role: 'laboratory', status, by: user.name, at: time, ...carried })));
+      // SIM13 0L1: leaving receipt records In progress at the analysis time typed in the work item (default now); release is stamped when done.
+      let update = snapshot.staffUpdates.find(row => row.id === item.id && row.patientId === item.patientId);
+      const steps = [...(action !== 'amend' && item.status === 'Specimen received' ? [['In progress', performedAt]] : []), ...(action === 'release' ? [['Released', time]] : [])];
+      for (const [status, at] of steps) update = withWorkflowHistory(update, { id: item.id, patientId: item.patientId, role: 'laboratory', status, by: user.name, at, ...carried, ...(lateReason && Date.parse(time) - Date.parse(at) > 86400000 ? { lateReason } : {}) });
+      if (steps.length) saveStaff.run(item.id, JSON.stringify(update));
       return change(`result.${{ save: 'entered', release: 'released', amend: 'amended' }[action]}`, 'labResult', after.id, after.patientId, previous, after);
     }
     if (method === 'POST' && route === '/acknowledgements') {
@@ -187,7 +193,8 @@ export function createLabResults({ db, fail, fields, text, change, currentTime, 
   function acknowledgeable(body, user, snapshot) {
       const source = typeof body.sourceId === 'string' && Object.hasOwn(acknowledgementSources, body.sourceType) ? acknowledgementSources[body.sourceType](body.sourceId, snapshot) : null;
       if (!source) fail(404, 'The released result was not found.');
-      if (!mayAcknowledge(user, source.patientId, snapshot, source.row)) fail(403, "Only doctors and residents on the patient's care team acknowledge results.");
+      // Acknowledging on behalf still needs chart access: the API refuses changes to a chart the user cannot read.
+      if (!mayAcknowledge(user, source.patientId, snapshot, source.row) && !mayAcknowledgeOnBehalf(user, source.patientId, source.row)) fail(403, "Only doctors and residents on the patient's care team acknowledge results.");
       // The review UI supplies its displayed version; service calls may acknowledge the current result.
       if (body.expectedVersion !== undefined && body.expectedVersion !== source.version) fail(409, 'This result changed while you were reviewing it. Open the current result before acknowledging.', { code: 'version_conflict', currentVersion: source.version });
       if (isAcknowledged({ sourceType: body.sourceType, sourceId: body.sourceId, version: source.version }, acknowledgements())) fail(409, 'This result has already been acknowledged.');

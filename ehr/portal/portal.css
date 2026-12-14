@@ -233,6 +233,10 @@ body.portal {--accent:#176854;--accent-light:#bce1cf;--accent-soft:#edf6f1;--acc
 .portal-document summary>span {display:block;font-weight:400;font-size:.74rem;color:var(--muted);margin-top:5px}
 .portal-document-section {margin:20px 0;font-size:.85rem;line-height:1.8}
 .portal-document-section h3 {margin-bottom:8px}
+.portal-document-section .epi-labs {min-width:0}
+.portal-document-section .epi-labs :is(th,td) {padding:6px;white-space:normal}
+.portal-document-section .epi-labs tr>:not(:first-child) {text-align:center}
+.portal-document-section .epi-labs .epi-flag {color:#924218}
 .portal-search-empty {padding:20px;background:#f0f4ed;border-radius:8px;color:#778570;font-size:.85rem}
 
 /* Patient forms */

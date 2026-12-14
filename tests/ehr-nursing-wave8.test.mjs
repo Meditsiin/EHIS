@@ -23,7 +23,7 @@ test('the KRT dialysis access is listed with the devices unless the catheter is 
 });
 
 test('a device inserted elsewhere can be registered with its date only', () => {
-  const base = { typeId: 'pvc', site: 'Left forearm', insertedAt: local('00:00'), checkHours: 8, checklist: [true, true, true, true], insertedElsewhere: true };
+  const base = { typeId: 'pvc', site: 'Left forearm', insertedAt: local('00:00'), checkHours: 8, checklist: [true, true, true, true, true], insertedElsewhere: true };
   assert.equal(checkDevice({ ...base, insertedTimeUnknown: true }, local('10:00')).insertedTimeUnknown, true);
   assert.equal(checkDevice(base, local('10:00')).insertedTimeUnknown, undefined);
   assert.throws(() => checkDevice({ ...base, insertedTimeUnknown: 'yes' }, local('10:00')), /unsupported field/);
@@ -34,4 +34,12 @@ test('a high NEWS2 set entered after a newer set is a late alert; the newest set
   const record = { vitals: [set('V1', '08:35', high, '11:30'), set('V2', '10:00', low, '10:05'), set('V3', '07:00', high, '07:05')] };
   assert.deepEqual(lateAlertSets(record, undefined, local('11:40')).map(item => item.id), ['V1']);
   assert.deepEqual(lateAlertSets({ vitals: [set('V1', '08:35', high)] }, undefined, local('11:40')), [], 'seeded sets without an entry time');
+});
+
+test('SIM13 4N5: a nasogastric tube records its length at the nose and the aspirate pH; other devices refuse them', () => {
+  const base = { typeId: 'ngt', site: 'Right nostril', insertedAt: local('08:00'), checkHours: 8, checklist: [true, true, true] };
+  assert.deepEqual((({ lengthCm, ph }) => ({ lengthCm, ph }))(checkDevice({ ...base, lengthCm: 55, ph: 4.5 }, local('10:00'))), { lengthCm: 55, ph: 4.5 });
+  assert.equal(checkDevice(base, local('10:00')).lengthCm, undefined);
+  assert.throws(() => checkDevice({ ...base, ph: 15 }, local('10:00')), /aspirate pH/);
+  assert.throws(() => checkDevice({ typeId: 'pvc', site: 'Left forearm', insertedAt: local('08:00'), checkHours: 8, checklist: [true, true, true, true, true], lengthCm: 55 }, local('10:00')), /tube length/);
 });

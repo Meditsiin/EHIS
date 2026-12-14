@@ -37,7 +37,7 @@ export function coverageView(app) {
     period(row), (me.admin || manager && row.wardId) ? edit(row) : '')).join('');
   const head = app.state.demoUsers.find(person => person.headOf === unit.id);
   const headings = field('Department', searchableSelect('tw-unit','Department',departments.map(item => [item.id,r(item.label)]),unit.id));
-  const controls = (app.state.careView === 'consultants' ? '' : button('Staff schedule','data-coverage-view="roster"')) + (manager ? add('consultTeam','Add consultation team') : '');
+  const controls = (app.state.careView === 'consultants' ? '' : button('Staff schedule','data-coverage-view="roster"')) + (manager ? add('consultTeam','Add consultation team') : '') + (unit.emergency ? '' : button('Report absence','data-tw-absence-new'));
   const sections = local.filter(row => row.kind === 'consultTeam').map(team => {
     const duties = local.filter(row => row.teamId === team.id && row.kind === 'consultDuty');
     const details = [ward(team.wardId), r(referralSpecialties.find(item => item.id === team.specialtyId)?.label), h(t('Supervisor')) + ' · ' + name(team.supervisorId)].join(' · ');
@@ -50,7 +50,7 @@ export function coverageView(app) {
       const alarm = absent(rows,duty.userId,now) ? ` <span class="badge amber">${h(t('Unavailable'))}</span>` : '';
       const covers = local.filter(row => row.kind === 'cover' && row.dutyId === duty.id).map(row => listRow(
         h(t('Substitute')) + ' · ' + name(row.replacementId) + ' ' + badge(row), period(row), canCover(team) ? edit(row) : '')).join('');
-      return listRow([duty.title && r(duty.title), duty.phone && h(duty.phone), sourceName(duty)].filter(Boolean).join(' · ') + ' → ' + assigned + alarm + ' ' + badge(duty), [h(hours), duty.from ? duty.from + '–' + duty.until : h(t('All day')), period(duty)].join(' · '), (manager ? edit(duty) : '') + substitute) + covers;
+      return listRow([r(duty.title || team.name), duty.phone && h(duty.phone), sourceName(duty)].filter(Boolean).join(' · ') + ' → ' + assigned + alarm + ' ' + badge(duty), [h(hours), duty.from ? duty.from + '–' + duty.until : h(t('All day')), period(duty)].join(' · '), (manager ? edit(duty) : '') + substitute) + covers;
     }).join('');
     const actions = manager ? edit(team) + add('rotation','Add rotation',team.id) + add('consultDuty','Add duty',team.id) : '';
     return panel(team.name, `<div>${details}<p class="small muted">${members}</p></div>${rotations}${schedule}`, actions);
@@ -79,13 +79,15 @@ function editor(app, { coverage: kind, entry, parent, coverDate }) {
   if (kind === 'leadership') form = wardChoice() + pick('Unit head',doctors) + check('acting','1',row?.acting,h(t('Acting head')));
   if (kind === 'consultTeam') form = field('Team name',`<input id="cv-name" required maxlength="80" value="${h(row?.name || '')}"/>`) +
     field('Specialty',searchableSelect('cv-specialty','Specialty',referralSpecialties.filter(item => me.admin ? !rows.some(c => c.kind === kind && c.specialtyId === item.id && c.unitId !== unit.id) : rows.some(c => c.kind === kind && c.specialtyId === item.id && c.unitId === unit.id)).map(item => [item.id,r(item.label)]), row?.specialtyId,row ? 'disabled' : '')) +
+    (me.admin || row ? '' : `<p class="small muted">${h(t('An administrator must assign a specialty to its department first.'))}</p>`) +
     wardChoice() + staffPicker('cv-members','Team members',people,row?.memberIds || [],{multiple:true,required:true}) + pick('Supervisor',doctors,row?.supervisorId);
   if (kind === 'rotation') form = pick('Staff member', people.filter(item => !team.memberIds.includes(item.id)));
-  if (kind === 'consultDuty') form = `<div class="field-grid">${field('Duty title', `<input id="cv-title" maxlength="80" value="${h(row?.title || '')}"/>`)}${field('Duty phone',`<input type="tel" id="cv-phone" maxlength="25" value="${h(row?.phone || '')}"/>`)}</div>` +
+  if (kind === 'consultDuty') form = `<div class="field-grid">${field('Duty title', `<input id="cv-title" maxlength="80" placeholder="${team ? r(team.name) : ''}" value="${h(row?.title || '')}"/>`)}${field('Duty phone',`<input type="tel" id="cv-phone" maxlength="25" value="${h(row?.phone || '')}"/>`)}</div>` +
     field('Consultations from',searchableSelect('cv-source','Consultations from',sources(),row?.source || 'all')) +
     field('Routing',select('cv-mode','Routing',[['person',h(t('Individual consultant'))],['shared',h(t('Team queue'))],['dispatch',h(t('Coordinator'))],['vacant',h(t('Unfilled'))]],row?.coordinatorId ? 'dispatch' : row?.vacant ? 'vacant' : row && !row.userId ? 'shared' : 'person')) +
+    `<p class="small muted">${h(t('Team queue: every team member sees the request and one accepts it. Coordinator: one person assigns each request.'))}</p>` +
     pick('Consultant',members(),row?.userId,false) + staffPicker('cv-dispatch','Coordinator',app.state.demoUsers.filter(eligibleCoordinator),row?.coordinatorId) +
-    `<div class="choice-list">${[1,2,3,4,5,6,0].map(day => check('day',day,!row || row.days.includes(day),h(t(days[day])))).join('')}</div>
+    `<div class="choice-list">${[1,2,3,4,5,6,0].map(day => check('day',day,row ? row.days.includes(day) : day >= 1 && day <= 5,h(t(days[day])))).join('')}</div>
     <div class="field-grid">${field('Daily start',`<input type="time" id="cv-from" value="${h(row?.from || '')}"/>`)}${field('Daily end',`<input type="time" id="cv-until" value="${h(row?.until || '')}"/>`)}</div>`;
   let coverDuties;
   if (kind === 'cover') {
@@ -95,9 +97,10 @@ function editor(app, { coverage: kind, entry, parent, coverDate }) {
       item.from ? item.from + '–' + item.until : h(t('All day'))].join(' · ');
     form = `<strong>${name(duty.userId)}</strong><div id="cover-picker"></div>` +
       coverDuties.map(item => check('duty',item.id,item.id === duty.id,choice(item))).join('') +
-      `<p class="small muted">${h(t('Open requests follow cover. Accepted consultations need handover.'))} <span id="cover-count"></span></p>`;
+      `<p class="small muted">${h(t('Open requests follow cover. Accepted consultations need handover.'))} <span id="cover-count"></span></p>` +
+      `<p class="small muted">${h(t('To cover a whole day, end at 00:00 on the next day.'))}</p>`;
   }
-  app.openDialog(titles[kind], `<form id="coverage-form" class="stack">${form}${kind === 'consultTeam' ? '' : period}${errorBox()}</form>`, footer('coverage-form','Save'), team?.name || 'Consultation coverage');
+  app.openDialog(titles[kind], `<form id="coverage-form" class="stack">${form}${kind === 'consultTeam' ? '' : period}${errorBox()}</form>`, footer('coverage-form','Save'), team ? [team.name, referralSpecialties.find(item => item.id === team.specialtyId)?.label].filter(Boolean).join(' · ') : 'Consultation coverage');
   const dialog = app.dialog;
   if (kind === 'cover') {
     const sync = () => {

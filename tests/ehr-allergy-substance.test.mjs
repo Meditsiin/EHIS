@@ -12,7 +12,7 @@ test('prescribing matches the substance while retaining full reaction details in
   assert.equal(findAllergy('amoxicillin', patient(entry)), null);
   assert.equal(findAllergy('paracetamol', patient(entry)), null, 'An ATC code inside reaction notes is not an allergen');
   assert.equal(findAllergy('ibuprofen', patient(entry)), entry);
-  assert.deepEqual(medicinesBlockedBy(entry).map(drug => drug.id), ['ibuprofen', 'naproxen']);
+  assert.deepEqual(medicinesBlockedBy(entry).map(drug => drug.id), ['ibuprofen', 'naproxen', 'aspirin']);
   for (const [allergy, drugId] of [['Penicillin · Rash', 'amoxicillin'], ['Amoksitsilliin · Lööve', 'co-amoxiclav'], ['MSPVA-d · Bronchospasm', 'ibuprofen'], ['J01C · Anaphylaxis', 'amoxicillin'], ['Paracetamol (ATC N02BE01) · Rash', 'paracetamol']]) {
     assert.equal(findAllergy(drugId, patient(allergy)), allergy, allergy);
   }

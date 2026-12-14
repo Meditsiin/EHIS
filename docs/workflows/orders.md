@@ -127,6 +127,21 @@
 
 ## Piltdiagnostika ja teenuste korraldamine
 
+### Kopsuröntgeni tellimine
+<!-- 47 | chest X-ray chest radiograph CXR chest xray kopsuröntgen kopsuröntgenit kopsupilt kopsuröntgeni rindkere röntgen rindkere röntgenülesvõte rindkere RTG -->
+
+1. Vali sama patsiendi vahekaart **Piltdiagnostika → Uus radioloogiatellimus**. Kui oled vaates **Analüüsid**, vaheta kõigepealt vahekaarti. Tellimiseks on vaja määramisõigust.
+2. Vali väljal **Uuring** **Röntgenülesvõte** ja väljal **Piirkond** **Rindkere**. Kui valid kataloogist juba piirkonnaga uuringu, kontrolli piirkonda uuringu nimes.
+3. Kontrolli raviepisoodi, teostavat haiglat ja kiireloomulisust. Täida **Kliiniline küsimus** ja vormil nõutud väljad. Alles pärast ülevaatust vali **Saada radioloogiatellimus**.
+
+### Röntgeni, ultraheli või muu piltdiagnostika tellimine
+<!-- 47 | order imaging radiology X-ray radiograph XR RTG ultrasound sonography röntgen röntgenülesvõte ultraheli radioloogiatellimus piltdiagnostika -->
+
+1. Ava patsiendi **Piltdiagnostika → Uus radioloogiatellimus**. Kontrolli välja **Uuringut teostav haigla**. Tellimiseks on vaja määramisõigust.
+2. Otsi väljal **Uuring** uuringu nime või modaliteeti. Vali sobiv uuring ning täida **Piirkond** ja kehapool, kui vorm neid küsib.
+3. Kontrolli välju **Raviepisood** ja **Kiireloomulisus**. Sisesta **Kliiniline küsimus**, täida uuringu eeltingimused ja vaata hoiatused üle.
+4. Vali **Saada radioloogiatellimus** alles siis, kui soovid tellimuse esitada. Kontrolli tellimuse olekut vahekaardil **Piltdiagnostika**.
+
 ### Kontrastainega KT tellimine
 <!-- 47 | radiology CT contrast clinical question renal allergy imaging KT kontrastaine kliiniline küsimus neerufunktsioon allergia -->
 

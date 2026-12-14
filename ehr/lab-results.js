@@ -146,16 +146,25 @@ const responsibleFor = (user, patientId, context) => (context.records || []).fin
 // Only an assigned ward counts (wardAssigned, set by the server): the organisation's default ward is not an assignment.
 export const isCritical = row => row?.critical === true || Boolean(row?.aki) || criticalValues(row).length > 0;
 const onPatientWard = (user, patientId, context) => { const ward = (context.records || []).find(record => record.patient.id === patientId)?.patient.location?.ward; return Boolean(user.wardAssigned && user.wardId && ward) &&departments.some(department => department.wards.some(item => item.id === user.wardId && item.label === ward)); };
+// SIM13 1R2: a doctor covering the patient (e.g. on call at night) may acknowledge a critical result on behalf of its owner; their name is kept.
+export const mayAcknowledgeOnBehalf = (user, patientId, row) => canPrescribe(user) && row?.patientId === patientId && isCritical(row);
 export const mayAcknowledge = (user, patientId, context, row = null, now = getDemoNow()) => canPrescribe(user) && (careTeamFor(patientId, context).some(person => person.id === user.id) || row?.patientId === patientId && orderedBy(user, row, context) || responsibleFor(user, patientId, context) || row?.patientId === patientId && isCritical(row) && onPatientWard(user, patientId, context) || row?.patientId === patientId && escalationDue(row, now) && row.escalation.userId === user.id || (context.careTransitions?.rows || []).some(item => item.kind === 'Pending result' && item.patientId === patientId && item.orderId === row?.orderId && item.status === 'Active' && item.responsibleId === user.id));
 // F139: who answers for an unacknowledged result: the escalation doctor once due, else the responsible doctor of a current admission, else the orderer.
 export const resultOwner = (row, context, now = getDemoNow()) => {
   const record = (context.records || []).find(item => item.patient.id === row.patientId);
   // Wave 8: an inpatient's result goes to the doctor now responsible for the stay (a take-over moves it), not an orderer who may be off shift.
   // SIM12 2L2/3P4: a critical result goes first to the clinician who ordered it (e.g. the on-call resident), who acts on it now.
-  const orderer = orderOf(row, context)?.requester || row.requester;
+  const order = orderOf(row, context), orderer = order?.requester || row.requester;
   if (escalationDue(row, now)) return row.escalation.userName;
-  if (orderer && isCritical(row)) return orderer;
+  // SIM13 4L6: a nurse's order (e.g. a culture on a verbal order) reports to the responsible doctor, not to the nurse.
+  if (orderer && isCritical(row) && order?.requesterRole !== 'nurse') return orderer;
   return (record && activeEncounter(record, 'Inpatient')?.responsible) || orderer || (record && activeEncounter(record)?.responsible) || record?.patient.clinician || '';
+};
+// SIM13 5X2/3X1: a critical imaging finding goes to the requester and to the doctor responsible for the current stay. people: staff.
+export const criticalImagingRecipients = (row, context) => {
+  const record = (context.records || []).find(item => item.patient.id === row.patientId);
+  const requester = orderOf(row, context)?.requesterId || (context.people || []).find(person => person.name === row.requester)?.id;
+  return [...new Set([requester, record && activeEncounter(record)?.responsibleUserId].filter(Boolean))];
 };
 // One acknowledgement per source version: an amendment asks for a new one. Sources: { sourceType, sourceId, version }.
 export const isAcknowledged = (source, acknowledgements = []) => acknowledgements.some(item => item.sourceType === source.sourceType && item.sourceId === source.sourceId && item.sourceVersion === source.version);
@@ -260,7 +269,7 @@ const contentText = (ctx, entry) => entry.custom
   : entry.micro ? microText(ctx, entry.micro, (ctx.records || []).find(record => record.patient.id === entry.patientId)?.patient) : entry.report
   ? (entry.surgicalSpecimen ? `<p class="small"><strong>${ctx.h(t('Surgical specimens'))}</strong>: ${surgicalSpecimenText(entry.surgicalSpecimen)}</p>` : '') + pathologyFields.filter(([id]) => entry.report[id]).map(([id, label]) => `<div class="report-block"><div class="eyebrow">${ctx.h(t(label))}</div>${richText(entry.report[id])}</div>`).join('') + `<p class="small">${ctx.h(t('Stains'))}: ${ctx.h((entry.stains || []).join(', '))}</p>${entry.snomedCodes?.length ? `<p class="small">SNOMED CT: ${entry.snomedCodes.map(ctx.h).join(', ')}</p>` : ''}`
   : `<div class="event-results">${Object.entries(entry.values).map(([id, value]) => `<span class="result-chip"><span>${r(ctx, tests[id].shortLabel)}</span><strong>${valueText(ctx, id, value, true, entry)}</strong></span>`).join('')}</div>${referenceText(ctx, entry)}`;
-export const acknowledgeButton = (ctx, sourceType, row) => mayAcknowledge(ctx.currentUser, row.patientId, ctx, row) && !isAcknowledged({ sourceType, sourceId: row.id, version: row.version }, ctx.acknowledgements)
+export const acknowledgeButton = (ctx, sourceType, row) => (mayAcknowledge(ctx.currentUser, row.patientId, ctx, row) || mayAcknowledgeOnBehalf(ctx.currentUser, row.patientId, row)) && !isAcknowledged({ sourceType, sourceId: row.id, version: row.version }, ctx.acknowledgements)
   ? `<button class="secondary-button" data-acknowledge="${sourceType}|${ctx.h(row.id)}">${ctx.h(t('Review and acknowledge'))}</button>` : '';
 
 // Where and when the sample was taken: another laboratory (SIM12 1E3), or the collection and receipt times.
@@ -278,11 +287,12 @@ export function resultDetail(row, ctx, { acknowledge = true } = {}) {
 const criticalNotification = (ctx, row) => {
   if (!notifiable(row)) return '';
   // LX2/LX6: the first person to phone is the orderer or responsible clinician; the escalation doctor comes after the delay.
-  const owner = resultOwner({ ...row, escalation: null }, ctx), lab = ctx.currentUser?.role === 'laboratory';
+  // SIM13 2W4: the same owner as the banner and the work list (the escalation doctor once due).
+  const owner = resultOwner(row, ctx), lab = ctx.currentUser?.role === 'laboratory';
   // SIM12 0L2: only critical results (and a positive antibody screen) must be phoned; an abnormal value shows its calls, if any.
   const critical = Boolean(criticalValues(row).length || row.critical || row.groupScreen?.antibodyScreen === 'Positive');
   if (!critical && !lab && !(row.phoneCalls || []).length) return '';
-  return `<section class="stack"><strong>${ctx.h(t(criticalValues(row).length || row.critical ? 'Critical result notification' : 'Abnormal result notification'))}</strong>${(row.phoneCalls || []).map(call => `<p class="small">${ctx.h(call.recipient)} · ${ctx.stamp(call.at)} · ${ctx.h(call.by)} · ${ctx.h(t(call.readBack ? 'Read-back confirmed' : 'Read-back not confirmed'))}${call.values || call.finding ? `<br>${ctx.h(t('Phoned'))}: ${[...Object.entries(call.values || {}).map(([id, value]) => `${r(ctx, tests[id]?.shortLabel || id)} ${valueText(ctx, id, value, false, row)}`), ...(call.finding ? [call.finding.split(' · ').map(part => r(ctx, part)).join(' · ')] : [])].join(', ')}` : ''}</p>`).join('')}${owner && critical ? `<p class="small">${ctx.h(t('Responsible: {name}', { name: owner }))}</p>` : ''}${(row.phoneCalls || []).length || !critical ? '' : `<p class="small muted">${ctx.h(t(isAcknowledged({ sourceType: 'lab', sourceId: row.id, version: row.version }, ctx.acknowledgements) ? 'No phone call recorded; a doctor has acknowledged the result' : 'Not yet phoned'))}</p>`}${row.escalation ? `<p class="small">${ctx.h(t(escalationDue(row) ? 'Escalated to {name}' : 'Escalates to {name} unless a doctor acknowledges it first', { name: row.escalation.userName }))} · ${ctx.stamp(row.escalation.dueAt)}</p>` : ''}${ctx.currentUser?.role === 'laboratory' ? `<button class="secondary-button" data-lab-call="${ctx.h(row.id)}">${ctx.h(t('Record phone notification'))}</button>` : ''}</section>`;
+  return `<section class="stack"><strong>${ctx.h(t(criticalValues(row).length || row.critical ? 'Critical result notification' : 'Abnormal result notification'))}</strong>${critical ? '' : `<p class="small muted">${ctx.h(t('No phone call is required for a non-critical result.'))}</p>`}${(row.phoneCalls || []).map(call => `<p class="small"><span class="badge teal">${ctx.h(t('Phoned'))}</span> ${ctx.h(call.recipient)} · ${ctx.stamp(call.at)} · ${ctx.h(call.by)} · ${ctx.h(t(call.readBack ? 'Read-back confirmed' : 'Read-back not confirmed'))}${call.values || call.finding ? ` · ${[...Object.entries(call.values || {}).map(([id, value]) => `${r(ctx, tests[id]?.shortLabel || id)} ${valueText(ctx, id, value, false, row)}`), ...(call.finding ? [call.finding.split(' · ').map(part => r(ctx, part)).join(' · ')] : [])].join(', ')}` : ''}</p>`).join('')}${owner && critical ? `<p class="small">${ctx.h(t('Responsible: {name}', { name: owner }))}</p>` : ''}${(row.phoneCalls || []).length || !critical ? '' : `<p class="small muted">${ctx.h(t(isAcknowledged({ sourceType: 'lab', sourceId: row.id, version: row.version }, ctx.acknowledgements) ? 'No phone call recorded; a doctor has acknowledged the result' : 'Not yet phoned'))}</p>`}${row.escalation ? `<p class="small">${ctx.h(t(escalationDue(row) ? 'Escalated to {name}' : 'Escalates to {name} unless a doctor acknowledges it first', { name: row.escalation.userName }))} · ${ctx.stamp(row.escalation.dueAt)}</p>` : ''}${ctx.currentUser?.role === 'laboratory' ? `<button class="secondary-button" data-lab-call="${ctx.h(row.id)}">${ctx.h(t((row.phoneCalls || []).length ? 'Record another phone call' : 'Record phone notification'))}</button>` : ''}</section>`;
 };
 
 // R9: the analyser (method and laboratory) decides which reference range is stored with the result.
@@ -300,7 +310,7 @@ function microEntry(ctx, micro, specimen = '') {
   const row = index => { const entry = micro?.organisms?.[index]; return `<fieldset class="micro-organism"><legend>${h(t('Organism {number}', { number: index + 1 }))}</legend><div class="field-grid"><label class="field">${h(t('Organism'))}<span class="select-wrap"><select data-searchable id="micro-organism-${index}" data-micro-organism="${index}" aria-label="${h(t('Organism'))}">${options(organisms.map(item => [item.id, item.label]), entry?.organismId ?? '', true)}</select></span></label><label class="field">${h(t('Amount (optional)'))}<span class="select-wrap"><select data-micro-quantity="${index}" aria-label="${h(t('Amount'))}">${options(growthQuantities.map(item => [item, item]), entry?.quantity || '', true)}</select></span></label></div><div class="result-entry" data-micro-mics="${index}">${micInputs(ctx, index, entry?.organismId ?? '', entry?.susceptibility)}</div></fieldset>`; };
   const growth = micro?.growth === true ? 'true' : micro?.growth === false ? 'false' : '';
   const setCount = +(/(\d) sets/.exec(specimen)?.[1] || micro?.positiveSets?.split('/')[1] || 1);
-  return `<div class="field-grid"><label class="field">${h(t('Specimen material'))}<span class="select-wrap"><select data-searchable id="micro-material" aria-label="${h(t('Specimen material'))}">${options(materials.map(item => [item, item]), micro?.material || materials.find(item => specimen.startsWith(item)) || '', true)}</select></span></label><label class="field">${h(t('Growth'))}<span class="select-wrap"><select id="micro-growth" aria-label="${h(t('Growth'))}">${options([['true', 'Growth'], ['false', 'No growth']], growth, true)}</select></span></label><label class="field">${h(t('Gram stain'))}<span class="select-wrap"><select id="micro-gram" aria-label="${h(t('Gram stain'))}">${options(gramFindings.map(item => [item, item]), micro?.gram || '', true)}</select></span></label>${setCount > 1 ? `<label class="field">${h(t('Positive sets'))}<span class="select-wrap"><select id="micro-sets" aria-label="${h(t('Positive sets'))}">${options(Array.from({ length: setCount }, (_, i) => [`${i + 1}/${setCount}`, `${i + 1}/${setCount}`]), micro?.positiveSets || '', true)}</select></span></label>` : ''}${specimen.startsWith('Blood culture') || micro?.material === 'Blood culture' ? `<label class="field">${h(t('Time to positivity (h, optional)'))}<input id="micro-ttp" inputmode="decimal" autocomplete="off" value="${micro?.timeToPositivity ? h(ctx.num(micro.timeToPositivity)) : ''}"/></label>` : ''}</div>${specimen.startsWith('Stool') || micro?.cdiff ? `<div class="field-grid">${cdiffTests.map(([id, label]) => `<label class="field">${h(t(label))}<span class="select-wrap"><select data-micro-cdiff="${id}" aria-label="${h(t(label))}">${options(cdiffResults.map(item => [item, item]), micro?.cdiff?.[id] || '', true)}</select></span></label>`).join('')}</div>` : ''}${row(0)}${row(1)}<p class="small muted">${h(t('MIC in mg/L; S, I or R follows from the demo breakpoints.'))} ${h(t('Leave an antibiotic blank when it was not tested. Growth without an identified organism is released as preliminary with the Gram stain or the finding in the comment.'))}</p><label class="field">${h(t('Comment (optional)'))}<input id="micro-comment" maxlength="500" value="${h(micro?.comment || '')}"/></label>`;
+  return `<div class="field-grid"><label class="field">${h(t('Specimen material'))}<span class="select-wrap"><select data-searchable id="micro-material" aria-label="${h(t('Specimen material'))}">${options(materials.map(item => [item, item]), micro?.material || materials.find(item => specimen.startsWith(item)) || '', true)}</select></span></label><label class="field">${h(t('Growth'))}<span class="select-wrap"><select id="micro-growth" aria-label="${h(t('Growth'))}">${options([['true', 'Growth'], ['false', 'No growth']], growth, true)}</select></span></label><label class="field">${h(t('Gram stain'))}<span class="select-wrap"><select id="micro-gram" aria-label="${h(t('Gram stain'))}">${options(gramFindings.map(item => [item, item]), micro?.gram || '', true)}</select></span></label>${setCount > 1 ? `<label class="field">${h(t('Positive sets'))}<span class="select-wrap"><select id="micro-sets" aria-label="${h(t('Positive sets'))}">${options(Array.from({ length: setCount }, (_, i) => [`${i + 1}/${setCount}`, `${i + 1}/${setCount}`]), micro?.positiveSets || '', true)}</select></span></label>` : ''}${specimen.startsWith('Blood culture') || micro?.material === 'Blood culture' ? `<label class="field">${h(t('Time to positivity (h, optional)'))}<input id="micro-ttp" inputmode="decimal" autocomplete="off" value="${micro?.timeToPositivity ? h(ctx.num(micro.timeToPositivity)) : ''}"/></label>` : ''}</div>${specimen.startsWith('Stool') || micro?.cdiff ? `<div class="field-grid">${cdiffTests.map(([id, label]) => `<label class="field">${h(t(label))}<span class="select-wrap"><select data-micro-cdiff="${id}" aria-label="${h(t(label))}">${options(cdiffResults.map(item => [item, item]), micro?.cdiff?.[id] || '', true)}</select></span></label>`).join('')}</div>` : ''}${row(0)}${row(1)}<p class="small muted">${h(t('MIC in mg/L; S, I or R follows from the demo breakpoints.'))} ${h(t('Leave an antibiotic blank when it was not tested. Growth without an identified organism is released as preliminary with the Gram stain or the finding in the comment; no growth is released as final.'))}</p><label class="field">${h(t('Comment (optional)'))}<input id="micro-comment" maxlength="500" value="${h(micro?.comment || '')}"/></label>`;
 }
 
 // Entry form in the laboratory work item: values or report sections, then release; released results are amended with a reason.
@@ -370,7 +380,9 @@ export function resultEntry(item, ctx) {
   const actions = released
     ? `<label class="field">${h(t(row.micro?.preliminary ? 'Amendment reason (optional for the final report)' : 'Amendment reason'))}<input id="result-reason" maxlength="200"/></label><div class="row wrap"><button class="${row.micro?.preliminary ? 'primary' : 'secondary'}-button" data-lab-result="amend">${icon('edit')}${h(t(row.micro?.preliminary ? 'Release final report' : 'Amend result'))}</button></div>`
     : `<div class="row wrap"><button class="secondary-button" data-lab-result="save">${h(t('Save results'))}</button><button class="primary-button" data-lab-result="release">${h(t(report ? 'Sign and release' : 'Release results'))}</button></div>`;
-  return `<section class="stack"><div class="eyebrow">${report ? h(t('Pathology report')) : micro ? (testIds.length === 1 ? r(ctx, tests[testIds[0]].label) : h(t('Culture and susceptibility'))) : h(t('Results'))}${row ? ` · ${r(ctx, row.status)}` : ''}</div>${released ? resultDetail(row, ctx, { acknowledge: false }) : row ? criticalNotification(ctx, row) : ''}${fields}${actions}</section>`;
+  // SIM13 0L3: a blocked save or release says why right under its buttons.
+  const notice = errorBox('lab-result-error');
+  return `<section class="stack"><div class="eyebrow">${report ? h(t('Pathology report')) : micro ? (testIds.length === 1 ? r(ctx, tests[testIds[0]].label) : h(t('Culture and susceptibility'))) : h(t('Results'))}${row ? ` · ${r(ctx, row.status)}` : ''}</div>${released ? resultDetail(row, ctx, { acknowledge: false }) : row ? criticalNotification(ctx, row) : ''}${fields}${actions}${notice}</section>`;
 }
 
 // Reads the entry form; unparsable numbers stay NaN so the shared check rejects them.
@@ -489,6 +501,11 @@ function externalEntry(ctx, target) {
   ctx.saveChange('lab-results/external', body, 'External result saved.', { errorId: 'lab-external-error' });
 }
 
+// SIM13 1L1: unsaved result entry (values, Mark empty analytes as not done) survives the phone notification dialog and the reload after it.
+let keptEntry = [];
+const entryFields = dialog => [...dialog.querySelectorAll('[data-result-test], #result-not-done, #result-analyser')];
+const restoreEntry = dialog => { for (const field of entryFields(dialog)) { const kept = keptEntry.find(([key]) => key === (field.dataset.resultTest || field.id)); if (kept) { field[field.type === 'checkbox' ? 'checked' : 'value'] = kept[1]; labResultInput(field); } } keptEntry = []; };
+
 // Clicks on result entry and acknowledgement controls; returns true when handled.
 export function handleLabClick(target, ctx) {
   const { h, dialog } = ctx;
@@ -504,11 +521,12 @@ export function handleLabClick(target, ctx) {
   if (target.dataset.labCall) {
     const row = ctx.labResults.find(result => result.id === target.dataset.labCall);
     if (!row) return true;
+    keptEntry = entryFields(dialog).map(field => [field.dataset.resultTest || field.id, field.type === 'checkbox' ? field.checked : field.value]);
     ctx.openDialog('Record phone notification', `${ctx.patientIdentity(ctx.records.find(record => record.patient.id === row.patientId)?.patient)}<p>${h(recordText(row.label))}</p><label class="field">${h(t('Recipient'))}<input id="lab-call-recipient" maxlength="120" required/></label>${ctx.timeField('lab-call-at', 'Time', null)}<label class="check-row"><input id="lab-call-readback" type="checkbox"/>${h(t('Read-back confirmed'))}</label>${errorBox('lab-call-error')}`, `${cancel()}<button class="primary-button" data-lab-call-save="${h(row.id)}">${h(t('Save'))}</button>`);
     return true;
   }
   if (target.dataset.labCallSave) {
-    try { ctx.saveChange(`lab-results/${encodeURIComponent(target.dataset.labCallSave)}/phone`, { recipient: dialog.querySelector('#lab-call-recipient').value, at: ctx.readInputTime('#lab-call-at') || getDemoNow(), readBack: dialog.querySelector('#lab-call-readback').checked }, 'Phone notification saved.', { errorId: 'lab-call-error', ...(ctx.item && ctx.showStaffItem ? { afterSave: () => ctx.showStaffItem(ctx.item.id, ctx.item.patientId) } : {}) }); }
+    try { ctx.saveChange(`lab-results/${encodeURIComponent(target.dataset.labCallSave)}/phone`, { recipient: dialog.querySelector('#lab-call-recipient').value, at: ctx.readInputTime('#lab-call-at') || getDemoNow(), readBack: dialog.querySelector('#lab-call-readback').checked }, 'Phone notification saved.', { errorId: 'lab-call-error', ...(ctx.item && ctx.showStaffItem ? { afterSave: () => { ctx.showStaffItem(ctx.item.id, ctx.item.patientId); restoreEntry(dialog); } } : {}) }); }
     catch (error) { showError(error, 'lab-call-error'); }
     return true;
   }
@@ -521,9 +539,11 @@ export function handleLabClick(target, ctx) {
       const checked = draftResult(testIds, input, action !== 'save', (ctx.records || []).find(record => record.patient.id === item.patientId)?.patient);
       const body = { patientId: item.patientId, expectedVersion: row?.version || 0, ...(input.micro ? input : checked), ...(analyserId ? { analyserId } : {}) };
       if (action === 'amend') body.reason = dialog.querySelector('#result-reason').value;
+      // SIM13 0L1: the actual time typed in the work item is the analysis time when results start processing.
+      else if (item.status === 'Specimen received') { const at = ctx.readInputTime?.('#staff-at', { useServerNow: true }), lateReason = dialog.querySelector('#staff-late-reason')?.value.trim(); Object.assign(body, at ? { at } : {}, at && lateReason ? { lateReason } : {}); }
       // SIM12 0L4/4L4: the work item stays open after every step, showing the saved or released result; a preliminary culture's final report says so.
-      ctx.saveChange(`lab-results/${encodeURIComponent(item.id)}/${action}`, body, action === 'amend' && row?.micro?.preliminary ? 'Final report released.' : { save: 'Results saved.', release: 'Results released.', amend: 'Result amended.' }[action], { errorId: 'staff-error', ...(ctx.showStaffItem ? { afterSave: () => ctx.showStaffItem(item.id, item.patientId) } : {}) });
-    } catch (error) { const notice = dialog.querySelector('#staff-error'); notice.textContent = t(error.message); notice.hidden = false; }
+      ctx.saveChange(`lab-results/${encodeURIComponent(item.id)}/${action}`, body, action === 'amend' && row?.micro?.preliminary ? 'Final report released.' : { save: 'Results saved.', release: 'Results released.', amend: 'Result amended.' }[action], { errorId: 'lab-result-error', ...(ctx.showStaffItem ? { afterSave: () => ctx.showStaffItem(item.id, item.patientId) } : {}) });
+    } catch (error) { const notice = dialog.querySelector('#lab-result-error'); notice.textContent = t(error.message); notice.hidden = false; notice.scrollIntoView?.({ block: 'center' }); }
     return true;
   }
   if (target.dataset.acknowledge) {
@@ -531,7 +551,7 @@ export function handleLabClick(target, ctx) {
     if (!source) return true;
     const { row } = source, patient = ctx.records.find(record => record.patient.id === row.patientId)?.patient;
     // The banner opens the result for everyone; only those who may acknowledge it get the action.
-    const allowed = mayAcknowledge(ctx.currentUser, row.patientId, ctx, row) && !isAcknowledged(source, ctx.acknowledgements);
+    const allowed = (mayAcknowledge(ctx.currentUser, row.patientId, ctx, row) || mayAcknowledgeOnBehalf(ctx.currentUser, row.patientId, row)) && !isAcknowledged(source, ctx.acknowledgements);
     ctx.openDialog(allowed ? 'Acknowledge result' : 'Critical result', `${ctx.patientIdentity(patient)}<p class="small">${r(ctx, row.label)}</p>${type === 'lab' ? resultDetail(row, ctx, { acknowledge: false }) : source.detail()}${allowed ? `<label class="field">${h(t('Comment (optional)'))}<textarea data-rich-text id="acknowledge-comment" rows="2" maxlength="500"></textarea></label>` : `<p class="small muted">${h(t(isAcknowledged(source, ctx.acknowledgements) ? 'This result has already been acknowledged.' : 'Doctors and residents of the care team, the ordering or responsible clinician and the doctors of the patient’s ward acknowledge this result.'))}</p>`}${errorBox('acknowledge-error')}`, `${allowed ? cancel() : ''}${allowed ? `<button class="primary-button" data-acknowledge-confirm="${h(target.dataset.acknowledge)}" data-acknowledge-version="${row.version}">${h(t('Acknowledge'))}</button>` : ''}`);
     return true;
   }

@@ -10,7 +10,7 @@ const doseLimits = Object.fromEntries(Object.entries(frequencies).flatMap(([engl
   [`{dose} ${english} allows up to {daily} a day, above the {limit} limit.`, `{dose} ${estonian} võimaldab manustada kuni {daily} ööpäevas, mis ületab piirannuse {limit}.`],
   [`{dose} ${english} allows up to {daily} a day, above the {limit} limit for {weight} kg.`, `{dose} ${estonian} võimaldab manustada kuni {daily} ööpäevas, mis ületab {weight} kg kehakaalu piirannuse {limit}.`],
 ]));
-const productErrors = Object.fromEntries(Object.entries({ Oral: 'suukaudne', IV: 'veenisisene', 'IV infusion': 'veenisisene infusioon', Subcutaneous: 'nahaalune', Nasogastric: 'nasogastraalsondi kaudu', Intraperitoneal: 'intraperitoneaalne' }).flatMap(([english, estonian]) => [
+const productErrors = Object.fromEntries(Object.entries({ Oral: 'suukaudne', IV: 'veenisisene', 'IV infusion': 'veenisisene infusioon', Subcutaneous: 'nahaalune', Nasogastric: 'nasogastraalsondi kaudu', Intraperitoneal: 'intraperitoneaalne', Inhaled: 'inhaleeritav', Sublingual: 'keelealune', 'Nasal cannula': 'ninakanüüliga', 'Simple face mask': 'näomaskiga', 'Non-rebreather mask': 'reservuaarkotiga maskiga' }).flatMap(([english, estonian]) => [
   [`Choose a listed dose for {medicine} ${english}.`, `Vali loendist ravimi {medicine} annus (${estonian}).`],
   [`Choose a listed frequency for {medicine} ${english}.`, `Vali loendist ravimi {medicine} manustamissagedus (${estonian}).`],
 ]));
@@ -22,7 +22,7 @@ export default {
   'The session label is required.': 'Seansi tunnus on kohustuslik.',
   'Choose Draft or Signed.': 'Vali olek Mustand või Allkirjastatud.',
   'A note that answered a referral cannot be reversed here.': 'Saatekirjale vastamiseks kasutatud kannet ei saa siit tagasi pöörata.',
-  'Answer the referral with a consultation note in the referred patient chart.': 'Vasta saatekirjale konsultatsioonikandega saatekirjal nimetatud patsiendi haigusloos.',
+  'Answer the referral with a consultation or physiotherapy note in the referred patient’s chart.': 'Vasta saatekirjale konsultatsiooni- või füsioteraapiakandega; kanne lisatakse selle patsiendi haigusloosse.',
   'The note was not found.': 'Kannet ei leitud.',
   'Only another doctor can sign this note.': 'Seda kannet saab allkirjastada teine arst.',
   'Include the note version being signed.': 'Lisa allkirjastatava kande versioon.',
@@ -254,7 +254,7 @@ export default {
   "This dose is recorded as given. Remove the administration first, with a reason.": "See annus on registreeritud manustatuna. Eemalda esmalt manustamine koos põhjusega.",
   "This dose is already planned.": "See annus on juba planeeritud.",
   "Give a reason for removing a recorded administration.": "Kirjuta registreeritud manustamise eemaldamise põhjus.",
-  "A dose cannot be recorded as given in the future.": "Annust ei saa registreerida manustatuna tulevikus.",
+  "A dose cannot be recorded as given in the future. The EHR time is {time}.": "Annust ei saa registreerida manustatuna tulevikus. Süsteemi kellaaeg on {time}.",
   "The administration time must be within 12 hours of the planned time.": "Manustamisaeg peab jääma planeeritud ajast 12 tunni piiresse.",
   "A dose cannot be rescheduled into the past.": "Annust ei saa ajastada minevikku.",
   "This is the planned time. Reset the dose to planned instead.": "See on planeeritud aeg. Taasta annus planeerituks.",
@@ -270,7 +270,7 @@ export default {
   "Record air or supplemental oxygen.": "Märgi, kas patsient hingab toaõhku või saab lisahapnikku.",
   "Enter at least one observation.": "Sisesta vähemalt üks näitaja.",
   "Enter both systolic and diastolic blood pressure.": "Sisesta nii süstoolne kui ka diastoolne vererõhk.",
-  "Observations cannot be recorded in the future.": "Näitajaid ei saa registreerida tulevikku.",
+  "Observations cannot be recorded in the future. It is now {time}.": "Näitajaid ei saa registreerida tulevikku. Praegu on kell {time}.",
   "Record observations within 12 hours of taking them.": "Registreeri näitajad 12 tunni jooksul pärast mõõtmist.",
   "Choose a planned observation round.": "Vali planeeritud mõõtmisaeg.",
   "Observations for this round are already recorded.": "Selle mõõtmisaja näitajad on juba registreeritud.",
@@ -278,4 +278,11 @@ export default {
   "These tests need another specimen. Order a new collection.": "Need analüüsid vajavad teist proovi. Telli uus proovivõtt.",
   "The specimen is past its stability window. Order a new collection.": "Proovi säilivusaeg on möödas. Telli uus proovivõtt.",
   "Only the clinician who placed the order or a doctor can cancel it.": "Tellimust saab tühistada selle esitaja või arst.",
+  "Choose a note you signed in this patient’s chart.": "Vali selle patsiendi haigusloos enda allkirjastatud kanne.",
+  "This note already answers another request.": "See kanne on juba teise taotluse vastus.",
+  "Include the requester in the note audience first.": "Lisa esmalt taotleja kande lugejate hulka.",
+  "Choose whether the message is urgent.": "Vali, kas sõnum on kiire.",
+  "The end time must be after the start and within 24 hours.": "Lõpuaeg peab olema pärast algust ja 24 tunni jooksul.",
+  "The return time must be after the patient left.": "Naasmise aeg peab olema pärast osakonnast lahkumist.",
+  "A time is only recorded for a temporary location.": "Aeg salvestatakse ainult ajutise asukoha korral.",
 };

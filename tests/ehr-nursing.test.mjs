@@ -34,6 +34,9 @@ test('the demo catalogue suggests diagnoses from the assessment, interventions f
   assert.deepEqual(checkAssessment({ answers, note: '' }).answers, answers);
   assert.deepEqual(checkAssessment({ answers: { mobility: 'bed' } }).answers, { mobility: 'bed' }, 'a partial assessment is saved; the rest reads as not assessed');
   assert.throws(() => checkAssessment({ answers: {} }), /at least one assessment question/);
+  // SIM13 1N5: a set-back assessment time within 24 hours is kept; a future one is refused.
+  assert.equal(checkAssessment({ answers: { aids: 'glasses' }, time: local('09:00') }).time, new Date(local('09:00')).toISOString());
+  assert.throws(() => checkAssessment({ answers: { aids: 'glasses' }, time: new Date(Date.parse(demoNow) + 3600000).toISOString() }), /within the last 24 hours/);
   assert.throws(() => checkAssessment({ answers: { ...answers, mobility: 'flying' } }), /listed options/);
   const problem = { diagnosisId: 'ND-PAI', goal: '', interventions: [{ id: 'pain-check', everyHours: 4 }], outcomes: ['pain-controlled'] };
   assert.equal(checkProblem(problem).diagnosisId, 'ND-PAI');
@@ -53,10 +56,10 @@ test('planned interventions become slots, done when performed within half an int
 
 test('devices need the safety checklist and raise check, change and still-needed reminders', () => {
   const pvc = deviceTypes.find(item => item.id === 'pvc');
-  assert.throws(() => checkDevice({ typeId: 'pvc', site: 'Left arm', size: '', insertedAt: local('09:00'), checklist: [true, true, false, true] }), /safety checklist/);
+  assert.throws(() => checkDevice({ typeId: 'pvc', site: 'Left arm', size: '', insertedAt: local('09:00'), checklist: [true, true, true, false, true] }), /safety checklist/);
   assert.throws(() => checkDevice({ typeId: 'pvc', site: 'Left arm', insertedAt: local('11:00'), checklist: pvc.checklist.map(() => true), checkHours: 8 }), /within the last 30 days/);
   assert.equal(checkDevice({ typeId: 'pvc', site: 'Left arm', insertedAt: local('09:00'), checklist: pvc.checklist.map(() => true), checkHours: 8 }).typeId, 'pvc');
-  assert.deepEqual(checkDevice({ typeId: 'pvc', site: 'Left arm', insertedAt: local('09:00'), checklist: [true, true, 'na', true], checkHours: 8 }).checklistNotApplicable, [pvc.checklist[2]], 'a step marked not applicable is recorded');
+  assert.deepEqual(checkDevice({ typeId: 'pvc', site: 'Left arm', insertedAt: local('09:00'), checklist: [true, true, 'na', true, true], checkHours: 8 }).checklistNotApplicable, [pvc.checklist[2]], 'a step marked not applicable is recorded');
   const [mayaCannula, leoCatheter] = seedNursingEntries.filter(item => item.kind === 'device');
   const cannula = deviceStatus(mayaCannula);
   assert.equal(cannula.days.toFixed(2), '2.08');
@@ -140,6 +143,13 @@ test('handover and nursing discharge summaries are compiled from recorded data',
   const doctor = handoverSections(round, { entries: seedNursingEntries, since: local('07:00') }).find(item => item.id === 'doctor').lines.map(line => line.params?.text);
   assert.ok(doctor.includes('Doctor round: start antibiotic') && doctor.includes('Prescribed: Amoxicillin') && !doctor.some(text => /Omitted/.test(text)), 'doctor notes and prescription changes, not nurse actions');
   assert.deepEqual(handover.find(item => item.id === 'fluids').lines[0].params, { intake: 250, output: 350, net: -100, byRoute: { Oral: 250, Urine: 350 } });
+  // SIM13 1N3: a later glucose-only entry does not replace the latest vital signs and their NEWS2.
+  const lastVitals = Math.max(...record.vitals.map(item => Date.parse(item.time)));
+  const glucoseOnly = { ...record, vitals: [...record.vitals, { id: 'v-cbg-only', time: new Date(lastVitals + 60000).toISOString(), values: { capillaryGlucose: 7.2 }, status: 'Final' }] };
+  const observationLine = value => handoverSections(value, { entries: seedNursingEntries, since: local('07:00') }).find(item => item.id === 'observations').lines[0].params;
+  assert.deepEqual(observationLine(glucoseOnly), observationLine(record));
+  // SIM13 0E20: no fluid entries reads as not recorded, not as a zero balance.
+  assert.deepEqual(handoverSections(record, { entries: [], since: local('07:00') }).find(item => item.id === 'fluids').lines, [{ text: 'Not recorded' }]);
   assert.match(handover.find(item => item.id === 'devices').lines[0].params.due, /Site check/);
   const discharge = nursingDischargeSections(record, { entries: seedNursingEntries });
   assert.equal(discharge.find(item => item.id === 'problems').lines[0].params.diagnosis, 'Pain needing relief');

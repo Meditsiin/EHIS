@@ -491,7 +491,7 @@ export default {
   'The session was not found.': 'Seanssi ei leitud.',
   'Database compacted.': 'Andmebaas tihendatud.',
   'The alert was not found.': 'Teavitust ei leitud.',
-  'Alert acknowledged.': 'Teavitus kinnitatud.',
+  'Alert acknowledged.': 'Hoiatusega tutvumine on kinnitatud.',
   'The document was not found.': 'Dokumenti ei leitud.',
   // Load-test actions, translated where the Performance tab shows them.
   'Patient search by name': 'Patsiendi otsing nime järgi',
