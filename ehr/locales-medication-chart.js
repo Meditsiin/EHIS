@@ -975,4 +975,10 @@ export default {
   "Reason and when to restart, e.g. until eating again": "Põhjus ja millal jätkata, nt kuni patsient taas sööb",
   "Reason (optional when accepted)": "Põhjus (nõustumisel valikuline)",
   "Withdraw": "Võta tagasi",
+  "Read {time} by {name}": "Loetud {time}, {name}",
+  "Reason corrected": "Põhjus parandatud",
+  "Previously: {reason}": "Varem: {reason}",
+  "Correct the stop reason": "Paranda lõpetamise põhjust",
+  "Stop reason corrected.": "Lõpetamise põhjus parandatud.",
+  "Only the reason of a stopped prescription can be corrected.": "Parandada saab ainult lõpetatud ravimikorralduse põhjust.",
 };

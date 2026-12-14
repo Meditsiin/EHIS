@@ -7,16 +7,18 @@ import { aiDocument, confirmRecording, offerVisitDraft } from './ai.js';
 import { plainText } from './rich-text.js';
 import { parseDateInput, dateInputPattern } from './date-input.js';
 import { mayCompileNote } from './note-access.js';
-import { getDemoNow, tallinnDate, tallinnTimeToISO, tests as labTests, vitalSummary, news2, overdueObservations, hasVitalSigns } from './model.js';
+import { getDemoNow, tallinnDate, tallinnTimeToISO, tests as labTests, vitalSummary, news2, overdueObservations, hasVitalSigns, vitalSigns } from './model.js';
+import { allows } from './permissions.js';
 import { activeEncounter, encounterRows } from './adt.js';
 import { isAdmin, careTeamFor } from './care-teams.js';
 import {
   canNurse, assessmentItems, nursingDiagnoses, nursingInterventions, nursingOutcomes, evaluationRatings, nursingSpecialties, intervalChoices, diagnosisById, interventionById, outcomeById,
   suggestDiagnoses, suggestInterventions, suggestOutcomes, deviceTypes, deviceType, removalReasons, deviceStatus, fluidRoutes, fluidBalance, balanceDay, currentShift, hourlyBalance,
   interventionSlots, deviceUse, checkAssessment, checkProblem, checkPerformed, checkEvaluation, checkDevice, checkDeviceCheck, checkRemoval, checkFluid, checkEscalation, metTeam, observationFrequencies,
-  flowsheetRows, flowsheetRanges, flowsheetWindow, flowsheetColumns, rowPoints, limitFields, seedNursingConfig, configuredVitalSigns, checkNursingConfig, handoverSections, nursingDischargeSections,
+  flowsheetRows, flowsheetRanges, flowsheetWindow, flowsheetColumns, rowPoints, medicationRows, limitFields, seedNursingConfig, configuredVitalSigns, checkNursingConfig, handoverSections, nursingDischargeSections,
   canPlanCare, mobilityDiagnosis, checkMedicalResponse, dietOptions, checkDiet, currentDiet,
   canRegisterDevice, krtAccesses, siteAppearances, tipStates, checkDeviceCorrection, sameSiteDevices, checkAcknowledgement, checkEducation, educationRecipients, teachBackResults,
+  targetSigns, targetVitalSigns, observationTargetsValue,
 } from './nursing.js';
 import { taskDialog, observationSchedule, taskWard } from './patient-case-view.js';
 import { canDocumentTheatre, openStatuses } from './or-icu.js';
@@ -24,7 +26,8 @@ import { closedServiceStatuses, hasFastingCheck } from './orders.js';
 import { departments } from './wards.js';
 import { news2Alert, latestScoredVitals, lateAlertSets, sepsisScreen, alertOwnership } from './deterioration.js';
 import { consultationOrigin, consultationRoute } from './consultation-coverage.js';
-import { addButton, h, r, richText, field, select, searchableSelect, footer, errorBox, showError, value, panel, decimal, decimalText, decimalInput, useDictationSetting } from './views.js';
+import { orderMedications } from './medication-view.js';
+import { addButton, h, r, richText, field, select, searchableSelect, footer, errorBox, showError, value, panel, decimal, decimalText, decimalInput, useDictationSetting, icon } from './views.js';
 
 let app = null;
 const nursing = () => app.state.nursing || { entries: [], config: seedNursingConfig };
@@ -263,13 +266,22 @@ export function renderFlowsheet() {
   const latest = (record.vitals || []).filter(item => live(item) && hasVitalSigns(item.values) && Date.parse(item.time) >= Date.parse(span.from) && Date.parse(item.time) < Date.parse(span.to)).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1), news = latest && news2(latest.values);
   const latestText = latest ? `<p class="small flowsheet-latest" data-nu-latest>${h(t('Latest {time}: {values}', { time: app.stamp(latest.time), values: `${news ? `NEWS2 ${news.score} · ` : ''}${vitalSummary(latest.values)}` }))}</p>` : '';
   const source = { record, entries: entryRows(record), operations: encounterRows(app.state.orIcu?.operations || [], app.state.encounterId) };
-  const signs = configuredVitalSigns(config);
+  const signs = targetVitalSigns(config, record.patient.observationTargets);
   const rows = config.rows.map(id => flowsheetRows.find(row => row.id === id)).filter(Boolean);
-  const data = rows.map(row => ({ row, points: rowPoints(row.id, source, span.from, span.to) }));
+  // The medicines follow the medication chart's order; anaesthesia drugs have no prescription and come last.
+  const given = rows.some(row => row.id === 'medications') ? medicationRows(source, span.from, span.to) : [];
+  const medicines = [...orderMedications(given.filter(med => med.medication), med => med.medication), ...given.filter(med => !med.medication)];
+  const data = rows.flatMap(row => row.id === 'medications' ? medicines.map(med => ({ row, med, points: medicationPoints(med, span.from) })) : [{ row, points: rowPoints(row.id, source, span.from, span.to) }]);
   const times = flowsheetColumns(data.flatMap(item => item.points), span.from, span.to);
   const columns = newestFirst() ? times.toReversed() : times;
   const unitOf = row => row.id.startsWith('lab:') ? labTests[row.id.slice(4)]?.unit : ['intake', 'output', 'net'].includes(row.id) ? 'mL' : signs.find(sign => sign.id === (row.id === 'bp' ? 'systolic' : row.id))?.unit;
   const normal = (id, number) => { const sign = signs.find(item => item.id === id); return sign?.normal && (number < sign.normal[0] || number > sign.normal[1]); };
+  // The range each observation row is flagged against: the default normal range, or the doctor's target for this patient.
+  const rangeSigns = row => signs.filter(sign => (row.id === 'bp' ? ['systolic', 'diastolic'] : [row.id]).includes(sign.id) && sign.normal);
+  const rangeText = row => {
+    const shown = rangeSigns(row), text = shown.map(sign => `${decimalText(sign.normal[0])}–${decimalText(sign.normal[1])}`).join(' / ');
+    return !shown.length ? '' : shown.some(sign => sign.target) ? ` · <strong class="flowsheet-target">${h(t('Target {range}', { range: text }))}</strong>` : ` · ${h(text)}`;
+  };
   const cell = (row, inside = []) => {
     if (!inside.length) return '<td class="flowsheet-empty"><span aria-hidden="true">–</span></td>';
     if (inside[0].event) return `<td class="flowsheet-events">${inside.map(item => `<span>${r(item.label)}</span>`).join('')}</td>`;
@@ -277,34 +289,79 @@ export function renderFlowsheet() {
     return `<td>${inside.map(item => {
       const lab = row.id.startsWith('lab:') && labTests[row.id.slice(4)];
       const flagged = lab ? item.value < lab.reference[0] || item.value > lab.reference[1] : normal(row.id === 'bp' ? 'systolic' : row.id, item.value) || row.id === 'bp' && normal('diastolic', item.low);
-      const text = item.text ?? decimalText(item.value), label = t('{parameter} at {time}: {value}', { parameter: t(row.label), time: app.stamp(item.time), value: text }) + (flagged ? ' · ' + t('Outside the normal range') : '');
-      const value = `${h(text)}${flagged ? `<span class="flowsheet-flag" aria-label="${h(t('Outside the normal range'))}">!</span>` : ''}`;
+      const outside = t(!lab && rangeSigns(row).some(sign => sign.target) ? 'Outside the target range' : 'Outside the normal range');
+      const text = item.text ?? decimalText(item.value), label = t('{parameter} at {time}: {value}', { parameter: t(row.label), time: app.stamp(item.time), value: text }) + (flagged ? ' · ' + outside : '');
+      const value = `${h(text)}${flagged ? `<span class="flowsheet-flag" aria-label="${h(outside)}">!</span>` : ''}`;
       const attributes = `class="flowsheet-value ${flagged ? 'vital-flag' : ''}" title="${h([label, item.source && recordText(item.source)].filter(Boolean).join(' · '))}"`;
       return item.vitalsId ? `<button type="button" ${attributes} data-vitals-id="${h(item.vitalsId)}" aria-label="${h(label)}">${value}</button>` : `<span ${attributes}>${value}</span>`;
     }).join('')}</td>`;
   };
   const header = columns.map(column => `<th scope="col" data-nu-time="${h(column)}"><time datetime="${h(column)}"><span>${h(app.date(column))}</span><strong>${h(app.time(column))}</strong></time></th>`).join('');
   let group = '';
-  const body = data.map(({ row, points }) => {
+  const body = data.map(({ row, points, med }) => {
     const heading = row.group !== group ? `<tr class="nursing-group"><th colspan="${columns.length + 1}">${h(t(row.group))}</th></tr>` : '';
     group = row.group;
+    if (med) return heading + medicationRow(med, times, columns);
     const cells = Map.groupBy(points, item => Date.parse(item.time)), unit = unitOf(row);
-    return `${heading}<tr data-nu-row="${h(row.id)}"><th scope="row"><span>${h(t(row.label))}</span>${unit ? `<small>${h(unit)}${['intake', 'output', 'net'].includes(row.id) ? ' · ' + h(t('Hourly total')) : ''}</small>` : ''}</th>${columns.map(column => cell(row, cells.get(Date.parse(column)))).join('')}</tr>`;
+    return `${heading}<tr data-nu-row="${h(row.id)}"><th scope="row"><span>${h(t(row.label))}</span>${unit ? `<small>${h(unit)}${['intake', 'output', 'net'].includes(row.id) ? ' · ' + h(t('Hourly total')) : rangeText(row)}</small>` : ''}</th>${columns.map(column => cell(row, cells.get(Date.parse(column)))).join('')}</tr>`;
   }).join('');
   const table = `<div class="table-scroll flowsheet-scroll" tabindex="0" role="region" aria-label="${h(t('Observation readings'))}"><table class="flowsheet"><thead><tr><th scope="col">${h(t('Parameter'))}</th>${header}</tr></thead><tbody>${body}</tbody></table></div>`;
-  const graph = `<div class="flowsheet-scroll flowsheet-graphs" tabindex="0" role="region" aria-label="${h(t('Observation trends'))}"><div class="stack">${timeAxis(span.from, span.to, span.columns, span.columnHours)}${data.map(({ row, points }) => spark(row, points, span.from, span.to, signs, span.columns)).join('')}</div></div>`;
+  const graph = `<div class="flowsheet-scroll flowsheet-graphs" tabindex="0" role="region" aria-label="${h(t('Observation trends'))}"><div class="stack">${timeAxis(span.from, span.to, span.columns, span.columnHours)}${data.map(({ row, points, med }) => med ? medicationSpark(med, span.from, span.to, span.columns) : spark(row, points, span.from, span.to, signs, span.columns)).join('')}</div></div>`;
   const rangeLabels = { '1h': ['1 h', '1 hour'], '6h': ['6 h', '6 hours'], '24h': ['24 h', '24 hours'], '72h': ['3 d', '3 days'], '7d': ['7 d', '7 days'], encounter: ['Encounter', 'Whole encounter'] };
   const controls = `<div class="flowsheet-controls"><div class="segmented" aria-label="${h(t('Time range'))}">${[...Object.keys(flowsheetRanges), 'encounter'].map(id => `<button data-nu-range="${id}" aria-label="${h(t(rangeLabels[id][1]))}" aria-pressed="${view.range === id}">${h(t(rangeLabels[id][0]))}</button>`).join('')}</div><div class="row wrap flowsheet-actions">
     ${view.range === 'encounter' ? '' : `<div class="row">${button(newestFirst() ? 'Later' : 'Earlier', `data-nu-shift="${newestFirst() ? 1 : -1}" ${newestFirst() && view.offset >= 0 ? 'disabled' : ''}`)}${button('Now', 'data-nu-shift="0"')}${button(newestFirst() ? 'Earlier' : 'Later', `data-nu-shift="${newestFirst() ? -1 : 1}" ${!newestFirst() && view.offset >= 0 ? 'disabled' : ''}`)}</div>`}
     <div class="segmented" aria-label="${h(t('Display'))}">${[['table', 'Table'], ['graph', 'Graph']].map(([id, label]) => `<button data-nu-mode="${id}" aria-pressed="${view.mode === id}">${h(t(label))}</button>`).join('')}</div>
-    ${can() && writable(record) ? button('Record observations', `data-vitals="now" data-vitals-unscheduled data-dose-patient="${h(record.patient.id)}"`, true) : ''}${isAdmin(user()) ? button('Configure flowsheet', 'data-nu-config') : ''}</div>
+    ${can() && writable(record) ? button('Record observations', `data-vitals="now" data-vitals-unscheduled data-dose-patient="${h(record.patient.id)}"`, true) : ''}${allows(user(), 'prescribe') && writable(record) ? `<button class="secondary-button" data-nu-targets>${icon('edit')}${h(t('Observation targets'))}</button>` : ''}${isAdmin(user()) ? button('Configure flowsheet', 'data-nu-config') : ''}</div>
     <div class="flowsheet-summary"><p class="small muted flowsheet-period">${h(app.stamp(span.from))} – ${h(app.stamp(span.to))} · ${h(t('{count} recorded times', { count: columns.length }))}</p>${latestText}</div></div>`;
-  return `<section class="panel flowsheet-panel">${controls}${columns.length ? view.mode === 'graph' ? graph : table : `<p class="empty">${h(t('No readings in this period.'))}</p>`}</section>`;
+  const legend = medicines.length ? `<div class="mar-legend">${Object.entries(markClass).map(([status, css]) => `<span class="dose-chip ${css}">${h(t(status))}</span>`).join('')}${[['', 'Infusion'], [' live', 'Running']].map(([css, label]) => `<span class="dose-chip"><i class="flowsheet-key${css}"></i>${h(t(label))}</span>`).join('')}</div>` : '';
+  return `<section class="panel flowsheet-panel">${controls}${columns.length ? (view.mode === 'graph' ? graph : table) + legend : `<p class="empty">${h(t('No readings in this period.'))}</p>`}</section>`;
+}
+// ---- Flowsheet medicines: a dose is a chip (table) or a dot (graph) in its status colour; an infusion is a line with its rate ----
+const markClass = { Given: 'given', Skipped: 'skipped', Held: 'held', 'Not recorded': 'missed' };
+const clip = (text, length) => text.length > length ? text.slice(0, length - 1) + '…' : text;
+const rateLabel = (med, rate) => `${decimalText(rate)} ${t(med.medication.infusion.unit)}`;
+const markTitle = mark => `${app.stamp(mark.time)} · ${recordText(mark.dose)} · ${t(mark.status)}${mark.status === 'Given' && mark.plannedAt && Date.parse(mark.plannedAt) !== Date.parse(mark.time) ? ' · ' + t('Planned {time}', { time: app.time(mark.plannedAt) }) : ''}`;
+const runTitle = (med, run) => `${recordText(med.name)} · ${rateLabel(med, run.rate)} · ${app.stamp(run.from)} – ${run.running ? t('Running') : app.stamp(run.to)}`;
+const medicationDetail = med => med.medication ? [med.segments.length && recordText(med.medication.dose), recordText(med.medication.route), med.volume && ml(med.volume), med.medication.status === 'Paused' && t('Paused')].filter(Boolean).join(' · ') : t('Anaesthesia');
+// Column instants of a medicine: its doses, each rate change and recorded stop, and the window start for an infusion carried into it.
+const medicationPoints = (med, from) => [...med.marks, ...med.segments.flatMap(run => [{ time: Date.parse(run.from) < Date.parse(from) ? from : run.from }, ...(run.stopped ? [{ time: run.to }] : [])])];
+function medicationRow(med, times, columns) {
+  let drawn = null;
+  const cells = new Map(times.map(column => {
+    const at = Date.parse(column);
+    const chips = med.marks.filter(mark => Date.parse(mark.time) === at).map(mark => {
+      const attributes = `class="dose-chip ${markClass[mark.status]}" title="${h(markTitle(mark))}"`;
+      return mark.doseId ? `<button type="button" ${attributes} data-dose="${h(mark.doseId)}" data-dose-med="${h(mark.medicationId)}" aria-label="${h(recordText(med.name) + ' · ' + markTitle(mark))}">${r(mark.dose)}</button>` : `<span ${attributes}>${r(mark.dose)}</span>`;
+    }).join('');
+    const run = med.segments.find(item => at >= Date.parse(item.from) && (at < Date.parse(item.to) || item.running)), stop = !run && med.segments.find(item => item.stopped && Date.parse(item.to) === at);
+    const line = run ? `<button type="button" class="flowsheet-run" data-infusion="${h(run.medicationId)}" title="${h(runTitle(med, run))}" aria-label="${h(runTitle(med, run))}">${run === drawn ? '' : h(rateLabel(med, run.rate))}</button>`
+      : stop ? `<button type="button" class="dose-chip" data-infusion="${h(stop.medicationId)}" title="${h(app.stamp(stop.to))}">${h(t('Stopped'))}</button>` : '';
+    drawn = run;
+    return [column, `<td${run ? ` class="flowsheet-running${run.running ? ' live' : ''}"` : ''}>${chips}${line}</td>`];
+  }));
+  const name = med.medication ? `<button type="button" class="source-link" data-med="${h(med.id)}">${r(med.name)}</button>` : `<span>${r(med.name)}</span>`;
+  return `<tr data-nu-row="medications" data-nu-med="${h(med.id)}"><th scope="row">${name}<small>${h(medicationDetail(med))}</small></th>${columns.map(column => cells.get(column)).join('')}</tr>`;
+}
+// The current time in a graph row, when the window includes it.
+function nowLine(from, to, height) {
+  const now = getDemoNow();
+  return Date.parse(now) >= Date.parse(from) && Date.parse(now) < Date.parse(to) ? `<line x1="${graphX(now, from, to).toFixed(1)}" x2="${graphX(now, from, to).toFixed(1)}" y1="0" y2="${height}" class="flowsheet-now"><title>${h(t('Current time'))} ${app.time(now)}</title></line>` : '';
+}
+function medicationSpark(med, from, to, columns) {
+  const start = Date.parse(from), end = Date.parse(to), x = time => 200 + (Math.min(Math.max(Date.parse(time), start), end) - start) / (end - start) * 780;
+  const grid = columns.map(column => `<line x1="${x(column).toFixed(1)}" x2="${x(column).toFixed(1)}" y1="2" y2="38" class="or-grid"/>`).join('');
+  const lines = med.segments.map(run => {
+    const left = x(run.from), width = Math.max(x(run.to) - left, 3), rate = rateLabel(med, run.rate);
+    return `<rect x="${left.toFixed(1)}" y="24" width="${width.toFixed(1)}" height="6" rx="2" class="flowsheet-bar${run.running ? ' live' : ''}"><title>${h(runTitle(med, run))}</title></rect>${width > rate.length * 6 ? `<text x="${(left + 2).toFixed(1)}" y="20" class="small">${h(rate)}</text>` : ''}`;
+  }).join('');
+  const dots = med.marks.map(mark => `<circle cx="${x(mark.time).toFixed(1)}" cy="22" r="5" class="flowsheet-dot ${markClass[mark.status]}"><title>${h(markTitle(mark))}</title></circle>`).join('');
+  const name = recordText(med.name);
+  return `<svg class="or-chart nursing-spark" viewBox="0 0 1000 40" role="img" aria-label="${h(name)}" data-nu-med="${h(med.id)}">${grid}<text x="0" y="18">${h(clip(name, 32))}<title>${h(name)}</title></text><text x="0" y="34" class="small">${h(clip(medicationDetail(med), 36))}</text>${lines}${dots}${nowLine(from, to, 40)}</svg>`;
 }
 // The graph's time always runs left to right, whatever the table direction; gridlines and labels sit at the table's column times.
 const graphX = (time, from, to) => 200 + (Date.parse(time) - Date.parse(from)) / (Date.parse(to) - Date.parse(from)) * 780;
 function timeAxis(from, to, columns, columnHours) {
-  return `<svg class="or-chart nursing-spark" viewBox="0 0 1000 20" role="img" aria-label="${h(t('Time axis'))}">${columns.map(column => `<text x="${graphX(column, from, to).toFixed(1)}" y="14" text-anchor="middle" class="small">${columnHours < 24 ? app.time(column) : app.date(column)}</text>`).join('')}</svg>`;
+  return `<svg class="or-chart nursing-spark" viewBox="0 0 1000 20" role="img" aria-label="${h(t('Time axis'))}">${columns.map(column => `<text x="${graphX(column, from, to).toFixed(1)}" y="14" text-anchor="middle" class="small">${columnHours < 24 ? app.time(column) : app.date(column)}</text>`).join('')}${nowLine(from, to, 20)}</svg>`;
 }
 // One row of the graph: a line for values (blood pressure: systolic and diastolic), ticks for events, with its unit and value gridlines.
 function spark(row, points, from, to, signs, columns) {
@@ -313,8 +370,8 @@ function spark(row, points, from, to, signs, columns) {
   const unit = row.id.startsWith('lab:') ? labTests[row.id.slice(4)]?.unit : ['intake', 'output', 'net'].includes(row.id) ? 'mL' : sign?.unit;
   const label = `<text x="0" y="22">${h(t(row.label))}</text>${unit ? `<text x="0" y="38" class="small">${h(unit)}</text>` : ''}`;
   const grid = height => columns.map(column => `<line x1="${x(column).toFixed(1)}" x2="${x(column).toFixed(1)}" y1="2" y2="${height - 2}" class="or-grid"/>`).join('');
-  if (!points.length) return `<svg class="or-chart nursing-spark" viewBox="0 0 1000 40" role="img" aria-label="${h(t(row.label))}">${grid(40)}${label}<text x="200" y="26" class="muted">–</text></svg>`;
-  if (points[0].event) return `<svg class="or-chart nursing-spark" viewBox="0 0 1000 40" role="img" aria-label="${h(t(row.label))}">${grid(40)}${label}${points.map(item => `<line x1="${x(item.time)}" x2="${x(item.time)}" y1="8" y2="32" stroke="var(--accent)" stroke-width="3"><title>${app.stamp(item.time)} · ${h(recordText(item.label))}</title></line>`).join('')}</svg>`;
+  if (!points.length) return `<svg class="or-chart nursing-spark" viewBox="0 0 1000 40" role="img" aria-label="${h(t(row.label))}">${grid(40)}${label}<text x="200" y="26" class="muted">–</text>${nowLine(from, to, 40)}</svg>`;
+  if (points[0].event) return `<svg class="or-chart nursing-spark" viewBox="0 0 1000 40" role="img" aria-label="${h(t(row.label))}">${grid(40)}${label}${points.map(item => `<line x1="${x(item.time)}" x2="${x(item.time)}" y1="8" y2="32" stroke="var(--accent)" stroke-width="3"><title>${app.stamp(item.time)} · ${h(recordText(item.label))}</title></line>`).join('')}${nowLine(from, to, 40)}</svg>`;
   const values = points.flatMap(item => typeof item.low === 'number' ? [item.value, item.low] : [item.value]);
   const low = Math.min(...values, sign?.normal?.[0] ?? Infinity), high = Math.max(...values, sign?.normal?.[1] ?? -Infinity), range = high - low || 1;
   const y = number => 52 - (number - low) / range * 44;
@@ -322,13 +379,27 @@ function spark(row, points, from, to, signs, columns) {
   const levels = [high, (high + low) / 2, low].map(level => `<line x1="200" x2="980" y1="${y(level).toFixed(1)}" y2="${y(level).toFixed(1)}" class="or-grid"/><text x="190" y="${(y(level) + 4).toFixed(1)}" text-anchor="end" class="small">${Math.round(level * 10) / 10}</text>`).join('');
   const shown = points.toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time));
   const line = (key, color) => { const set = shown.filter(item => typeof item[key] === 'number'); return set.length ? `<polyline fill="none" stroke="${color}" stroke-width="2" points="${set.map(item => `${x(item.time).toFixed(1)},${y(item[key]).toFixed(1)}`).join(' ')}"/>${set.map(item => `<circle cx="${x(item.time).toFixed(1)}" cy="${y(item[key]).toFixed(1)}" r="2.5" fill="${color}"><title>${app.stamp(item.time)} · ${h(item.text ?? item.value)}${unit ? ` ${h(unit)}` : ''}</title></circle>`).join('')}` : ''; };
-  return `<svg class="or-chart nursing-spark" viewBox="0 0 1000 60" role="img" aria-label="${h(t(row.label))}">${grid(60)}${levels}${label}${band}${line('value', '#b4442b')}${line('low', '#2f6fb3')}</svg>`;
+  return `<svg class="or-chart nursing-spark" viewBox="0 0 1000 60" role="img" aria-label="${h(t(row.label))}">${grid(60)}${levels}${label}${band}${line('value', '#b4442b')}${line('low', '#2f6fb3')}${nowLine(from, to, 60)}</svg>`;
 }
 function configDialog() {
   const config = nursing().config, signs = configuredVitalSigns(config);
   const rows = flowsheetRows.map(row => `<label><input type="checkbox" name="nu-row" value="${row.id}" ${config.rows.includes(row.id) ? 'checked' : ''}/><span>${h(t(row.group))} · ${h(t(row.label))}</span></label>`).join('');
   const limits = signs.map(sign => `<tr data-sign="${sign.id}"><th scope="row">${h(t(sign.label))} (${h(sign.unit)})</th>${limitFields.map(key => { const current = key === 'normalLow' ? sign.normal?.[0] : key === 'normalHigh' ? sign.normal?.[1] : sign[key]; return `<td><input ${key === 'decimals' ? 'type="number" step="1"' : decimalInput} data-limit="${key}" aria-label="${h(t(sign.label))} · ${h(t(({ min: 'Minimum', max: 'Maximum', normalLow: 'Normal from', normalHigh: 'Normal to', decimals: 'Decimals' })[key]))}" value="${h(decimalText(current))}"/></td>`; }).join('')}</tr>`).join('');
   app.openDialog('Configure flowsheet', `<form id="nu-config-form" class="stack"><fieldset><legend>${h(t('Rows shown'))}</legend><div class="choice-list">${rows}</div></fieldset><fieldset><legend>${h(t('Entry limits and normal ranges'))}</legend><p class="small muted">${h(t('Observations outside the minimum and maximum are refused; values outside the normal range are highlighted.'))}</p><div class="table-scroll"><table><thead><tr><th></th>${['Minimum', 'Maximum', 'Normal from', 'Normal to', 'Decimals'].map(label => `<th>${h(t(label))}</th>`).join('')}</tr></thead><tbody>${limits}</tbody></table></div></fieldset>${errorBox()}</form>`, footer('nu-config-form', 'Save configuration'), 'Administration');
+}
+// SIM13 3N11: doctors correct the targets per patient; an empty pair keeps the default range (the placeholder).
+export const observationTargetsText = targets => Object.entries(targets || {}).map(([id, [low, high]]) => { const sign = vitalSigns.find(item => item.id === id); return `${t(sign?.label || id)} ${decimalText(low)}–${decimalText(high)} ${sign?.unit || ''}`.trim(); }).join(' · ');
+function targetsDialog() {
+  const record = chartRecord(app.record()), targets = record.patient.observationTargets || {}, defaults = configuredVitalSigns(nursing().config);
+  const rows = targetSigns.map(sign => {
+    const normal = defaults.find(item => item.id === sign.id)?.normal;
+    return `<tr data-target="${sign.id}"><th scope="row">${h(t(sign.label))} (${h(sign.unit)})</th>${['Target from', 'Target to'].map((label, index) => `<td><input ${decimalInput} aria-label="${h(t(sign.label))} · ${h(t(label))}" placeholder="${h(decimalText(normal?.[index]))}" value="${h(decimalText(targets[sign.id]?.[index]))}"/></td>`).join('')}</tr>`;
+  }).join('');
+  app.openDialog('Observation targets', `<form id="nu-targets-form" class="stack" data-patient="${h(record.patient.id)}">${identity(record)}<p class="small muted">${h(t('Empty fields use the default range shown in grey. Values outside the target are flagged on the flowsheet.'))}</p><div class="table-scroll"><table><thead><tr><th></th><th>${h(t('Target from'))}</th><th>${h(t('Target to'))}</th></tr></thead><tbody>${rows}</tbody></table></div>${errorBox()}</form>`, footer('nu-targets-form', 'Save targets'), 'Flowsheet');
+}
+function saveTargets(form) {
+  const targets = Object.fromEntries([...form.querySelectorAll('[data-target]')].map(row => [row.dataset.target, [...row.querySelectorAll('input')].map(input => input.value.trim() === '' ? null : decimal(input.value))]).filter(([, range]) => range.some(number => number !== null)));
+  app.saveChange(`patients/${encodeURIComponent(form.dataset.patient)}/details/observationTargets`, { value: observationTargetsValue(targets) }, 'Observation targets saved.', { method: 'PUT', errorId: 'dialog-error' });
 }
 function saveConfig(form) {
   const number = text => text === '' ? null : decimal(text);
@@ -510,6 +581,7 @@ function submit(form, status = 'Signed') {
       return app.saveChange('notes', { patientId: record.patient.id, encounterId: form.dataset.encounter, kind: 'nursing', body: value('nu-summary-text'), status }, status === 'Draft' ? 'Draft saved.' : 'Saved as a nursing note.', { errorId: 'dialog-error' });
     }
     if (form.id === 'nu-config-form') return saveConfig(form);
+    if (form.id === 'nu-targets-form') return saveTargets(form);
   } catch (error) { showError(error); }
 }
 
@@ -689,7 +761,7 @@ export function installNursing(context) {
   useDictationSetting(() => app.state.voiceModel);
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: new URL('./nursing.css', import.meta.url).href }));
   const click = event => {
-    const target = event.target.closest('[data-nu-fasting], [data-nu-care-handover], [data-nu-tab], [data-nu-assess], [data-nu-problem], [data-nu-plan], [data-nu-perform], [data-nu-evaluate],[data-nu-device], [data-nu-check], [data-nu-remove], [data-nu-fluid], [data-nu-fluid-day], [data-nu-error], [data-nu-summary], [data-nu-summary-draft], [data-nu-send-discharge], [data-nu-range], [data-nu-shift], [data-nu-mode], [data-nu-config], [data-nu-handover], [data-nu-dictate], [data-nu-met], [data-nu-escalate], [data-nu-dismiss], [data-nu-respond], [data-nu-diet], [data-nu-oncall], [data-nu-ack], [data-nu-correct], [data-nu-plan-removal], [data-nu-education]');
+    const target = event.target.closest('[data-nu-fasting], [data-nu-care-handover], [data-nu-tab], [data-nu-assess], [data-nu-problem], [data-nu-plan], [data-nu-perform], [data-nu-evaluate],[data-nu-device], [data-nu-check], [data-nu-remove], [data-nu-fluid], [data-nu-fluid-day], [data-nu-error], [data-nu-summary], [data-nu-summary-draft], [data-nu-send-discharge], [data-nu-range], [data-nu-shift], [data-nu-mode], [data-nu-config], [data-nu-targets], [data-nu-handover], [data-nu-dictate], [data-nu-met], [data-nu-escalate], [data-nu-dismiss], [data-nu-respond], [data-nu-diet], [data-nu-oncall], [data-nu-ack], [data-nu-correct], [data-nu-plan-removal], [data-nu-education]');
     if (!target) return;
     const { dataset } = target, view = ui();
     if (dataset.nuFasting) {
@@ -716,6 +788,7 @@ export function installNursing(context) {
     if (dataset.nuHandover !== undefined) return handoverAll();
     if (dataset.nuCareHandover) { const [problemId, interventionId, at] = dataset.nuCareHandover.split('|'); return taskDialog(null, { source: { problemId, interventionId, at }, label: t('Overdue care: {activity}', { activity: t(interventionById(interventionId).label) }), body: t('Unperformed activity due at {time}; review and carry forward to the next shift.', { time: app.stamp(at) }) }); }
     if (dataset.nuConfig !== undefined) return configDialog();
+    if (dataset.nuTargets !== undefined) return targetsDialog();
     if (dataset.nuFluid) return fluidDialog();
     if (dataset.nuError) return confirm(t('Mark this entry as entered in error? It stays in the chart, crossed out.')) && app.saveChange(`nursing/entries/${dataset.nuError}/error`, {}, 'Marked as entered in error.');
     if (dataset.nuSummary) return summaryDialog(dataset.nuSummary);

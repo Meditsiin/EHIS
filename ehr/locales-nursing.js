@@ -294,7 +294,7 @@ export default {
   '3 days': '3 päeva',
   '7 days': '7 päeva',
   'Whole encounter': 'Kogu haigusjuht',
-  'Earlier': 'Varasem',
+  'Earlier': 'Varasem', 'Current time': 'Praegu',
   'Later': 'Hilisem',
   'Display': 'Kuva',
   'Graph': 'Graafik',
@@ -815,4 +815,14 @@ export default {
   'Patient taught pump care': 'Patsienti on õpetatud pumpa hooldama',
   "On call now: {name}": "Praegu valves: {name}",
   "A named doctor gets a work item to review the patient.": "Nimega arst saab tööülesande patsienti hinnata.",
+  // SIM13 3N11: per-patient observation targets.
+  'Observation targets': 'Jälgimise sihtväärtused',
+  'Target {range}': 'Siht {range}',
+  'Target from': 'Siht alates',
+  'Target to': 'Siht kuni',
+  'Empty fields use the default range shown in grey. Values outside the target are flagged on the flowsheet.': 'Tühjad väljad kasutavad halliga näidatud vaikevahemikku. Sihtvahemikust väljas olevad väärtused märgitakse jälgimislehel.',
+  'Save targets': 'Salvesta sihtväärtused',
+  'Observation targets saved.': 'Jälgimise sihtväärtused salvestatud.',
+  'Check the target of “{sign}”.': 'Kontrolli näitaja „{sign}” sihtväärtust.',
+  'Only doctors and residents set observation targets.': 'Jälgimise sihtväärtusi määravad ainult arstid ja residendid.',
 };

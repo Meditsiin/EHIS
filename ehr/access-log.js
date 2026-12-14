@@ -81,7 +81,7 @@ export const accessActionLabel = action => {
 };
 
 export const accessReasonText = (after, stamp) => after?.recipientId ? t('Temporary access for {name} until {time}: {reason}', { name: after.recipientName, time: stamp(after.expiresAt), reason: after.detail || t(accessReasons[after.reason]) }) : after?.disclosure ? [accessActionLabel(after.disclosure), after.feature, after.recipient, after.reason && (after.detail || t(accessReasons[after.reason]))].filter(Boolean).join(' · ')
-  : after?.reason ? [t(accessReasons[after.reason] || after.reason), after.detail].filter(Boolean).join(' · ') : t(after?.granted ? 'Reason given earlier' : 'Care team or ward');
+  : after?.reason ? [t(accessReasons[after.reason] || after.reason), after.detail].filter(Boolean).join(' · ') : t(after?.granted ? 'Reason given earlier' : after?.treated ? 'Earlier treatment' : 'Care team or ward');
 
 // `place` (the bed) stands in for the name when the chart is opened from a bed that shows no patient.
 export function accessReasonForm(patient, place = null) {

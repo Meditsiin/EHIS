@@ -110,6 +110,57 @@ test('a pharmacist sends a patient-level review to a doctor, who answers it', as
   } finally { await app.close(); }
 });
 
+test('SIM13 4F7: a pharmacist recommendation is marked read once, when the doctor opens it', async () => {
+  const app = await fixture();
+  try {
+    const pharmacist = await app.as('demo-apteek'), doctor = await app.as('demo-andres'), stranger = await app.as('demo-mari');
+    let response = await pharmacist('/medication/reviews', 'POST', { patientId: 'DEMO-2048', assignedTo: 'demo-andres', message: 'Paracetamol: cap at 3 g a day.' });
+    assert.equal(response.status, 200, response.data.error);
+    const review = response.data.records.find(item => item.patient.id === 'DEMO-2048').pharmacyInterventions.find(item => !item.medicationId);
+    const url = `/medication/interventions/${review.id}/read`, body = { patientId: 'DEMO-2048' };
+    const current = async () => (await doctor('/workspace')).data.records.find(item => item.patient.id === 'DEMO-2048').pharmacyInterventions.find(item => item.id === review.id);
+    assert.equal((await pharmacist(url, 'POST', body)).status, 403, 'the sender opening it does not mark it read');
+    assert.equal((await stranger('/workspace')).data.records.find(item => item.patient.id === 'DEMO-2048').restricted, true);
+    assert.equal((await stranger(url, 'POST', body)).status, 403, 'no chart access');
+    assert.equal((await current()).readAt, undefined);
+    assert.equal((await doctor(url, 'POST', { patientId: 'DEMO-2051' })).status, 409, 'the recommendation belongs to the named patient');
+    assert.equal((await doctor(url, 'POST', body)).status, 200);
+    const first = await current();
+    assert.equal(first.readBy, 'Andres Mägi');
+    assert.ok(first.readAt);
+    assert.equal(first.status, 'Pending', 'reading is not answering');
+    assert.equal((await doctor(url, 'POST', body)).status, 200);
+    assert.deepEqual(await current(), first, 'a second opening keeps the first');
+    const history = (await doctor('/patients/DEMO-2048/history')).data.history.filter(item => item.action === 'medication.interventionRead');
+    assert.equal(history.length, 1, 'the first opening is audited once');
+  } finally { await app.close(); }
+});
+
+test('SIM13 4D5: a doctor corrects a stop reason afterwards and the earlier reason is kept', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana');
+    const url = '/medications/med-omeprazole/stop-reason';
+    assert.equal((await doctor(url, 'POST', { reason: 'Typo fixed' })).status, 409, 'an active prescription has no stop reason to correct');
+    let response = await doctor('/medications/med-omeprazole/stop', 'POST', { reason: 'No longer neded' });
+    assert.equal(response.status, 200, response.data.error);
+    assert.equal((await nurse(url, 'POST', { reason: 'No longer needed' })).status, 403);
+    assert.equal((await doctor(url, 'POST', { reason: ' ' })).status, 400);
+    assert.equal((await doctor(url, 'POST', { reason: 'x'.repeat(201) })).status, 400);
+    assert.equal((await doctor(url, 'POST', { reason: 'No longer needed', end: '2026-12-01T08:00:00Z' })).status, 400, 'only the reason is corrected');
+    const before = response.data.records.find(item => item.patient.id === 'DEMO-2048').medications.find(item => item.id === 'med-omeprazole');
+    response = await doctor(url, 'POST', { reason: 'No longer needed' });
+    assert.equal(response.status, 200, response.data.error);
+    const after = response.data.records.find(item => item.patient.id === 'DEMO-2048').medications.find(item => item.id === 'med-omeprazole');
+    assert.equal(after.stopReason, 'No longer needed');
+    assert.deepEqual([after.status, after.end, after.stoppedBy], [before.status, before.end, before.stoppedBy]);
+    assert.deepEqual(after.stopReasonHistory.map(({ reason, by }) => [reason, by]), [['No longer neded', 'Andres Mägi']]);
+    assert.ok(after.stopReasonHistory[0].at);
+    const history = (await doctor('/patients/DEMO-2048/history')).data.history.filter(item => item.action === 'medication.stopReasonCorrected');
+    assert.equal(history.length, 1, 'the correction is audited');
+  } finally { await app.close(); }
+});
+
 // SIM12 fix A: formulary gaps, Estonian names, typed home medicines, and the kept-withheld home decision.
 test('SIM12: new formulary medicines are found by Estonian names and checked for interactions as typed home medicines', async () => {
   const { searchFormulary, homeListReview } = await import('../ehr/model.js');

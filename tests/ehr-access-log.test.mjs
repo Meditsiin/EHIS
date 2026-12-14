@@ -267,6 +267,27 @@ test('a reason given during one hospital stay does not carry over to the next', 
   assert.equal(log.reasonGivenSince(maya, 'demo-eleri', 0, 'current'), false, 'The access is the person’s own');
 });
 
+test('a clinician who treated the patient opens the chart after discharge without a reason (SIM13 5C8)', async () => {
+  const app = await fixture();
+  try {
+    const alex = await app.as(), cardiologist = await app.as('demo-peeter'), colleague = await app.as('demo-merle');
+    // Both work in the patient's department (Ward 4A) while the cardiologist documents the procedure.
+    assert.equal((await cardiologist('/notes', 'POST', { patientId: maya, encounterId: 'current', kind: 'clinical', body: 'PCI to the LAD, no complications.' })).status, 200);
+    for (const id of ['demo-peeter', 'demo-merle']) assert.equal((await alex(`/admin/users/${id}`, 'PUT', { role: 'doctor', admin: false, headOf: null, wardId: '3a' })).status, 200);
+    assert.equal((await alex(`/patients/${maya}/encounters/current/discharge`, 'POST', { destination: 'Home', confirmWarnings: true })).status, 200);
+    const seen = async request => (await request('/workspace')).data.records.find(item => item.patient.id === maya);
+    assert.deepEqual([(await seen(cardiologist)).restricted, (await seen(cardiologist)).accessGiven], [undefined, true], 'The browser opens the chart without asking');
+    assert.equal((await app.open(cardiologist, maya)).status, 200);
+    assert.equal((await cardiologist(`/patients/${maya}/chart`)).status, 200);
+    assert.deepEqual((await alex(`/admin/audit?types=access&patient=${maya}`)).data.entries[0].after, { reason: null, treated: true }, 'The opening is still logged');
+    // A doctor of the same role who never treated the patient still gives a reason.
+    assert.equal((await seen(colleague)).restricted, true);
+    assert.equal((await colleague(`/patients/${maya}/chart`)).status, 403);
+    assert.equal((await app.open(colleague, maya)).status, 400);
+    assert.equal((await app.open(colleague, maya, { kind: 'consultation' })).status, 200);
+  } finally { await app.close(); }
+});
+
 test('a treating doctor grants bounded access which openings cannot extend', async () => {
   const app = await fixture(), realNow = Date.now;
   try {

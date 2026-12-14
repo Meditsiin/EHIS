@@ -38,6 +38,7 @@ import { emergencyVisit } from '../ehr/emergency.js';
 import { seedEmergencyDemo } from './ehr-demo-emergency.mjs';
 import { createOrIcu } from './ehr-or-icu.mjs';
 import { createNursing } from './ehr-nursing.mjs';
+import { observationTargetsValue } from '../ehr/nursing.js';
 import { createTeamwork } from './ehr-teamwork.mjs';
 import { createPatientCase } from './ehr-patient-case.mjs';
 import { patientMatches, searchTerms, caseDetailTypes, caseDetailValue, decidesLimits, careProfiles, allergyEntries, allergySummary } from '../ehr/patient-case.js';
@@ -74,7 +75,7 @@ const sessionHash = token => createHash('sha256').update(token).digest('hex');
 const sessionToken = req => (req.headers.cookie || '').split(';').map(part => part.trim()).find(part => part.startsWith('ehr_session='))?.slice('ehr_session='.length);
 const ownsNote = (note, user) => Boolean(user && note.authorId === user.id);
 // Editable patient details; identity (name, personal code, birth date, sex) is not among them.
-const patientDetailTypes = ['contact', 'allergies', 'conditions', 'bloodType', 'weightKg', 'location', 'careProfile', ...caseDetailTypes];
+const patientDetailTypes = ['contact', 'allergies', 'conditions', 'bloodType', 'weightKg', 'location', 'careProfile', 'observationTargets', ...caseDetailTypes];
 const allergyFields = ['allergies', 'allergyDetails'];
 const allergyState = patient => ({ allergies: patient.allergies ?? null, allergyDetails: patient.allergyDetails ?? null });
 const combinedAllergyRevision = entry => entry.entityType === 'allergies' && !Array.isArray(entry.after) && Array.isArray(entry.after?.allergies);
@@ -121,6 +122,7 @@ function locationValue(value, record, { records, bedStatuses }) {
 // Validates one editable patient detail and returns the value to store.
 function patientDetailValue(field, value, record, snapshot) {
   if (field === 'location') return locationValue(value, record, snapshot);
+  if (field === 'observationTargets') return observationTargetsValue(value);
   if (field === 'careProfile') {
     if (!careProfiles.includes(value)) fail(400, 'Choose a listed care profile.');
     return value;
@@ -769,17 +771,21 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       if (reasons?.record !== record) reasons = { record, given: accessLog.reasonGivenSince(record.patient.id, user.id, since, stayIdOf(record)) };
       return reasons.given;
     };
+    // SIM13 5C8: the responsible clinician and anyone who documented this patient's care (clinical audit entries:
+    // notes, operation notes, orders, observations) keep the chart after discharge without a reason. Openings stay logged.
+    const treated = record => record.encounters.some(item => item.responsibleUserId === user.id && ['Active', 'Planned'].includes(item.status)) || wrote(record.patient.id);
     const readable = record => {
       const id = record.patient.id;
       if (!user?.baseRoles?.length) return false;
       if (Array.isArray(user.studyIds)) return record.specialties?.some(item => item.kind === 'studyEnrolment' && item.status === 'Enrolled' && user.studyIds.includes(item.values.studyId)) || false;
       const context = contextFor(id);
       if (!needsAccessReason(user, record, context)) return true;
-      if (record.encounters.some(item => item.responsibleUserId === user.id && ['Active', 'Planned'].includes(item.status)) || wrote(id)) return true;
+      if (treated(record)) return true;
       if (context.referrals.some(item => item.patientId === id && (item.requesterId === user.id || (!item.routing && isReferralRecipient(item, user))))) return true;
       return logged(record);
     };
-    return { readable, accessGiven: record => logged(record) && needsAccessReason(user, record, contextFor(record.patient.id)) };
+    // accessGiven tells the browser to open the chart without asking for a reason.
+    return { readable, treated, accessGiven: record => (logged(record) || treated(record)) && needsAccessReason(user, record, contextFor(record.patient.id)) };
   }
   const readableBy = (user, snapshot) => chartRules(user, snapshot).readable;
   const canRead = (user, patientId, snapshot = workspace()) => { const record = chartRecord(snapshot, patientId); return !record || chartRules(user, snapshot, true).readable(record); };
@@ -1350,6 +1356,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     if (entry.entityType === 'vitals' && Object.hasOwn((entry.after || entry.before)?.values || {}, 'weight')) checkFieldChange(user, 'weightKg');
     if (patientDetailTypes.includes(entry.entityType)) checkFieldChange(user, entry.entityType, entry.after, entry.before);
     if (entry.entityType === 'careProfile' && !canDocumentTheatre(user)) fail(403, 'Only doctors, residents and nurses change care profiles.');
+    if (entry.entityType === 'observationTargets' && !allows(user, 'prescribe')) fail(403, 'Only doctors and residents set observation targets.');
     if (['dose', 'infusion'].includes(entry.entityType) && !canAdminister(user)) fail(403, 'Your staff role cannot record medication administration.');
     if (entry.entityType === 'diagnosis') return diagnoses.reversal(entry, snapshot, user, readAudit.all(entry.patientId));
     if (entry.action === 'patient.merged') return emergency.unmergeCheck(entry, user);
@@ -2218,6 +2225,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       const record = snapshot.records.find(item => item.patient.id === patient(match[1]).patient.id);
       if (field === 'careProfile' && !canDocumentTheatre(user)) fail(403, 'Only doctors, residents and nurses change care profiles.');
       if (field === 'directives' && !decidesLimits(user)) fail(403, 'Only doctors and residents record treatment limitations.');
+      if (field === 'observationTargets' && !allows(user, 'prescribe')) fail(403, 'Only doctors and residents set observation targets.');
       const current = field === 'weightKg' ? manualWeights.get(record) : record.patient[field] ?? null;
       checkFieldChange(user, field, current, body.value);
       if (field === 'allergies' && body.value && typeof body.value === 'object' && !Array.isArray(body.value)) {
@@ -2891,7 +2899,8 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         try {
           refreshWriter();
           if (!allows(user, 'breakGlass') && !canRead(user, id)) fail(403, 'Your role cannot open patient charts.');
-          access = accessLog.record(id, body, user, workspace(), Date.now() - settingsFor(user).breakGlassHours * 3600000, hospitalId);
+          const current = workspace(), target = chartRecord(current, id);
+          access = accessLog.record(id, body, user, current, Date.now() - settingsFor(user).breakGlassHours * 3600000, hospitalId, Boolean(target) && chartRules(user, current, true).treated(target));
           db.exec('COMMIT');
         } catch (error) { if (db.isTransaction) db.exec('ROLLBACK'); throw error; }
         send(res, 200, req.headers['x-ehr-chart-only'] === '1' ? { ...access, ...await loadChart(id) } : access);

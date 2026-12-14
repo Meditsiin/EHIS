@@ -39,7 +39,7 @@ import { calendarNavigation, handleCalendarNavigation } from './scheduling.js';
 import { installEmergency, emergencyWorkspace, bayLabel, noteTemplate } from './emergency.js';
 import { installOrIcu, renderTheatre, renderIcu, theatreActions, openCase, interventionalCases } from './or-icu-view.js';
 import { hasIntensiveCare, canDocumentTheatre } from './or-icu.js';
-import { installNursing, renderNursingCare, renderFlowsheet, nursingTaskSection, nursingOpenCount, handoverButton, dictationButton, vitalSignsFor, deteriorationBanner } from './nursing-view.js';
+import { installNursing, renderNursingCare, renderFlowsheet, nursingTaskSection, nursingOpenCount, handoverButton, dictationButton, vitalSignsFor, deteriorationBanner, observationTargetsText } from './nursing-view.js';
 import { consultationPanel, allocationClick } from './consultation-queue.js';
 import { installTeamwork, renderConsultants, renderTeamwork, stockWarning } from './teamwork-view.js';
 import { installPatientCase, ageLabel, headerStrip, caseDetailRows, caseDetailEditor, readCaseDetail, caseDetailHtml, caseDetailLabels, caseActions, caseTools, priorCasesBlock, caseSettings, prescriptionNoticesBlock, arrangeTasks, resetTaskFilters, taskToolbar, taskWard, taskControls, noteWorkspace, invalidateWorkspace, openFromLocation, openCaseEvent } from './patient-case-view.js';
@@ -1654,8 +1654,8 @@ const chartPatientId = () => patientHeaderShown() ? state.patientId : null;
 // A dialog repeats who the patient is only when the header above does not already say it.
 function patientIdentity(patient = person(), force = false) { if (!force && patientHeaderShown() && patient.id === state.patientId) return ''; return `<div class="dialog-patient"><strong>${h(patient.name)}</strong> · ${ageSexCode(patient)}<span><span class="setting-badge setting-${h(patient.location.setting.toLowerCase().replace(/\s+/g, '-'))}">${r(patient.location.setting)}</span> · ${h(locationText(patient))}</span></div>`; }
 // Editable patient details. Identity (name, personal code, birth date, sex, record number) is read-only.
-const patientDetailTypes = ['contact', 'allergies', 'conditions', 'bloodType', 'weightKg', 'location', 'careProfile', ...caseDetailTypes];
-const detailLabels = { contact: 'Contact details', allergies: 'Allergies', conditions: 'Conditions', bloodType: 'Blood type', weightKg: 'Weight', location: 'Location', careProfile: 'Care profile', ...caseDetailLabels };
+const patientDetailTypes = ['contact', 'allergies', 'conditions', 'bloodType', 'weightKg', 'location', 'careProfile', 'observationTargets', ...caseDetailTypes];
+const detailLabels = { contact: 'Contact details', allergies: 'Allergies', conditions: 'Conditions', bloodType: 'Blood type', weightKg: 'Weight', location: 'Location', careProfile: 'Care profile', observationTargets: 'Observation targets', ...caseDetailLabels };
 const contactKeys = ['address', 'phone', 'email', 'nextOfKin'];
 const notRecorded = () => `<span class="muted">${h(t('Not recorded'))}</span>`;
 function patientDetailHtml(type, value) {
@@ -1663,6 +1663,7 @@ function patientDetailHtml(type, value) {
   if (type === 'allergies' && !Array.isArray(value)) return caseDetailHtml('allergyDetails', allergyEntries(value, { includeRefuted: true })) || h(t('No known drug allergies'));
   if (caseDetailTypes.includes(type)) return caseDetailHtml(type, value);
   if (type === 'weightKg') return h(`${number(value)} kg`);
+  if (type === 'observationTargets') return h(observationTargetsText(value));
   if (type === 'bloodType' || type === 'careProfile') return r(value);
   if (type === 'location') return `${r(value.setting)} · ${h(locationText({ location: value }))}`;
   if (type !== 'contact') return value.map(r).join('<br>');
@@ -2777,7 +2778,9 @@ function showMedication(id) {
     model.prnIntervalHours(item) ? ['As needed', h(`${t('At least {hours} hours between doses.', { hours: model.prnIntervalHours(item) })}${item.maximumDoses ? ' ' + t('At most {count} doses in 24 hours.', { count: item.maximumDoses }) : ''}`)] : null,
     ['Status', r(medicationStatus(item))],
     [item.status === 'Scheduled' ? 'Starts' : 'Started', stamp(item.start), item.status === 'Scheduled' ? 'start' : null],
-    item.end ? [({ Stopped: 'Stopped', Replaced: 'Replaced' })[item.status] || (model.isCurrentMedication(item) ? 'Ends' : 'Ended'), `${stamp(item.end)}${item.stopReason ? '<br>' + text(item.stopReason) : ''}`] : null,
+    // SIM13 4D5: a doctor's stop reason is corrected in place; death and discharge stops keep their fixed reason.
+    item.end ? [({ Stopped: 'Stopped', Replaced: 'Replaced' })[item.status] || (model.isCurrentMedication(item) ? 'Ends' : 'Ended'), `${stamp(item.end)}${item.stopReason ? '<br>' + text(item.stopReason) : ''}`, item.status === 'Stopped' && !item.stoppedAt ? 'stopReason' : null] : null,
+    ...(item.stopReasonHistory || []).map(entry => ['Reason corrected', `${stamp(entry.at)} · ${h(entry.by)}<br>${h(t('Previously: {reason}', { reason: entry.reason }))}`]),
     item.replaces ? ['Changed from', linked(item.replaces)] : null,
     // A prescription changed while paused keeps the reason it was paused, e.g. "hypoglycaemia in ICU, do not give".
     ...(() => { const previous = item.replaces && record().medications.find(entry => entry.id === item.replaces), hold = previous?.holds?.at(-1); return hold && (!hold.until || Date.parse(hold.until) >= Date.parse(previous.end)) ? [['Paused before the change', `${stamp(hold.from)}<br>${h(hold.reason)} · ${h(hold.by)}`]] : []; })(),
@@ -2790,7 +2793,7 @@ function showMedication(id) {
   ].filter(Boolean);
   // Paused prescriptions are resumed before changing, so a change never silently ends a pause.
   const canEdit = canChange && item.status !== 'Paused';
-  const cell = (value, field) => canEdit && field ? `<button class="inline-edit" data-edit-med-field="${field}" aria-label="${h(t('Change {field}', { field: t(({ dose: 'Dose', frequency: 'Frequency', rate: 'Infusion', start: 'Starts', indication: 'Indication' })[field]) }))}">${value}${icon('edit')}</button>` : value;
+  const cell = (value, field) => (canEdit && field) || (field === 'stopReason' && prescriber()) ? `<button class="inline-edit" data-edit-med-field="${field}" aria-label="${h(field === 'stopReason' ? t('Correct the stop reason') : t('Change {field}', { field: t(({ dose: 'Dose', frequency: 'Frequency', rate: 'Infusion', start: 'Starts', indication: 'Indication' })[field]) }))}">${value}${icon('edit')}</button>` : value;
   openDialog(item.name, `<dl class="source-details" data-med-detail="${h(item.id)}">${rows.map(([label, value, field]) => `<dt>${h(t(label))}</dt><dd data-field-cell="${field || ''}">${cell(value, field)}</dd>`).join('')}</dl>${canChange ? `<div id="rx-action" hidden><label class="field">${h(t("Reason"))}<textarea id="rx-stop-reason" rows="2" aria-label="${h(t("Reason"))}" maxlength="200"></textarea></label>${item.status === 'Paused' ? '' : timeField('rx-resume-at', 'Resume at (optional)', null, 'Resume at')}</div>${errorBox('rx-stop-error')}` : ''}`, `${item.patientId ? `<button class="secondary-button" data-history="${h(item.id)}" data-history-type="medication">${h(t("Revision history"))}</button>` : ''}${pump ? `<button class="secondary-button" data-infusion="${h(item.id)}">${h(t('Infusion entries'))}</button>` : ''}${canChange ? `<button class="secondary-button" ${item.status === 'Paused' ? `data-resume-med="${h(item.id)}">${h(t("Resume"))}` : `data-pause-med="${h(item.id)}">${h(t("Pause"))}`}</button>` : ''}${medicationChart.prescriptionActions(item)}${canChange && item.end && Date.parse(item.end) > nowMs() ? `<button class="secondary-button" data-follow-on="${h(item.id)}">${h(t('Follow-on order'))}</button>` : ''}${canChange ? `<button class="secondary-button" data-stop-med="${h(item.id)}">${h(t("Stop prescription"))}</button><button class="primary-button" data-change-med="${h(item.id)}">${icon('edit')}${h(t("Change prescription"))}</button>` : ''}`, 'Medication record', 'medication:' + id);
 }
 // Pause and stop ask for their reason only once chosen; the second press confirms. Returns true when confirming.
@@ -2800,9 +2803,10 @@ function editMedicationField(field) {
   const item = record().medications.find(entry => entry.id === dialog.querySelector('[data-med-detail]')?.dataset.medDetail);
   if (!item) return;
   const drug = model.formulary.find(entry => entry.id === item.drugId);
-  if (!drug) return medicationChart.editNonFormulary(item);
-  const product = drug.products.find(entry => entry.route === item.route) || drug.products[0];
+  if (!drug && field !== 'stopReason') return medicationChart.editNonFormulary(item);
+  const product = drug?.products.find(entry => entry.route === item.route) || drug?.products[0];
   const control = {
+    stopReason: () => `${stamp(item.end)}<br><input id="edit-stop-reason" aria-label="${h(t('Stop reason'))}" value="${h(item.stopReason || '')}" maxlength="200"/>`,
     dose: () => `<div class="inline-controls"><input id="edit-dose" data-suggestions="edit-dose-list" data-explicit-choice aria-label="${h(t('Dose'))}" value="${h(item.dose)}" autocomplete="off"/><datalist id="edit-dose-list">${product.doses.map(value => `<option value="${h(value)}"></option>`).join('')}</datalist>${select('edit-route', 'Route', drug.products.map(({ route }) => [route, r(route)]), item.route)}</div><p class="small" id="edit-dose-note" role="status"></p>${timeField('edit-start', 'Change from (optional)', model.plannedDoses(item, model.today(), 8, model.getDemoNow())[0]?.plannedAt || null, 'Change from')}`,
     frequency: () => { const times = model.scheduledTimes(item); return `<div class="inline-controls">${medicationChart.frequencySelect('edit-frequency', product.frequencies, item.frequency, true)}<input id="edit-times" aria-label="${h(t('Administration times'))}" value="${h((times || []).join(', '))}" placeholder="08:00, 20:00" autocomplete="off" ${times ? '' : 'hidden'}/></div>`; },
     rate: () => `<input ${decimalInput} id="edit-rate" aria-label="${h(t('Rate (mL/h)'))}" value="${h(decimalText(item.infusion?.rate))}" min="${product.infusion?.min}" max="${model.isSingleBag(item) ? product.infusion?.singleMax : product.infusion?.max}"/>`,
@@ -2833,6 +2837,7 @@ function syncInlineMedication(changed) {
 }
 function saveMedicationField(field) {
   const item = record().medications.find(entry => entry.id === dialog.querySelector('[data-med-detail]')?.dataset.medDetail), notice = dialog.querySelector('#inline-error');
+  if (field === 'stopReason') return saveChange(`medications/${encodeURIComponent(item.id)}/stop-reason`, { reason: dialog.querySelector('#edit-stop-reason').value }, 'Stop reason corrected.', { errorId: 'inline-error', afterSave: () => showMedication(item.id) });
   try {
     const value = id => dialog.querySelector('#' + id).value;
     const body = {
@@ -4439,7 +4444,7 @@ installStudyScheduling(ordersContext);
 installBeds(ordersContext);
 installForms(ordersContext);
 installInfectionOncology({ root, dialog, state, records: () => records, h, r, num, icon, date, stamp, openDialog, saveChange, render, timeField, readInputTime, showStaffItem, patientIdentity, chartPatientId, showPatientMedications });
-medicationChart.installMedicationChart({ root, dialog, state, record, records: () => records, h, r, num: number, icon, date, time, stamp, openDialog, closeDialog, saveChange, render, timeField, readInputTime, patientIdentity, showPrescription });
+medicationChart.installMedicationChart({ root, dialog, state, record, records: () => records, h, r, num: number, icon, date, time, stamp, openDialog, closeDialog, saveChange, render, timeField, readInputTime, patientIdentity, showPrescription, api });
 function clearStaffDrafts() { state.recentChartIds = []; noteDrafts.clear(); chat.clear(); }
 privacy = staffSession({ root, dialog, state, api, clearNoteDrafts: clearStaffDrafts, closeDialog, restore: restoreWorkspace,
   chart: () => !record()?.restricted && chartPatientId() || null });

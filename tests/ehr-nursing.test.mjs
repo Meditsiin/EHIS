@@ -8,7 +8,7 @@ import { checkCatalogue, checkFields, seedConfig } from '../ehr/or-icu.js';
 import {
   suggestDiagnoses, suggestInterventions, suggestOutcomes, checkProblem, checkAssessment, interventionSlots, interventionStatistics, deviceStatus, checkDevice, deviceTypes,
   fluidBalance, balanceDay, hourlyBalance, checkFluid, seedNursingEntries, seedNursingConfig, configuredVitalSigns, checkNursingConfig, flowsheetWindow, rowPoints, handoverSections,
-  nursingDischargeSections, deviceUse, nursingDiagnoses, nursingInterventions, assessmentItems, interventionById,
+  nursingDischargeSections, deviceUse, nursingDiagnoses, nursingInterventions, assessmentItems, interventionById, observationTargetsValue, targetVitalSigns,
 } from '../ehr/nursing.js';
 import { news2Alert, akiAlert, sepsisScreen } from '../ehr/deterioration.js';
 
@@ -132,6 +132,39 @@ test('flowsheet rows, limits and windows: configured limits and decimals are enf
   const points = rowPoints('heartRate', { record, entries: [], operations: [] }, local('00:00'), demoNow);
   assert.deepEqual(points.map(item => item.value), [84, 78]);
   assert.deepEqual(rowPoints('bp', { record, entries: [], operations: [] }, local('00:00'), demoNow).map(item => item.text), ['132/80', '128/78']);
+});
+
+test('observation targets: defaults from the normal ranges, a doctor corrects them per patient, nurses read them (SIM13 3N11)', async () => {
+  const sign = (signs, id) => signs.find(item => item.id === id);
+  const outside = (signs, id, value) => value < sign(signs, id).normal[0] || value > sign(signs, id).normal[1];
+  const defaults = targetVitalSigns(seedNursingConfig, undefined);
+  assert.deepEqual([sign(defaults, 'systolic').normal, sign(defaults, 'spo2').normal], [[111, 219], [96, 100]], 'Defaults are the NEWS2 zero-score bands');
+  assert.equal(outside(defaults, 'systolic', 165), false);
+  const targeted = targetVitalSigns(seedNursingConfig, { systolic: [100, 140], spo2: [88, 92] });
+  assert.equal(outside(targeted, 'systolic', 165), true, 'Above the doctor’s target is flagged');
+  assert.equal(outside(targeted, 'spo2', 90), false, 'Within a COPD target is not flagged');
+  assert.equal(outside(targeted, 'spo2', 97), true);
+  assert.deepEqual([sign(targeted, 'systolic').target, sign(targeted, 'heartRate').target], [true, undefined], 'Other observations keep the default');
+  for (const value of [[], { weight: [60, 70] }, { systolic: [140, 100] }, { systolic: [100] }, { systolic: [100, '140'] }, { systolic: [10, 140] }, { temperature: [36.05, 37.5] }, { spo2: [88, null] }]) {
+    assert.throws(() => observationTargetsValue(value), /target|unsupported/, JSON.stringify(value));
+  }
+  assert.equal(observationTargetsValue({}), null, 'No targets keeps every default');
+
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana');
+    const put = (request, value) => request(`/patients/${maya}/details/observationTargets`, 'PUT', { value });
+    assert.equal((await put(nurse, { systolic: [100, 140] })).status, 403, 'Nurses cannot change targets');
+    assert.equal((await put(doctor, { systolic: [140, 100] })).status, 400);
+    assert.equal((await put(doctor, { systolic: [100, 140], extra: [1, 2] })).status, 400);
+    assert.equal((await put(doctor, { systolic: [100, 140], spo2: [88, 92] })).status, 200);
+    const seen = (await nurse('/workspace')).data.records.find(item => item.patient.id === maya).patient.observationTargets;
+    assert.deepEqual(seen, { systolic: [100, 140], spo2: [88, 92] }, 'Nurses see the targets');
+    const audit = (await doctor(`/admin/audit?patient=${maya}`)).data.entries.find(entry => entry.action === 'observationTargets.updated');
+    assert.deepEqual([audit?.userId, audit?.after], ['demo-andres', seen]);
+    assert.equal((await put(nurse, null)).status, 403);
+    assert.equal((await put(doctor, null)).status, 200, 'Clearing restores the defaults');
+  } finally { await app.close(); }
 });
 
 test('handover and nursing discharge summaries are compiled from recorded data', () => {

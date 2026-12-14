@@ -33,9 +33,27 @@ button.flowsheet-value {width:100%;min-height:32px;border:0;border-radius:4px;ba
 button.flowsheet-value:hover {background:var(--accent-soft);color:var(--accent)}
 .flowsheet-value.vital-flag {color:#a03928;background:#fff1ec;border-radius:4px}
 .flowsheet-flag {display:inline-block;margin-left:4px;font-weight:750}
+#nu-targets-form td input {width:7rem}
 .flowsheet .flowsheet-events {max-width:9rem;font-size:.6875rem;line-height:1.4;overflow-wrap:anywhere;white-space:normal}
 .flowsheet-events>span {display:block}
 .flowsheet-events>span+span {margin-top:5px}
+/* Medicines: an infusion is a line through the cells it runs in (the cell border would break it), a dose is a chip. */
+.flowsheet td.flowsheet-running {padding-inline:0;border-right-color:transparent;background:linear-gradient(#8cc9d6,#8cc9d6) 0 calc(100% - 6px)/100% 6px no-repeat border-box}
+.flowsheet td.flowsheet-running.live {background-image:linear-gradient(var(--accent),var(--accent))}
+.flowsheet-run {display:block;width:100%;min-height:32px;padding:2px 6px 14px;border:0;border-radius:0;background:none;color:#0d5f75;font-size:.6875rem;font-weight:600;text-align:left;white-space:nowrap}
+.flowsheet-run:hover {background:#eaf6fd99}
+.flowsheet td .dose-chip {margin:1px 2px}
+.flowsheet th[scope=row] .source-link {display:block;max-width:10rem;font-weight:600;overflow-wrap:anywhere}
+.flowsheet-key {display:inline-block;width:18px;height:6px;border-radius:2px;background:#8cc9d6}
+.flowsheet-key.live {background:var(--accent)}
+.flowsheet-bar {fill:#8cc9d6}
+.flowsheet-bar.live {fill:var(--accent)}
+.flowsheet-dot {stroke:#fff;stroke-width:1.5}
+.flowsheet-dot.given {fill:#14776e}
+.flowsheet-dot.skipped {fill:#8a94a6}
+.flowsheet-dot.held {fill:#c99a2e}
+.flowsheet-dot.missed {fill:#c0562b}
+.flowsheet-now {stroke:#b42318;stroke-width:1.5}
 .flowsheet-graphs>.stack {min-width:1000px;padding:12px}
 @media(max-width:600px) {.flowsheet-actions {margin-left:0}.flowsheet th:first-child {min-width:8rem;max-width:9rem}.flowsheet th[scope=row]>span {max-width:8rem}.flowsheet-controls {padding-inline:12px}}
 .nursing-handover {border-top:1px solid var(--line);padding-top:8px}

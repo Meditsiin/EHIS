@@ -464,6 +464,30 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
       } else next = { ...entry, status: body.decision, reason, respondedBy: user.name, respondedAt: time };
       save(next); return change('medication.interventionResponded', 'medicationEntry', next.id, next.patientId, entry, next);
     }
+    // SIM13 4F7: a recommendation is read when a doctor who answers it opens it; only the first opening is kept.
+    // The body names the patient so the chart access check runs even when nothing changes.
+    match = route.match(/^\/medication\/interventions\/([^/]+)\/read$/);
+    if (match) {
+      roleRequired(role, 'clinician');
+      fields(body, ['patientId']);
+      const entry = entries('intervention').find(item => item.id === match[1] && item.patientId === body.patientId);
+      if (!entry || entry.status !== 'Pending') fail(409, 'Choose a pending pharmacist intervention.');
+      if (!canPrescribe(user) || ![entry.assignedTo, responsibleOf(recordOf(snapshot, entry.patientId))].includes(user.id)) fail(403, 'Only the addressee or the responsible doctor responds to this pharmacist intervention.');
+      if (entry.readAt) return [];
+      const next = { ...entry, readBy: user.name, readAt: currentTime() };
+      save(next); return change('medication.interventionRead', 'medicationEntry', next.id, next.patientId, entry, next);
+    }
+    // SIM13 4D5: a stop reason with a typo is corrected afterwards; each earlier reason stays with who replaced it and when.
+    match = route.match(/^\/medications\/([^/]+)\/stop-reason$/);
+    if (match) {
+      roleRequired(role, 'clinician');
+      if (!canPrescribe(user)) fail(403, 'Only doctors prescribe medicines.');
+      fields(body, ['reason']);
+      const { record, medication } = medicationOf(snapshot, match[1]), reason = text(body.reason, 'Stop reason', 200);
+      // Death and discharge stops carry a fixed reason the chart relies on.
+      if (medication.status !== 'Stopped' || medication.stoppedAt) fail(409, 'Only the reason of a stopped prescription can be corrected.');
+      return updateMedication(record, medication, { stopReason: reason, stopReasonHistory: [...(medication.stopReasonHistory || []), { reason: medication.stopReason, by: user.name, at: currentTime() }] }, 'medication.stopReasonCorrected');
+    }
     match = route.match(/^\/doses\/([^/]+)\/effect$/);
     if (match) {
       fields(body, ['patientId', 'effect']);

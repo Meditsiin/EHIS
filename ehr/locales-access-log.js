@@ -31,6 +31,7 @@ export default {
   'Consultation': 'Konsultatsioon',
   'Details': 'Täpsustus',
   'Care team or ward': 'Ravimeeskond või osakond',
+  'Earlier treatment': 'Varasem ravi',
   'You are not on this patient’s care team or ward. Give a reason for opening the chart; it is recorded in the access log.': 'Sa ei kuulu selle patsiendi ravimeeskonda ega tööta tema osakonnas. Märgi haigusloo avamise põhjus; see salvestatakse vaatamiste logisse.',
   'You are not on this patient’s care team or ward. Give a reason for opening the chart.': 'Sa ei kuulu selle patsiendi ravimeeskonda ega tööta tema osakonnas. Märgi haigusloo avamise põhjus.',
   'Reason for access': 'Haigusloo avamise põhjus',

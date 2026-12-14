@@ -56,14 +56,16 @@ export function createAccessLog(db, currentTime) {
 
   // Records that `user` opened the chart; a repeat with the same reason inside the window is collapsed into the earlier entry.
   // `since` is where the break-glass window starts: while an earlier reason still gives access, none is asked again.
-  function record(patientId, body, user, snapshot, since = Infinity, hospitalId = user.hospitalId) {
+  // `treated`: the user documented this patient's care, which needs no reason (SIM13 5C8); the opening is still logged.
+  function record(patientId, body, user, snapshot, since = Infinity, hospitalId = user.hospitalId, treated = false) {
     if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => key !== 'reason')) fail(400, 'The request contains an unsupported field.');
     const target = chartRecord(snapshot, patientId);
     if (!target) fail(400, 'Choose a known demo patient.');
     const after = reasonValue(body.reason), encounterId = stayIdOf(target);
     if (!after.reason && needsAccessReason(user, target, snapshot)) {
-      if (!reasonGivenSince(patientId, user.id, since, encounterId)) fail(400, 'You are not on this patient’s care team or ward. Give a reason for opening the chart.');
-      after.granted = true;
+      if (treated) after.treated = true;
+      else if (!reasonGivenSince(patientId, user.id, since, encounterId)) fail(400, 'You are not on this patient’s care team or ward. Give a reason for opening the chart.');
+      else after.granted = true;
     }
     if (hospitalId) remember.run(user.id, hospitalId, patientId);
     // The demo clock stands still, so the window is measured in real time.

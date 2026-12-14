@@ -158,7 +158,8 @@
 2. Vali **Registreeri näitajad**, määra tegelik mõõtmisaeg ja täida väärtused koos ühikute ning hapnikravi andmetega. Piirivea korral kontrolli ühikut ja paranda algväli.
 3. Ava salvestatud mõõtmise detailid ja kasuta pakutud parandamise või eksliku sisestuse toimingut. Kontrolli tulemust nii tabelis kui ka graafikul.
 4. Ridade koosseisu ja sisestuspiiride muutmiseks kasuta haldusõigusega **Seadista jälgimisleht**. Tavaline kasutaja valib perioodi ja filtrid.
-5. Annusega seotud jälgimiseks ava **Ravimid** ja konkreetne annus. Täida kontrollväljad, näiteks **Valuskoor enne annust (0–10, valikuline)**, ning kontrolli hiljem annuse ajaloost mõõtmise seost manustamisega.
+5. Arst muudab patsiendi sihtvahemikke nupuga **Jälgimise sihtväärtused**; tühi väli jätab vaikevahemiku. Õde näeb sihti rea nime all ja sellest väljas olev väärtus märgitakse hüüumärgiga.
+6. Annusega seotud jälgimiseks ava **Ravimid** ja konkreetne annus. Täida kontrollväljad, näiteks **Valuskoor enne annust (0–10, valikuline)**, ning kontrolli hiljem annuse ajaloost mõõtmise seost manustamisega.
 
 ### Vedeliku sisse- ja väljutamine ning bilansi kontroll
 <!-- 76 | fluid balance intake output urine stool infusion vedelikubilanss sisse väljutus uriin roe infusioon -->
