@@ -105,9 +105,10 @@ try {
     assert.match(await dose.getAttribute('aria-label'), /10:30/);
   }
   await nurse.locator('.care-nav [data-care="flowsheet"]').click();
-  assert.match(await nurse.locator('[data-nu-latest]').innerText(), /10:25.*NEWS2 2/);
+  const latestNews = nurse.locator('.fs-lane[data-nu-row="news2"] .fs-last');
+  assert.match(await latestNews.innerText(), /2\s*10:25/);
   await nurse.setViewportSize({ width: 390, height: 844 });
-  assert.ok(await nurse.locator('[data-nu-latest]').evaluate(element => { const box = element.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && element.scrollWidth <= element.clientWidth; }), 'Latest observations fit a phone without scrolling the chart');
+  assert.ok(await latestNews.evaluate(element => { const box = element.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && element.scrollWidth <= element.clientWidth; }), 'Latest observations fit a phone without scrolling the chart');
   // Display-only fixture: add a dated DNR decision to the isolated workspace response.
   const headerContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'et-EE', timezoneId: 'Europe/Tallinn' });
   await headerContext.addInitScript(() => localStorage.setItem('ehis.language', 'et'));

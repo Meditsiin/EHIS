@@ -43,8 +43,17 @@ test('new clinic nursing care and flowsheet remain empty while the ward record s
     assert.ok(nursingTaskSection(record).includes('NUR-SEED-2'), 'Ward Tasks remain independent of the selected chart encounter');
     state.careView = 'flowsheet';
     assert.ok(renderFlowsheet().includes('No readings in this period.'));
+    state.orders = [{ id: 'L1', encounterId: 'current', patientId, scheduledAt: '2026-12-04T11:30:00+02:00', status: 'ordered', testIds: ['sodium'], tests: ['Sodium'] }];
+    state.nursingUi.ahead = true;
+    assert.ok(renderFlowsheet().includes('No readings in this period.'), 'The plan does not pull upcoming collections from a different visit');
+    state.staffUpdates = [{ id: 'order:' + patientId + ':L1', patientId, role: 'laboratory', status: 'Collected', collectedAt: demoNow }];
+    assert.ok(renderFlowsheet().includes('No readings in this period.'), 'Pending samples stay in their visit');
     state.encounterId = 'current';
     assert.ok(!renderFlowsheet().includes('No readings in this period.'));
+    assert.ok(renderFlowsheet().includes('Result pending'));
+    assert.equal(state.nursingUi.ahead, false);
+    state.nursingUi.offset = -1;
+    assert.ok(!renderFlowsheet().includes('data-nu-plan-ahead'));
     state.encounterId = 'all';
     state.careView = 'nursing-care';
     const all = renderNursingCare();

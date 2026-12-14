@@ -7,7 +7,7 @@ import { aiDocument, confirmRecording, offerVisitDraft } from './ai.js';
 import { plainText } from './rich-text.js';
 import { parseDateInput, dateInputPattern } from './date-input.js';
 import { mayCompileNote } from './note-access.js';
-import { getDemoNow, tallinnDate, tallinnTimeToISO, tests as labTests, vitalSummary, news2, overdueObservations, hasVitalSigns, vitalSigns } from './model.js';
+import { getDemoNow, tallinnDate, tallinnTimeToISO, news2, overdueObservations, vitalSigns } from './model.js';
 import { allows } from './permissions.js';
 import { activeEncounter, encounterRows } from './adt.js';
 import { isAdmin, careTeamFor } from './care-teams.js';
@@ -15,7 +15,7 @@ import {
   canNurse, assessmentItems, nursingDiagnoses, nursingInterventions, nursingOutcomes, evaluationRatings, nursingSpecialties, intervalChoices, diagnosisById, interventionById, outcomeById,
   suggestDiagnoses, suggestInterventions, suggestOutcomes, deviceTypes, deviceType, removalReasons, deviceStatus, fluidRoutes, fluidBalance, balanceDay, currentShift, hourlyBalance,
   interventionSlots, deviceUse, checkAssessment, checkProblem, checkPerformed, checkEvaluation, checkDevice, checkDeviceCheck, checkRemoval, checkFluid, checkEscalation, metTeam, observationFrequencies,
-  flowsheetRows, flowsheetRanges, flowsheetWindow, flowsheetColumns, rowPoints, medicationRows, limitFields, seedNursingConfig, configuredVitalSigns, checkNursingConfig, handoverSections, nursingDischargeSections,
+  flowsheetRows, flowsheetRanges, flowsheetWindow, flowsheetOffset, flowsheetBalances, flowsheetObservations, flowsheetTrend, rowPoints, medicationRows, limitFields, seedNursingConfig, configuredVitalSigns, checkNursingConfig, handoverSections, nursingDischargeSections,
   canPlanCare, mobilityDiagnosis, checkMedicalResponse, dietOptions, checkDiet, currentDiet,
   canRegisterDevice, krtAccesses, siteAppearances, tipStates, checkDeviceCorrection, sameSiteDevices, checkAcknowledgement, checkEducation, educationRecipients, teachBackResults,
   targetSigns, targetVitalSigns, observationTargetsValue,
@@ -26,12 +26,15 @@ import { closedServiceStatuses, hasFastingCheck } from './orders.js';
 import { departments } from './wards.js';
 import { news2Alert, latestScoredVitals, lateAlertSets, sepsisScreen, alertOwnership } from './deterioration.js';
 import { consultationOrigin, consultationRoute } from './consultation-coverage.js';
-import { orderMedications } from './medication-view.js';
-import { addButton, h, r, richText, field, select, searchableSelect, footer, errorBox, showError, value, panel, decimal, decimalText, decimalInput, useDictationSetting, icon } from './views.js';
+import { chartOrder, chartSettingsFor } from './medication-chart.js';
+import { getStaffItems } from './staff.js';
+import { workItemTestIds } from './lab-results.js';
+import { flowsheetPanel, nearestReading, fitFlowsheetLabels, tableFocus } from './flowsheet-view.js';
+import { actionMenu, addButton, h, r, richText, field, select, searchableSelect, footer, errorBox, showError, value, panel, decimal, decimalText, decimalInput, useDictationSetting, icon } from './views.js';
 
 let app = null;
 const nursing = () => app.state.nursing || { entries: [], config: seedNursingConfig };
-const ui = () => { app.state.nursingUi ||= { tab: 'plan', specialty: 'all', range: '24h', offset: 0, mode: 'table', fluidDay: 0 }; return app.state.nursingUi; };
+const ui = () => { app.state.nursingUi ||= { tab: 'plan', specialty: 'all', range: '24h', offset: 0, mode: 'graph', fluidDay: 0 }; return app.state.nursingUi; };
 const user = () => app.state.currentUser;
 const can = () => canNurse(user());
 // The patient a dialog is about: the chart patient, or the one picked on Tasks or in intensive care.
@@ -258,129 +261,78 @@ function composeSummary() {
 }
 
 // ---- Flowsheet ----
-export function renderFlowsheet() {
+let mountTable;
+export function renderFlowsheet(preview = null) {
   const record = chartRecord(app.record()), view = ui(), config = nursing().config;
-  const selected = record.encounters.find(item => item.id === encounterOf(record));
-  const until = selected?.end || getDemoNow(), started = selected?.start || (app.state.encounterId === 'all' ? record.encounters.toSorted((a, b) => Date.parse(a.start) - Date.parse(b.start))[0]?.start : getDemoNow());
-  const span = flowsheetWindow(view.range, view.offset, until, new Date(Math.min(Date.parse(started || until), Date.parse(until))).toISOString());
-  const latest = (record.vitals || []).filter(item => live(item) && hasVitalSigns(item.values) && Date.parse(item.time) >= Date.parse(span.from) && Date.parse(item.time) < Date.parse(span.to)).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1), news = latest && news2(latest.values);
-  const latestText = latest ? `<p class="small flowsheet-latest" data-nu-latest>${h(t('Latest {time}: {values}', { time: app.stamp(latest.time), values: `${news ? `NEWS2 ${news.score} · ` : ''}${vitalSummary(latest.values)}` }))}</p>` : '';
-  const source = { record, entries: entryRows(record), operations: encounterRows(app.state.orIcu?.operations || [], app.state.encounterId) };
+  const selected = record.encounters.find(item => item.id === encounterOf(record)), now = getDemoNow();
+  const context = `${record.patient.id}:${app.state.encounterId}`;
+  if (view.context !== context) Object.assign(view, { context, cursor: null, offset: 0, ahead: false, tableCount: 0, tableSkip: 0, tableAnchor: null, fromLatest: 0 });
+  // Only a closed visit ends the window: an active one may carry a stale end (the seeded stays end at the original demo time).
+  const until = (selected && !['Active', 'Scheduled'].includes(selected.status) && selected.end) || now, started = selected?.start || (app.state.encounterId === 'all' ? record.encounters.toSorted((a, b) => Date.parse(a.start) - Date.parse(b.start))[0]?.start : getDemoNow());
+  const admission = Math.min(Date.parse(started || until), Date.parse(until));
+  view.until = until;
+  const period = flowsheetRanges[view.range]?.hours * 3600000;
+  view.firstOffset = period ? Math.min(0, 1 - (Date.parse(until) - admission) / period) : 0;
+  view.offset = Math.max(view.firstOffset, view.offset);
+  const span = flowsheetWindow(view.mode === 'table' ? 'encounter' : view.range, view.offset, until, new Date(admission).toISOString());
+  // Only an active pan prepares extra data. Keep half a screen on either
+  // side, bounded by this visit. A resting chart always uses the exact span.
+  if (preview) {
+    preview.from = Math.max(admission, Date.parse(span.from) - period / 2);
+    preview.to = Math.min(Date.parse(until), Date.parse(span.to) + period / 2);
+    span.from = new Date(preview.from).toISOString();
+    span.to = new Date(preview.to).toISOString();
+    span.exclusive = span.to;
+  }
+  const liveView = view.mode === 'graph' && view.offset === 0 && selected?.status === 'Active';
+  const plannedUntil = liveView ? new Date(Date.parse(now) + 4 * 3600000).toISOString() : null;
+  const labContext = { orders: encounterRows(app.state.orders || [], app.state.encounterId), records: [record] };
+  const labItems = getStaffItems({ role: 'laboratory', ...labContext, staffUpdates: app.state.staffUpdates || [] });
+  const samples = [], collections = [];
+  for (const item of labItems) {
+    if (item.collectedAt && ['Collected', 'Specimen received', 'In progress'].includes(item.status)) {
+      samples.push({ time: item.collectedAt, status: item.status, testIds: workItemTestIds(item, labContext) });
+    } else if (plannedUntil && item.status === 'Awaiting collection' && !item.untimed && !item.collectedAt &&
+      Date.parse(item.time) > Date.parse(now) && Date.parse(item.time) <= Date.parse(plannedUntil)) {
+      collections.push({ time: item.time, testIds: workItemTestIds(item, labContext) });
+    }
+  }
+  const source = { record, entries: entryRows(record), operations: encounterRows(app.state.orIcu?.operations || [], app.state.encounterId), samples, plannedUntil };
+  source.rounds = flowsheetObservations(source);
   const signs = targetVitalSigns(config, record.patient.observationTargets);
   const rows = config.rows.map(id => flowsheetRows.find(row => row.id === id)).filter(Boolean);
+  if (rows.some(row => ['intake', 'output', 'net'].includes(row.id))) {
+    source.balances = flowsheetBalances(record, source.entries, span.from, span.exclusive);
+    if (preview) preview.balance = (from, to) => flowsheetBalances(record, source.entries, from, to)[0];
+  }
   // The medicines follow the medication chart's order; anaesthesia drugs have no prescription and come last.
-  const given = rows.some(row => row.id === 'medications') ? medicationRows(source, span.from, span.to) : [];
-  const medicines = [...orderMedications(given.filter(med => med.medication), med => med.medication), ...given.filter(med => !med.medication)];
-  const data = rows.flatMap(row => row.id === 'medications' ? medicines.map(med => ({ row, med, points: medicationPoints(med, span.from) })) : [{ row, points: rowPoints(row.id, source, span.from, span.to) }]);
-  const times = flowsheetColumns(data.flatMap(item => item.points), span.from, span.to);
-  const columns = newestFirst() ? times.toReversed() : times;
-  const unitOf = row => row.id.startsWith('lab:') ? labTests[row.id.slice(4)]?.unit : ['intake', 'output', 'net'].includes(row.id) ? 'mL' : signs.find(sign => sign.id === (row.id === 'bp' ? 'systolic' : row.id))?.unit;
-  const normal = (id, number) => { const sign = signs.find(item => item.id === id); return sign?.normal && (number < sign.normal[0] || number > sign.normal[1]); };
-  // The range each observation row is flagged against: the default normal range, or the doctor's target for this patient.
-  const rangeSigns = row => signs.filter(sign => (row.id === 'bp' ? ['systolic', 'diastolic'] : [row.id]).includes(sign.id) && sign.normal);
-  const rangeText = row => {
-    const shown = rangeSigns(row), text = shown.map(sign => `${decimalText(sign.normal[0])}–${decimalText(sign.normal[1])}`).join(' / ');
-    return !shown.length ? '' : shown.some(sign => sign.target) ? ` · <strong class="flowsheet-target">${h(t('Target {range}', { range: text }))}</strong>` : ` · ${h(text)}`;
-  };
-  const cell = (row, inside = []) => {
-    if (!inside.length) return '<td class="flowsheet-empty"><span aria-hidden="true">–</span></td>';
-    if (inside[0].event) return `<td class="flowsheet-events">${inside.map(item => `<span>${r(item.label)}</span>`).join('')}</td>`;
-    if (inside[0].sum) return `<td>${row.id === 'net' ? signed(inside.reduce((sum, item) => sum + item.value, 0)) : Math.round(inside.reduce((sum, item) => sum + item.value, 0))}</td>`;
-    return `<td>${inside.map(item => {
-      const lab = row.id.startsWith('lab:') && labTests[row.id.slice(4)];
-      const flagged = lab ? item.value < lab.reference[0] || item.value > lab.reference[1] : normal(row.id === 'bp' ? 'systolic' : row.id, item.value) || row.id === 'bp' && normal('diastolic', item.low);
-      const outside = t(!lab && rangeSigns(row).some(sign => sign.target) ? 'Outside the target range' : 'Outside the normal range');
-      const text = item.text ?? decimalText(item.value), label = t('{parameter} at {time}: {value}', { parameter: t(row.label), time: app.stamp(item.time), value: text }) + (flagged ? ' · ' + outside : '');
-      const value = `${h(text)}${flagged ? `<span class="flowsheet-flag" aria-label="${h(outside)}">!</span>` : ''}`;
-      const attributes = `class="flowsheet-value ${flagged ? 'vital-flag' : ''}" title="${h([label, item.source && recordText(item.source)].filter(Boolean).join(' · '))}"`;
-      return item.vitalsId ? `<button type="button" ${attributes} data-vitals-id="${h(item.vitalsId)}" aria-label="${h(label)}">${value}</button>` : `<span ${attributes}>${value}</span>`;
-    }).join('')}</td>`;
-  };
-  const header = columns.map(column => `<th scope="col" data-nu-time="${h(column)}"><time datetime="${h(column)}"><span>${h(app.date(column))}</span><strong>${h(app.time(column))}</strong></time></th>`).join('');
-  let group = '';
-  const body = data.map(({ row, points, med }) => {
-    const heading = row.group !== group ? `<tr class="nursing-group"><th colspan="${columns.length + 1}">${h(t(row.group))}</th></tr>` : '';
-    group = row.group;
-    if (med) return heading + medicationRow(med, times, columns);
-    const cells = Map.groupBy(points, item => Date.parse(item.time)), unit = unitOf(row);
-    return `${heading}<tr data-nu-row="${h(row.id)}"><th scope="row"><span>${h(t(row.label))}</span>${unit ? `<small>${h(unit)}${['intake', 'output', 'net'].includes(row.id) ? ' · ' + h(t('Hourly total')) : rangeText(row)}</small>` : ''}</th>${columns.map(column => cell(row, cells.get(Date.parse(column)))).join('')}</tr>`;
-  }).join('');
-  const table = `<div class="table-scroll flowsheet-scroll" tabindex="0" role="region" aria-label="${h(t('Observation readings'))}"><table class="flowsheet"><thead><tr><th scope="col">${h(t('Parameter'))}</th>${header}</tr></thead><tbody>${body}</tbody></table></div>`;
-  const graph = `<div class="flowsheet-scroll flowsheet-graphs" tabindex="0" role="region" aria-label="${h(t('Observation trends'))}"><div class="stack">${timeAxis(span.from, span.to, span.columns, span.columnHours)}${data.map(({ row, points, med }) => med ? medicationSpark(med, span.from, span.to, span.columns) : spark(row, points, span.from, span.to, signs, span.columns)).join('')}</div></div>`;
-  const rangeLabels = { '1h': ['1 h', '1 hour'], '6h': ['6 h', '6 hours'], '24h': ['24 h', '24 hours'], '72h': ['3 d', '3 days'], '7d': ['7 d', '7 days'], encounter: ['Encounter', 'Whole encounter'] };
-  const controls = `<div class="flowsheet-controls"><div class="segmented" aria-label="${h(t('Time range'))}">${[...Object.keys(flowsheetRanges), 'encounter'].map(id => `<button data-nu-range="${id}" aria-label="${h(t(rangeLabels[id][1]))}" aria-pressed="${view.range === id}">${h(t(rangeLabels[id][0]))}</button>`).join('')}</div><div class="row wrap flowsheet-actions">
-    ${view.range === 'encounter' ? '' : `<div class="row">${button(newestFirst() ? 'Later' : 'Earlier', `data-nu-shift="${newestFirst() ? 1 : -1}" ${newestFirst() && view.offset >= 0 ? 'disabled' : ''}`)}${button('Now', 'data-nu-shift="0"')}${button(newestFirst() ? 'Earlier' : 'Later', `data-nu-shift="${newestFirst() ? -1 : 1}" ${!newestFirst() && view.offset >= 0 ? 'disabled' : ''}`)}</div>`}
-    <div class="segmented" aria-label="${h(t('Display'))}">${[['table', 'Table'], ['graph', 'Graph']].map(([id, label]) => `<button data-nu-mode="${id}" aria-pressed="${view.mode === id}">${h(t(label))}</button>`).join('')}</div>
-    ${can() && writable(record) ? button('Record observations', `data-vitals="now" data-vitals-unscheduled data-dose-patient="${h(record.patient.id)}"`, true) : ''}${allows(user(), 'prescribe') && writable(record) ? `<button class="secondary-button" data-nu-targets>${icon('edit')}${h(t('Observation targets'))}</button>` : ''}${isAdmin(user()) ? button('Configure flowsheet', 'data-nu-config') : ''}</div>
-    <div class="flowsheet-summary"><p class="small muted flowsheet-period">${h(app.stamp(span.from))} – ${h(app.stamp(span.to))} · ${h(t('{count} recorded times', { count: columns.length }))}</p>${latestText}</div></div>`;
-  const legend = medicines.length ? `<div class="mar-legend">${Object.entries(markClass).map(([status, css]) => `<span class="dose-chip ${css}">${h(t(status))}</span>`).join('')}${[['', 'Infusion'], [' live', 'Running']].map(([css, label]) => `<span class="dose-chip"><i class="flowsheet-key${css}"></i>${h(t(label))}</span>`).join('')}</div>` : '';
-  return `<section class="panel flowsheet-panel">${controls}${columns.length ? (view.mode === 'graph' ? graph : table) + legend : `<p class="empty">${h(t('No readings in this period.'))}</p>`}</section>`;
+  const orders = rows.some(row => row.id === 'medications') ? medicationRows(source, span.from, span.exclusive, now) : [];
+  const canPlan = orders.some(med => med.marks.some(mark => mark.planned)) ||
+    collections.some(sample => sample.testIds.some(id => config.rows.includes('lab:' + id)));
+  const showPlan = canPlan && view.ahead;
+  const given = showPlan || !canPlan ? orders : orders.map(med => ({ ...med, marks: med.marks.filter(mark => !mark.planned) }))
+    .filter(med => med.marks.length || med.segments.length);
+  const chart = chartSettingsFor(app.state.medication?.config, departments.find(item => item.wards.some(ward => ward.id === user()?.wardId))?.id || 'medicine');
+  const medicines = [...chartOrder(given.filter(med => med.medication), chart, med => med.medication), ...given.filter(med => !med.medication)];
+  const data = rows.flatMap(row => {
+    if (row.id === 'medications') return medicines.length ? medicines.map(med => ({ row, med })) : [{ row, points: [] }];
+    const trend = view.mode === 'graph' && view.range !== 'encounter' && ['Observations', 'Laboratory'].includes(row.group);
+    const { points, neighbours } = trend ? flowsheetTrend(row.id, source, span, admission, until)
+      : { points: rowPoints(row.id, source, span.from, span.exclusive) };
+    if (showPlan && row.id.startsWith('lab:')) for (const sample of collections) {
+      if (sample.testIds.includes(row.id.slice(4))) points.push({ time: sample.time, planned: true });
+    }
+    return [{ row, points, neighbours }];
+  });
+  const recordButton = can() && writable(record) ? button('Record observations', `data-vitals="now" data-vitals-unscheduled data-dose-patient="${h(record.patient.id)}"`, true) : '';
+  const targets = allows(user(), 'prescribe') && writable(record) ? `<button class="text-button" data-nu-targets>${icon('edit')}${h(t('Observation targets'))}</button>` : '';
+  const configure = isAdmin(user()) ? `<button class="text-button" data-nu-config>${h(t('Configure flowsheet'))}</button>` : '';
+  const actions = recordButton + actionMenu(targets + configure, 'secondary-button');
+  mountTable = null;
+  return flowsheetPanel({ app, view, span, now, plannedUntil: showPlan ? plannedUntil : null, canPlan, data, signs, actions, reversed: newestFirst(), preview,
+    onTable: mount => { mountTable = mount; } });
 }
-// ---- Flowsheet medicines: a dose is a chip (table) or a dot (graph) in its status colour; an infusion is a line with its rate ----
-const markClass = { Given: 'given', Skipped: 'skipped', Held: 'held', 'Not recorded': 'missed' };
-const clip = (text, length) => text.length > length ? text.slice(0, length - 1) + '…' : text;
-const rateLabel = (med, rate) => `${decimalText(rate)} ${t(med.medication.infusion.unit)}`;
-const markTitle = mark => `${app.stamp(mark.time)} · ${recordText(mark.dose)} · ${t(mark.status)}${mark.status === 'Given' && mark.plannedAt && Date.parse(mark.plannedAt) !== Date.parse(mark.time) ? ' · ' + t('Planned {time}', { time: app.time(mark.plannedAt) }) : ''}`;
-const runTitle = (med, run) => `${recordText(med.name)} · ${rateLabel(med, run.rate)} · ${app.stamp(run.from)} – ${run.running ? t('Running') : app.stamp(run.to)}`;
-const medicationDetail = med => med.medication ? [med.segments.length && recordText(med.medication.dose), recordText(med.medication.route), med.volume && ml(med.volume), med.medication.status === 'Paused' && t('Paused')].filter(Boolean).join(' · ') : t('Anaesthesia');
-// Column instants of a medicine: its doses, each rate change and recorded stop, and the window start for an infusion carried into it.
-const medicationPoints = (med, from) => [...med.marks, ...med.segments.flatMap(run => [{ time: Date.parse(run.from) < Date.parse(from) ? from : run.from }, ...(run.stopped ? [{ time: run.to }] : [])])];
-function medicationRow(med, times, columns) {
-  let drawn = null;
-  const cells = new Map(times.map(column => {
-    const at = Date.parse(column);
-    const chips = med.marks.filter(mark => Date.parse(mark.time) === at).map(mark => {
-      const attributes = `class="dose-chip ${markClass[mark.status]}" title="${h(markTitle(mark))}"`;
-      return mark.doseId ? `<button type="button" ${attributes} data-dose="${h(mark.doseId)}" data-dose-med="${h(mark.medicationId)}" aria-label="${h(recordText(med.name) + ' · ' + markTitle(mark))}">${r(mark.dose)}</button>` : `<span ${attributes}>${r(mark.dose)}</span>`;
-    }).join('');
-    const run = med.segments.find(item => at >= Date.parse(item.from) && (at < Date.parse(item.to) || item.running)), stop = !run && med.segments.find(item => item.stopped && Date.parse(item.to) === at);
-    const line = run ? `<button type="button" class="flowsheet-run" data-infusion="${h(run.medicationId)}" title="${h(runTitle(med, run))}" aria-label="${h(runTitle(med, run))}">${run === drawn ? '' : h(rateLabel(med, run.rate))}</button>`
-      : stop ? `<button type="button" class="dose-chip" data-infusion="${h(stop.medicationId)}" title="${h(app.stamp(stop.to))}">${h(t('Stopped'))}</button>` : '';
-    drawn = run;
-    return [column, `<td${run ? ` class="flowsheet-running${run.running ? ' live' : ''}"` : ''}>${chips}${line}</td>`];
-  }));
-  const name = med.medication ? `<button type="button" class="source-link" data-med="${h(med.id)}">${r(med.name)}</button>` : `<span>${r(med.name)}</span>`;
-  return `<tr data-nu-row="medications" data-nu-med="${h(med.id)}"><th scope="row">${name}<small>${h(medicationDetail(med))}</small></th>${columns.map(column => cells.get(column)).join('')}</tr>`;
-}
-// The current time in a graph row, when the window includes it.
-function nowLine(from, to, height) {
-  const now = getDemoNow();
-  return Date.parse(now) >= Date.parse(from) && Date.parse(now) < Date.parse(to) ? `<line x1="${graphX(now, from, to).toFixed(1)}" x2="${graphX(now, from, to).toFixed(1)}" y1="0" y2="${height}" class="flowsheet-now"><title>${h(t('Current time'))} ${app.time(now)}</title></line>` : '';
-}
-function medicationSpark(med, from, to, columns) {
-  const start = Date.parse(from), end = Date.parse(to), x = time => 200 + (Math.min(Math.max(Date.parse(time), start), end) - start) / (end - start) * 780;
-  const grid = columns.map(column => `<line x1="${x(column).toFixed(1)}" x2="${x(column).toFixed(1)}" y1="2" y2="38" class="or-grid"/>`).join('');
-  const lines = med.segments.map(run => {
-    const left = x(run.from), width = Math.max(x(run.to) - left, 3), rate = rateLabel(med, run.rate);
-    return `<rect x="${left.toFixed(1)}" y="24" width="${width.toFixed(1)}" height="6" rx="2" class="flowsheet-bar${run.running ? ' live' : ''}"><title>${h(runTitle(med, run))}</title></rect>${width > rate.length * 6 ? `<text x="${(left + 2).toFixed(1)}" y="20" class="small">${h(rate)}</text>` : ''}`;
-  }).join('');
-  const dots = med.marks.map(mark => `<circle cx="${x(mark.time).toFixed(1)}" cy="22" r="5" class="flowsheet-dot ${markClass[mark.status]}"><title>${h(markTitle(mark))}</title></circle>`).join('');
-  const name = recordText(med.name);
-  return `<svg class="or-chart nursing-spark" viewBox="0 0 1000 40" role="img" aria-label="${h(name)}" data-nu-med="${h(med.id)}">${grid}<text x="0" y="18">${h(clip(name, 32))}<title>${h(name)}</title></text><text x="0" y="34" class="small">${h(clip(medicationDetail(med), 36))}</text>${lines}${dots}${nowLine(from, to, 40)}</svg>`;
-}
-// The graph's time always runs left to right, whatever the table direction; gridlines and labels sit at the table's column times.
-const graphX = (time, from, to) => 200 + (Date.parse(time) - Date.parse(from)) / (Date.parse(to) - Date.parse(from)) * 780;
-function timeAxis(from, to, columns, columnHours) {
-  return `<svg class="or-chart nursing-spark" viewBox="0 0 1000 20" role="img" aria-label="${h(t('Time axis'))}">${columns.map(column => `<text x="${graphX(column, from, to).toFixed(1)}" y="14" text-anchor="middle" class="small">${columnHours < 24 ? app.time(column) : app.date(column)}</text>`).join('')}${nowLine(from, to, 20)}</svg>`;
-}
-// One row of the graph: a line for values (blood pressure: systolic and diastolic), ticks for events, with its unit and value gridlines.
-function spark(row, points, from, to, signs, columns) {
-  const x = time => graphX(time, from, to);
-  const sign = signs.find(item => item.id === (row.id === 'bp' ? 'systolic' : row.id));
-  const unit = row.id.startsWith('lab:') ? labTests[row.id.slice(4)]?.unit : ['intake', 'output', 'net'].includes(row.id) ? 'mL' : sign?.unit;
-  const label = `<text x="0" y="22">${h(t(row.label))}</text>${unit ? `<text x="0" y="38" class="small">${h(unit)}</text>` : ''}`;
-  const grid = height => columns.map(column => `<line x1="${x(column).toFixed(1)}" x2="${x(column).toFixed(1)}" y1="2" y2="${height - 2}" class="or-grid"/>`).join('');
-  if (!points.length) return `<svg class="or-chart nursing-spark" viewBox="0 0 1000 40" role="img" aria-label="${h(t(row.label))}">${grid(40)}${label}<text x="200" y="26" class="muted">–</text>${nowLine(from, to, 40)}</svg>`;
-  if (points[0].event) return `<svg class="or-chart nursing-spark" viewBox="0 0 1000 40" role="img" aria-label="${h(t(row.label))}">${grid(40)}${label}${points.map(item => `<line x1="${x(item.time)}" x2="${x(item.time)}" y1="8" y2="32" stroke="var(--accent)" stroke-width="3"><title>${app.stamp(item.time)} · ${h(recordText(item.label))}</title></line>`).join('')}${nowLine(from, to, 40)}</svg>`;
-  const values = points.flatMap(item => typeof item.low === 'number' ? [item.value, item.low] : [item.value]);
-  const low = Math.min(...values, sign?.normal?.[0] ?? Infinity), high = Math.max(...values, sign?.normal?.[1] ?? -Infinity), range = high - low || 1;
-  const y = number => 52 - (number - low) / range * 44;
-  const band = sign?.normal && row.id !== 'bp' ? `<rect x="200" width="780" y="${y(sign.normal[1])}" height="${y(sign.normal[0]) - y(sign.normal[1])}" class="nursing-band"/>` : '';
-  const levels = [high, (high + low) / 2, low].map(level => `<line x1="200" x2="980" y1="${y(level).toFixed(1)}" y2="${y(level).toFixed(1)}" class="or-grid"/><text x="190" y="${(y(level) + 4).toFixed(1)}" text-anchor="end" class="small">${Math.round(level * 10) / 10}</text>`).join('');
-  const shown = points.toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time));
-  const line = (key, color) => { const set = shown.filter(item => typeof item[key] === 'number'); return set.length ? `<polyline fill="none" stroke="${color}" stroke-width="2" points="${set.map(item => `${x(item.time).toFixed(1)},${y(item[key]).toFixed(1)}`).join(' ')}"/>${set.map(item => `<circle cx="${x(item.time).toFixed(1)}" cy="${y(item[key]).toFixed(1)}" r="2.5" fill="${color}"><title>${app.stamp(item.time)} · ${h(item.text ?? item.value)}${unit ? ` ${h(unit)}` : ''}</title></circle>`).join('')}` : ''; };
-  return `<svg class="or-chart nursing-spark" viewBox="0 0 1000 60" role="img" aria-label="${h(t(row.label))}">${grid(60)}${levels}${label}${band}${line('value', '#b4442b')}${line('low', '#2f6fb3')}${nowLine(from, to, 60)}</svg>`;
-}
+
 function configDialog() {
   const config = nursing().config, signs = configuredVitalSigns(config);
   const rows = flowsheetRows.map(row => `<label><input type="checkbox" name="nu-row" value="${row.id}" ${config.rows.includes(row.id) ? 'checked' : ''}/><span>${h(t(row.group))} · ${h(t(row.label))}</span></label>`).join('');
@@ -756,12 +708,195 @@ async function dictate(button) {
 
 export const vitalSignsFor = () => configuredVitalSigns(nursing().config);
 
+// The flowsheet's time header sits in a horizontal scroller, so CSS alone lets it scroll away with the page. Its sticky offset
+// is how far the scroller's top has passed under the sticky chart header (the whole chart head from tablet up, the top bar on phones).
+let observedOverview, labelObserver;
+export function syncFlowsheetHeaders() {
+  const panel = document.querySelector('.flowsheet-panel');
+  const overview = panel?.querySelector('.fs-overview');
+  if (observedOverview !== overview) {
+    labelObserver?.disconnect();
+    observedOverview = overview;
+    if (overview) {
+      labelObserver ??= new ResizeObserver(entries => entries.forEach(({ target }) => fitFlowsheetLabels(target)));
+      labelObserver.observe(overview);
+    }
+  }
+  if (!panel) return;
+  const head = document.querySelector('.chart-head')?.getBoundingClientRect(), top = head?.height ? head.bottom : document.querySelector('.topbar')?.getBoundingClientRect().bottom || 0;
+  panel.style.setProperty('--fs-top', Math.max(0, Math.round(top)) + 'px');
+  const scroller = panel.querySelector('.flowsheet-scroll');
+  if (scroller) {
+    if (mountTable) {
+      mountTable(scroller);
+      mountTable = null;
+    }
+    const bar = panel.querySelector('.fs-scrollbar');
+    panel.style.setProperty('--flowsheet-stick', Math.max(0, Math.round(top + bar.offsetHeight - scroller.getBoundingClientRect().top)) + 'px');
+  }
+}
+
+function graphAnchor(view) {
+  if (view.cursor) return view.cursor;
+  if (!view.offset) return null;
+  const period = flowsheetRanges[view.range].hours * 3600000;
+  return new Date(Date.parse(view.until) + (view.offset - 0.5) * period).toISOString();
+}
+
+function zoomFlowsheet(view, range, anchor) {
+  view.range = range;
+  view.offset = flowsheetOffset(range, anchor, view.until);
+}
+
+// Drag relative to the starting position so small moves accumulate. The wheel
+// covers larger distances while dragging retains five-minute precision.
+function installFlowsheetPan(root) {
+  let drag, frame, swipe, buffer, settle;
+  function draw(panel, view) {
+    frame = null;
+    if (!panel.isConnected) { buffer = null; return; }
+    const span = flowsheetWindow(view.range, view.offset, view.until);
+    if (!view.offset) {
+      buffer = null;
+      panel.outerHTML = renderFlowsheet();
+      syncFlowsheetHeaders();
+      return;
+    }
+    if (buffer?.panel !== panel || Date.parse(span.from) < buffer.from || Date.parse(span.to) > buffer.to) {
+      const height = panel.offsetHeight;
+      buffer = {};
+      const html = renderFlowsheet(buffer);
+      panel.outerHTML = html;
+      buffer.panel = root.querySelector('.flowsheet-panel');
+      buffer.panel.style.minHeight = height + 'px';
+      buffer.move = buffer.bind(buffer.panel);
+    }
+    buffer.move(span);
+    if (panel !== buffer.panel) syncFlowsheetHeaders();
+    // An intervening navigation, chart update or patient switch replaces the
+    // panel. Never restore the old gesture over the newly rendered chart.
+    settle = setTimeout(() => {
+      const current = buffer?.panel;
+      buffer = null;
+      if (!current?.isConnected) return;
+      current.outerHTML = renderFlowsheet();
+      syncFlowsheetHeaders();
+    }, 140);
+  }
+  function pan(delta, scroller, gesture) {
+    if (scroller) {
+      const before = scroller.scrollLeft;
+      scroller.scrollLeft += delta;
+      return before !== scroller.scrollLeft;
+    }
+    const view = ui();
+    if (!view.firstOffset) return false;
+    const { hours, wheelMinutes } = flowsheetRanges[view.range];
+    const steps = hours * 60 / 5;
+    const signed = newestFirst() ? -delta : delta;
+    const next = gesture ? (gesture.offset + signed / gesture.width) * steps
+      : view.offset * steps + Math.sign(signed) * wheelMinutes / 5;
+    const offset = Math.max(view.firstOffset, Math.min(0, Math.round(next) / steps));
+    if (offset === view.offset) return false;
+    view.offset = offset;
+    view.cursor = null;
+    clearTimeout(settle);
+    if (!frame) {
+      const panel = root.querySelector('.flowsheet-panel');
+      frame = requestAnimationFrame(() => draw(panel, view));
+    }
+    return true;
+  }
+  const area = target => target.closest('.fs-plot, .fs-empty, .flowsheet td, .flowsheet th[data-nu-time]');
+  root.addEventListener('wheel', event => {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    // Leave vertical scrolling to the page, including over a graph or a data cell.
+    const horizontal = Math.abs(event.deltaX) > Math.abs(event.deltaY);
+    if (!horizontal && !event.shiftKey) { swipe = null; return; }
+    const target = event.target;
+    const scroller = target.matches('.fs-scrollbar') ? target.nextElementSibling : target.closest('.flowsheet-scroll');
+    const delta = horizontal ? event.deltaX : event.deltaY;
+    if (scroller) {
+      // The table already has native overflow for non-cancelable gestures.
+      if (!event.cancelable) return;
+      const unit = event.deltaMode === 1 ? 18 : event.deltaMode === 2 ? scroller.clientWidth : 1;
+      if (pan(delta * unit, scroller)) event.preventDefault();
+      return;
+    }
+    // The pointer stays put during a touchpad swipe. Rows disappearing out of
+    // the time window can leave it on the footer or the blank workspace below.
+    // Keep that surface scrollable, including on the return swipe.
+    if (!target.closest('.flowsheet-panel')) {
+      if (!target.matches('main, #workspace')) return;
+      const panel = target.querySelector('.flowsheet-panel');
+      if (!panel) return;
+      const box = panel.getBoundingClientRect();
+      if (event.clientY < box.bottom || event.clientX < box.left || event.clientX > box.right) return;
+    }
+    const view = ui();
+    if (!view.firstOffset || !delta || view.mode !== 'graph') return;
+    // Claim a horizontal gesture from its first pixel. Later events can be
+    // non-cancelable, but the timeline still needs each of their deltas.
+    if (event.cancelable) event.preventDefault();
+    const pixelsPerStep = 32;
+    if (event.shiftKey || event.deltaMode || Math.abs(delta) >= pixelsPerStep) {
+      swipe = null;
+      pan(delta);
+      return;
+    }
+    // Integrate small two-finger movements like a drag, retaining sub-step
+    // motion across frames. Reversing at an edge starts moving immediately.
+    if (!swipe || swipe.range !== view.range || swipe.context !== view.context ||
+        event.timeStamp - swipe.time > 200 || swipe.delta * delta < 0 || swipe.last !== view.offset) {
+      const { hours, wheelMinutes } = flowsheetRanges[view.range];
+      swipe = { context: view.context, range: view.range, offset: view.offset, delta: 0,
+        width: pixelsPerStep * hours * 60 / wheelMinutes };
+    }
+    swipe.time = event.timeStamp;
+    swipe.delta += delta;
+    pan(swipe.delta, null, swipe);
+    swipe.last = view.offset;
+  }, { passive: false });
+  root.addEventListener('pointerdown', event => {
+    const target = area(event.target);
+    if (!target || !event.isPrimary || event.button !== 0) return;
+    const scroller = target.closest('.flowsheet-scroll');
+    if (scroller && event.pointerType === 'touch') return;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, offset: ui().offset, width: target.clientWidth, scroller };
+  });
+  root.addEventListener('pointermove', event => {
+    if (event.pointerId !== drag?.id) return;
+    const delta = drag.x - event.clientX;
+    if (!drag.moving) {
+      if (Math.abs(delta) < 5) return;
+      if (Math.abs(event.clientY - drag.y) > Math.abs(delta)) { drag = null; return; }
+      // Capture only after a deliberate drag so a click still opens its reading.
+      root.setPointerCapture(event.pointerId);
+      root.classList.add('fs-dragging');
+      drag.moving = true;
+    }
+    pan(delta, drag.scroller, drag);
+    if (drag.scroller) drag.x = event.clientX;
+  });
+  const finish = event => {
+    if (event.pointerId !== drag?.id) return;
+    root.classList.remove('fs-dragging');
+    drag = null;
+  };
+  root.addEventListener('pointerup', finish);
+  root.addEventListener('pointercancel', finish);
+  root.addEventListener('lostpointercapture', finish);
+}
+
 export function installNursing(context) {
   app = context;
   useDictationSetting(() => app.state.voiceModel);
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: new URL('./nursing.css', import.meta.url).href }));
+  globalThis.addEventListener('scroll', syncFlowsheetHeaders, { capture: true, passive: true });
+  globalThis.addEventListener('resize', syncFlowsheetHeaders);
+  installFlowsheetPan(app.root);
   const click = event => {
-    const target = event.target.closest('[data-nu-fasting], [data-nu-care-handover], [data-nu-tab], [data-nu-assess], [data-nu-problem], [data-nu-plan], [data-nu-perform], [data-nu-evaluate],[data-nu-device], [data-nu-check], [data-nu-remove], [data-nu-fluid], [data-nu-fluid-day], [data-nu-error], [data-nu-summary], [data-nu-summary-draft], [data-nu-send-discharge], [data-nu-range], [data-nu-shift], [data-nu-mode], [data-nu-config], [data-nu-targets], [data-nu-handover], [data-nu-dictate], [data-nu-met], [data-nu-escalate], [data-nu-dismiss], [data-nu-respond], [data-nu-diet], [data-nu-oncall], [data-nu-ack], [data-nu-correct], [data-nu-plan-removal], [data-nu-education]');
+    const target = event.target.closest('[data-nu-fasting], [data-nu-care-handover], [data-nu-tab], [data-nu-assess], [data-nu-problem], [data-nu-plan], [data-nu-perform], [data-nu-evaluate],[data-nu-device], [data-nu-check], [data-nu-remove], [data-nu-fluid], [data-nu-fluid-day], [data-nu-error], [data-nu-summary], [data-nu-summary-draft], [data-nu-send-discharge], [data-nu-range], [data-nu-shift], [data-nu-plan-ahead], [data-nu-track], [data-nu-cursor], [data-nu-mode], [data-nu-config], [data-nu-targets], [data-nu-handover], [data-nu-dictate], [data-nu-met], [data-nu-escalate], [data-nu-dismiss], [data-nu-respond], [data-nu-diet], [data-nu-oncall], [data-nu-ack], [data-nu-correct], [data-nu-plan-removal], [data-nu-education]');
     if (!target) return;
     const { dataset } = target, view = ui();
     if (dataset.nuFasting) {
@@ -781,9 +916,50 @@ export function installNursing(context) {
     if (dataset.nuRespond) return responseDialog(dataset.nuRespond);
     if (dataset.nuDiet !== undefined) return dietDialog();
     if (dataset.nuTab) { view.tab = dataset.nuTab; return app.render(); }
-    if (dataset.nuRange) { view.range = dataset.nuRange; view.offset = 0; return app.render(); }
-    if (dataset.nuShift) { view.offset = dataset.nuShift === '0' ? 0 : Math.min(0, view.offset + Number(dataset.nuShift)); return app.render(); }
-    if (dataset.nuMode) { view.mode = dataset.nuMode; return app.render(); }
+    if (dataset.nuRange) {
+      if (dataset.nuRange !== view.range) zoomFlowsheet(view, dataset.nuRange, graphAnchor(view));
+      return app.render();
+    }
+    if (dataset.nuPlanAhead !== undefined) {
+      view.ahead = !view.ahead;
+      if (!view.ahead && Date.parse(view.cursor) > Date.parse(view.until)) view.cursor = null;
+      return app.render();
+    }
+    if (dataset.nuTrack || dataset.nuCursor !== undefined) {
+      const keyboard = dataset.nuTrack && event.detail === 0;
+      const dot = event.target.closest('[data-nu-point]');
+      view.cursor = dot ? dot.dataset.nuPoint : dataset.nuTrack && !keyboard ? nearestReading(target, event.clientX) : dataset.nuCursor || null;
+      if (dot?.classList.contains('fs-zoom')) {
+        view.ahead = false;
+        zoomFlowsheet(view, '1h', view.cursor);
+      }
+      const step = dataset.nuStep || (keyboard && '-1');
+      app.render();
+      if (!view.cursor) app.root.querySelector('.fs-inspect')?.focus({ preventScroll: true });
+      if (step) {
+        const next = app.root.querySelector(`[data-nu-step="${step}"]:enabled`) || app.root.querySelector('[data-nu-step]:enabled, .fs-select [data-nu-cursor=""]:enabled');
+        next?.focus({ preventScroll: true });
+      }
+      return;
+    }
+    if (dataset.nuShift) { view.cursor = null; view.offset = dataset.nuShift === '0' ? 0 : Math.max(view.firstOffset, Math.min(0, view.offset + Number(dataset.nuShift))); return app.render(); }
+    if (dataset.nuMode) {
+      if (view.mode === dataset.nuMode) return;
+      if (dataset.nuMode === 'table') {
+        if (Date.parse(view.cursor) > Date.parse(view.until)) view.cursor = null;
+        view.tableAnchor = graphAnchor(view);
+        view.tableSkip = view.tableCount = view.fromLatest = 0;
+      } else {
+        const scroller = app.root.querySelector('.flowsheet-scroll');
+        const anchor = scroller && tableFocus(scroller, view);
+        if (anchor !== graphAnchor(view)) {
+          view.cursor = null;
+          zoomFlowsheet(view, view.range, anchor);
+        }
+      }
+      view.mode = dataset.nuMode;
+      return app.render();
+    }
     if (dataset.nuFluidDay) { view.fluidDay = dataset.nuFluidDay === '0' ? 0 : Math.min(0, view.fluidDay + Number(dataset.nuFluidDay)); return app.render(); }
     if (dataset.nuHandover !== undefined) return handoverAll();
     if (dataset.nuCareHandover) { const [problemId, interventionId, at] = dataset.nuCareHandover.split('|'); return taskDialog(null, { source: { problemId, interventionId, at }, label: t('Overdue care: {activity}', { activity: t(interventionById(interventionId).label) }), body: t('Unperformed activity due at {time}; review and carry forward to the next shift.', { time: app.stamp(at) }) }); }

@@ -453,6 +453,7 @@ function renderBanner() {
   const parts = [publicState.environment !== 'production' ? environmentLabel(publicState.environment) : '', publicState.notice || ''].filter(Boolean);
   banner.hidden = !parts.length;
   banner.className = `ops-banner ${publicState.environment !== 'production' ? 'ops-banner-env' : ''}`;
+  banner.classList.toggle('ops-environment-only', !publicState.notice);
   banner.textContent = parts.join(' · ');
 }
 

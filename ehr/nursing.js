@@ -468,36 +468,99 @@ export function observationTargetsValue(value) {
 export const targetVitalSigns = (config, targets) => configuredVitalSigns(config).map(sign => targets?.[sign.id] ? { ...sign, normal: targets[sign.id], target: true } : sign);
 // Time-stamped values of one flowsheet row between two instants. Observation rows include anaesthesia and recovery samples.
 const sampleKeys = { heartRate: 'hr', systolic: 'sbp', diastolic: 'dbp', spo2: 'spo2', respiratoryRate: 'rr', temperature: 'temp' };
-export function rowPoints(rowId, { record, entries = [], operations = [] }, from, to) {
-  const inRange = time => Date.parse(time) >= Date.parse(from) && Date.parse(time) < Date.parse(to);
-  const sets = [...(record.vitals || []).filter(item => live(item)).map(item => ({ time: item.time, values: item.values, vitalsId: item.id, source: item.source || 'Nursing observation round' })),
+// Prepare the observation rounds once for all vital-sign traces.
+export function flowsheetObservations({ record, operations = [] }) {
+  return [...(record.vitals || []).filter(item => live(item)).map(item => ({ time: item.time, values: item.values, vitalsId: item.id, source: item.source || 'Nursing observation round' })),
     ...operations.filter(op => op.patientId === record.patient.id).flatMap(op => (op.anaesthesia?.samples || []).map(sample => ({ time: sample.time, source: sample.phase === 'recovery' ? 'Recovery room' : 'Anaesthesia', values: Object.fromEntries(Object.entries(sampleKeys).filter(([, key]) => typeof sample.values[key] === 'number').map(([id, key]) => [id, sample.values[key]])) })))]
-    .filter(item => inRange(item.time)).toSorted(byTime('time'));
-  if (rowId === 'news2') return sets.map(item => ({ time: item.time, value: news2(item.values)?.score, vitalsId: item.vitalsId, source: item.source })).filter(item => typeof item.value === 'number');
-  if (rowId === 'bp') return sets.filter(item => typeof item.values.systolic === 'number').map(item => ({ time: item.time, value: item.values.systolic, low: item.values.diastolic, text: `${item.values.systolic}/${item.values.diastolic}`, vitalsId: item.vitalsId, source: item.source }));
-  // Oxygen: the flow (0 when stopped or unknown) with the device as text, e.g. "O₂ 2 L/min NC".
-  if (rowId === 'oxygen') return sets.filter(item => item.values.oxygenDevice || item.values.oxygen === true).map(item => ({ time: item.time, value: item.values.oxygenFlow ?? 0, text: oxygenText(item.values), vitalsId: item.vitalsId, source: item.source }));
-  if (vitalSigns.some(sign => sign.id === rowId)) return sets.filter(item => typeof item.values[rowId] === 'number').map(item => ({ time: item.time, value: item.values[rowId], vitalsId: item.vitalsId, source: item.source }));
-  if (rowId.startsWith('lab:')) return (record.observations || []).filter(item => item.testId === rowId.slice(4) && typeof item.value === 'number' && inRange(item.time)).toSorted(byTime('time')).map(item => ({ time: item.time, value: item.value }));
-  if (['intake', 'output', 'net'].includes(rowId)) return hourlyBalance(record, entries, from, to).filter(item => item.intake || item.output).map(item => ({ time: item.time, value: item[rowId], sum: true }));
+    .sort(byTime('time'));
+}
+
+// `samples`: laboratory samples taken but not yet resulted ({ time, status, testIds }); they mark the row as "result pending".
+export function rowPoints(rowId, source, from, to) {
+  const { record, entries = [], samples = [], balances } = source;
+  const start = Date.parse(from), end = Date.parse(to);
+  const inRange = time => Date.parse(time) >= start && Date.parse(time) < end;
+  if (['intake', 'output', 'net'].includes(rowId)) return (balances ?? flowsheetBalances(record, entries, from, to))
+    .map(item => ({ time: item.time, until: item.until, partial: item.partial, value: item[rowId], sum: true }));
+  if (rowId.startsWith('lab:')) return [...(record.observations || []).filter(item => item.testId === rowId.slice(4) && typeof item.value === 'number' && inRange(item.time)).map(item => ({ time: item.time, value: item.value, ...(item.resultId && { resultId: item.resultId }) })),
+    ...samples.filter(item => item.testIds.includes(rowId.slice(4)) && inRange(item.time)).map(item => ({ time: item.time, pending: item.status }))].toSorted(byTime('time'));
   if (rowId === 'interventions') return entries.filter(item => item.kind === 'intervention' && live(item) && item.patientId === record.patient.id && inRange(item.time)).map(item => ({ time: item.time, label: interventionById(item.interventionId)?.label, event: true }));
   // `shown`: the table cell shows the setting itself rather than a count.
   if (rowId === 'respiratory') return respiratoryTimeline(record).filter(item => inRange(item.changedAt)).map(item => ({ time: item.changedAt, label: respiratoryText(item), event: true, shown: true }));
+  const sets = (source.rounds ?? flowsheetObservations(source)).filter(item => inRange(item.time));
+  if (rowId === 'news2') return sets.map(item => ({ time: item.time, value: news2(item.values)?.score, vitalsId: item.vitalsId, source: item.source })).filter(item => typeof item.value === 'number');
+  if (rowId === 'bp') return sets.filter(item => typeof item.values.systolic === 'number').map(item => ({ time: item.time, value: item.values.systolic, low: item.values.diastolic, text: `${item.values.systolic}/${item.values.diastolic ?? '–'}`, vitalsId: item.vitalsId, source: item.source }));
+  // Oxygen: the flow (0 when stopped or unknown) with the device as text, e.g. "O₂ 2 L/min NC".
+  if (rowId === 'oxygen') return sets.filter(item => item.values.oxygenDevice || item.values.oxygen === true).map(item => ({ time: item.time, value: item.values.oxygenFlow ?? 0, text: oxygenText(item.values), vitalsId: item.vitalsId, source: item.source }));
+  if (vitalSigns.some(sign => sign.id === rowId)) return sets.filter(item => typeof item.values[rowId] === 'number').map(item => ({ time: item.time, value: item.values[rowId], vitalsId: item.vitalsId, source: item.source }));
   return [];
 }
+
+// Keep neighbouring samples separate from the readings in the window. Only
+// the connecting lines can use them, never labels, selections or summaries.
+export function flowsheetTrend(rowId, source, span, admission, until) {
+  const start = Date.parse(span.from), end = Date.parse(span.exclusive);
+  const history = rowPoints(rowId, source, new Date(Math.min(admission, start)).toISOString(),
+    new Date(Date.parse(until) + 1).toISOString());
+  const points = history.filter(p => Date.parse(p.time) >= start && Date.parse(p.time) < end);
+  const neighbours = {};
+  for (const key of rowId === 'bp' ? ['value', 'low'] : ['value']) {
+    if (!points.some(p => Number.isFinite(p[key]))) continue;
+    neighbours[key] = {
+      before: history.findLast(p => Date.parse(p.time) < start && Number.isFinite(p[key])),
+      after: history.find(p => Date.parse(p.time) >= end && Number.isFinite(p[key])),
+    };
+  }
+  return { points, neighbours };
+}
+// Keep clock-hour boundaries even when the rolling window starts at e.g. 10:30.
+// The first and last hours include only the visible portion. All three rows share the calculation.
+export function flowsheetBalances(record, entries, from, to) {
+  const start = Date.parse(from), end = Date.parse(to), rows = [];
+  for (let at = start; at < end; at += hour - at % hour) {
+    const time = new Date(at).toISOString();
+    const stop = Math.min(at + hour - at % hour, end), until = new Date(stop).toISOString();
+    const balance = fluidBalance(record, entries, time, until);
+    if (balance.intake || balance.output) rows.push({ time, until, partial: stop - at < hour, ...balance });
+  }
+  return rows;
+}
+
 // The flowsheet's "medications" row is one row per medicine with a dose or a running infusion between two instants. A dose is a
 // mark at the time it was given (or was due, when skipped, held or not recorded). An infusion is one segment per rate from its
 // pump entries; `running` marks the segment still running now. Orders of the same medicine and route (a changed prescription,
 // regular and as-needed doses) share a row, so each mark and segment names its own prescription.
-// shortcut: a dose recorded with an end time is a mark at its start, not a line; draw it as a segment if short infusions need it.
-export function medicationRows({ record, operations = [] }, from, to, now = getDemoNow()) {
+export function medicationRows({ record, operations = [], plannedUntil }, from, to, now = getDemoNow()) {
   const start = Date.parse(from), end = Date.parse(to), until = new Date(Math.min(end, Date.parse(now))).toISOString();
   const inRange = time => Date.parse(time) >= start && Date.parse(time) < end;
-  const dates = []; for (let date = tallinnDate(from); date <= tallinnDate(to); date = addDays(date, 1)) dates.push(date);
-  const orders = (dates.length > 62 ? [] : doseSchedule(record, dates[0], dates.length)).map(({ medication, doses }) => {
-    const marks = doses.filter(dose => !['Planned', 'Rescheduled'].includes(dose.status))
-      .map(dose => ({ time: (dose.status === 'Given' && dose.record?.time) || dose.effectiveAt, status: dose.status, dose: dose.record?.units ? `${dose.record.units} IU` : dose.prescribedDose || medication.dose, doseId: dose.id, medicationId: medication.id, plannedAt: dose.plannedAt }))
-      .filter(mark => inRange(mark.time));
+  // Include adjacent dates so a late or early administration crossing midnight
+  // is found by its scheduled date. Use its actual time for the final filter.
+  const first = addDays(tallinnDate(from), -1), last = addDays(tallinnDate(plannedUntil || to), 1);
+  const days = Math.round((Date.parse(last) - Date.parse(first)) / day) + 1;
+  // An early administration may satisfy two slots. Count the source record once
+  // on its own prescription, even if a replacement removed its original slot.
+  const actual = Map.groupBy((record.doseRecords || []).filter(d => d.action === 'given' && inRange(d.time)), d => d.medicationId);
+  const orders = doseSchedule(record, first, days).filter(({ medication }) => medication.status !== 'Entered in error').map(({ medication, doses }) => {
+    const marks = [], recorded = new Set();
+    const given = (entry, slot) => {
+      if (recorded.has(entry.id) || !inRange(entry.time)) return;
+      recorded.add(entry.id);
+      marks.push({ time: entry.time, endTime: entry.endTime, status: 'Given', medicationId: medication.id,
+        doseId: entry.id, plannedAt: entry.plannedAt ?? slot?.plannedAt, elsewhere: entry.elsewhere,
+        dose: entry.units ? `${entry.units} IU` : entry.quantity ? `${entry.quantity} mg` : entry.prescribedDose || slot?.prescribedDose || medication.dose });
+    };
+    for (const dose of doses) {
+      if (dose.status === 'Given') {
+        if (dose.record.id === dose.id) given(dose.record, dose);
+        continue;
+      }
+      const planned = ['Planned', 'Rescheduled'].includes(dose.status), time = dose.effectiveAt;
+      if (planned ? !plannedUntil || !['Active', 'Scheduled'].includes(medication.status) ||
+        Date.parse(time) < Date.parse(now) || Date.parse(time) > Date.parse(plannedUntil) : !inRange(time)) continue;
+      marks.push({ time, status: dose.status, planned, dose: dose.prescribedDose || medication.dose,
+        doseId: dose.id, medicationId: medication.id, plannedAt: dose.plannedAt });
+    }
+    for (const entry of actual.get(medication.id) || []) given(entry);
     const state = medication.infusion ? infusionState(record, medication, from, until) : null, segments = [];
     let open = null;
     for (const event of state?.events || []) {
@@ -506,29 +569,44 @@ export function medicationRows({ record, operations = [] }, from, to, now = getD
       if (open) segments.push({ ...open, to: event.time, stopped });
       open = stopped || !(open || event.action === 'started') ? null : { from: event.time, rate, medicationId: medication.id };
     }
-    if (open) segments.push({ ...open, to: state.finishedAt || until, running: !state.finishedAt && end > Date.parse(now) });
-    return { medication, marks, segments: segments.filter(item => Date.parse(item.from) < end && Date.parse(item.to) > start), volume: state?.volume || 0 };
+    if (open) segments.push({ ...open, to: state.finishedAt || until, stopped: Boolean(state.finishedAt), running: !state.finishedAt && end > Date.parse(now) });
+    return { medication, marks, segments: segments.filter(item => Date.parse(item.from) < end &&
+      (Date.parse(item.to) > start || (item.stopped || item.running) && Date.parse(item.to) === start)), volume: state?.volume || 0 };
   }).filter(row => row.marks.length || row.segments.length);
   const medicines = Map.groupBy(orders, ({ medication }) => `${medication.drugId || medication.name.toLowerCase()}|${medication.route}|${medication.infusion ? medication.dose : ''}`);
-  const anaesthesia = Map.groupBy(operations.filter(op => op.patientId === record.patient.id).flatMap(op => op.anaesthesia?.drugs || []).filter(drug => inRange(drug.time)), drug => drug.drug);
+  const anaesthesia = Map.groupBy(operations.filter(op => op.patientId === record.patient.id).flatMap(op => op.anaesthesia?.drugs || []).filter(drug => inRange(drug.time)).toSorted(byTime('time')), drug => drug.drug);
   return [...[...medicines.values()].map(rows => {
     const { medication } = rows.toSorted((a, b) => Date.parse(b.medication.start) - Date.parse(a.medication.start))[0];
     return { id: medication.id, name: medication.name, medication, marks: rows.flatMap(row => row.marks).toSorted(byTime('time')), segments: rows.flatMap(row => row.segments).toSorted(byTime('from')), volume: rows.reduce((sum, row) => sum + row.volume, 0) };
-  }), ...[...anaesthesia].map(([name, drugs]) => ({ id: `anaesthesia:${name}`, name, marks: drugs.map(drug => ({ time: drug.time, status: 'Given', dose: `${drug.dose} ${drug.unit}` })).toSorted(byTime('time')), segments: [], volume: 0 }))];
+  }), ...[...anaesthesia].map(([name, drugs]) => ({ id: `anaesthesia:${name}`, name, marks: drugs.map(drug => ({ time: drug.time, status: 'Given', dose: `${drug.dose} ${drug.unit}` })), segments: [], volume: 0 }))];
 }
-// The flowsheet window: the range length, its columns, and the window `offset` steps back from now.
-export const flowsheetRanges = { '1h': { hours: 1, column: 1 / 12 }, '6h': { hours: 6, column: 0.5 }, '24h': { hours: 24, column: 2 }, '72h': { hours: 72, column: 8 }, '7d': { hours: 168, column: 24 } };
+// A rolling period ends at the shared clock (or discharge). History is half-open so
+// paging never repeats a boundary reading. The live period includes the endpoint.
+export const flowsheetRanges = {
+  '1h': { hours: 1, column: 1 / 12, wheelMinutes: 10 },
+  '6h': { hours: 6, column: 0.5, wheelMinutes: 30 },
+  '24h': { hours: 24, column: 2, wheelMinutes: 60 },
+  '72h': { hours: 72, column: 6, wheelMinutes: 180 },
+  '7d': { hours: 168, column: 24, wheelMinutes: 360 },
+};
+
+// Offsets are fractions of a window relative to the live clock or discharge.
+// On zoom, keep the selected instant near the middle, within the visit bounds.
+export function flowsheetOffset(range, anchor, until) {
+  const period = flowsheetRanges[range]?.hours * hour;
+  return period && anchor ? Math.min(0, 0.5 + (Date.parse(anchor) - Date.parse(until)) / period) : 0;
+}
+
 export function flowsheetWindow(range, offset = 0, now = getDemoNow(), admission = null) {
-  if (range === 'encounter') {
-    const from = Date.parse(admission || now) - Date.parse(admission || now) % hour, to = Date.parse(now) + hour - Date.parse(now) % hour;
-    const column = Math.max(1, Math.ceil((to - from) / hour / 12));
-    return { from: new Date(from).toISOString(), to: new Date(to).toISOString(), columns: Array.from({ length: Math.ceil((to - from) / hour / column) }, (_, index) => new Date(from + index * column * hour).toISOString()), columnHours: column };
-  }
   const { hours, column } = flowsheetRanges[range] || flowsheetRanges['24h'];
-  const end = Date.parse(now) + hour - Date.parse(now) % hour + offset * hours * hour, from = end - hours * hour;
-  return { from: new Date(from).toISOString(), to: new Date(end).toISOString(), columns: Array.from({ length: hours / column }, (_, index) => new Date(from + index * column * hour).toISOString()), columnHours: column };
+  const whole = range === 'encounter', end = Date.parse(now) + (whole ? 0 : offset * hours * hour);
+  const start = whole ? Math.min(Date.parse(admission || now), end) : end - hours * hour;
+  const iso = at => new Date(at).toISOString();
+  const step = whole ? Math.max(1, Math.ceil((end - start) / hour / 12)) : column;
+  return { from: iso(start), to: iso(end), exclusive: iso(end + (whole || !offset ? 1 : 0)),
+    columns: Array.from({ length: Math.ceil((end - start) / (step * hour)) }, (_, i) => iso(start + i * step * hour)), columnHours: step };
 }
-// Every recorded instant gets its own column, so an acute burst cannot be replaced by the last value in a bucket.
+// The distinct recorded instants of a window, for its count of recorded times.
 export function flowsheetColumns(points, from, to) {
   const start = Date.parse(from), end = Date.parse(to);
   return [...new Set(points.map(point => Date.parse(point.time)).filter(time => time >= start && time < end))]

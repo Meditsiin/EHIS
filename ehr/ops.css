@@ -53,6 +53,8 @@
 .ops-archived {margin-left:6px;font-size:.7rem;padding:1px 6px;border-radius:9px;background:#edf4f9;color:#3c5a70;font-weight:500}
 .ops-banner {position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:50;max-width:min(720px,calc(100vw - 24px));padding:6px 14px;border-radius:18px;background:#7a5410;color:#fff;font-size:.8rem;box-shadow:0 4px 16px #0003}
 .ops-banner-env {background:#8a2c17}
+/* Keep the environment visible in the margin without masking chart cells. */
+body:has(.flowsheet-panel) .ops-banner-env.ops-environment-only {left:0;bottom:12px;writing-mode:vertical-rl;transform:rotate(180deg);padding:7px 0;border-radius:4px 0 0 4px;font-size:.6875rem;line-height:1.2;box-shadow:none;pointer-events:none}
 .ops-banner[hidden] {display:none}
 .char-count {display:block;text-align:right;font-size:.7rem;color:var(--muted);margin-top:2px}
 .char-count.full {color:#b4442b}

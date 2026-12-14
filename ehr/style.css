@@ -1718,7 +1718,7 @@ button.patient-name:hover {text-decoration:underline;text-underline-offset:3px}
   margin-bottom:22px;
   border-bottom:1px solid #e0e5ef;
 }
-.care-nav-views {display:contents}
+.care-nav-views {display:flex;flex:1 1 auto;min-width:0;gap:inherit;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#8792a6 #e7eaf0}
 .patient-portals {display:flex;align-items:center;gap:6px;margin-left:auto;padding-left:6px;white-space:nowrap}
 .patient-portals .secondary-button {gap:4px;padding:6px 9px;font-size:.8125rem}
 .care-nav button {
@@ -2817,13 +2817,8 @@ button.floor-room.moving {z-index:1;outline:2px solid #2563eb}
 .floor-help {padding:0 22px 16px}
 
 @media (max-width:780px) {
-  .care-nav {flex-wrap:wrap;gap:8px}
-  .care-nav-views {display:flex;gap:inherit;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:#8792a6 #e7eaf0}
+  .care-nav {gap:8px}
   .patient-portals {margin:0;padding:0}
-}
-/* F146: from tablet width up, record views wrap onto a second row instead of scrolling out of sight. */
-@media (min-width:781px) {
-  .care-nav {flex-wrap:wrap;overflow-x:visible}
 }
 
 /* Live translation and the recorded-visit consent step (ehr/ai.js). */

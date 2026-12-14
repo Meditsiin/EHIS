@@ -154,12 +154,15 @@
 ### Eluliste näitajate sisestamine ja jälgimislehe filtrid
 <!-- 76,80 | vitals observations flowsheet filter correction chart elulised näitajad jälgimisleht filter parandus graafik mõõtmine -->
 
-1. Ava patsiendi **Jälgimisleht**, vali õige episood ja ajavahemik. Kasuta ajas liikumise nuppe varasema mõõtmise leidmiseks.
+1. Ava patsiendi **Jälgimisleht** ja vali õige episood. **Ülevaates** saad muuta ajavahemikku.
 2. Vali **Registreeri näitajad**, määra tegelik mõõtmisaeg ja täida väärtused koos ühikute ning hapnikravi andmetega. Piirivea korral kontrolli ühikut ja paranda algväli.
-3. Ava salvestatud mõõtmise detailid ja kasuta pakutud parandamise või eksliku sisestuse toimingut. Kontrolli tulemust nii tabelis kui ka graafikul.
-4. Ridade koosseisu ja sisestuspiiride muutmiseks kasuta haldusõigusega **Seadista jälgimisleht**. Tavaline kasutaja valib perioodi ja filtrid.
-5. Arst muudab patsiendi sihtvahemikke nupuga **Jälgimise sihtväärtused**; tühi väli jätab vaikevahemiku. Õde näeb sihti rea nime all ja sellest väljas olev väärtus märgitakse hüüumärgiga.
-6. Annusega seotud jälgimiseks ava **Ravimid** ja konkreetne annus. Täida kontrollväljad, näiteks **Valuskoor enne annust (0–10, valikuline)**, ning kontrolli hiljem annuse ajaloost mõõtmise seost manustamisega.
+3. Ava salvestatud mõõtmise detailid ja kasuta pakutud parandamise või eksliku sisestuse toimingut. Kontrolli tulemust nii tabelis kui ka ülevaates.
+4. Ridade koosseisu ja sisestuspiiride muutmiseks kasuta haldusõigusega **Veel → Seadista jälgimisleht**. Tavaline kasutaja valib perioodi ja filtrid.
+5. Arst muudab patsiendi sihtvahemikke valikuga **Veel → Jälgimise sihtväärtused**; tühi väli jätab vaikevahemiku. Rea nime all on näha sihtvahemik. Ülemisest piirist suuremat väärtust tähistab ↑ ja alumisest piirist väiksemat ↓. Ravimireal tähistab ! registreerimata annust.
+6. Vaikimisi on uuemad andmed vasakul ja varasemad paremal. Hiireratas kerib lehte üles ja alla ka andmete kohal. Ajas liikumiseks libista puuteplaadil kahte sõrme külgsuunas, hoia hiirerattaga kerides all tõstuklahvi või lohista graafikut või tabelit külgsuunas. **Ülevaates** sõltub kerimise samm perioodi pikkusest. Näiteks **24 t** vaates liigud hiirerattaga tunnikaupa. Lohistades saad liikuda viie minuti kaupa. **Praegu** toob sind tagasi praegusesse perioodi. Tihedalt paiknevatel mõõtmispunktidel klõpsates avaneb ühe tunni vaade. Valitud aeg jääb nähtavale ka perioodi vahetades ja **Tabelis**. Mõõtmiste vahel saad liikuda päisesse ilmuvate nooltega. Viimaste väärtuste juurde naasmiseks vali **×**. **Tabelis** saad tühjade ridade nägemiseks eemaldada märke **Peida tühjad read**.
+7. Annus on märgitud manustamise ajal, registreerimata annus tähtajal ja infusioon joonena. Korralduse avamiseks vali ravimi nimi, manustamiskande vaatamiseks annus või infusioonikiirus. **Vastus ootel** tähistab võetud proovi. Selle kõrval jääb nähtavale viimane arvuline tulemus. Vedelikubilansi tulbad näitavad tunnisummasid. Katkendliku äärisega tulp tähistab osalist tundi.
+8. Kui järgmise nelja tunni jooksul on kavas ravimi manustamine või proovivõtt, saad selle kuvada nupuga **Järgmised 4 t**. Tühjad ringid tähistavad kavandatud toiminguid. Punane joon eraldab praeguse aja tulevastest toimingutest.
+9. Annusega seotud jälgimiseks ava **Ravimid** ja konkreetne annus. Täida kontrollväljad, näiteks **Valuskoor enne annust (0–10, valikuline)**, ning kontrolli hiljem annuse ajaloost mõõtmise seost manustamisega.
 
 ### Vedeliku sisse- ja väljutamine ning bilansi kontroll
 <!-- 76 | fluid balance intake output urine stool infusion vedelikubilanss sisse väljutus uriin roe infusioon -->

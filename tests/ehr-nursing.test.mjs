@@ -127,7 +127,7 @@ test('flowsheet rows, limits and windows: configured limits and decimals are enf
   assert.deepEqual(draftVitals(record, { time: local('10:00'), values: { pain: 4, weight: 71.5 } }).values, { pain: 4, weight: 71.5 });
   const window = flowsheetWindow('24h', -1);
   assert.equal(window.columns.length, 12);
-  assert.equal(window.to, local('11:00').replace('04T', '03T'));
+  assert.equal(window.to, local('10:30').replace('04T', '03T'));
   assert.equal(flowsheetWindow('encounter', 0, demoNow, record.patient.admission).columns[0], record.patient.admission.replace(':00+02:00', ':00.000Z').replace('08:00', '06:00'));
   const points = rowPoints('heartRate', { record, entries: [], operations: [] }, local('00:00'), demoNow);
   assert.deepEqual(points.map(item => item.value), [84, 78]);

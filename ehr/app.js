@@ -39,7 +39,7 @@ import { calendarNavigation, handleCalendarNavigation } from './scheduling.js';
 import { installEmergency, emergencyWorkspace, bayLabel, noteTemplate } from './emergency.js';
 import { installOrIcu, renderTheatre, renderIcu, theatreActions, openCase, interventionalCases } from './or-icu-view.js';
 import { hasIntensiveCare, canDocumentTheatre } from './or-icu.js';
-import { installNursing, renderNursingCare, renderFlowsheet, nursingTaskSection, nursingOpenCount, handoverButton, dictationButton, vitalSignsFor, deteriorationBanner, observationTargetsText } from './nursing-view.js';
+import { installNursing, renderNursingCare, renderFlowsheet, syncFlowsheetHeaders, nursingTaskSection, nursingOpenCount, handoverButton, dictationButton, vitalSignsFor, deteriorationBanner, observationTargetsText } from './nursing-view.js';
 import { consultationPanel, allocationClick } from './consultation-queue.js';
 import { installTeamwork, renderConsultants, renderTeamwork, stockWarning } from './teamwork-view.js';
 import { installPatientCase, ageLabel, headerStrip, caseDetailRows, caseDetailEditor, readCaseDetail, caseDetailHtml, caseDetailLabels, caseActions, caseTools, priorCasesBlock, caseSettings, prescriptionNoticesBlock, arrangeTasks, resetTaskFilters, taskToolbar, taskWard, taskControls, noteWorkspace, invalidateWorkspace, openFromLocation, openCaseEvent } from './patient-case-view.js';
@@ -78,8 +78,19 @@ let records = model.patientRecords;
 const indexRecords = rows => new Map(rows.map(item => [item.patient.id, item]));
 let recordsById = indexRecords(records);
 // One date style everywhere: "4. dets" / "4. dets 2026" (no leading zero, short month).
-const date = (value, options = {}) => new Intl.DateTimeFormat(localeTag(), { timeZone: 'Europe/Tallinn', day: 'numeric', month: 'short', ...options }).format(new Date(value));
-const time = value => date(value, { day: undefined, month: undefined, hour: '2-digit', minute: '2-digit', hour12: false });
+// A dense trace formats hundreds of timestamps. Reuse the two common formats
+// per language without retaining record values or arbitrary option sets.
+const chartFormats = new Map();
+function chartFormat() {
+  const locale = localeTag();
+  if (!chartFormats.has(locale)) chartFormats.set(locale, {
+    date: new Intl.DateTimeFormat(locale, { timeZone: 'Europe/Tallinn', day: 'numeric', month: 'short' }),
+    time: new Intl.DateTimeFormat(locale, { timeZone: 'Europe/Tallinn', hour: '2-digit', minute: '2-digit', hour12: false }),
+  });
+  return chartFormats.get(locale);
+}
+const date = (value, options) => (options ? new Intl.DateTimeFormat(localeTag(), { timeZone: 'Europe/Tallinn', day: 'numeric', month: 'short', ...options }) : chartFormat().date).format(new Date(value));
+const time = value => chartFormat().time.format(new Date(value));
 const stamp = value => `${date(value)} · ${time(value)}`;
 // Locale decimal separator (Estonian 7,41); non-numbers pass through unchanged.
 const num = value => typeof value === 'number' ? new Intl.NumberFormat(localeTag(), { maximumFractionDigits: 3, useGrouping: false }).format(value) : value;
@@ -485,6 +496,22 @@ const ageSexCode = patient => `<abbr title="${ageLabel(patient) ? h(ageLabel(pat
 // A foreign patient's record code is the identity document number: label it with the document type.
 const codeLabel = patient => patient.identityDocument && patient.personalCode === patient.identityDocument.number ? patient.identityDocument.type : 'Personal identification code';
 const mobileSidebar = () => matchMedia('(max-width:780px)').matches;
+const tabletWidth = matchMedia('(min-width:781px) and (max-width:1100px)');
+const tabletFlowsheet = () => tabletWidth.matches && state.module === 'care' && state.careView === 'flowsheet';
+let tabletFlowsheetCollapsed = true;
+const sidebarCollapsed = () => tabletFlowsheet() ? tabletFlowsheetCollapsed : state.sidebarCollapsed;
+const sidebarToggleLabel = () => t(sidebarCollapsed() ? 'Expand sidebar' : 'Collapse sidebar');
+
+// Keep the chart and its current scroll position mounted on orientation changes.
+function updateSidebarWidth() {
+  root.querySelector('.workarea-shell')?.classList.toggle('sidebar-collapsed', sidebarCollapsed());
+  const toggle = root.querySelector('[data-action="toggle-sidebar"]');
+  if (toggle) {
+    toggle.title = sidebarToggleLabel();
+    toggle.setAttribute('aria-label', toggle.title);
+  }
+}
+tabletWidth.addEventListener('change', updateSidebarWidth);
 // Lists whose newly added patients the sidebar counts until each is opened. The patient list uses the person's
 // default scope, not the one picked in the view, so switching scopes does not reset what counts as new.
 const unseenLists = {
@@ -526,7 +553,7 @@ function sidebar() {
     <nav class="workarea-nav" aria-label="${h(t('Work areas'))}">${links.map(link => `<button data-care="${link.id}" title="${h(t(link.description || link.label))}" aria-label="${h(unseen[link.id]?.length ? t('{area}, new patients: {count}', { area: t(link.label), count: unseen[link.id].length }) : t(link.label))}" ${state.module === 'care' && state.careView === link.id ? 'aria-current="page"' : ''}>${icon(link.icon)}<span class="sidebar-text">${h(t(link.label))}</span>${['tasks', 'worklist'].includes(link.id) && state.role === 'clinician' && count ? `<small class="work-count">${count}</small>` : link.id === 'teamwork' && unreadNotices ? `<small class="work-count">${unreadNotices}</small>` : unseen[link.id]?.length ? `<small class="work-count unseen-count" aria-hidden="true">${unseen[link.id].length}</small>` : ''}</button>`).join('')}${logReader(state.currentUser) ? `<button data-action="administration" title="${h(t('Application administration'))}" aria-label="${h(t('Administration'))}" ${state.module === 'admin' ? 'aria-current="page"' : ''}>${icon('settings')}<span class="sidebar-text">${h(t('Administration'))}</span></button>` : ''}</nav>
     ${opsNavigation()}
     </div>
-    <button class="sidebar-collapse" data-action="toggle-sidebar" aria-label="${h(t(state.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'))}" title="${h(t(state.sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'))}">${icon('sidebar')}<span class="sidebar-text">${h(t('Collapse sidebar'))}</span></button>
+    <button class="sidebar-collapse" data-action="toggle-sidebar" aria-label="${h(sidebarToggleLabel())}" title="${h(sidebarToggleLabel())}">${icon('sidebar')}<span class="sidebar-text">${h(t('Collapse sidebar'))}</span></button>
   </aside>${state.sidebarOpen && mobileSidebar() ? `<button class="sidebar-backdrop" data-action="close-sidebar" aria-label="${h(t('Close navigation'))}"></button>` : ''}`;
 }
 function setSidebarOpen(open) {
@@ -625,7 +652,7 @@ function render() {
   const worklistScroll = [...root.querySelectorAll('.clinical-worklist .table-scroll')].map(table => table.scrollLeft);
   // Keep the patient identity in the authorized chart header, out of browser history.
   const documentationVisible = state.role === 'clinician' && state.module === 'care' && state.careView === 'documentation';
-  root.innerHTML = `<div class="shell workarea-shell ${state.sidebarCollapsed ? 'sidebar-collapsed' : ''} ${state.sidebarOpen ? 'sidebar-open' : ''} ${documentationVisible ? 'documentation-mode' : ''}">
+  root.innerHTML = `<div class="shell workarea-shell ${sidebarCollapsed() ? 'sidebar-collapsed' : ''} ${state.sidebarOpen ? 'sidebar-open' : ''} ${documentationVisible ? 'documentation-mode' : ''}">
     ${sidebar()}
     <main class="main" ${mobileSidebar() && state.sidebarOpen ? 'inert' : ''}>
       ${patientVisible ? '<div class="chart-head">' : ''}<div class="topbar"><button class="sidebar-open-button" data-action="open-sidebar" aria-label="${h(t('Open navigation'))}" aria-controls="workarea-sidebar" aria-expanded="${state.sidebarOpen}">${icon('menu')}</button><div class="header-entry">${patientVisible ? `<section class="header-patient" data-patient-context="${h(patient.id)}" aria-label="${h(t('Selected patient'))}"><div class="header-patient-line"><button class="patient-name" data-action="patient-details" title="${h(t('Patient details'))}">${h(patient.name)}</button>${favouriteButton('patient', patient.id, patient.name)}<span class="header-patient-meta">${ageSexCode(patient)}</span><span class="header-patient-location">${h(locationText(patient))}</span>${patientHeader.primary}</div><div class="header-patient-context">${renderHeaderVitals(record(), patientContextOptions)}${renderHeaderMeasurements(record(), patientContextOptions)}${patientHeader.secondary}${namesakeBadge(patient)}<div class="header-patient-spill"></div></div></section>` : `<span class="eyebrow">${h(t(state.role === 'clinician' ? 'Clinician workspace' : 'Department workspace'))}</span>`}</div><div class="header-actions row">${demoClockHeader(state.clock)}${patientHeader?.newWindow || ''}<button class="user-menu" data-action="profile" title="${h(t('Profile and settings'))}" aria-label="${h(t('Profile and settings') + ': ' + (state.currentUser?.name || t('Connecting\u2026')))}">${avatar(state.currentUser)}<span>${h(state.currentUser?.name || t('Connecting\u2026'))}</span></button></div></div>
@@ -670,6 +697,7 @@ function render() {
   root.querySelectorAll('.clinical-worklist .table-scroll').forEach((table, i) => { table.scrollLeft = worklistScroll[i] || 0; });
   const eventFilters = root.querySelector('.event-filters');
   if (eventFilters) eventFilters.scrollLeft = eventFilterScroll;
+  if (state.careView === 'flowsheet') syncFlowsheetHeaders();
   const nav = root.querySelector('.care-nav-views');
   if (nav) {
     nav.scrollLeft = navScroll;
@@ -756,7 +784,7 @@ function renderWorkspace() {
   }
   if (state.careView === 'exchange') return renderExchange();
   if (state.careView === 'documentation') return documentation();
-  if (state.careView === 'flowsheet') return heading('Flowsheet') + renderFlowsheet();
+  if (state.careView === 'flowsheet') return renderFlowsheet();
   if (state.careView === 'nursing-care') return heading(nursingCareLabel()) + renderNursingCare();
   if (state.careView === 'specialties') return record().restricted ? restrictedNotice(person()) : renderSpecialtyCare();
   if (state.careView === 'changes') return changes();
@@ -1218,15 +1246,22 @@ function findDose(medicationId, doseId) {
 }
 function showDose(medicationId, doseId) {
   const dose = findDose(medicationId, doseId), order = record().medications.find(item => item.id === medicationId);
+  if (!order || state.role !== 'clinician') return;
+  // Replacing an order can remove the slot of an earlier administration. Its
+  // recorded details are still available, but it is no longer an editable slot.
+  const saved = dose?.record || (!dose && record().doseRecords?.find(item => item.id === doseId && item.medicationId === medicationId && item.action === 'given'));
+  if (!dose && !saved) return;
   const medication = dose?.prescribedDose ? { ...order, dose: dose.prescribedDose, frequency: 'Once', times: null } : order;
-  if (!dose || state.role !== 'clinician') return;
-  if (!canAdminister(state.currentUser)) {
-    openDialog(medication.name, `<dl class="source-details"><dt>${h(t('Dose'))}</dt><dd>${h(medicationLine(medication))}</dd>${dose.plannedAt ? `<dt>${h(t('Planned'))}</dt><dd>${stamp(dose.plannedAt)}</dd>` : ''}<dt>${h(t('Status'))}</dt><dd>${h(t(dose.status))}</dd></dl>`, undefined, 'Medication administration');
+  if (!dose || !canAdminister(state.currentUser)) {
+    const planned = dose?.plannedAt || saved?.plannedAt;
+    const amount = saved?.units ? `${saved.units} IU` : saved?.quantity ? `${saved.quantity} mg` : saved?.prescribedDose || medication.dose;
+    const given = saved?.action === 'given' ? [recordText(amount), stamp(saved.time), saved.endTime && stamp(saved.endTime), saved.elsewhere, saved.by].filter(Boolean).join(' · ') : '';
+    openDialog(medication.name, `<dl class="source-details"><dt>${h(t('Dose'))}</dt><dd>${h(medicationLine(medication))}</dd>${planned ? `<dt>${h(t('Planned'))}</dt><dd>${stamp(planned)}</dd>` : ''}<dt>${h(t('Status'))}</dt><dd>${h(t(dose?.status || 'Given'))}${given ? ' · ' + h(given) : ''}</dd></dl>`, undefined, 'Medication administration');
     return;
   }
   const given = dose.record?.action === 'given', now = Date.parse(model.getDemoNow());
   const actions = given ? [['planned', 'Remove administration']] : [['given', 'Given'], ['skipped', 'Skipped'], ['rescheduled', 'Move to another time'], ...(dose.record ? [['planned', 'Reset to planned']] : [])];
-  openDialog(`${medication.name} · ${time(doseDisplayTime(dose))}`, `<form id="dose-form" class="note-form" data-dose="${h(dose.id)}" data-dose-med="${h(medication.id)}">${patientIdentity()}<dl class="source-details"><dt>${h(t('Dose'))}</dt><dd>${h(medicationLine(medication))}</dd>${dose.plannedAt ? `<dt>${h(t('Planned'))}</dt><dd>${stamp(dose.plannedAt)}</dd>` : ''}<dt>${h(t('Status'))}</dt><dd>${h(t(dose.status))}${dose.record?.time && dose.record.action !== 'skipped' ? ' · ' + stamp(dose.record.time) : ''}${dose.record?.endTime ? ' – ' + stamp(dose.record.endTime) : ''}${dose.record?.units ? ' · ' + h(t('{units} IU at glucose {glucose} mmol/L', { units: dose.record.units, glucose: number(dose.record.glucose) })) : ''}${dose.record?.site ? ' · ' + h(t(dose.record.site)) : ''}${dose.record ? `<br><span class="muted">${h(dose.record.by)}${dose.record.recordedBy ? ' · ' + h(t('recorded by {name}', { name: dose.record.recordedBy })) : ''}${dose.record.reason ? ' · ' + h(dose.record.reason) : ''}</span>` : ''}</dd></dl>${medicationChart.nurseNote(medication)}${given ? '' : stockWarning(record(), medication.drugId)}<label class="field">${h(t('Action'))}<span class="select-wrap"><select id="dose-action" aria-label="${h(t('Action'))}">${actions.map(([value, label]) => `<option value="${value}">${h(t(label))}</option>`).join('')}</select></span></label>${timeField('dose-time', 'Time', Math.min(Date.parse(doseDisplayTime(dose)), now))}${medicationChart.doseReasons()}<p id="dose-skip-note" class="small muted" hidden>${h(t('A skipped dose gives the prescriber a task to review the medication, e.g. to change the route.'))}</p><label class="field">${h(t('Reason details'))}<textarea id="dose-reason" aria-label="${h(t('Reason details'))}" rows="2" maxlength="200"></textarea></label>${dose.record?.prn ? medicationChart.effectFields(dose.record) : ''}${medicationChart.doseExtras(medication)}${errorBox('dose-error')}</form>`, footer('dose-form', 'Save'), 'Medication administration');
+  openDialog(`${medication.name} · ${time(doseDisplayTime(dose))}`, `<form id="dose-form" class="note-form" data-dose="${h(dose.id)}" data-dose-med="${h(medication.id)}">${patientIdentity()}<dl class="source-details"><dt>${h(t('Dose'))}</dt><dd>${h(medicationLine(medication))}</dd>${dose.plannedAt ? `<dt>${h(t('Planned'))}</dt><dd>${stamp(dose.plannedAt)}</dd>` : ''}<dt>${h(t('Status'))}</dt><dd>${h(t(dose.status))}${dose.record?.time && dose.record.action !== 'skipped' ? ' · ' + stamp(dose.record.time) : ''}${dose.record?.endTime ? ' – ' + stamp(dose.record.endTime) : ''}${dose.record?.quantity ? ' · ' + h(t('Amount given')) + ' ' + number(dose.record.quantity) + ' mg' : ''}${dose.record?.units ? ' · ' + h(t('{units} IU at glucose {glucose} mmol/L', { units: dose.record.units, glucose: number(dose.record.glucose) })) : ''}${dose.record?.site ? ' · ' + h(t(dose.record.site)) : ''}${dose.record ? `<br><span class="muted">${h(dose.record.by)}${dose.record.recordedBy ? ' · ' + h(t('recorded by {name}', { name: dose.record.recordedBy })) : ''}${dose.record.reason ? ' · ' + h(dose.record.reason) : ''}</span>` : ''}</dd></dl>${medicationChart.nurseNote(medication)}${given ? '' : stockWarning(record(), medication.drugId)}<label class="field">${h(t('Action'))}<span class="select-wrap"><select id="dose-action" aria-label="${h(t('Action'))}">${actions.map(([value, label]) => `<option value="${value}">${h(t(label))}</option>`).join('')}</select></span></label>${timeField('dose-time', 'Time', Math.min(Date.parse(doseDisplayTime(dose)), now))}${medicationChart.doseReasons()}<p id="dose-skip-note" class="small muted" hidden>${h(t('A skipped dose gives the prescriber a task to review the medication, e.g. to change the route.'))}</p><label class="field">${h(t('Reason details'))}<textarea id="dose-reason" aria-label="${h(t('Reason details'))}" rows="2" maxlength="200"></textarea></label>${dose.record?.prn ? medicationChart.effectFields(dose.record) : ''}${medicationChart.doseExtras(medication)}${errorBox('dose-error')}</form>`, footer('dose-form', 'Save'), 'Medication administration');
   syncDoseForm();
 }
 // The time applies to given and moved doses; the default suits the selected action.
@@ -4143,7 +4178,17 @@ function handleClick(event) {
     case 'clear-document-filters': state.documentKind = 'all'; state.encounterId = 'all'; state.documentSearch = ''; render(); break;
     case 'open-sidebar': setSidebarOpen(true); break;
     case 'close-sidebar': setSidebarOpen(false); break;
-    case 'toggle-sidebar': state.sidebarCollapsed = !state.sidebarCollapsed; localStorage.setItem('ehr.sidebarCollapsed', String(state.sidebarCollapsed)); render(); root.querySelector('[data-action=toggle-sidebar]')?.focus(); break;
+    case 'toggle-sidebar':
+      if (tabletFlowsheet()) {
+        tabletFlowsheetCollapsed = !tabletFlowsheetCollapsed;
+        updateSidebarWidth();
+      } else {
+        state.sidebarCollapsed = !state.sidebarCollapsed;
+        localStorage.setItem('ehr.sidebarCollapsed', String(state.sidebarCollapsed));
+        render();
+        root.querySelector('[data-action=toggle-sidebar]')?.focus();
+      }
+      break;
     case 'choose-workspace': roleChooser(); break;
     case 'choose-unit': unitChooser(); break;
     case 'favourite-patients': showPatientShortcuts(); break;
