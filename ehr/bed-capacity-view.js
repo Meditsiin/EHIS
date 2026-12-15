@@ -84,19 +84,21 @@ function outsidePatients(ward) {
   return `<details class="capacity-away"><summary>${label} · ${h(t('My patients'))} ${patients.length}</summary>${patients.map(({ patient }) =>
     `<div class="row wrap"><button class="source-link" data-patient="${h(patient.id)}">${h(patient.name)}</button>${r(patient.location.ward)} · ${h(t('Bed {number}', { number: patient.location.bed }))}</div>`).join('')}</details>`;
 }
-export function capacityPanel(wardId) {
+export function capacityPanel(wardId, planActions = '') {
   const ward = wardData(wardId);
   if (!ward) return '';
   const show = ward.rows.length > 1 || ward.rows.some(row => row.overflow) || !ward.plan.automatic;
   const temporary = ward.counts.temporary;
   const edit = canManageBeds(app.state.currentUser, ward.owner) ? allocationButton(wardId) : '';
+  const actions = planActions + edit;
   const outside = outsidePatients(ward);
-  if (!show && !temporary && !edit && !outside) return '';
+  if (!show && !temporary && !actions && !outside) return '';
   const active = effectiveRows(ward.plan) !== ward.plan.rows;
   return `<div class="ward-capacity"><div class="row wrap">
     ${show ? `<strong>${h(t('In use / planned'))}</strong><button class="text-button" data-ward-service="" aria-pressed="${!app.state.bedService}">${h(t('All departments'))}</button>` : ''}
     ${outside}${temporary ? `<span class="badge teal">${h(t('Temporary beds'))} +${temporary}</span>` : ''}
-    ${active ? `<span class="badge neutral">${h(t('Temporary allocation'))} · ${r(ward.plan.override.to)}</span>` : ''}${edit}</div>
+    ${active ? `<span class="badge neutral">${h(t('Temporary allocation'))} · ${r(ward.plan.override.to)}</span>` : ''}
+    ${actions ? `<div class="row wrap ward-capacity-actions">${actions}</div>` : ''}</div>
     ${show ? usageTable(ward.rows, true) : ''}</div>`;
 }
 export function bedService(ward, bed, masked) {

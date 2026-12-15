@@ -64,10 +64,12 @@ test('both ward views put urgent handovers then longest waits first and show thr
   const plans = [{ patientId: 'earliest', encounterId: 'earliest', profile: 'Monitored bed' }];
   const user = { role: 'nurse', wardId: '4b' };
   const waitInfo = id => bedWait(records.find(row => row.patient.id === id), plans, id === 'second', at(11));
-  const render = (mode, extra) => renderWardWorkspace({ records, user, mode, h, departmentId: 'medicine', wardId: '4b', capacity: '<div id="capacity"></div>', waitInfo, ...extra });
+  const render = (mode, extra) => renderWardWorkspace({ records, user, mode, h, departmentId: 'medicine', wardId: '4b', capacity: () => '<div id="capacity"></div>', waitInfo, ...extra });
   for (const mode of ['map', 'list']) {
     const html = render(mode);
-    assert.ok(html.indexOf('bed-queue') < html.indexOf('id="capacity"'));
+    const capacity = html.indexOf('id="capacity"');
+    assert.ok(html.indexOf('bed-queue') < capacity);
+    if (mode === 'map') assert.ok(html.indexOf('bed-queue') < html.indexOf('floor-plan') && html.indexOf('floor-plan') < capacity);
     assert.equal(html.split('<details data-queue-ward')[0].match(/class="bed-queue-row/g).length, 3);
     assert.deepEqual([...html.matchAll(/data-bed-choose="4b\|([^"]+)"/g)].map(match => match[1]), ['first', 'second', 'urgent', 'earliest', 'later']);
     assert.match(html, /Waiting 7 h 0 min/);

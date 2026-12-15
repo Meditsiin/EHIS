@@ -1367,7 +1367,7 @@ function ward() {
   }
   const now = model.getDemoNow();
   const waitInfo = id => bedWait(recordsById.get(id), state.bedPlans, isolationWarning(id), now);
-  return (incoming.length ? `<div class="row wrap">${incoming.join('')}</div>` : '') + renderWardWorkspace({ records: state.wardRecords || [], patientId: state.patientId, departmentId: state.departmentId, wardId: state.wardId, mode: state.wardMode, h, bedStatuses: state.bedStatuses, user: state.currentUser, decorate: bedMarks, service: bedService, waitInfo, capacity: capacityPanel(state.wardId), extraModes: wardModeButtons(state.wardMode) + flowButton(), canOpen: canUseWorkspace(state.currentUser, 'clinician'), edit: Boolean(state.planEdit) });
+  return (incoming.length ? `<div class="row wrap">${incoming.join('')}</div>` : '') + renderWardWorkspace({ records: state.wardRecords || [], patientId: state.patientId, departmentId: state.departmentId, wardId: state.wardId, mode: state.wardMode, h, bedStatuses: state.bedStatuses, user: state.currentUser, decorate: bedMarks, service: bedService, waitInfo, capacity: capacityPanel, extraModes: wardModeButtons(state.wardMode) + flowButton(), canOpen: canUseWorkspace(state.currentUser, 'clinician'), edit: Boolean(state.planEdit) });
 }
 
 

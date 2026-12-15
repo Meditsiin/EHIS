@@ -141,7 +141,7 @@
 ### Ühised voodikohad ja raviosakond
 <!-- - | shared ward capacity allocation overflow treating department nursing access voodifond jaotus raviosakond üle plaani -->
 
-1. Vali **Voodikohad** ja füüsiline osakond. Tabel **Kasutus / plaan** näitab intensiivravi- ja tavakohti raviosakonniti. Raviosakonna nimel klõpsates tõstad selle patsiendid esile.
+1. Vali **Voodikohad** ja füüsiline osakond. Osakonna plaani all olev tabel **Kasutus / plaan** näitab intensiivravi- ja tavakohti raviosakonniti. Raviosakonna nimel klõpsates tõstad selle patsiendid esile.
 2. Osakonnajuht või haldur saab vaates **Voodikohtade jaotus** määrata püsiva ja ajutise jaotuse. Kaitstud koha saab teise raviosakonna patsiendile määrata juht või haldur.
 3. Vali **Üleviimine teise osakonda või voodisse**. Kui sisehaiguste patsient läheb nefroloogia voodisse, muuda asukohta ning jäta **Raviosakond** ja raviarst samaks. Hiljem dokumenteerides muuda **Üleviimise aeg** (kuni 7 päeva tagasi, mitte enne eelmist üleviimist). Sisesta põhjus ja kinnita üleviimine. Kui keegi viis patsiendi vahepeal üle, ava üleviimine uuesti.
 4. Põhiosakondade arstid, kohalikud õed ja asendajad näevad kõiki patsiente. Sisehaiguste arstid näevad oma patsienti ka nefroloogias. Teiste voodite puhul näevad nad ainult hõivatust.

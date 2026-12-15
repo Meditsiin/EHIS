@@ -48,21 +48,37 @@ await withEhrBrowser(async ({ browser, url }) => {
     const editPlan = page.locator('[data-plan-edit]');
     for (const width of [1440, 820, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      const gaps = await editPlan.evaluate(button => {
-        const row = button.parentElement, plan = button.getBoundingClientRect();
-        const capacity = row.nextElementSibling;
-        const allocation = capacity.querySelector('[data-allocation]');
-        const table = capacity.querySelector('.capacity-scroll');
-        return [
-          plan.top - row.getBoundingClientRect().top,
-          allocation.parentElement.getBoundingClientRect().top - plan.bottom,
-          table.getBoundingClientRect().top - allocation.getBoundingClientRect().bottom,
-        ];
+      const layout = await editPlan.evaluate(button => {
+        const panel = button.closest('.ward-capacity');
+        const plan = button.getBoundingClientRect();
+        const diagram = document.querySelector('.floor-plan').getBoundingClientRect();
+        const allocation = panel.querySelector('[data-allocation]').getBoundingClientRect();
+        const header = panel.firstElementChild.getBoundingClientRect();
+        const title = panel.querySelector('strong').getBoundingClientRect();
+        const table = panel.querySelector('.capacity-scroll').getBoundingClientRect();
+        return {
+          belowDiagram: panel.getBoundingClientRect().top >= diagram.bottom,
+          adjacent: Math.abs(plan.top - allocation.top) <= 1 && plan.right < allocation.left,
+          aligned: Math.abs(header.right - allocation.right) <= 1 && allocation.right <= innerWidth,
+          besideTitle: plan.top <= title.top && title.bottom <= plan.bottom,
+          tableGap: table.top - allocation.bottom,
+        };
       });
-      assert.ok(Math.min(...gaps) > 0 && Math.max(...gaps) - Math.min(...gaps) <= 1,
-        `Uneven ward action spacing at ${language} ${width}: ${gaps.join(', ')}`);
+      assert.ok(layout.belowDiagram && layout.adjacent && layout.aligned && layout.tableGap >= 6, language + ' at ' + width + ' ' + JSON.stringify(layout));
+      if (width === 1440) assert.ok(layout.besideTitle);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
+    await editPlan.click();
+    assert.ok(await page.locator('[data-room-add]').evaluate(el => {
+      const box = el.getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= innerHeight;
+    }));
+    assert.equal(await page.locator('.ward-capacity').count(), 0);
+    await editPlan.click();
+    await page.locator('[data-ward="list"]').click();
+    assert.equal(await editPlan.count(), 0);
+    assert.ok(await page.locator('[data-allocation="4b"]').isVisible());
+    await page.locator('[data-ward="map"]').first().click();
     await page.locator('[data-action="administration"]').click();
     await page.locator('[data-admin-view="organisation"]').click();
     await page.locator('[data-adm-edit="orgUnits"]').click();

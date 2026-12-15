@@ -352,7 +352,12 @@ export function installBeds(context) {
     if (data.bedRemove) return confirm(t('Remove this bed from the plan?')) && app.saveChange(`beds/${encodeURIComponent(data.bedRemove)}/remove`, {}, 'Bed removed.', { errorId: 'dialog-error' });
     if (data.bedChoose) return showChooseBed(...data.bedChoose.split('|'));
     if (data.bedCleaned) return app.saveChange(`beds/${encodeURIComponent(data.bedCleaned)}`, { status: 'Available' }, 'Bed is ready for admission.', { method: 'PUT', errorId: 'dialog-error' });
-    if (target.hasAttribute('data-plan-edit')) { state().planEdit = !state().planEdit; return app.render(); }
+    if (target.hasAttribute('data-plan-edit')) {
+      state().planEdit = !state().planEdit;
+      app.render();
+      if (state().planEdit) app.root.querySelector('[data-plan-edit]')?.scrollIntoView({ block: 'nearest' });
+      return;
+    }
     if (data.bedBooking) return showBooking(data.bedBooking);
     if (data.bedCancel) return showCancelBooking(data.bedCancel);
     if (data.bedAdmit) {

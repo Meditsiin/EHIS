@@ -2825,10 +2825,10 @@ div.bed {cursor:default}
 }
 .panel-body:has(> [data-plan-edit]) {padding-block:8px}
 .ward-capacity {border-bottom:1px solid var(--line);padding:6px 14px}
-.panel-body:has(> [data-plan-edit]) + .ward-capacity {padding-top:0}
+.floor-help + .ward-capacity {border-top:1px solid var(--line);border-bottom:0}
 .ward-capacity>.capacity-scroll {margin-top:8px}
 .ward-capacity>.row {gap:12px}
-.ward-capacity [data-allocation] {margin-left:auto}
+.ward-capacity-actions {margin-left:auto;justify-content:flex-end;gap:8px;max-width:100%}
 .ward-capacity .text-button[aria-pressed=true] {text-decoration:underline;text-underline-offset:3px;font-weight:650}
 .capacity-table :is(th,td) {padding:5px 9px;font-size:.81rem;text-align:right;font-variant-numeric:tabular-nums}
 .capacity-table th:first-child {text-align:left}
