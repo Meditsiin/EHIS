@@ -5,12 +5,13 @@ const frequencies = {
   'over 8 hours': '8 tunni jooksul', 'every 6 hours': 'iga 6 tunni järel',
   'every 6 hours as needed': 'vajadusel iga 6 tunni järel', 'every 4 hours as needed': 'vajadusel iga 4 tunni järel', 'once weekly': 'üks kord nädalas',
   'with meals': 'söögikordade ajal',
+  'every 36 hours': 'iga 36 tunni järel', 'every 48 hours': 'iga 48 tunni järel',
 };
 const doseLimits = Object.fromEntries(Object.entries(frequencies).flatMap(([english, estonian]) => [
   [`{dose} ${english} allows up to {daily} a day, above the {limit} limit.`, `{dose} ${estonian} võimaldab manustada kuni {daily} ööpäevas, mis ületab piirannuse {limit}.`],
   [`{dose} ${english} allows up to {daily} a day, above the {limit} limit for {weight} kg.`, `{dose} ${estonian} võimaldab manustada kuni {daily} ööpäevas, mis ületab {weight} kg kehakaalu piirannuse {limit}.`],
 ]));
-const productErrors = Object.fromEntries(Object.entries({ Oral: 'suukaudne', IV: 'veenisisene', 'IV infusion': 'veenisisene infusioon', Subcutaneous: 'nahaalune', Nasogastric: 'nasogastraalsondi kaudu', Intraperitoneal: 'intraperitoneaalne', Inhaled: 'inhaleeritav', Sublingual: 'keelealune', 'Nasal cannula': 'ninakanüüliga', 'Simple face mask': 'näomaskiga', 'Non-rebreather mask': 'reservuaarkotiga maskiga' }).flatMap(([english, estonian]) => [
+const productErrors = Object.fromEntries(Object.entries({ Oral: 'suukaudne', IV: 'veenisisene', 'IV infusion': 'veenisisene infusioon', Subcutaneous: 'nahaalune', Nasogastric: 'nasogastraalsondi kaudu', Intraperitoneal: 'intraperitoneaalne', Inhaled: 'inhaleeritav', Sublingual: 'keelealune', 'Nasal cannula': 'ninakanüüliga', 'Simple face mask': 'näomaskiga', 'Non-rebreather mask': 'reservuaarkotiga maskiga', Intramuscular: 'lihasesisene' }).flatMap(([english, estonian]) => [
   [`Choose a listed dose for {medicine} ${english}.`, `Vali loendist ravimi {medicine} annus (${estonian}).`],
   [`Choose a listed frequency for {medicine} ${english}.`, `Vali loendist ravimi {medicine} manustamissagedus (${estonian}).`],
 ]));
@@ -28,6 +29,11 @@ export default {
   'Include the note version being signed.': 'Lisa allkirjastatava kande versioon.',
   'This note cannot be signed or has changed in another session.': 'Kannet ei saa allkirjastada või seda on teises sessioonis muudetud.',
   ...doseLimits,
+  // SIM14: doses in mg/kg and fluids in mL/kg/day.
+  'Enter a dose in mg/kg for {medicine}.': 'Sisesta ravimi {medicine} annus mg/kg kohta.',
+  '{dose} mg/kg is outside the {min}–{max} mg/kg range for one dose of {medicine}.': '{dose} mg/kg on väljaspool ravimi {medicine} ühekordse annuse vahemikku {min}–{max} mg/kg.',
+  'Enter {min} to {max} mL/kg/day.': 'Sisesta {min} kuni {max} mL/kg ööpäevas.',
+  '{medicine} is not prescribed in mL/kg/day.': 'Ravimit {medicine} ei määrata ühikus mL/kg ööpäevas.',
   ...productErrors,
   ...frequencies,
   'Send a JSON object.': 'Saada JSON-objekt.',
@@ -271,7 +277,7 @@ export default {
   "Enter at least one observation.": "Sisesta vähemalt üks näitaja.",
   "Enter both systolic and diastolic blood pressure.": "Sisesta nii süstoolne kui ka diastoolne vererõhk.",
   "Observations cannot be recorded in the future. It is now {time}.": "Näitajaid ei saa registreerida tulevikku. Praegu on kell {time}.",
-  "Record observations within 12 hours of taking them.": "Registreeri näitajad 12 tunni jooksul pärast mõõtmist.",
+  "Record observations within 12 hours of taking them.": "Näitajaid saab registreerida kuni 12 tundi pärast mõõtmist.",
   "Choose a planned observation round.": "Vali planeeritud mõõtmisaeg.",
   "Observations for this round are already recorded.": "Selle mõõtmisaja näitajad on juba registreeritud.",
   "Choose tests that are not yet on the order.": "Vali analüüsid, mida tellimusel veel ei ole.",
@@ -285,4 +291,10 @@ export default {
   "The end time must be after the start and within 24 hours.": "Lõpuaeg peab olema pärast algust ja 24 tunni jooksul.",
   "The return time must be after the patient left.": "Naasmise aeg peab olema pärast osakonnast lahkumist.",
   "A time is only recorded for a temporary location.": "Aeg salvestatakse ainult ajutise asukoha korral.",
+  'An admission can be dated back up to 24 hours, not into the future.': 'Hospitaliseerimise aega saab märkida kuni 24 tundi tagasi, mitte tulevikku.',
+  'The admission cannot be before the birth.': 'Hospitaliseerimine ei saa olla enne sündi.',
+  'You can only view the information of your own child under 18.': 'Saate vaadata ainult oma alla 18-aastase lapse andmeid.',
+  'Record the baseline fetal heart rate and the CTG category.': 'Registreeri loote basaalne südamelöögisagedus ja KTG kategooria.',
+  'Choose the reflexes from the list.': 'Vali refleksid loendist.',
+  'Clonus must be a whole number of beats from 0 to 20.': 'Kloonus peab olema täisarv lööke vahemikus 0–20.',
 };

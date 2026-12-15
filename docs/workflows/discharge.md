@@ -35,15 +35,16 @@
 1. Vali **Haiguslugu** ja ravijuht. Jaotises **Epikriis** ava dokument või vali **Koosta epikriis**. Käimasoleva ravi kirjeldamiseks vali **Vahekokkuvõte**.
 2. Kontrolli diagnoose ja piltdiagnostikat. Puuduva diagnoosi lisab **Lisa diagnoos**; mustand salvestatakse ja avaneb uuesti. Vahekaardil **Analüüsitulemused** märgi paneel (nt CBC-5Diff), proovi veerg, analüüsi rida või üksikväärtus.
 3. Vahekaardil **Dokumentatsioon** kontrolli anamneesi allikat või lisa varasem anamnees valikuga **Koosta haigusloo andmetest**. Jaotises **Haiguse kulg ja protseduurid** saad valida **Koosta tehisaruga**. Kontrolli mustandi viiteid, protseduure ja ravimiloendit. Lisa juhised, järelkontroll ja oodatavate vastuste vastutajad.
-4. Vali **Salvesta mustand** või kontrolli vahekaardil **Kokkuvõte** dokumenti ja vali **Allkirjasta ja märgi saatmiseks**. Väljatrükiks vali **Prindi** või **Prindi lühivorm**. Allkirjastamine ei registreeri lahkumist.
+4. **Salvesta mustand** jätab epikriisi lahti samal vahekaardil. Lõpus kontrolli vahekaardil **Kokkuvõte** dokumenti ja vali **Allkirjasta ja märgi saatmiseks**. Väljatrükiks vali **Prindi** või **Prindi lühivorm**. Allkirjastamine ei registreeri lahkumist.
 5. Pärast lahkumist vali lõpetatud episood ja **Sulge haiguslugu**. Statsionaarne juht nõuab allkirjastatud epikriisi. Kontrolli dokumentide eelvaadet ja kinnita demos saatmine.
 
 ### Tegelik väljakirjutamine ja patsiendi soovil lahkumine
 <!-- 138,139 | discharge patient home leave against advice refusal discharge medication reconciliation koju kirjutada lahkub keeldumine omal soovil -->
 
-1. Vali aktiivne haiglaravi ja ava **Haiguslugu → Väljakirjutamine ja üleviimine → Kirjuta välja**. Arst või resident saab lahkumise registreerida. Registreerimisõigusega õde saab seda teha aktiivsel statsionaarsel juhul pärast arsti allkirjastatud epikriisi, kuid surma registreerimine vajab hospitaliseerimisõigust. Kontrolli tegelikku väljakirjutamise aega ja sihtkohta. Patsiendi enda otsusel lahkumiseks vali **Patsiendi soovil**, täida **Selgitused ja arutatud riskid** ning **Järelkontrolli plaan**.
-2. Vaata üle aktiivsed ravimid ja infusioonid, koduse ravimiloendi erinevused, vastust ootavad tellimused ning järelravi. **Paranda kodune ravimiloend** viib ravimite ülevaatusse. Kontrolli eraldi, millised haiglaravimid lõpetatakse.
-3. Kinnita nõutud ülevaatused ja vali **Kirjuta välja** alles tegeliku lahkumise registreerimiseks. Kontrolli episoodi lõppaega ja voodi olekut. Linnuke **Sulge väljakirjutamisel … avatud ülesanded** tühistab ülesanded, välja arvatud pärast lahkumist jälgitavad. Epikriisi vormistamine ja haigusloo sulgemine on eraldi toimingud.
+1. Vali aktiivne haiglaravi ja ava **Haiguslugu → Väljakirjutamine ja üleviimine → Kirjuta välja**. Õde saab lahkumise registreerida pärast arsti allkirjastatud epikriisi. Patsiendi soovil lahkumisel vali **Patsiendi soovil** ning täida riskid ja järelkontrolli plaan.
+2. Vaata üle aktiivsed ravimid, koduse ravimiloendi erinevused, vastust ootavad tellimused ja järelravi. **Paranda kodune ravimiloend** viib ravimite ülevaatusse.
+3. Haiglaravimid ja avatud ülesanded on loetletud ükshaaval: eemalda linnuke sellelt, mis jääb kehtima. Tulemuseta tellimuse saab tühistada valikuga **Ava tellimus**. Kõrge kiireloomulisusega arsti ülesanne vajab tulemust või tühistamise märget.
+4. Vali **Kirjuta välja** tegeliku lahkumise registreerimiseks ning kontrolli lõppaega ja voodi olekut. Epikriis ja haigusloo sulgemine on eraldi toimingud.
 
 ### Transport, korduvad sõidud ja tühistamine
 <!-- 137 | transport ambulance wheelchair recurring stretcher calendar internal transport telli transport sõit kiirabi ratastool kanderaam -->
@@ -55,16 +56,16 @@
 ### Töövõimetuslehe avamine ja lõpetamine
 <!-- 9 | sick leave incapacity certificate insurance töövõimetusleht haigusleht hooldusleht -->
 
-1. Vali patsiendi raviepisood ning ava **Väljakirjutamine ja üleviimine → Töövõimetus**. Kontrolli olemasolevaid lehti ja vajadusel kasuta Tervisekassa demopäringut.
-2. Vali **Ava töövõimetusleht**, sisesta lehe liik, alguskuupäev ja diagnoos. Kui diagnoosi pole valikus, kontrolli raviepisoodi diagnoose.
+1. Vali patsiendi ravijuht ning ava **Väljakirjutamine ja üleviimine → Töövõimetus**. Kontrolli olemasolevaid lehti ja vajadusel kasuta Tervisekassa demopäringut.
+2. Vali **Ava töövõimetusleht**, sisesta lehe liik, alguskuupäev ja diagnoos. Kui diagnoosi pole valikus, kontrolli ravijuhtu diagnoose.
 3. Ava väljastatud leht ja vali **Sulge töövõimetusleht**, sisestades viimase töövõimetuse päeva. Eksliku lehe puhul vali **Tühista töövõimetusleht** ja kontrolli lõppolekut.
 
 ## Patsiendi surm
 
-### Surma registreerimine ja raviepisoodi lõpetamine
+### Surma registreerimine ja ravijuhu lõpetamine
 <!-- 134 | emergency department ED EMO death patient dies died deceased passed away expires record death dead surm suri surnud suri ära lahkus siitilmast surmajuhtum surmaaeg suri haiglas -->
 
-1. Kinnitatud surma registreerib hospitaliseerimisõigusega kasutaja, tavaliselt arst või resident. Kontrolli isikut ja aktiivset raviepisoodi. Päevikukanne üksi ei lõpeta episoodi.
+1. Kinnitatud surma registreerib hospitaliseerimisõigusega kasutaja, tavaliselt arst või resident. Kontrolli isikut ja aktiivset ravijuhtu. Päevikukanne üksi ei lõpeta episoodi.
 2. Statsionaaris vali **Haiguslugu → Väljakirjutamine ja üleviimine → Kirjuta välja → Sihtkoht → Surnud**. Sisesta tegelik surmaaeg väljale **Väljakirjutamise aeg**.
 3. Ambulatoorselt vali **Visiidid ja haiglaravi → Lõpeta visiit → Sihtkoht → Surnud** ja täida **Lõpuaeg**. EMOs vali **EMO lahkumine või hospitaliseerimine → Edasine suunamine → Surnud**, kontrolli käepaela ja sisesta aeg.
 4. Vaata hoiatused ja pooleliolev ravi üle. Kinnita lahkumine. Kontrolli eraldi ravimite, infusioonide, hingamistoetuse, tellimuste, broneeringute ja ülesannete lõppolekut.
@@ -82,5 +83,5 @@
 <!-- 134 | mortuary vehicle morgue deceased transport mistaken death reverse undo death surnukeha surnuvedu surnukamber ekslik surm tagasi -->
 
 1. Pärast surma registreerimist vali vastava episoodi **Epikriis → Surm registreeritud → Telli surnukeha transport**. Transpordiõigusega kasutaja valib **Surnuveoauto**, kontrollib viimast osakonda ja voodit, sihtkohta ning aega. Kontrolli tellimust transpordikalendrist.
-2. Kui surm märgiti ekslikult, ära alusta uut visiiti. Kontrolli isikut ja ava **Raviepisoodide ajalugu**. Vali ekslik väljakirjutamine, vaata tagasivõtmise mõju ja põhjenda parandust. Kui tagasivõtmine pole lubatud, anna juhtum volitatud kasutajale lahendada.
+2. Kui surm märgiti ekslikult, ära alusta uut visiiti. Kontrolli isikut ja ava **Ravijuhtude ajalugu**. Vali ekslik väljakirjutamine, vaata tagasivõtmise mõju ja põhjenda parandust. Kui tagasivõtmine pole lubatud, anna juhtum volitatud kasutajale lahendada.
 3. Kontrolli eraldi taastatud episoodi, asukohta, ravimite, tellimuste, broneeringute ja dokumentide olekut. Ära eelda, et kõik tühistatud toimingud taastusid automaatselt.

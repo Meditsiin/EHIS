@@ -3,7 +3,7 @@
 // `installInterop` receives the app's helpers once.
 import { t, recordText, getLanguage } from './i18n.js';
 import { openCamera } from './camera.js';
-import { tests, vitalSigns } from './model.js';
+import { tests, vitalSigns, getDemoNow } from './model.js';
 import { getStaffItems } from './staff.js';
 import { workItemTestIds } from './lab-results.js';
 import { icd10Name } from './icd10.js';
@@ -35,6 +35,13 @@ const messageRow = item => `<tr><td>${app.stamp(item.at)}</td><td>${h(t(item.dir
 const messageTable = items => items.length ? `<div class="table-scroll"><table><thead><tr><th>${h(t('Time'))}</th><th>${h(t('Direction'))}</th><th>${h(t('System'))}</th><th>${h(t('Message'))}</th><th>${h(t('Status'))}</th><th></th></tr></thead><tbody>${items.toReversed().map(messageRow).join('')}</tbody></table></div>` : `<p class="empty">${h(t('No interface messages yet.'))}</p>`;
 const launchUrl = (template, patient) => template.replaceAll('{patientId}', encodeURIComponent(patient.id));
 
+// SIM14 5K3: vaccinations sent to the immunisation register, with the way to record one, where staff give medicines.
+export function vaccinationList(patientId) {
+  if (!app) return { add: '', count: 0, html: '' }; // the medication panels render before the exchange module is installed (and in unit tests)
+  const rows = ix().rows.filter(row => row.kind === 'immunisation' && row.patientId === patientId).toSorted((a, b) => Date.parse(b.givenAt || b.at) - Date.parse(a.givenAt || a.at));
+  const add = canExchange() && app.state.role === 'clinician' && app.record()?.patient.id === patientId ? addButton('Record vaccination', 'data-ix-exchange="imu-notice"') : '';
+  return { add, count: rows.length, html: rows.map(row => `<li>${r(row.vaccine)} · ${h(t('Dose no. {number}', { number: row.doseNumber }))}${row.doseMl != null ? ` · ${h(decimalText(row.doseMl))} mL` : ''}${row.site ? ` · ${r(row.site)}` : ''} · ${h(row.batch)} · ${app.stamp(row.givenAt || row.at)} · ${h(row.by)}</li>`).join('') };
+}
 export function nationalPortalLinks() {
   return `<span class="patient-portals">
     <a class="secondary-button" href="${h(systemOf('tjt').launchUrl)}" target="_blank" rel="noopener noreferrer" title="${h(t('Open Health management dashboard (TJT)'))}">TJT <span aria-hidden="true">↗</span></a>
@@ -63,7 +70,7 @@ export function renderExchange() {
   const systems = panel('External systems', groups.map(([group, list]) => `<div><div class="eyebrow">${h(t(interfaceGroups[group]))}</div><div class="ix-actions">${list.map(type => `<button class="secondary-button" data-ix-exchange="${type.id}" ${canExchange() ? '' : 'disabled'}><span>${systemName(type.system)}</span><strong>${h(t(type.label))}</strong></button>`).join('')}</div></div>`).join(''), launches, 'Requests go to local mock systems with fictional data; nothing leaves this computer.');
 
   const recordLine = row => ({
-    immunisation: () => `${h(t('Immunisation'))}: ${r(row.vaccine)} · ${h(t('Dose no. {number}', { number: row.doseNumber }))} · ${h(row.batch)}`,
+    immunisation: () => `${h(t('Immunisation'))}: ${r(row.vaccine)} · ${h(t('Dose no. {number}', { number: row.doseNumber }))}${row.givenAt ? ` · ${app.stamp(row.givenAt)}` : ''}${row.site ? ` · ${r(row.site)}` : ''} · ${h(row.batch)}`,
     diet: () => `${h(t('Diet'))}: ${r(row.diet)}`,
     course: () => `${h(t('Radiotherapy'))}: ${h(row.diagnosis)} ${h(row.tnm)} · ${h(t('{done} of {total} fractions', { done: row.delivered, total: row.fractions }))} · ${r(row.status)}${row.firstFractionAt ? ` · ${h(t('First fraction'))} ${app.stamp(row.firstFractionAt)}` : ''}`,
     chemo: () => `${h(t('Chemotherapy'))}: ${r(row.regimen)} · ${h(t('{done} of {total} cycles', { done: row.administered, total: row.cycles }))} · BSA ${app.num(row.bsa)} m²`,
@@ -196,6 +203,7 @@ function exchangeForm(typeId) {
     // An outpatient visit's summary to the GP is the outpatient discharge summary, so that type is preselected there.
     if (item.type === 'select') return select(`ix-in-${item.id}`, item.label, item.options.map(([value, label]) => [value, r(label)]), item.id === 'documentType' && current?.type === 'Outpatient' ? 'outpatient-epicrisis' : undefined);
     if (item.id === 'doseGy') return `<input ${decimalInput} id="ix-in-${item.id}" min="${item.min}" max="${item.max}" value="${h(decimalText(item.min))}" aria-label="${h(t(item.label))}"/>`;
+    if (item.type === 'decimal') return `<input ${decimalInput} id="ix-in-${item.id}" aria-label="${h(t(item.label))}"/>`;
     if (item.type === 'number') return `<input type="number" id="ix-in-${item.id}" min="${item.min}" max="${item.max}" step="1" value="${item.min}" aria-label="${h(t(item.label))}"/>`;
     // A discharge to another institution names its receiving unit, so the document's addressee starts from it.
     if (item.type === 'text') return `<input id="ix-in-${item.id}" maxlength="${item.max}" autocomplete="off" aria-label="${h(t(item.label))}" value="${h(item.id === 'addressee' ? current?.receivingHospital || '' : '')}"/>`;
@@ -206,7 +214,7 @@ function exchangeForm(typeId) {
   const encounters = record ? record.encounters.filter(item => item.status !== 'Cancelled') : [];
   const current = encounters.find(item => item.id === app.state.encounterId) || activeEncounter({ encounters }) || encounters[0];
   app.openDialog(type.label, `${record ? app.patientIdentity() : ''}<form id="ix-exchange-form" class="stack" data-type="${type.id}"><p class="small">${systemName(type.system)} · ${h(r(systemOf(type.system).protocol))} ${demoBadge()}</p>
-    ${type.scope === 'encounter' ? field('Encounter', searchableSelect('ix-encounter', 'Encounter', encounters.map(item => [item.id, r(item.label)]), current?.id)) : ''}${type.fields.map(item => field(item.label, control(item))).join('')}${errorBox()}</form>`,
+    ${type.scope === 'encounter' ? field('Encounter', searchableSelect('ix-encounter', 'Encounter', encounters.map(item => [item.id, r(item.label)]), current?.id)) : ''}${type.fields.map(item => item.type === 'datetime' ? app.timeField(`ix-in-${item.id}`, item.label, getDemoNow()) : field(item.label, control(item))).join('')}${errorBox()}</form>`,
   footer('ix-exchange-form', 'Send'), 'External systems');
 }
 async function post(path, body, onDone) {
@@ -222,7 +230,9 @@ async function post(path, body, onDone) {
 }
 function submitExchange(form) {
   const type = exchangeType(form.dataset.type), clientRef = `ix-${Date.now()}`;
-  const input = Object.fromEntries(type.fields.map(item => { const element = form.querySelector(`#ix-in-${item.id}`); return [item.id, item.id === 'doseGy' ? decimal(element.value) : item.type === 'number' ? element.valueAsNumber : inputValue(element)]; }));
+  let input;
+  try { input = Object.fromEntries(type.fields.map(item => { const element = form.querySelector(`#ix-in-${item.id}`); return [item.id, item.type === 'datetime' ? app.readInputTime(`#ix-in-${item.id}`) || null : item.type === 'decimal' ? (element.value.trim() ? decimal(element.value) : null) : item.id === 'doseGy' ? decimal(element.value) : item.type === 'number' ? element.valueAsNumber : inputValue(element)]; })); }
+  catch (error) { return showError(error.message); }
   post('interop/exchange', { type: type.id, ...(type.scope !== 'global' ? { patientId: app.state.patientId } : {}), ...(type.scope === 'encounter' ? { encounterId: form.querySelector('#ix-encounter').value } : {}), input, clientRef },
     () => showMessage(ix().messages.findLast(item => item.clientRef === clientRef)?.id));
 }

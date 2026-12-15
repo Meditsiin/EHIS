@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { patientRecords } from '../ehr/model.js';
+import { bedWait } from '../ehr/bed-wait.js';
+import { h } from '../ehr/views.js';
 import { departments, getWardBeds, wardRooms, validBedName, renderWardWorkspace, findBed } from '../ehr/wards.js';
 
 test('ward beds derive occupied patients and preserve operational availability', () => {
@@ -51,6 +53,43 @@ test('patients awaiting beds appear in both ward views without occupying a bed o
   }
 });
 
+test('both ward views put urgent handovers then longest waits first and show three before expansion', () => {
+  const at = hour => `2026-12-04T${String(hour).padStart(2, '0')}:00:00+02:00`;
+  const waiting = (id, hour, level) => ({
+    patient: { id, name: 'Fictional ' + id, age: 55, sex: 'Female', location: { setting: 'Inpatient', ward: 'Ward 4B', bed: null } },
+    encounters: [{ id, type: 'Inpatient', status: 'Active', start: at(hour) }],
+    emergency: level ? [{ departedAt: at(hour), triage: { system: 'mts', level }, transfer: { ward: 'Ward 4B', admissionId: id } }] : [],
+  });
+  const records = [waiting('later', 9), waiting('urgent', 8, 3), waiting('first', 10, 1), waiting('earliest', 4), waiting('second', 7, 3)];
+  const plans = [{ patientId: 'earliest', encounterId: 'earliest', profile: 'Monitored bed' }];
+  const user = { role: 'nurse', wardId: '4b' };
+  const waitInfo = id => bedWait(records.find(row => row.patient.id === id), plans, id === 'second', at(11));
+  const render = (mode, extra) => renderWardWorkspace({ records, user, mode, h, departmentId: 'medicine', wardId: '4b', capacity: '<div id="capacity"></div>', waitInfo, ...extra });
+  for (const mode of ['map', 'list']) {
+    const html = render(mode);
+    assert.ok(html.indexOf('bed-queue') < html.indexOf('id="capacity"'));
+    assert.equal(html.split('<details data-queue-ward')[0].match(/class="bed-queue-row/g).length, 3);
+    assert.deepEqual([...html.matchAll(/data-bed-choose="4b\|([^"]+)"/g)].map(match => match[1]), ['first', 'second', 'urgent', 'earliest', 'later']);
+    assert.match(html, /Waiting 7 h 0 min/);
+    assert.match(html, /Isolation room/);
+    assert.match(html, /Monitored bed/);
+    assert.doesNotMatch(render(mode, { records: [] }), /bed-queue/);
+    assert.doesNotMatch(render(mode, { records: records.slice(0, 3) }), /data-queue-ward/);
+    assert.doesNotMatch(render(mode, { user: { ...user, permissions: [] } }), /data-bed-choose/);
+    assert.doesNotMatch(render(mode, { user: { ...user, fieldAccess: { location: 'read' } } }), /data-bed-choose/);
+    const hidden = render(mode, { records: records.map(item => ({ ...item, wardRestricted: true })), waitInfo: () => assert.fail('No chart lookup for a masked identity') });
+    assert.doesNotMatch(hidden, /Fictional|ED triage|Waiting \d|data-bed-choose|data-patient=|Monitored bed/);
+    assert.doesNotMatch(hidden.split('<section class="bed-queue"')[1].split('</section>')[0], /Occupied/);
+  }
+  records[2].events = [{ type: 'encounter', label: 'Transferred', encounterId: 'first', wardTo: 'Ward 4B', time: at(10).replace(':00:', ':40:') }];
+  assert.equal(waitInfo('first').wait, 'Waiting 20 min');
+  assert.equal(waitInfo('first').priority, null, 'the earlier ED priority does not follow a later transfer');
+  records[1].emergency[0].transfer.cancelledAt = at(9);
+  assert.equal(waitInfo('urgent').priority, null);
+  records[2].events[0].time = at(11).replace('00+', '00.015+');
+  assert.equal(waitInfo('first').wait, 'Waiting 0 min', 'fixed clock saves include sequence milliseconds');
+});
+
 test('sample ward plans name beds after their room and place every bed inside a patient room', () => {
   for (const ward of departments.filter(item => !item.emergency).flatMap(item => item.wards)) {
     const beds = getWardBeds(ward.id, []), rooms = wardRooms(ward.id).filter(room => ['patient', 'intensive'].includes(room.kind));
@@ -62,7 +101,7 @@ test('sample ward plans name beds after their room and place every bed inside a 
       assert.equal(room.length, 1, `${ward.label} ${bed.number} lies in one room`);
       // 12 alone in a room, 17-1 and 17-2 sharing room 17, INT-1 in the intensive care room.
       const together = beds.filter(item => item.x > room[0].x && item.x < room[0].x + room[0].w && item.y > room[0].y && item.y < room[0].y + room[0].h);
-      if (['icu', 'recovery'].includes(ward.id)) continue;
+      if (['icu', 'recovery', 'nicu'].includes(ward.id)) continue;
       if (room[0].kind === 'intensive') assert.match(bed.number, /^INT-\d+$/);
       else if (together.length === 1) assert.match(bed.number, /^\d+$/);
       else assert.equal(bed.number, `${room[0].label}-${together.indexOf(bed) + 1}`);

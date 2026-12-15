@@ -230,6 +230,8 @@ export function installDateInputs() {
   if (installed) return;
   installed = true;
   const selector = 'input[data-calendar-date],input[data-clock-time]';
+  // SIM14 3I6: Enter in a date or time field finishes the value; it does not submit the form (e.g. save a dose).
+  document.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target.matches?.(`${selector},input[data-calendar-datetime]`)) event.preventDefault(); });
   const validate = input => {
     if (input.hasAttribute('data-clock-time')) {
       const clock = parseTimeInput(input.value);

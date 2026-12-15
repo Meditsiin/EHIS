@@ -1,4 +1,6 @@
 // r2 Reports: datasets, the report builder and periodic evaluations. Shared by the server (which runs the queries) and the Reports view.
+import { capacityReport } from './bed-capacity-view.js';
+import { allows } from './permissions.js';
 import { validDate } from './model.js';
 import { t, recordText } from './i18n.js';
 import { inputValue, h, csvText, selectOptions } from './views.js';
@@ -52,6 +54,7 @@ export const canAuthorReports = user => user?.admin === true || ['doctor'].inclu
 export const canSearchRecords = user => user?.admin === true || ['doctor', 'resident'].includes(user?.role);
 const groupLabel = (spec, key) => key === null ? t('All') : ['day', 'month', 'year'].includes(spec.groupBy) ? key : recordText(key);
 
+const canViewCapacity = user => user?.admin || user?.headOf || allows(user, 'searchRecords');
 export function installReports(context) {
   app = context;
   view.date = today();
@@ -61,7 +64,9 @@ export function installReports(context) {
     const target = event.target.closest('[data-rep-tab], [data-rep-run], [data-rep-save], [data-rep-open], [data-rep-delete], [data-rep-search], [data-rep-patient], [data-rep-query], [data-rep-export-query], [data-rep-export-csv]');
     if (!target) return;
     const { dataset } = target;
-    if (dataset.repTab) { view.tab = dataset.repTab; view.result = null; view.error = null; if (view.tab === 'builder') loadSaved(); return app.render(); }
+    if (dataset.repTab) { view.tab = dataset.repTab; view.result = null; view.error = null; if (view.tab === 'builder') loadSaved();
+      if (view.tab === 'capacity' && canViewCapacity(app.state.currentUser)) return request(async () => { view.result = await app.api('reports/bed-capacity'); });
+      return app.render(); }
     if (dataset.repRun !== undefined) return view.tab === 'evaluation' ? runEvaluation() : runReport();
     if (dataset.repSave !== undefined) return saveReport();
     if (dataset.repOpen) { const item = view.saved?.find(entry => entry.id === dataset.repOpen); if (item) { view.spec = { ...defaultSpec(), ...item.spec }; return runReport(); } }
@@ -119,9 +124,9 @@ const deleteReport = id => request(async () => { view.saved = (await app.api(`re
 
 export function renderReports() {
   const user = app.state.currentUser;
-  const tabs = [['evaluation', 'Evaluations'], ['builder', 'Report builder'], ...(canSearchRecords(user) ? [['patients', 'Clinical patient query'], ['search', 'Record search']] : [])];
+  const tabs = [['evaluation', 'Evaluations'], ['builder', 'Report builder'], ...(canViewCapacity(user) ? [['capacity', 'Bed capacity']] : []), ...(canSearchRecords(user) ? [['patients', 'Clinical patient query'], ['search', 'Record search']] : [])];
   const controls = `<div class="segmented" aria-label="${h(t('Reports'))}">${tabs.map(([id, label]) => `<button data-rep-tab="${id}" aria-pressed="${view.tab === id}">${h(t(label))}</button>`).join('')}</div>`;
-  const body = view.tab === 'builder' ? builder(user) : view.tab === 'patients' && canSearchRecords(user) ? patientQuery() : view.tab === 'search' && canSearchRecords(user) ? search() : evaluation();
+  const body = view.tab === 'capacity' && canViewCapacity(user) ? capacityReport(view.result?.history) : view.tab === 'builder' ? builder(user) : view.tab === 'patients' && canSearchRecords(user) ? patientQuery() : view.tab === 'search' && canSearchRecords(user) ? search() : evaluation();
   const error = view.error ? `<p class="dialog-error" role="alert">${h(t(view.error))}</p>` : '';
   return app.heading('Reports', view.tab === 'patients' ? 'Clinical queries include only charts accessible in this session.' : 'Counts from the live database. Reports show no patient details.', controls) + error + body;
 }

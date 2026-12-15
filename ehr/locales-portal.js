@@ -181,4 +181,10 @@ export default {
   'A blood test that rises when the heart muscle is damaged, for example in a heart attack.': 'Vereanalüüs, mille väärtus tõuseb südamelihase kahjustuse korral, näiteks infarkti ajal.',
   'NIHSS': 'NIHSS',
   'A score of stroke symptoms such as speech, strength and vision; a higher score means a more severe stroke.': 'Insuldi sümptomite (nt kõne, jõud ja nägemine) skoor; mida suurem skoor, seda raskem insult.',
+  'Whose information': 'Kelle andmed',
+  'My information': 'Minu andmed',
+  'Child’s information: {name}': 'Lapse andmed: {name}',
+  'Vaccinations': 'Vaktsineerimised',
+  'No vaccinations recorded.': 'Vaktsineerimisi pole märgitud.',
+  'Given in hospital': 'Manustatakse haiglas', 'Do not take any more': 'Ära enam võta', 'Latest discharge summary': 'Viimane epikriis',
 };

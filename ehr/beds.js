@@ -2,10 +2,12 @@
 // discharge times, the all-wards bed overview, the bed calendar and moving patients by drag and drop.
 import { t, recordText } from './i18n.js';
 import { tallinnDate, addDays, today, getDemoNow } from './model.js';
-import { departments, getWardBeds, settableBedStatuses, bedStatusDescription, canReadWard, bedChoices, wardRooms, roomKinds, roomKindLabels } from './wards.js';
+import { serviceField } from './bed-capacity-view.js';
+import { effectiveRows, treatingId } from './bed-capacity.js';
+import { departments, getWardBeds, settableBedStatuses, bedStatusDescription, canReadWard, canReadWardPatient, canPlacePatient, bedChoices, wardRooms, roomKinds, roomKindLabels } from './wards.js';
 import { canManageBeds, canFinishCleaning, canManageCare, assignmentFor, staff } from './care-teams.js';
 import { staffPicker } from './staff-search.js';
-import { activeEncounter, canAdmit } from './adt.js';
+import { activeEncounter, canAdmit, canRegister } from './adt.js';
 import { patientPicker } from './patient-search.js';
 import { activeIsolation } from './infection-oncology.js';
 import { limitsLabel, limitsDecision, treatmentLimits, caseDetail } from './patient-case.js';
@@ -52,7 +54,7 @@ export function draftBooking(input, { record, config, records, bedStatuses = {},
   if (typeof input.from !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input.from) || input.from < today() || input.from > addDays(today(), 90)) fail(400, 'Choose a start date within the next 90 days.');
   if (!Number.isInteger(input.nights) || input.nights < 1 || input.nights > 30) fail(400, 'Book 1 to 30 nights.');
   const range = { from: input.from, to: addDays(input.from, input.nights) };
-  const restriction = bedRestriction(profileOfBed(bedLabel(ward.label, input.bed), config), record.patient, null);
+  const restriction = bedRestriction(profileOfBed(bedLabel(ward.label, input.bed), config), input.expectedAt ? { age: 0 } : record.patient, null);
   if (restriction) fail(409, restriction);
   const conflict = bedConflict(bed.id, range, { records, bookings, plans, patientId: record.patient.id });
   if (conflict) fail(409, conflict);
@@ -69,6 +71,8 @@ const wardRecords = () => state().wardRecords ?? app.records();
 const plans = () => state().bedPlans || [];
 const dayText = day => app.date(day + 'T12:00:00Z', { weekday: 'short' });
 const mayBook = () => state().role === 'clinician' && (canAdmit(state().currentUser) || Boolean(state().currentUser?.headOf));
+const mayReserve = ward => ['nicu', 'postnatal'].includes(ward.id) && (mayBook() ||
+  canRegister(state().currentUser) && canReadWard(state().currentUser, ward.id));
 const bedBooking = (ward, bed, day = today()) => wardBookings().find(item => item.status === 'Booked' && item.ward === ward.label && item.bed === bed.label.replace(/^Bed /, '') && item.from <= day && day < item.to);
 const nextBooking = (ward, bed) => wardBookings().filter(item => item.status === 'Booked' && item.ward === ward.label && item.bed === bed.label.replace(/^Bed /, '') && item.to > today()).toSorted((a, b) => a.from.localeCompare(b.from))[0];
 
@@ -76,12 +80,14 @@ const nextBooking = (ward, bed) => wardBookings().filter(item => item.status ===
 const hiddenPatient = (id, wardId) => {
   const record = app.records().find(item => item.patient.id === id);
   const ward = wardId || wardByLabel(record?.patient.location?.ward)?.id;
-  return !record || record.restricted || Boolean(state().currentUser && !canReadWard(state().currentUser, ward));
+  if (!record || record.restricted) return true;
+  if (ward === wardByLabel(record.patient.location?.ward)?.id && canReadWardPatient(state().currentUser, record)) return false;
+  return Boolean(state().currentUser && !canReadWard(state().currentUser, ward));
 };
 // Whoever made a booking keeps seeing it in another ward's calendar, unless the chart itself is restricted for them.
 const hiddenBooking = booking => booking.anonymous || (hiddenPatient(booking.patientId, wardByLabel(booking.ward)?.id) &&
   !(booking.bookedById && booking.bookedById === state().currentUser?.id && app.records().some(item => item.patient.id === booking.patientId && !item.restricted)));
-const bookingText = booking => hiddenBooking(booking) ? t('Booked from {date}', { date: app.date(booking.from + 'T12:00:00Z') }) : t('Booked: {name} from {date}', { name: booking.patientName, date: app.date(booking.from + 'T12:00:00Z') });
+const bookingText = booking => booking.expectedAt ? [t('Expected newborn'), app.stamp(booking.expectedAt), hiddenBooking(booking) ? '' : booking.patientName].filter(Boolean).join(' · ') : hiddenBooking(booking) ? t('Booked from {date}', { date: app.date(booking.from + 'T12:00:00Z') }) : t('Booked: {name} from {date}', { name: booking.patientName, date: app.date(booking.from + 'T12:00:00Z') });
 const isolationText = patientId => activeIsolation(patientId, state().infectionOncology?.rows || []).map(row => `${recordText(row.agent)}: ${t(row.isolation)}`).join(', ');
 // Moving an isolated patient (infection register or Patient details): a warning to choose an isolation room, or ''.
 export function isolationWarning(patientId) {
@@ -134,7 +140,7 @@ function bedDecoration(bed, ward, masked = false) {
   ].join('');
   const booking = nextBooking(ward, bed), record = !masked && bed.patient && app.records().find(item => item.patient.id === bed.patient.id);
   const until = record && planFor(record, plans())?.plannedDischarge;
-  return `<span class="bed-extra">${marks}${record && isolationText(record.patient.id) ? `<small class="bed-alert">${h(isolationText(record.patient.id))}</small>` : ''}${profile.alert ? `<small class="bed-alert">${h(recordText(profile.alert))}</small>` : ''}${until ? `<small>${h(t('Planned discharge {time}', { time: app.stamp(until) }))}</small>` : ''}${booking ? `<small>${h(bookingText(booking))}</small>` : ''}${!bed.patient && bed.status !== 'Closed' && mayBook() ? `<button class="text-button" data-bed-book="${h(bed.id)}">${h(t('Book bed'))}</button>` : ''}</span>`;
+  return `<span class="bed-extra">${marks}${record && isolationText(record.patient.id) ? `<small class="bed-alert">${h(isolationText(record.patient.id))}</small>` : ''}${profile.alert ? `<small class="bed-alert">${h(recordText(profile.alert))}</small>` : ''}${until ? `<small>${h(t('Planned discharge {time}', { time: app.stamp(until) }))}</small>` : ''}${booking ? `<small>${h(bookingText(booking))}</small>` : ''}${!bed.patient && bed.status !== 'Closed' && mayBook() ? `<button class="text-button" data-bed-book="${h(bed.id)}">${h(t('Book bed'))}</button>` : ''}${!bed.patient && bed.status === 'Available' && mayReserve(ward) ? `<button class="text-button" data-reserve-newborn="${h(bed.id)}">${h(t('Reserve for expected newborn'))}</button>` : ''}</span>`;
 }
 export const wardModeButtons = mode => [['overview', 'Bed overview'], ['calendar', 'Bed calendar']].map(([id, label]) => `<button data-ward="${id}" aria-pressed="${mode === id}">${h(t(label))}</button>`).join('');
 
@@ -179,19 +185,21 @@ const nursePicker = () => canManageCare(state().currentUser) ? staffPicker('bed-
 const initials = name => String(name).split(/\s+/).map(part => part[0] || '').join('').toUpperCase();
 export const renderBedView = mode => mode === 'calendar' ? calendar() : overview();
 
-function showBook(bedId, from = today()) {
+function showBook(bedId, from = today(), newborn = false) {
   const ward = inpatientWards().find(item => bedId.startsWith(item.id + '-')), number = bedId.slice(ward.id.length + 1);
-  const candidates = app.records().filter(item => !activeEncounter(item, 'Inpatient') && item.patient.location.setting !== 'Inpatient');
+  const candidates = app.records().filter(item => !item.restricted && (newborn
+    ? item.specialties?.some(row => ['pregnancy', 'labour'].includes(row.kind) && row.status === 'Active')
+    : !activeEncounter(item, 'Inpatient') && item.patient.location.setting !== 'Inpatient'));
   const profile = profileOfBed(bedLabel(ward.label, number), config());
-  app.openDialog('Book bed', `<form id="bed-book-form" class="stack" data-ward="${h(ward.label)}" data-bed="${h(number)}"><p><strong>${r(ward.label)} · ${h(t('Bed {number}', { number }))}</strong> · ${r(profile.label)}${profile.alert ? ` · ${r(profile.alert)}` : ''}</p>${patientPicker('bed-patient', 'Patient', candidates, candidates.find(item => item.patient.id === state().patientId)?.patient.id)}<div class="field-grid">${field('From', `<input type="date" id="bed-from" aria-label="${h(t('From'))}" value="${h(from)}" min="${today()}" required/>`)}${field('Nights', `<input type="number" id="bed-nights" aria-label="${h(t('Nights'))}" min="1" max="30" value="2" required/>`)}</div>${field('Reason', `<input id="bed-reason" aria-label="${h(t('Reason'))}" maxlength="200" required/>`)}${errorBox()}</form>`, footer('bed-book-form', 'Book bed'), 'Bed booking');
+  app.openDialog(newborn ? 'Reserve for expected newborn' : 'Book bed', `<form id="bed-book-form" class="stack" data-ward="${h(ward.label)}" data-bed="${h(number)}"><p><strong>${r(ward.label)} · ${h(t('Bed {number}', { number }))}</strong> · ${r(profile.label)}${profile.alert ? ` · ${r(profile.alert)}` : ''}</p>${serviceField(ward.label)}${patientPicker('bed-patient', newborn ? 'Mother' : 'Patient', candidates, candidates.find(item => item.patient.id === state().patientId)?.patient.id)}<div class="field-grid">${newborn ? app.timeField('bed-expected', 'Expected time of arrival', new Date(Date.parse(getDemoNow()) + 3600000).toISOString()) : field('From date', `<input type="date" id="bed-from" aria-label="${h(t('From date'))}" value="${h(from)}" min="${today()}" required/>`)}${field('Nights', `<input type="number" id="bed-nights" aria-label="${h(t('Nights'))}" min="1" max="30" value="2" required/>`)}</div>${field('Reason', `<input id="bed-reason" aria-label="${h(t('Reason'))}" maxlength="200" required/>`)}${errorBox()}</form>`, footer('bed-book-form', 'Book bed'), 'Bed booking');
 }
 export function showBooking(id) {
   const item = bookings().find(entry => entry.id === id);
   const record = item && app.records().find(entry => entry.patient.id === item.patientId);
   if (!item || item.anonymous || !record || record.restricted) return;
-  const rows = [['Patient', h(item.patientName)], ['Bed', `${r(item.ward)} · ${h(t('Bed {number}', { number: item.bed }))}`], ['From', app.date(item.from + 'T12:00:00Z', { year: 'numeric' })], ['Nights', h(item.nights)], ['Reason', r(item.reason)], ['Status', r(item.status)], ['Booked by', `${h(item.bookedBy)} · ${app.stamp(item.createdAt)}`]];
-  const open = item.status === 'Booked' && mayBook();
-  app.openDialog('Bed booking', `<dl class="source-details">${rows.map(([label, value]) => `<dt>${h(t(label))}</dt><dd>${value}</dd>`).join('')}</dl>${errorBox()}`, `${open ? `<button class="secondary-button" data-bed-cancel="${h(item.id)}">${h(t('Cancel booking'))}</button>` : ''}${open && item.from <= today() ? `<button class="primary-button" data-bed-admit="${h(item.id)}">${h(t('Admit from booking'))}</button>` : ''}`, 'Bed booking');
+  const rows = [[item.expectedAt && !item.newborn ? 'Mother' : 'Patient', h(item.patientName)], ...(item.expectedAt ? [['Expected time of arrival', app.stamp(item.expectedAt)]] : []), ...(item.departmentId ? [['Treating department', r(state().capacity.services.find(unit => unit.id === item.departmentId)?.label || item.departmentId)]] : []), ['Bed', `${r(item.ward)} · ${h(t('Bed {number}', { number: item.bed }))}`], ['From', app.date(item.from + 'T12:00:00Z', { year: 'numeric' })], ['Nights', h(item.nights)], ['Reason', r(item.reason)], ['Status', r(item.status)], ['Booked by', `${h(item.bookedBy)} · ${app.stamp(item.createdAt)}`]];
+  const open = item.status === 'Booked' && (mayBook() || item.expectedAt && mayReserve(wardByLabel(item.ward)));
+  app.openDialog('Bed booking', `<dl class="source-details">${rows.map(([label, value]) => `<dt>${h(t(label))}</dt><dd>${value}</dd>`).join('')}</dl>${errorBox()}`, `${open ? `<button class="secondary-button" data-bed-cancel="${h(item.id)}">${h(t('Cancel booking'))}</button>` : ''}${open && !item.expectedAt && item.from <= today() ? `<button class="primary-button" data-bed-admit="${h(item.id)}">${h(t('Admit from booking'))}</button>` : ''}`, 'Bed booking');
 }
 function showCancelBooking(id) {
   const item = bookings().find(entry => entry.id === id);
@@ -223,29 +231,48 @@ function showRoom(wardId, index) {
 }
 function showNewBed(wardId) {
   const ward = inpatientWards().find(item => item.id === wardId);
-  app.openDialog('Add bed', `<form id="bed-new-form" class="stack" data-ward="${h(wardId)}"><p><strong>${r(ward?.label || wardId)}</strong></p>${field('Bed name', `<input id="bed-name" aria-label="${h(t('Bed name'))}" maxlength="8" required/>`)}<p class="small muted">${h(t('Name a bed after its room: 12 in a single room, 4-1 and 4-2 in a shared room, INT-1 in the intensive care room. A bed is renamed while it is free.'))}</p><div class="field-grid">${percentField('bed-x', 'From the left (%)', 50)}${percentField('bed-y', 'From the top (%)', 50)}</div>${errorBox()}</form>`, footer('bed-new-form', 'Add bed'), 'Ward plan');
+  app.openDialog('Add bed', `<form id="bed-new-form" class="stack" data-ward="${h(wardId)}"><p><strong>${r(ward?.label || wardId)}</strong></p><label class="row"><input type="checkbox" id="bed-temporary"/>${h(t('Temporary bed'))}</label>${field('Bed name', `<input id="bed-name" aria-label="${h(t('Bed name'))}" maxlength="8" required/>`)}<p class="small muted">${h(t('Name a bed after its room: 12 in a single room, 4-1 and 4-2 in a shared room, INT-1 in the intensive care room. A bed is renamed while it is free.'))}</p><div class="field-grid">${percentField('bed-x', 'From the left (%)', 50)}${percentField('bed-y', 'From the top (%)', 50)}</div>${errorBox()}</form>`, footer('bed-new-form', 'Add bed'), 'Ward plan');
 }
-const mayPlace = () => state().role === 'clinician' && ['doctor', 'resident', 'nurse'].includes(state().currentUser?.role);
+const mayPlace = () => state().role === 'clinician' && canPlacePatient(state().currentUser);
 const awaitingBed = (ward, beds) => wardRecords().filter(({ patient }) => patient.location?.setting === 'Inpatient' && patient.location.ward === ward.label && !beds.some(item => item.patient?.id === patient.id) && !hiddenPatient(patient.id, ward.id));
 function showChooseBed(wardId, patientId) {
-  const ward = inpatientWards().find(item => item.id === wardId), patient = wardRecords().find(item => item.patient.id === patientId)?.patient;
-  if (!ward || !patient) return;
-  const free = getWardBeds(ward.id, wardRecords(), state().bedStatuses).filter(bed => !bed.patient && bed.status === 'Available');
+  const ward = inpatientWards().find(item => item.id === wardId), record = wardRecords().find(item => item.patient.id === patientId);
+  if (!ward || !record || !mayPlace() || hiddenPatient(patientId, wardId)) return;
+  const patient = record.patient, plan = planFor(record, plans());
+  const capacity = state().capacity?.wards.find(item => item.wardId === wardId);
+  const protectedBeds = capacity && !canManageBeds(state().currentUser, ward.department.id)
+    ? effectiveRows(capacity.plan).filter(item => item.departmentId !== treatingId(record)).flatMap(item => item.protectedBeds) : [];
+  const free = getWardBeds(ward.id, wardRecords(), state().bedStatuses).filter(bed => {
+    if (bed.patient || bed.status !== 'Available' || protectedBeds.includes(bed.number)) return false;
+    const booking = bedBooking(ward, bed);
+    if (booking && (booking.patientId !== patientId || booking.expectedAt && !booking.newborn)) return false;
+    return !config() || !bedRestriction(profileOfBed(bedLabel(ward.label, bed.number), config()), patient, plan);
+  });
   const warning = isolationWarning(patient.id);
-  app.openDialog('Choose bed', `<form id="bed-choose-form" class="stack" data-ward="${h(ward.label)}" data-patient="${h(patient.id)}"><p><strong>${h(patient.name)}</strong> · ${r(ward.label)}</p>${warning ? `<p class="feedback error" role="alert">${h(warning)}</p>` : ''}${free.length ? field('Bed', select('bed-assign-bed', 'Bed', free.map(bed => [bed.number, h(recordText(bed.label) + (isolationBed(ward.label, bed.number) ? ' ⊘' : ''))]), (warning && free.find(bed => isolationBed(ward.label, bed.number)))?.number)) : `<p class="empty">${h(t('No free beds on this ward.'))}</p>`}${free.length ? nursePicker() : ''}${errorBox()}</form>`, free.length ? footer('bed-choose-form', 'Place patient') : '', 'Ward plan');
+  const options = free.map(bed => [bed.number, h(recordText(bed.label) + (isolationBed(ward.label, bed.number) ? ' · ' + t('Isolation room') : ''))]);
+  const preferred = warning && free.find(bed => isolationBed(ward.label, bed.number));
+  if (warning && !preferred) options.unshift(['', h(t('Choose bed'))]);
+  app.openDialog('Choose bed', `<form id="bed-choose-form" class="stack" data-ward="${h(ward.label)}" data-patient="${h(patient.id)}">
+    <p><strong>${h(patient.name)}</strong> · ${r(ward.label)}${plan?.profile ? ' · ' + r(plan.profile) : ''}</p>
+    ${warning ? `<p class="feedback error" role="alert">${h(warning)}</p>` : ''}
+    ${free.length ? field('Bed', select('bed-assign-bed', 'Bed', options, preferred?.number, 'required')) + nursePicker() : `<p class="empty">${h(t('No suitable bed is available on this ward.'))}</p>`}
+    ${errorBox()}</form>`, free.length ? footer('bed-choose-form', 'Place patient') : '', 'Ward plan');
 }
 // Required bed profile and planned discharge time of the patient's current stay.
 export function bedPlanButton() {
   const record = app?.record?.();
   if (!record || state().role !== 'clinician' || !['doctor', 'resident', 'nurse'].includes(state().currentUser?.role) || !planEncounter(record)) return '';
   const plan = planFor(record, plans());
-  return `<div class="chart-bed-plan"><span>${h(t('Planned discharge'))}</span><button class="inline-edit" data-bed-plan aria-label="${h(t('Planned discharge'))}">${plan?.plannedDischarge ? app.stamp(plan.plannedDischarge) : h(t('Not recorded'))}${icon('edit')}</button></div>`;
+  return `<div class="chart-bed-plan"><span>${h(t('Planned discharge'))} / ${h(t('Planned transfer'))}</span><button class="inline-edit" data-bed-plan aria-label="${h(t('Planned discharge'))}">${plan?.plannedDischarge ? app.stamp(plan.plannedDischarge) : h(t('Not recorded'))}${plan?.transfer && plan.transfer.from === record.patient.location.ward ? ' · ' + r(plan.transfer.ward) + ' ' + app.stamp(plan.transfer.at) : ''}${icon('edit')}</button></div>`;
 }
 const planEncounter = record => activeEncounter(record, 'Inpatient') || (record.patient.location.setting === 'Inpatient' ? record.encounters.find(item => item.id === (record.patient.encounterId || 'current')) : null);
 function showPlan() {
   const record = app.record(), encounter = planEncounter(record), plan = planFor(record, plans());
   // SIM12 4W10: the one planned discharge of the stay, named the same wherever it is shown or edited.
-  app.openDialog('Planned discharge', `<form id="bed-plan-form" class="stack" data-encounter="${h(encounter.id)}">${app.patientIdentity()}${app.timeField('bed-plan-discharge', 'Planned discharge', plan?.plannedDischarge || null)}<p class="small muted">${h(t('The bed shows as free from the planned discharge in the bed calendar and can be booked from that day.'))}</p>${field('Required bed profile', searchableSelect('bed-plan-profile', 'Required bed profile', [['', h(t('No requirement'))], ...config().bedProfiles.map(item => [item.label, r(item.label)])], plan?.profile || ''))}${errorBox()}</form>`, footer('bed-plan-form', 'Save'), 'Bed management');
+  const transfer = plan?.transfer?.from === record.patient.location.ward ? plan.transfer : null;
+  const wards = inpatientWards().filter(ward => ward.label !== record.patient.location.ward);
+  const target = searchableSelect('bed-transfer-ward', 'Receiving ward', [['', '—'], ...wards.map(ward => [ward.label, r(ward.label)])], transfer?.ward || '');
+  app.openDialog('Planned discharge', `<form id="bed-plan-form" class="stack" data-encounter="${h(encounter.id)}">${app.patientIdentity()}${app.timeField('bed-plan-discharge', 'Planned discharge', plan?.plannedDischarge || null)}<p class="small muted">${h(t('The bed shows as free from the planned discharge in the bed calendar and can be booked from that day.'))}</p>${field('Receiving ward', target)}${app.timeField('bed-transfer-time', 'Planned transfer', transfer?.at || null)}${field('Required bed profile', searchableSelect('bed-plan-profile', 'Required bed profile', [['', h(t('No requirement'))], ...config().bedProfiles.map(item => [item.label, r(item.label)])], plan?.profile || ''))}${errorBox()}</form>`, footer('bed-plan-form', 'Save'), 'Bed management');
 }
 function save(form) {
   const value = id => inputValue(app.dialog.querySelector('#' + id)).trim();
@@ -262,13 +289,19 @@ function save(form) {
     const room = { label, kind: value('room-kind'), x: decimal(value('room-x')), y: decimal(value('room-y')), w: decimal(value('room-w')), h: decimal(value('room-h')) };
     return app.saveChange(`wards/${encodeURIComponent(form.dataset.ward)}/rooms`, { rooms: index < rooms.length ? rooms.map((item, position) => position === index ? room : item) : [...rooms, room], before: rooms }, 'Plan saved.', { method: 'PUT', errorId: 'dialog-error' });
   }
-  if (form.id === 'bed-new-form') return app.saveChange(`wards/${encodeURIComponent(form.dataset.ward)}/beds`, { number: value('bed-name'), x: decimal(value('bed-x')), y: decimal(value('bed-y')) }, 'Bed added.', { errorId: 'dialog-error' });
+  if (form.id === 'bed-new-form') return app.saveChange(`wards/${encodeURIComponent(form.dataset.ward)}/beds`, { temporary: app.dialog.querySelector('#bed-temporary').checked, number: value('bed-name'), x: decimal(value('bed-x')), y: decimal(value('bed-y')) }, 'Bed added.', { errorId: 'dialog-error' });
   if (form.id === 'bed-place-form') return app.saveChange(`beds/${encodeURIComponent(form.dataset.bed)}/layout`, { number: value('bed-name'), x: decimal(value('bed-x')), y: decimal(value('bed-y')), ...(app.dialog.querySelector('#bed-status') ? { status: value('bed-status') } : {}) }, 'Bed saved.', { method: 'PUT', errorId: 'dialog-error' });
-  if (form.id === 'bed-book-form') return app.saveChange('bed-bookings', { patientId: value('bed-patient'), ward: form.dataset.ward, bed: form.dataset.bed, from: value('bed-from'), nights: Number(value('bed-nights')), reason: value('bed-reason') }, 'Bed booked.', { errorId: 'dialog-error' });
+  if (form.id === 'bed-book-form') {
+    let expectedAt;
+    try { if (form.querySelector('#bed-expected')) expectedAt = app.readInputTime('#bed-expected'); }
+    catch (error) { return showError(error.message); }
+    if (!expectedAt && form.querySelector('#bed-expected')) return showError(t('Choose a future arrival on the booking date in NICU or the postnatal ward.'));
+    return app.saveChange('bed-bookings', { departmentId: form.querySelector('#treating-unit')?.value, patientId: value('bed-patient'), ward: form.dataset.ward, bed: form.dataset.bed, from: expectedAt ? tallinnDate(expectedAt) : value('bed-from'), ...(expectedAt ? { expectedAt } : {}), nights: Number(value('bed-nights')), reason: value('bed-reason') }, 'Bed booked.', { errorId: 'dialog-error' });
+  }
   if (form.id === 'bed-cancel-form') return app.saveChange(`bed-bookings/${encodeURIComponent(form.dataset.booking)}/cancel`, { expectedVersion: Number(form.dataset.version), reason: value('bed-cancel-reason') }, 'Booking cancelled.', { errorId: 'dialog-error' });
-  let planned;
-  try { planned = app.readInputTime('#bed-plan-discharge'); } catch (error) { return showError(error.message); }
-  app.saveChange(`patients/${encodeURIComponent(state().patientId)}/bed-plan`, { encounterId: form.dataset.encounter, profile: value('bed-plan-profile') || null, plannedDischarge: planned || null }, 'Planned discharge saved.', { method: 'PUT', errorId: 'dialog-error' });
+  let planned, transferAt;
+  try { planned = app.readInputTime('#bed-plan-discharge'); transferAt = app.readInputTime('#bed-transfer-time'); } catch (error) { return showError(error.message); }
+  app.saveChange(`patients/${encodeURIComponent(state().patientId)}/bed-plan`, { encounterId: form.dataset.encounter, profile: value('bed-plan-profile') || null, plannedDischarge: planned || null, transferWard: value('bed-transfer-ward') || null, transferAt: transferAt || null }, 'Planned discharge saved.', { method: 'PUT', errorId: 'dialog-error' });
 }
 
 // Saves made by dragging on the plan: there is no dialog to show an error in.
@@ -305,9 +338,10 @@ export function installBeds(context) {
   app = context;
   const click = event => {
     if (handleCalendarNavigation(event, 'bed-calendar', ({ date }) => { state().bedCalendarStart = date; app.render(); })) return;
-    const target = event.target.closest('[data-bed-book], [data-bed-booking], [data-bed-cancel], [data-bed-admit], [data-bed-plan], [data-bed-ward], [data-bed-info], [data-bed-cleaned], [data-plan-edit], [data-bed-choose], [data-room], [data-room-add], [data-room-remove], [data-bed-add], [data-bed-remove]');
+    const target = event.target.closest('[data-reserve-newborn], [data-bed-book], [data-bed-booking], [data-bed-cancel], [data-bed-admit], [data-bed-plan], [data-bed-ward], [data-bed-info], [data-bed-cleaned], [data-plan-edit], [data-bed-choose], [data-room], [data-room-add], [data-room-remove], [data-bed-add], [data-bed-remove]');
     if (!target) return;
     const data = target.dataset;
+    if (data.reserveNewborn) return showBook(data.reserveNewborn, today(), true);
     if (data.bedBook) return showBook(data.bedBook, data.bedFrom);
     if ((data.bedInfo || data.room) && (data.bedInfo || data.room) === dragged) { dragged = null; return; }
     if (data.bedInfo) return showBed(data.bedInfo);

@@ -31,6 +31,8 @@
 .bil-message pre {max-height:280px;overflow:auto;font-size:.75rem;background:#f4faff;padding:8px;border-radius:6px}
 .badge.red {background:#f6d3cb;color:#8a2c17}
 dialog:has(#adm-catalogue), dialog:has(#adm-import), dialog:has(#bil-services), dialog:has(#adm-versions) {width:min(1180px,calc(100vw - 32px))}
+#adm-catalogue {min-width:0;grid-template-columns:minmax(0,1fr)}
+#adm-catalogue>.table-scroll {position:relative}
 #adm-catalogue textarea {min-width:220px}
 .adm-form-field .row.wrap {gap:4px 14px}
 .adm-form-field .row.wrap label {flex:0 0 auto;gap:6px}

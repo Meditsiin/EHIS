@@ -87,6 +87,50 @@ await withEhrBrowser(async ({ browser, url }) => {
   }
   const er = await signedIn('demo-mari', 'et', 1440);
   await checkHeight(er);
+  async function temporaryBed(page, name, label) {
+    const add = page.locator('[data-ed-add-bed]');
+    assert.equal((await add.innerText()).trim(), label);
+    await add.click();
+    await page.locator('#ed-bed-area').selectOption('majors');
+    await page.locator('#ed-bed-name').fill(name);
+    await page.locator('button[form="ed-bed-form"]').click();
+    const bed = page.locator('.ed-bay').filter({ has: page.locator('.ed-bay-label', { hasText: name || 'T1' }) });
+    await bed.waitFor();
+    assert.ok((await bed.innerText()).includes(label));
+    assert.match(await page.locator('.ward-occupancy').innerText(), /6\/12/);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    if (name) {
+      await page.locator('#ed-filter-area').selectOption('majors');
+      // The last occupied tile and the new bed fit together on a laptop screen.
+      const moved = page.waitForResponse(response => response.url().endsWith('/update') && response.request().method() === 'POST');
+      await page.locator('[data-ed-drop="M3"] [data-ed-drag]').dragTo(bed, { sourcePosition: { x: 8, y: 8 } });
+      const result = await moved;
+      assert.equal(result.status(), 200, result.ok() ? '' : await result.text());
+      await bed.locator('[data-ed-visit]').waitFor();
+      assert.equal(await bed.locator('[data-ed-remove-bed]').count(), 0);
+      await page.locator('#ed-search').fill('no-match');
+      assert.equal(await bed.locator('[data-ed-remove-bed]').count(), 0);
+      await page.locator('#ed-search').fill(name);
+      await bed.locator('[data-ed-visit]').click();
+      await page.locator('#ed-bay-search').fill('M3');
+      await page.locator('#ed-bay-search').press('Enter');
+      assert.equal(await page.locator('#ed-bay').inputValue(), 'M3');
+      await page.locator('button[form="ed-update-form"]').click();
+      await page.locator('#ed-update-form').waitFor({ state: 'hidden' });
+      await page.locator('#ed-search').fill('');
+      await page.locator('#ed-filter-area').selectOption('');
+      await page.locator('[data-ed-drop="M3"] [data-ed-drag]').waitFor();
+    }
+    await bed.locator('[data-ed-remove-bed]').click();
+    await page.locator('button[form="ed-remove-bed-form"]').click();
+    await bed.waitFor({ state: 'detached' });
+    await page.locator('[data-ed-mode="list"]').click();
+    await checkHeight(page);
+  }
+  await temporaryBed(er, 'LISA-1', 'Ajutine voodikoht');
+  const nurse = await signedIn('demo-toomas', 'en', 390);
+  await temporaryBed(nurse, '', 'Temporary bed');
+  await nurse.close();
   const workspace = await (await er.request.get(url + '/api/ehr/workspace')).json();
   const patient = workspace.records.find(record => record.patient.location?.bay === 'M1');
   const question = 'Please assess for admission to internal medicine.';
@@ -99,6 +143,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   await navigate(consultant, 'tasks');
   await consultant.getByText(question, { exact: false }).first().waitFor();
   await openBoard(consultant);
+  assert.equal(await consultant.locator('[data-ed-add-bed]').count(), 0);
   await consultant.locator('.ed-list').getByText(patient.patient.name).waitFor();
   assert.equal(await consultant.locator('.ed-list [data-ed-ref]').count(), 10);
   for (const [user, language, width] of [['demo-andres', 'en', 1440], ['demo-rasmus', 'et', 390]]) {

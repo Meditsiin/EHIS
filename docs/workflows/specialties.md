@@ -11,7 +11,7 @@
 ### Hingamistoetuse muutmine
 <!-- 86 | respiratory support CPAP nasal cannula hingamistoetus ninakanüül ventilatsioon ajalugu -->
 
-1. Ava patsiendi **Intensiivravi → Hingamistoetus**. Arst, resident või õde saab valida olemasoleva toe muutmise või uue hingamistoetuse kirje.
+1. Ava patsiendi **Intensiivravi → Hingamistoetus** või **Jälgimisleht → Veel → Dokumenteeri hingamistoetus** (aktiivse toe korral **Muuda hingamistoetust**). Arst, resident või õde saab valida olemasoleva toe muutmise või uue hingamistoetuse kirje.
 2. Uuel kirjel on vaikimisi valitud **Invasiivne mehaaniline ventilatsioon**. Kontrolli toe liiki, sisesta tegelik algusaeg ja valitud liigiga seotud näidud ning salvesta esmane seisund.
 3. Toe muutumisel ava sama kirje muutmine ning sisesta uus viis ja muutuse aeg. Näiteks CPAP ja ninakanüül dokumenteeritakse eraldi ajaliste seisunditena.
 4. Kahe või enama eri ajal salvestatud seadistuse korral näed graafikutel muutusi ajas. Igal real on oma skaala. Nool võrdleb väärtust eelmise seadistusega. Puuduvat väärtust tähistab kriips.
@@ -90,7 +90,7 @@
 ### Plaanilise operatsiooni ootejärjekord ja saaliplaan
 <!-- 98 | elective surgery waiting list theatre booking approval plaaniline operatsioon ootenimekiri saaliplaan kinnitamine -->
 
-1. Ava **Operatsioonid ja saaliplaan → Registreeri operatsioonile**. Vali patsient, raviepisood ja protseduur. Uuringu korral vali **Ava uuringutellimus** ja broneeri aeg kalendris. Saaliplaani vajava operatsiooni korral sisesta näidustus, prioriteet ja soovitud kuupäev.
+1. Ava **Operatsioonid ja saaliplaan → Registreeri operatsioonile**. Vali patsient, ravijuht ja protseduur. Uuringu korral vali **Ava uuringutellimus** ja broneeri aeg kalendris. Saaliplaani vajava operatsiooni korral sisesta näidustus, prioriteet ja soovitud kuupäev.
 2. Ava **Ootenimekiri** ja leia loodud juhtum. Olemasoleva samalaadse avatud tellimuse hoiatusel kontrolli tellimust enne uue loomist ning põhjenda vajalik duplikaat.
 3. Ava juhtumi **Planeerimine**. Määra saal, algusaeg, kirurg, vajadusel anestesioloog, õde ja seadmed. Osakonnaõde saab avada sama juhtumi ettevalmistuse vaates **Õendusabi → Õendusplaan → Protseduuri ettevalmistus**.
 4. Lahenda saali, personali ja seadmete konfliktid ning kontrolli ettevalmistuse puudusi. Õigusega kasutaja kinnitab juhtumi nupuga **Kinnita plaani: broneeri saal ja aeg**.
@@ -99,10 +99,11 @@
 ### Erakorraline operatsioon täis saaliplaanis
 <!-- 102 | emergency surgery reschedule theatre conflict notification erakorraline operatsioon ümbertõstmine konflikt teavitus -->
 
-1. Ava **Operatsioonid ja saaliplaan**, registreeri uus juhtum erakorralise prioriteediga ja märgi kiireloomulisus.
+1. Ava **Operatsioonid ja saaliplaan**, registreeri uus juhtum ja vali **Kiireloomulisus** (nt **Erakorraline · Vahetu**). Valves anestesioloog saab kohe ülesande ja näeb juhtumit päevaplaani kohal loendis **Erakorralised operatsioonid ilma saali ja ajata**.
 2. Kontrolli päeva plaani graafilises või tabelvaates. Ava ümbertõstetava plaanilise operatsiooni **Planeerimine** ja määra uus aeg või saal.
 3. Sisesta edasilükkamise põhjus ning kontrolli mõlema operatsiooni saali, meeskonna, seadmete ja koristusaja konflikte.
-4. Salvesta muudatused ja kinnita erakorraline juhtum. Kontrolli uues päevaplaanis muutuse põhjust ning osaliste teavituse tulemust, mitte ainult enda avatud vormi.
+4. Erakorralise juhtumi **Planeerimine** pakub erakorralise operatsioonitoa, praeguse aja ja anestesioloogi. Opereeriv arst või anestesioloog vajutab **Kinnita plaani: broneeri saal ja aeg**; muudetud plaan salvestatakse samas sammus. Puuduvad valmisoleku punktid vajavad põhjendust.
+5. Nõusolek märgitakse **Ettevalmistus** vahekaardil: kes andis, kirjalik või suuline ning aeg. Kontrolli uues päevaplaanis muutuse põhjust ning osaliste teavituse tulemust.
 
 ### Operatsioonieelne anestesioloogiline hindamine
 <!-- 99 | preoperative anaesthesia assessment ASA premedication operatsioonieelne anesteesia hindamine eeltäitmine premedikatsioon -->
@@ -118,7 +119,7 @@
 1. Ava kinnitatud operatsiooni **Anesteesia**. Vali vorm ja tegelik vormi algusaeg ning käivita selle vormiga dokumenteerimine.
 2. Lisa ravimid eelvalikust või sisestades ravimi, annuse, ühiku ja manustamisaja. Kontrolli, et ravimikokkuvõte vastab salvestatud manustamistele.
 3. Vali kasutatavad seadmeparameetrid ja impordi monitori või anesteesiaseadme demoväärtused. Puuduva ühenduse korral kasuta käsitsi näitude sisestamist koos tegeliku ajaga.
-4. Ava **Ajatemplid ja kontroll-lehed**. Määra kõigepealt sündmuse tegelik aeg ning registreeri see sobival real. Iga salvestuse järel kontrolli ajavälja uuesti, sest see lähtestub praegusele ajale.
+4. Ava **Ajatemplid ja kontroll-lehed**. Ajaväljal on vaate avamise aeg; muuda see vajadusel tegelikuks ajaks ja vajuta sündmuse real **Märgi**. Iga salvestuse järel näitab väli taas praegust aega.
 5. Täida kirurgilise ohutuse kontrollnimekiri ja kriitilised sündmused. Lõpetamisel kõrvalda kohustuslike väljade teated ning kontrolli **Kokkuvõte** vaadet. Vale ajamärk paranda põhjusega olemasoleval real.
 
 ### Ärkamisruum ja jälgimise jätkamine
@@ -235,11 +236,12 @@
 ### Sünnituslugu ja vastsündinu arengulugu
 <!-- 119 | birth partogram Apgar newborn identity birth summary sünnituslugu partogramm vastsündinu isikukood arengulugu sünniepikriis -->
 
-1. Ava ema haigusloos **Erialakirjed → Sirvi erialasid → Sünnitusabi**. Lisa sünnituse kulg ja ajastatud partogrammi mõõtmised.
-2. Loo **Sünnituslugu**, täida sünniaeg, sünnitusviis, ema ja vastsündinu andmed ning Apgari väärtused. Kontrolli kohustuslikke välju ja allkirjasta.
-3. Vali sünnitusloo juurest **Päri isikukood (demo)**. Kontrolli saabunud andmeid ning kasuta koodi rahvastikuregistrile kinnitamise toimingut.
-4. Vali kinnitatud sünnitusloo juurest **Ava vastsündinu arengulugu**. Kontrolli ema ja lapse seost ning jätka toitmise, sõeluuringute ja ajastatud mõõtmiste dokumenteerimist lapse loos.
-5. Saada sünnikaart ja sünniepikriis vastavate toimingutega ning kontrolli sõnumite olekut. Rahvastikuregistri ja tervise infosüsteemi vastused on simuleeritud.
+1. Ava ema haigusloos **Erialakirjed** ja lisa kirjed valikuga **Sünnitusabi**. Rasedakaardi visiidil märgi vererõhk, uriini valk ja sümptomid. Sünnituse kulus lisa partogrammi mõõtmised ja **Registreeri KTG**.
+2. Vajadusel vali vastsündinute intensiivravi või sünnitusjärgse osakonna vaba voodi juures **Broneeri oodatavale vastsündinule**, ema ja saabumisaeg. Sisesta sünnituslukku kohal viibinud arst, sünniaeg, sünnitusviis (keisrilõikel kategooria), ema ja vastsündinu andmed ning Apgar. **Salvesta mustand** jätab loo pooleli, registreerimiseks vali **Allkirjasta**.
+3. Vali **Päri isikukood (demo)** ja kinnita kood rahvastikuregistrile.
+4. Vali **Ava vastsündinu arengulugu** ja dokumenteeri toitmine, sõeluuringud ja mõõtmised. Vaktsiini registreeri valikuga **Ravimid → Vaktsineerimised → Registreeri vaktsineerimine**.
+5. Vali **Võta vastsündinu ravile** ja kontrolli broneeritud voodit. Nabaväädivere uuringuks telli **Vastsündinu veregrupp ja DAT (nabaväädiveri)**.
+6. Saada sünnikaart ja sünniepikriis ning kontrolli sõnumite olekut. Registrite vastused on simuleeritud.
 
 ### Organdoonorlus ja koordinaatori ülesanded
 <!-- 120 | organ donation braindeath brain coordinator decision organs organdoonorlus ajusurm koordinaator tahteavaldus elundid -->
@@ -267,7 +269,7 @@
 1. Sisesta patsiendi diagnoos haiguslukku. Ava **Infektsioonikontroll** teavitamist ootavate diagnooside loend või vali **Teata haigusest** ravimise õigusega kasutajana.
 2. Kontrolli patsienti, haigust, haigestumise algust ja diagnoosi kindlust. Täida vajalikud väljad ning saada teatis.
 3. Kontrolli teatise olekut ja viitenumbrit. Veateate korral paranda puuduv alusandmestik ning proovi saatmist uuesti, säilitades seose algse teavitusega.
-4. Vaktsineerimisel dokumenteeri tegelik manustamine patsiendi immuniseerimiskirjena koos preparaadi, partii ja kuupäevaga ning kontrolli tekkinud immuniseerimisteatist ja immuniseerimispassi.
+4. Vaktsineerimisel vali **Ravimid → Vaktsineerimised → + Registreeri vaktsineerimine** ja dokumenteeri tegelik manustamine koos preparaadi, aja, annuse, süstekoha ja partiiga ning kontrolli tekkinud immuniseerimisteatist ja immuniseerimispassi.
 5. Arvesta, et väliste registrite vastused on selles keskkonnas demovastused. Edukas kohalik saatmine ei tõenda tegelikku riiklikku teavitamist.
 
 ### Videovisiit ja kaugvastuvõtu teenus

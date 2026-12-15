@@ -52,7 +52,7 @@ export default {
   "Systolic blood pressure": "Süstoolne vererõhk",
   "Diastolic blood pressure": "Diastoolne vererõhk",
   "Respiratory rate": "Hingamissagedus",
-  "Oxygen saturation": "Hapnikusaturatsioon",
+  "Oxygen saturation": "Hapnikusaturatsioon (SpO₂)",
   "Temperature": "Kehatemperatuur",
   "Planned collection": "Planeeritud proovivõtt",
   "This order was due more than a day ago. Check that it is still wanted and is the order for this sample; a new order may exist.": "Tellimuse aeg möödus üle päeva tagasi. Kontrolli, kas seda on veel vaja ja kas see on selle proovi tellimus; võib olla olemas uus tellimus.",

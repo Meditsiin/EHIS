@@ -43,7 +43,7 @@ test('all group filters partition the complete orderable catalogue without repea
 test('cardiac, hormone, glucose, tumour, drug and iron groups are distinct', () => {
   const expected = { cardiac: ['troponin', 'ck', 'ntprobnp'], hormones: ['tsh', 'pth'],
     glucose: ['glucose', 'pocglucose', 'hba1c'], tumour: ['cea', 'ca199'],
-    drug: ['tacrolimus', 'ciclosporin', 'vancomycin'], iron: ['ferritin', 'tsat'] };
+    drug: ['tacrolimus', 'ciclosporin', 'vancomycin', 'gentamicin'], iron: ['ferritin', 'tsat'] };
   for (const [group, ids] of Object.entries(expected)) {
     assert.deepEqual(browse('all', group).ids.filter(id => configuredTests[id]), ids);
   }

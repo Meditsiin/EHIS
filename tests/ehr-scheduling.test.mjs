@@ -59,7 +59,10 @@ test('one timetable renderer groups sorted entries by actual local hour and reso
 });
 
 test('visual appointment calendar disables unavailable dates and shows booked context without selecting it', () => {
-  const html = appointmentTimeFields({ prefix: 'move', day: '2027-01-07', min: '2027-01-07', max: '2027-01-31', availableDates: ['2027-01-07'], choices: [{ value: 'free-a', at: '2027-01-07T08:00:00Z', label: '10:00 · Doctor A', resourceId: 'doctor-a', resourceLabel: 'Doctor A' }], busyEntries: [{ id: 'busy-a', columnId: 'doctor-a', at: '2027-01-07T09:00:00Z', label: 'Booked', kind: 'booked' }] });
+  const options = { prefix: 'move', day: '2027-01-07', min: '2027-01-07', max: '2027-01-31', availableDates: ['2027-01-07'], choices: [{ value: 'free-a', at: '2027-01-07T08:00:00Z', label: '10:00 · Doctor A', resourceId: 'doctor-a', resourceLabel: 'Doctor A' }], busyEntries: [{ id: 'busy-a', columnId: 'doctor-a', at: '2027-01-07T09:00:00Z', label: 'Booked', kind: 'booked' }] };
+  // SIM14 5N6: the first free time is not chosen for the user.
+  assert.ok(appointmentTimeFields(options).includes('type="hidden" id="move-time" value=""'));
+  const html = appointmentTimeFields({ ...options, selected: 'free-a' });
   assert.match(html, /data-scheduling-date-choice="2027-01-07"[^>]*aria-pressed="true"[^>]*>/);
   assert.match(html, /data-scheduling-date-choice="2027-01-08"[^>]*disabled/);
   assert.match(html, /data-scheduling-date-choice="2027-01-06"[^>]*disabled/);

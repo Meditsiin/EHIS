@@ -68,7 +68,7 @@ test('a single bag stops by itself when empty; a late stop of a pump needs a rea
   assert.equal(singleBagDone(chart, bag), true);
   const norad = { id: 'RX-N', drugId: 'noradrenaline', name: 'Noradrenaline', dose: '4 mg in 50 mL', route: 'IV', frequency: 'Continuous', infusion: { unit: 'mcg/kg/min', rate: 0.1, min: 0.02, max: 0.5, target: 'MAP ≥ 65 mmHg', mcgPerMl: 80, weightKg: 80 }, start: hours(-48), status: 'Stopped', end: hours(-20) };
   const pump = record([norad], { infusionEvents: [{ id: 'INF-2', medicationId: 'RX-N', action: 'started', time: hours(-47), rate: 0.1 }] });
-  assert.throws(() => updateInfusion(pump, { medicationId: 'RX-N', action: 'stopped', time: hours(-20) }), /later stop needs a reason/);
+  assert.throws(() => updateInfusion(pump, { medicationId: 'RX-N', action: 'stopped', time: hours(-20) }), /late entry: write the reason/);
   assert.equal(updateInfusion(pump, { medicationId: 'RX-N', action: 'stopped', time: hours(-20), reason: 'Late entry: stopped in ICU' }).action, 'stopped');
 });
 

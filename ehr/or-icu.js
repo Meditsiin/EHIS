@@ -82,6 +82,8 @@ export const seedConfig = {
   ],
   services: [
     { id: 'lap-chole', label: 'Laparoscopic cholecystectomy', category: 'Operation', ncsp: 'JKA21', hif: '7101', minutes: 90, cleaning: 20 },
+    // SIM14 2O: obstetric theatre; NCSP MCA10 is the lower-segment caesarean, the HIF code is a demo value.
+    { id: 'caesarean', label: 'Caesarean section', category: 'Operation', ncsp: 'MCA10', hif: '7118', minutes: 60, cleaning: 20 },
     { id: 'hernia', label: 'Inguinal hernia repair with mesh', category: 'Operation', ncsp: 'JAB30', hif: '7102', minutes: 60, cleaning: 15 },
     { id: 'appendix', label: 'Laparoscopic appendicectomy', category: 'Operation', ncsp: 'JEA01', hif: '7103', minutes: 60, cleaning: 15 },
     { id: 'hip', label: 'Total hip replacement', category: 'Operation', ncsp: 'NFB49', hif: '7104', minutes: 120, cleaning: 30 },
@@ -119,10 +121,10 @@ export const seedConfig = {
   preparation: [
     { id: 'indication', label: 'Surgical indication confirmed', owner: 'Surgeon', required: 'Yes' },
     { id: 'findings', label: 'Objective findings recorded', owner: 'Surgeon', required: 'Yes' },
-    { id: 'consent', label: 'Informed consent signed', owner: 'Surgeon', required: 'Yes' },
+    { id: 'consent', label: 'Informed consent for surgery', owner: 'Surgeon', required: 'Yes' },
     { id: 'site', label: 'Operation site marked', owner: 'Surgeon', required: 'No' },
     { id: 'blood-group', label: 'Blood group and antibody screen', owner: 'Anaesthetist', required: 'No' },
-    { id: 'anaesthesia-consent', label: 'Anaesthesia consent signed', owner: 'Anaesthetist', required: 'Yes' },
+    { id: 'anaesthesia-consent', label: 'Anaesthesia consent', owner: 'Anaesthetist', required: 'Yes' },
     // SIM12 1G6: the same fasting rule as the procedure preparation texts (6 h food, 2 h clear fluids), not "from midnight".
     { id: 'fasting', label: 'Fasting: no food for 6 hours, clear fluids until 2 hours before', owner: 'Ward nurse', required: 'No' },
     { id: 'id-band', label: 'Identity and allergy wristbands checked', owner: 'Ward nurse', required: 'No' },
@@ -226,6 +228,9 @@ export function checkFields(input = {}, config, form, serviceId = null) {
 // ---- Operations ----
 export const priorities = ['Elective', 'Emergency'];
 export const urgencies = ['Immediate', 'Within 6 hours', 'Within 24 hours'];
+// SIM14 2O14: a caesarean is requested by its RCOG/NICE category; categories 1–2 are emergencies, 3–4 planned (elective priority).
+export const caesareanUrgencies = ['Category 1 (within 30 min)', 'Category 2 (within 75 min)', 'Category 3', 'Category 4 (elective)'];
+export const isCaesarean = service => service?.ncsp === 'MCA10';
 export const openStatuses = ['Requested', 'Approved', 'Scheduled'];
 // Time-stamped key events, in the order they normally happen, with the phase each one starts.
 export const timestampEvents = [
@@ -257,7 +262,11 @@ export function draftRequest(input, { record, config, people, now = getDemoNow()
   const service = nationalOperations.get(input.serviceId) || config.services.find(item => item.id === input.serviceId);
   if (!service) fail(400, 'Choose an operation or procedure from the service list.');
   if (!priorities.includes(input.priority)) fail(400, 'Choose elective or emergency.');
-  if (input.priority === 'Emergency' ? !urgencies.includes(input.urgency) : input.urgency !== null) fail(400, 'Choose how urgent the emergency operation is.');
+  const urgencyIndex = caesareanUrgencies.indexOf(input.urgency);
+  if (urgencyIndex >= 0) {
+    if (!isCaesarean(service)) fail(400, 'Caesarean categories apply to a caesarean section only.');
+    if (input.priority !== priorities[urgencyIndex < 2 ? 1 : 0]) fail(400, 'Caesarean categories 1 and 2 are emergencies; categories 3 and 4 are planned.');
+  } else if (input.priority === 'Emergency' ? !urgencies.includes(input.urgency) : input.urgency !== null) fail(400, 'Choose how urgent the emergency operation is.');
   // The operating surgeon may be left for the operating service to assign (e.g. a nephrologist asking for a fistula).
   // SIM13 3K9: an interventional radiologist may be named as the operator of a procedure outside the operating centre.
   if (input.surgeonId !== null && !(person => canAdmit(person) || canPerformOutside(person, service))(people.find(person => person.id === input.surgeonId))) fail(400, 'Choose a doctor or resident as the operating surgeon.');
@@ -711,14 +720,15 @@ export function readiness(op, { record, orders = [], labResults = [] } = {}) {
   const prep = op.preparation || {}, assessment = op.assessment || {}, anaesthesia = needsAnaesthetist(op);
   const groupScreen = orders.filter(order => order.patientId === op.patientId && order.status !== 'cancelled' && orderTestIds(order).includes('groupscreen'));
   const anticoagulated = (record?.medications || []).some(item => isCurrentMedication(item) && groupOf(item.drugId) === 'anticoagulant');
+  // by: who actually recorded a done item (SIM14 2An6: not the owner role when someone else recorded it).
   return [
-    { label: 'Consent for surgery', owner: 'Surgeon', done: Boolean(prep.consent), gate: 'always' },
-    anaesthesia && { label: 'Anaesthesia consent', owner: 'Anaesthetist', done: Boolean(prep['anaesthesia-consent']), gate: 'always' },
-    op.fields?.side !== 'Not applicable' && { label: 'Operation site marked', owner: 'Surgeon', done: Boolean(prep.site) },
+    { label: 'Consent for surgery', owner: 'Surgeon', done: Boolean(prep.consent), by: prep.consent?.by, gate: 'always' },
+    anaesthesia && { label: 'Anaesthesia consent', owner: 'Anaesthetist', done: Boolean(prep['anaesthesia-consent']), by: prep['anaesthesia-consent']?.by, gate: 'always' },
+    op.fields?.side !== 'Not applicable' && { label: 'Operation site marked', owner: 'Surgeon', done: Boolean(prep.site), by: prep.site?.by },
     anaesthesia && { label: 'Anaesthetist assigned', owner: 'Planning', done: Boolean(op.anaesthetistId), gate: 'confirm' },
-    anaesthesia && { label: 'Anaesthesia assessment signed', owner: 'Anaesthetist', done: Boolean(assessment.signedAt), gate: 'confirm' },
-    anaesthesia && { label: 'Approved by anaesthetist', owner: 'Anaesthetist', done: Boolean(op.approval), gate: 'confirm' },
-    { label: 'Fasting recorded', owner: 'Ward nurse', done: Boolean(assessment.lastSolids || prep.fasting) },
+    anaesthesia && { label: 'Anaesthesia assessment signed', owner: 'Anaesthetist', done: Boolean(assessment.signedAt), by: assessment.signedBy, gate: 'confirm' },
+    anaesthesia && { label: 'Approved by anaesthetist', owner: 'Anaesthetist', done: Boolean(op.approval), by: op.approval?.by, gate: 'confirm' },
+    { label: 'Fasting recorded', owner: 'Ward nurse', done: Boolean(assessment.lastSolids || prep.fasting), by: prep.fasting?.by || (assessment.lastSolids && assessment.savedBy) },
     (groupScreen.length || prep['blood-group']) && { label: 'Group and screen available', owner: anaesthesia ? 'Anaesthetist' : '', done: Boolean(prep['blood-group'] || groupScreen.some(order => labResults.some(row => row.orderId === order.id && row.status === 'Released'))) },
     anaesthesia && (anticoagulated || assessment.anticoagulant) && { label: 'Timing of the last anticoagulant dose', owner: 'Anaesthetist', done: Boolean(assessment.anticoagulantAt) },
   ].filter(Boolean);
@@ -727,7 +737,12 @@ export function readiness(op, { record, orders = [], labResults = [] } = {}) {
 export const readinessGaps = (op, stage = 'confirm') => readiness(op).filter(item => !item.done && item.gate && (stage === 'confirm' || item.gate === 'always')).map(item => item.label);
 // Consent: who gave it; an emergency without capacity or a representative is recorded as such.
 export const consentGivers = ['Patient', 'Legal representative', 'Not obtainable: emergency without capacity'];
+// SIM14 2An11: how consent was given; an emergency without capacity is recorded by the giver above.
+export const consentMethods = ['Written', 'Verbal'];
 export const consentItems = ['consent', 'anaesthesia-consent'];
+// SIM14 2An1: the on-call anaesthetists of a day (the roster names them) with their user accounts.
+export const onCallAnaesthetists = (config, people, date) => config.onCall.filter(item => item.weekdays.split(',').map(Number).includes(weekdayOf(date)))
+  .map(item => people.find(person => person.name === item.label && isAnaesthetist(person))).filter(Boolean);
 export const blankCase = () => ({ theatreId: null, start: null, anaesthetistId: null, nurseId: null, nurseName: '', equipmentIds: [], preparation: {}, assessment: null, approval: null, confirmation: null, premedication: [], events: [], checklists: {}, anaesthesia: { forms: [], parameters: [], drugs: [], samples: [], critical: [], completedAt: null, completedBy: null }, note: null, materials: [], services: [], cancellation: null });
 const at = (time, key, by) => ({ key, time, by });
 const ercpForm = seedConfig.anaesthesiaForms.find(item => item.id === 'ga-ett'), ercpParameters = defaultParameters('General');

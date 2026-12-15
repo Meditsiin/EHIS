@@ -3,10 +3,10 @@ import { consultantRoster, installConsultantRoster } from './consultant-roster.j
 import { coverageView, installCoverage } from './coverage-view.js';
 import { t, recordText } from './i18n.js';
 import { roleLabels } from './permissions.js';
-import { getDemoNow, tallinnDate, formulary, news2, vitalSummary } from './model.js';
+import { getDemoNow, tallinnDate, formulary, warningText, vitalSummary } from './model.js';
 import { departments } from './wards.js';
 import { holidayOn } from './outpatient.js';
-import { canTeamwork, managesRoster, hoursOf, monthOf, replacements, restWarnings, staffReport, reorderQuantity, stockReplacements, outOfStock } from './teamwork.js';
+import { escalationActive, canTeamwork, managesRoster, hoursOf, monthOf, replacements, restWarnings, staffReport, reorderQuantity, stockReplacements, outOfStock } from './teamwork.js';
 import { addButton, h, r, field, select, searchableSelect, footer, errorBox, decimal, decimalInput, decimalText, panel } from './views.js';
 import { patientPicker, patientLabel } from './patient-search.js';
 import { staffPicker, staffPickerValues } from './staff-search.js';
@@ -15,7 +15,8 @@ let app;
 const data = () => app.state.teamwork || { messages: [], handovers: [], shifts: [], absences: [], swaps: [], events: [], notices: [], stock: [], stockOrders: [] };
 const ui = () => app.state.teamworkUi ||= { tab: 'messages', unitId: app.state.currentUser?.headOf || 'medicine', month: tallinnDate(getDemoNow()).slice(0, 7) };
 const people = () => (app.state.demoUsers || []).filter(canTeamwork);
-const personName = id => people().find(person => person.id === id)?.name || id;
+// SIM14 4L1: the laboratory also sends messages, so names come from every staff member.
+const personName = id => (app.state.demoUsers || []).find(person => person.id === id)?.name || id;
 const user = () => app.state.currentUser;
 const patient = id => app.records().find(record => record.patient.id === id);
 const input = (id, value = '', extra = '') => `<input id="${id}" value="${h(value)}" ${extra}/>`;
@@ -38,8 +39,18 @@ export function renderTeamwork() {
   const body = view.tab === 'messages' ? messages() : view.tab === 'handovers' ? handovers() : view.tab === 'stock' ? stock() : view.tab === 'report' ? report() : roster();
   return `<div class="workspace-heading"><h1>${h(t('Teamwork'))}</h1></div><div class="segmented wrap">${tabs.map(([id, label]) => `<button data-tw-tab="${id}" aria-pressed="${view.tab === id}">${h(t(label))}</button>`).join('')}</div>${notes()}${body}`;
 }
+export function openTeamMessage(row) {
+  if (!row) return;
+  const mine = row.recipientId === user().id;
+  const reply = people().some(person => person.id === row.senderId) && row.senderId !== user().id
+    ? button('Reply', `data-tw-message-new="${h(row.senderId)}" data-tw-reply-patient="${h(row.patientId)}"`) : '';
+  const manual = mine && !row.urgent && !row.readAt ? button('Mark read', `data-tw-message-read="${h(row.id)}"`) : '';
+  const detail = `${h(personName(row.senderId))} · ${app.stamp(row.at)}`;
+  app.openDialog('Message from a colleague', `<strong>${h(patient(row.patientId)?.patient.name || row.patientId)}</strong><p class="small muted">${detail}</p><p class="epi-text">${h(row.text)}</p>${errorBox()}`, reply + manual, 'Teamwork');
+  if (mine && row.urgent && !row.readAt) app.saveChange(`teamwork/messages/${row.id}/read`, {}, 'Read receipt recorded.', { keepDialog: true, errorId: 'dialog-error' });
+}
 function messages() {
-  const rows = data().messages.toReversed().map(row => `<article class="work-task"><div><strong><button class="source-link" data-patient="${h(row.patientId)}">${h(patient(row.patientId)?.patient.name || row.patientId)}</button></strong><p>${h(personName(row.senderId))} → ${h(personName(row.recipientId))} · ${app.stamp(row.at)}${row.urgent ? ` <span class="badge red">${h(t('Urgent'))}</span>` : ''}</p><p class="epi-text">${h(row.text)}</p><small>${row.readAt ? h(t('Read by {name} at {time}', { name: row.readBy, time: app.stamp(row.readAt) })) : h(t('Unread'))}</small></div>${row.recipientId === user().id ? button('Reply', `data-tw-message-new="${h(row.senderId)}" data-tw-reply-patient="${h(row.patientId)}"`) : ''}${row.recipientId === user().id && !row.readAt ? button('Mark read', `data-tw-message-read="${h(row.id)}"`) : ''}</article>`).join('');
+  const rows = data().messages.toReversed().map(row => `<article class="work-task"><div><strong><button class="source-link" data-patient="${h(row.patientId)}">${h(patient(row.patientId)?.patient.name || row.patientId)}</button></strong><p>${h(personName(row.senderId))} → ${h(personName(row.recipientId))} · ${app.stamp(row.at)}${row.urgent ? ` <span class="badge red">${h(t('Urgent'))}</span>` : ''}</p>${escalationActive(row) ? `<span class="badge amber">${h(t('Escalated to {name}', { name: row.escalation.userName }))}</span>` : ''}${row.urgent && !row.readAt && row.recipientId === user().id ? button('Read message', `data-tw-open="${h(row.id)}"`) : `<p class="epi-text">${h(row.text)}</p>`} <small>${row.readAt ? h(t('Read by {name} at {time}', { name: row.readBy, time: app.stamp(row.readAt) })) : h(t('Unread'))}</small></div>${row.recipientId === user().id && (!row.urgent || row.readAt) && people().some(person => person.id === row.senderId) ? button('Reply', `data-tw-message-new="${h(row.senderId)}" data-tw-reply-patient="${h(row.patientId)}"`) : ''}${row.recipientId === user().id && !row.urgent && !row.readAt ? button('Mark read', `data-tw-message-read="${h(row.id)}"`) : ''}</article>`).join('');
   return panel('Messages to colleagues', `<p class="small muted">${h(t('A message about a patient to a named colleague. Unread messages appear in their My work overview.'))}</p>${rows || `<p class="empty">${h(t('No patient messages.'))}</p>`}`, addButton('New message to a colleague', 'data-tw-message-new'));
 }
 function composeMessage(replyTo = '', replyPatient = '') {
@@ -55,7 +66,7 @@ const handoverFields = ['identification', 'situation', 'background', 'assessment
 function patientHandover(record, index) {
   const latest = (record.vitals || []).filter(row => row.status !== 'Entered in error').toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
   const main = (record.diagnoses || []).find(row => row.kind === 'Main' && row.status !== 'Entered in error');
-  const defaults = { identification: `${record.patient.name} · ${record.patient.personalCode || record.patient.id}`, situation: main?.code || record.patient.admissionReason || '-', background: record.patient.conditions?.join('; ') || '-', assessment: latest ? `${news2(latest.values) ? 'NEWS2 ' + news2(latest.values).score + ' · ' : ''}${vitalSummary(latest.values)}` : '-', recommendation: '' };
+  const defaults = { identification: `${record.patient.name} · ${record.patient.personalCode || record.patient.id}`, situation: main?.code || record.patient.admissionReason || '-', background: record.patient.conditions?.join('; ') || '-', assessment: latest ? [warningText(latest.values, record.patient, latest.time), vitalSummary(latest.values)].filter(Boolean).join(' · ') : '-', recommendation: '' };
   const tasks = app.state.tasks.filter(task => task.patientId === record.patient.id && task.assignedTo === user().id && task.status === 'open' && ['review', 'consultation', 'deterioration', 'score'].includes(task.kind));
   return `<fieldset data-tw-handover-patient="${h(record.patient.id)}"><legend>${h(record.patient.name)}</legend>${handoverFields.map(key => field(key[0].toUpperCase() + key.slice(1), `<textarea data-isbar="${key}" rows="2" maxlength="1000" required>${h(defaults[key])}</textarea>`)).join('')}<div class="choice-list">${tasks.map(task => `<label><input type="checkbox" data-handover-task="${h(task.id)}" checked/>${h(task.label)} · ${app.stamp(task.dueAt)}</label>`).join('')}</div></fieldset>`;
 }
@@ -123,10 +134,11 @@ export function installTeamwork(context) {
   const save = (route, body, message) => app.saveChange(route, body, message, { errorId: 'dialog-error' });
   document.addEventListener('click', event => {
     if (handleCalendarNavigation(event, 'staff-calendar', ({ date }) => { ui().month = date.slice(0, 7); app.render(); })) return;
-    const target = event.target.closest('[data-tw-tab], [data-tw-notice], [data-tw-message-new], [data-tw-message-read], [data-tw-handover-new], [data-tw-handover-prepare], [data-tw-handover-accept], [data-tw-shift-new], [data-tw-shift], [data-tw-publish], [data-tw-absence-new], [data-tw-event-new], [data-tw-swap-propose], [data-tw-swap-accept], [data-tw-export], [data-tw-stock-new], [data-tw-stock-receive], [data-tw-stock-count], [data-tw-stock-reorder]'); if (!target) return;
+    const target = event.target.closest('[data-tw-open], [data-tw-tab], [data-tw-notice], [data-tw-message-new], [data-tw-message-read], [data-tw-handover-new], [data-tw-handover-prepare], [data-tw-handover-accept], [data-tw-shift-new], [data-tw-shift], [data-tw-publish], [data-tw-absence-new], [data-tw-event-new], [data-tw-swap-propose], [data-tw-swap-accept], [data-tw-export], [data-tw-stock-new], [data-tw-stock-receive], [data-tw-stock-count], [data-tw-stock-reorder]'); if (!target) return;
     const d = target.dataset;
     if (d.twTab) { ui().coverage = false; if (ui().unitId === 'emergency') ui().unitId = 'medicine'; ui().tab = d.twTab; return app.render(); }
     if (d.twMessageNew !== undefined) return composeMessage(d.twMessageNew, d.twReplyPatient || '');
+    if (d.twOpen) return openTeamMessage(data().messages.find(row => row.id === d.twOpen));
     if (d.twMessageRead) return save(`teamwork/messages/${d.twMessageRead}/read`, {}, 'Read receipt recorded.');
     if (d.twNotice) return save(`teamwork/notices/${d.twNotice}/read`, {}, 'Notification marked read.');
     if (d.twHandoverNew !== undefined) return composeHandover();

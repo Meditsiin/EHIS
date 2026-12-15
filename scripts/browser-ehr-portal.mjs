@@ -132,7 +132,9 @@ try {
     else await messageField().fill(value);
   };
 
-  assert.equal((await page.goto(url + '/portal/')).status(), 200);
+  assert.equal((await page.goto(url + '/portal?source=demo')).status(), 200);
+  assert.equal(page.url(), url + '/portal/?source=demo');
+  assert.ok(await page.evaluate(() => Array.from(document.styleSheets).some(sheet => sheet.href === location.origin + '/portal/portal.css' && sheet.cssRules.length)), 'Portal stylesheet loaded');
   await page.locator('#portal-sign-in').waitFor();
   await checkSignInFields();
   assert.equal(await page.locator('#portal-signin-submit').isVisible(), false, 'Choose a sign-in method before showing inputs and submit');

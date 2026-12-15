@@ -76,4 +76,8 @@ export default {
   'Medicines and side effects': 'Ravimid ja kõrvaltoimed',
   'When to contact us': 'Millal meiega ühendust võtta',
   'Next visit': 'Järgmine visiit',
+  "Medication review note": "Ravimiülevaatus",
+  "Medicines reviewed": "Ülevaadatud ravimid",
+  "Problems found": "Leitud probleemid",
+  "Recommendations": "Soovitused",
 };

@@ -95,16 +95,33 @@ test('the hospital list keeps the latest 100 distinct openings even with a fixed
   } finally { db.close(); }
 });
 
+test('the assigned surgeon can open a pending or ongoing case without a ward assignment', () => {
+  const surgeon = { id: 'demo-mart', role: 'doctor', wardId: '3a' };
+  const record = patientRecords.find(item => item.patient.id === maya);
+  const requiresReason = (status, surgeonId = surgeon.id, patientId = maya) => needsAccessReason(surgeon, record, {
+    teams: seedTeams, assignments: seedAssignments, orIcu: { operations: [{ patientId, surgeonId, status }] },
+  });
+  for (const status of ['Requested', 'Approved', 'Scheduled', 'In progress']) assert.equal(requiresReason(status), false);
+  for (const status of ['Cancelled', 'Completed']) assert.equal(requiresReason(status), true);
+  assert.equal(requiresReason('Scheduled', 'demo-siim'), true);
+  assert.equal(requiresReason('In progress', surgeon.id, nora), true);
+});
+
 test('a reason is needed outside the care team and the current ward', () => {
   const context = { teams: seedTeams, assignments: seedAssignments };
   const record = id => patientRecords.find(item => item.patient.id === id);
   assert.equal(needsAccessReason({ id: 'demo-andres', wardId: '3a' }, record(maya), context), false, 'Care team member');
   assert.equal(needsAccessReason({ id: 'demo-piret', wardId: '4b' }, record(maya), context), false, 'Works on the patient’s ward');
   assert.equal(needsAccessReason({ id: 'demo-piret', wardId: '4a' }, record(maya), context), true);
-  // Doctors, residents and nurses work for the whole department of their unit; other staff for their ward.
-  for (const role of ['doctor', 'resident', 'nurse']) assert.equal(needsAccessReason({ id: 'demo-piret', role, wardId: '4a' }, record(maya), context), false, role);
+  // Doctors cover their department. Nursing responsibility follows the physical ward.
+  assert.equal(needsAccessReason({ id: 'demo-piret', role: 'nurse', wardId: '4a' }, record(maya), context), true);
+  for (const role of ['doctor', 'resident']) assert.equal(needsAccessReason({ id: 'demo-piret', role, wardId: '4a' }, record(maya), context), false, role);
   assert.equal(needsAccessReason({ id: 'demo-anneli', role: 'laboratory', wardId: '4a' }, record(maya), context), false, 'The laboratory can read its specimen work outside its ward');
   assert.equal(needsAccessReason({ id: 'demo-anneli', role: 'laboratory', wardId: '4a' }, { ...record(maya), events: [], imaging: [] }, context), true, 'An unrelated chart still needs a reason');
+  const bank = { id: 'demo-anneli', role: 'laboratory', wardId: '4a' };
+  const returned = status => ({ ...record(maya), events: [], imaging: [], bloodOrders: [{ status: 'Completed', unitsIssued: [{ status }] }] });
+  assert.equal(needsAccessReason(bank, returned('Returned'), context), false, 'The blood bank can process a return without a separate lab order');
+  assert.equal(needsAccessReason(bank, returned('Released to stock'), context), true, 'Release ends the work relationship');
   assert.equal(needsAccessReason({ id: 'demo-piret', role: 'nurse', wardId: '3a' }, record(maya), context), true, 'Another department');
   assert.equal(needsAccessReason({ id: 'demo-andres', wardId: '4b' }, record(nora), context), true, 'An outpatient has no ward');
   assert.equal(needsAccessReason({ id: 'demo-eleri', wardId: '3a' }, record(nora), context), false);
@@ -177,7 +194,7 @@ test('opening a chart outside the care team and ward requires a valid reason', a
     assert.equal(response.status, 200);
     assert.deepEqual((await alex('/admin/audit?types=access')).data.entries[0].after, { reason: 'other', detail: 'Covering clinic' });
 
-    // Piret, a nurse, is on no care team; the department of her assigned ward decides, and only an administrator assigns it.
+    // Piret, a nurse, is on no care team; her assigned ward decides, and only an administrator assigns it.
     const priya = await app.as('demo-piret');
     assert.equal((await app.open(priya, maya)).status, 200, 'Ward 4B is her ward');
     const profile = (await priya('/workspace')).data.currentUser;
@@ -185,7 +202,7 @@ test('opening a chart outside the care team and ward requires a valid reason', a
     assert.equal((await priya('/admin/users/demo-piret', 'PUT', { role: 'nurse', admin: false, headOf: null, wardId: '3a' })).status, 403);
     const unit = wardId => alex('/admin/users/demo-piret', 'PUT', { role: 'nurse', admin: false, headOf: null, wardId });
     assert.equal((await unit('4a')).status, 200);
-    assert.equal((await app.open(priya, maya)).status, 200, 'Ward 4A is in the same department');
+    assert.equal((await app.open(priya, maya)).status, 400, 'A different ward in the same department needs cover');
     assert.equal((await unit('3a')).status, 200);
     assert.equal((await app.open(priya, maya)).status, 400);
     assert.equal((await app.open(priya, maya, { kind: 'emergency' })).status, 200);

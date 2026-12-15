@@ -4,21 +4,23 @@
 import { productBrowser, installProductSearch } from './product-register.js';
 import { barcodeSvg } from './barcode.js';
 import { staffPicker } from './staff-search.js';
+import { bloodBankWork } from './staff.js';
 import { findIcd10 } from './icd10.js';
 import { t, recordText, localeTag, getLanguage } from './i18n.js';
-import { formulary, getDemoNow, tallinnDate, addDays, isCurrentMedication, sameRoute, searchFormulary, hospitalStop, unrecordedDoses, homeListReview, repeatDue } from './model.js';
-import { canPrescribe, canAdminister, canRecordHomeMedication, isAdmin, canManageBeds, staff } from './care-teams.js';
-import { departments } from './wards.js';
+import { formulary, getDemoNow, tallinnDate, addDays, isCurrentMedication, sameRoute, searchFormulary, hospitalStop, unrecordedDoses, homeListReview, repeatDue, intervalHours } from './model.js';
+import { canPrescribe, canAdminister, canRecordHomeMedication, isAdmin, canManageBeds, staff, defaultNurse } from './care-teams.js';
+import { departments, wardById } from './wards.js';
 import { outOfStock } from './teamwork.js';
 import { encounterRows, activeEncounter } from './adt.js';
 import {
-  prescriptionCoverage, prescriptionDiscount, register, registerSource, adverseReactionLink, drugInfo, administrationInstructions, chartGroups, groupOf, chartOrder, chartSettingsFor, chartViews, decisionSupport, requiresWarningOverride,
+  prescriptionCoverage, prescriptionDiscount, breastfeeding, register, registerSource, adverseReactionLink, drugInfo, administrationInstructions, chartGroups, groupOf, chartOrder, chartSettingsFor, chartViews, decisionSupport, requiresWarningOverride,
   renalFunction, enoxaparinPreset, prescriptionDefaults, coAmoxiclavAlert, verbalModes, checkScan, doseWristband, scannedGtin, medicationReport, homeCategories, otherRoutes, fhirMedicationBundle, reactionSeverities, reactionActions,
   bloodProducts, bloodAttributes, bloodUrgencies, unitGroups, reactionTypes, transfusionVitals, compatible, bedsideMismatches, defaultMtpRatio, checkMtpRatio, currentAlerts, groupScreenWarning,
   injectionSites, injectedRoute, painScored, bloodOrderStale, staleBloodHours, interventionTypes, interventionDecisions, drugLevels, latestValues, nurseProtocols, renallyDosed, renalStaleHours, advanceApproval, isInfectionSpecialist,
 } from './medication-chart.js';
-import { homeSources, doseTimes, titrationProtocols, homeDetailKeys, tests, doseReasonCodes, holdMeasures, correctionDose, plannedDoses, infusionState, isSingleBag, homeCourseEnded, findAllergy, missedDose, oxygenText } from './model.js';
+import { perKgDose, homeSources, doseTimes, titrationProtocols, homeDetailKeys, tests, doseReasonCodes, holdMeasures, correctionDose, plannedDoses, infusionState, isSingleBag, homeCourseEnded, findAllergy, missedDose, oxygenText } from './model.js';
 import { realAllergies } from './patient-case.js';
+import { vaccinationList } from './interop-view.js';
 import { nilByMouth as isNilByMouth } from './nursing.js';
 import { addButton, inputValue, h, r, field, scanField, select, searchableSelect, footer, errorBox, showError, icon, value, decimal, decimalInput, cancel, badge } from './views.js';
 
@@ -26,9 +28,12 @@ let app = null;
 // Match only schedules offered for this product and route. An interval is
 // distinct from three daytime doses, even when both total three per day.
 const frequencyKeys = {
-  'Once daily': 'x1 1x', 'Every other day': 'q48h 48h', 'Twice daily': 'x2 2x bid', 'Three times daily': 'x3 3x tid',
-  'Every 12 hours': 'x2 2x q12h 12h', 'Every 8 hours': 'x3 3x q8h 8h', 'Every 6 hours': 'x4 4x q6h 6h',
+  // SIM14 1O13: the first key is the hint shown beside the frequency: "1x" a day, or the interval "q12h".
+  'Once daily': '1x x1', 'Every other day': 'q48h 48h', 'Twice daily': '2x x2 bid', 'Three times daily': '3x x3 tid',
+  'Every 12 hours': 'q12h 12h 2x x2', 'Every 8 hours': 'q8h 8h 3x x3', 'Every 6 hours': 'q6h 6h 4x x4',
+  'Every 4 hours': 'q4h 4h', 'Every 3 hours': 'q3h 3h', 'Every 2 hours': 'q2h 2h',
   'At night': 'ö ööseks',
+  'Every 36 hours': 'q36h 36h', 'Every 48 hours': 'q48h 48h',
   'Every 4 hours as needed': 'prn v', 'Every 6 hours as needed': 'prn v', 'Every 8 hours as needed': 'prn v',
 };
 const dailyPresets = [
@@ -42,7 +47,7 @@ export function frequencySelect(id, frequencies, selected, withTimes = false) {
     let keys = frequencyKeys[frequency] || '';
     if (frequency === 'Three times daily' && frequencies.includes('Every 8 hours')) keys = 'tid';
     if (frequency === 'Every 12 hours' && frequencies.includes('Twice daily')) keys = 'q12h 12h';
-    if (frequency === 'At night' && !frequencies.includes('Once daily')) keys += ' x1 1x';
+    if (frequency === 'At night' && !frequencies.includes('Once daily')) keys += ' 1x x1';
     return `<option value="${h(frequency)}" data-keys="${keys}" data-hint="${keys.split(' ')[0]}" ${frequency === selected ? 'selected' : ''}>${r(frequency)}</option>`;
   });
   if (withTimes && frequencies.includes('Once daily')) {
@@ -61,9 +66,16 @@ export const chartSettings = () => chartSettingsFor(config(), departmentOf(user(
 const people = () => app.state.demoUsers?.length ? app.state.demoUsers : staff;
 // Dates (YYYY-MM-DD) are shown in the local format; text goes through the record translations.
 const translatedParams = params => Object.fromEntries(Object.entries(params || {}).map(([key, entry]) => [key, typeof entry === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(entry) ? new Intl.DateTimeFormat(localeTag(), { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(entry)) : typeof entry === 'string' ? t(recordText(entry)) : entry]));
+function lactationText(info) {
+  const advice = info?.breastfeeding;
+  return advice ? `<span class="mc-alert-${advice.level === 'Avoid' ? 'major' : advice.level === 'Compatible' ? 'info' : 'moderate'}"><strong>${h(t(advice.level))}</strong> · ${h(t(advice.note))}</span>` : '';
+}
+function lactationNote(info) {
+  return info?.breastfeeding ? `<div class="small">${h(t('Breastfeeding (demo, healthy term infants)'))} · ${lactationText(info)}</div>` : '';
+}
 const alertText = alert => t(alert.text, translatedParams(alert.params));
 // Each alert names its kind and severity, so an interaction and a pregnancy warning read differently.
-const alertKinds = { allergy: 'Allergy', interaction: 'Interaction', pregnancy: 'Pregnancy', duplicate: 'Duplicate ingredient', 'cross-allergy': 'Cross-allergy', reaction: 'Adverse reaction', renal: 'Renal function', 'renal-check': 'Renal function', 'home-dose': 'Home medication', hepatic: 'Liver function', age: 'Age', weight: 'Body weight', stopped: 'Stopped earlier', approval: 'Restricted medicine', 'study-protocol': 'Clinical study', 'repeat-dose': 'Repeated dose', maintenance: 'Maintenance dose' };
+const alertKinds = { breastfeeding: 'Breastfeeding (demo, healthy term infants)', allergy: 'Allergy', interaction: 'Interaction', pregnancy: 'Pregnancy', duplicate: 'Duplicate ingredient', 'cross-allergy': 'Cross-allergy', reaction: 'Adverse reaction', renal: 'Renal function', 'renal-check': 'Renal function', 'home-dose': 'Home medication', hepatic: 'Liver function', age: 'Age', weight: 'Body weight', stopped: 'Stopped earlier', approval: 'Restricted medicine', 'study-protocol': 'Clinical study', 'repeat-dose': 'Repeated dose', maintenance: 'Maintenance dose' };
 export const alertLabel = alert => `${t(alertKinds[alert.kind] || 'Alert')} · ${t(alert.severity === 'major' ? 'Warning' : alert.severity === 'info' ? 'For information' : 'Caution')}`;
 const printHeader = () => `<div class="print-only print-header"><strong>${h(t('Taara Regional Hospital'))}</strong><span>${h(t('Demonstration document with fictional data'))}</span></div>`;
 const patientLine = record => `${h(record.patient.name)} · ${h(record.patient.personalCode)} · ${h(record.patient.id)}`;
@@ -103,18 +115,20 @@ export function medicationFlags(item) {
   return flags.length ? `<span class="mc-flags">${flags.map(([text, css]) => badge(text, css)).join('')}</span>` : '';
 }
 // Whether doses happen: a one-time dose due, overdue or given; a single bag not started; regular doses past their time unrecorded.
-function doseFlag(item) {
+export function doseFlag(item) {
   const record = app.record(), now = Date.parse(getDemoNow());
   if (item.frequency === 'Once' && item.status !== 'Entered in error') {
     const dose = plannedDoses(item, tallinnDate(item.start), 1)[0], given = dose && (record.doseRecords || []).find(entry => entry.id === dose.id && entry.action === 'given');
     if (given) return [t('Given {time}', { time: app.stamp(given.time) }), 'neutral'];
     if (!dose || !isCurrentMedication(item)) return null;
-    return Date.parse(dose.plannedAt) < now ? [t('Not given · due {time}', { time: app.stamp(dose.plannedAt) }), 'amber'] : [t('Due {time}', { time: app.stamp(dose.plannedAt) }), 'neutral'];
+    // SIM14 1E3: an overdue first dose stands out. A day later the order expires (onceStatus) and is no longer current.
+    const due = record.doseRecords?.find(entry => entry.id === dose.id && entry.action === 'rescheduled')?.time || dose.plannedAt;
+    return Date.parse(due) < now ? [t('Overdue since {time}', { time: app.stamp(due) }), 'red'] : [t('Due {time}', { time: app.stamp(due) }), 'neutral'];
   }
   if (!isCurrentMedication(item)) return null;
-  if (isSingleBag(item)) return !infusionState(record, item).last && Date.parse(item.start) < now ? [t('Not started · due {time}', { time: app.stamp(item.start) }), 'amber'] : null;
+  if (isSingleBag(item)) return !infusionState(record, item).last && Date.parse(item.start) < now ? [t('Not started · due {time}', { time: app.stamp(item.start) }), 'red'] : null;
   const missed = unrecordedDoses({ ...record, medications: [item] }).length;
-  return missed ? [t('{count} doses not recorded', { count: missed }), 'amber'] : null;
+  return missed ? [t('{count} doses not recorded', { count: missed }), 'red'] : null;
 }
 // Plain-text details of a prescription beyond dose, frequency and times: weekdays, first dose, oxygen target, hold parameter and
 // correction scale. Shown on the order row and in the dose dialog.
@@ -173,7 +187,10 @@ export const verbalOrderButton = () => app.state.role === 'clinician' && canAdmi
 function startProtocol(id) {
   const protocol = nurseProtocols.find(item => item.id === id);
   if (!protocol) return;
-  const { drugId, label, indication, repeat, ...initial } = protocol;
+  const { patient } = app.record(), { infant, mlPerKg, ...chosen } = patient.age < 1 && protocol.infant ? { ...protocol, ...protocol.infant } : protocol;
+  const { drugId, label, indication, repeat, ...initial } = chosen;
+  // Without a weight the dose stays empty for the nurse to enter.
+  if (mlPerKg) initial.dose = patient.weightKg ? `${Math.round(mlPerKg * patient.weightKg * 10) / 10} mL` : '';
   app.showPrescription(drugId, null, false, true, { ...initial, indication: t(indication), repeat: { ...repeat, criterion: t(repeat.criterion) }, verbalMode: 'Protocol order', orderedById: activeEncounter(app.record())?.responsibleUserId || people().find(person => person.name === app.record().patient.clinician)?.id || null });
 }
 
@@ -184,12 +201,14 @@ export function medicationPanels(bloodOnly = false) {
   const reactionPanel = `<section class="panel medication-panel"><div class="panel-header"><div><h2>${h(t('Adverse drug reactions'))}<span class="badge neutral">${reactions.length}</span></h2><p>${h(t('All encounters'))}</p></div><div class="row">${care && canAdminister(user()) ? `<button class="secondary-button" data-mc="reaction">${h(t('Record adverse reaction'))}</button>` : ''}</div></div>${reactions.map(item => `<div class="med-row past mc-static"><span class="med-icon">${app.icon('pill')}</span><div><h3>${r(item.medicine)} <span class="badge ${['Severe', 'Life-threatening'].includes(item.severity) ? 'amber' : 'neutral'}">${h(t(item.severity))}</span></h3><p>${h(item.reaction)} · ${h(t(item.action))} · ${app.stamp(item.onset)} · ${h(item.recordedBy)}${item.reported ? ' · ' + h(t('Reported to the State Agency of Medicines')) : ''}</p></div></div>`).join('')}</section>`;
   const orders = encounterRows(record.bloodOrders || [], app.state.encounterId).toSorted((a, b) => Date.parse(b.orderedAt) - Date.parse(a.orderedAt));
   const protocols = encounterRows(record.bloodProtocols || [], app.state.encounterId);
-  const bloodPanel = record.patient.location?.setting === 'Outpatient' && !orders.length ? '' : `<section class="panel medication-panel"><div class="panel-header"><div><h2>${h(t('Blood products'))}<span class="badge neutral">${orders.length}</span></h2></div><div class="row">${care && canPrescribe(user()) ? `${(record.bloodProtocols || []).some(item => item.status === 'Active') ? '' : `<button class="secondary-button" data-mc="mtp">${h(t('Activate massive transfusion protocol'))}</button>`}<button class="secondary-button" data-mc="blood-order">${h(t('Order blood products'))}</button>` : ''}</div></div>${mtpBlock({ ...record, bloodProtocols: protocols }, orders, care)}${staleBloodPrompt(orders, care)}${orders.map(order => `<button class="med-row${['Completed', 'Cancelled'].includes(order.status) ? ' past' : ''}" data-mc-blood="${h(order.id)}"><span class="med-icon">${app.icon('pill')}</span><div><h3>${h(t(order.product))} × ${order.units}</h3><p>${h(t(order.urgency))} · ${h(t('Needed {time}', { time: app.stamp(order.neededAt) }))}${order.preBooking ? ' · ' + h(t('Pre-booked')) : ''}${order.operation ? ' · ' + r(order.operation) : ''} · ${h(order.id)}</p></div>${badge(order.status, ['Completed', 'Cancelled'].includes(order.status) ? 'neutral' : 'amber')}</button>`).join('')}</section>`;
-  const sent = [...(record.ePrescriptions || []).map(item => `<strong>${r(item.name)} ${r(item.dose)}</strong> · ${r(item.route)} · ${r(item.frequency)}${item.quantity ? ` · ${h(t('Quantity'))}: ${h(String(item.quantity))} ${h(t(item.quantityUnit || 'Units'))}` : ''}<br><span class="muted">${h(item.id)}${item.diagnosisCode ? ` · ${h(item.diagnosisCode)} · ${h(t('Reimbursement'))} ${h(item.discount)}%` : ''} · ${h(t('Prescribed by'))}: ${h(item.prescriber)} · ${app.stamp(item.issuedAt)} · ${h(t(item.status || 'Accepted (demo)'))}</span>${['Rejected (demo)', 'Unsent (demo)'].includes(item.status) ? ` <button class="secondary-button" data-mc-erx-retry="${h(item.id)}">${h(t('Retry'))}</button>` : ''}${item.status !== 'Annulled (demo)' ? ` <button class="secondary-button" data-mc-erx-annul="${h(item.id)}">${h(t('Annul'))}</button>` : ''}`), ...(record.medicationSubmissions || []).map(item => `${h(item.id)} · ${h(t('National medication list'))} · ${h(t(item.status))} · ${app.stamp(item.at)}`)];
+  const bloodPanel = record.patient.location?.setting === 'Outpatient' && !orders.length ? '' : `<section class="panel medication-panel"><div class="panel-header"><div><h2>${h(t('Blood products'))}<span class="badge neutral">${orders.length}</span></h2></div><div class="row">${care && canPrescribe(user()) ? `${(record.bloodProtocols || []).some(item => item.status === 'Active') ? '' : `<button class="secondary-button" data-mc="mtp">${h(t('Activate massive transfusion protocol'))}</button>`}<button class="secondary-button" data-mc="blood-order">${h(t('Order blood products'))}</button>` : ''}</div></div>${mtpBlock({ ...record, bloodProtocols: protocols }, orders, care)}${staleBloodPrompt(orders, care)}${orders.map(order => `<button class="med-row${['Completed', 'Cancelled'].includes(order.status) ? ' past' : ''}" data-mc-blood="${h(order.id)}"><span class="med-icon">${app.icon('pill')}</span><div><h3>${h(t(order.product))} × ${order.units}</h3><p>${h(t(order.urgency))} · ${h(t('Needed {time}', { time: app.stamp(order.neededAt) }))}${order.preBooking ? ' · ' + h(t('Pre-booked')) : ''}${order.operation ? ' · ' + r(order.operation) : ''}${issuedText(order)} · ${h(order.id)}</p></div>${badge(order.status, ['Completed', 'Cancelled'].includes(order.status) ? 'neutral' : 'amber')}</button>`).join('')}</section>`;
+  const sent = [...(record.ePrescriptions || []).map(item => `<strong>${r(item.name)} ${r(item.dose)}</strong>${releaseText(item) ? ' · ' + h(releaseText(item)) : ''} · ${r(item.route)} · ${r(item.frequency)}${h(homeDetailText(item))}${item.quantity ? ` · ${h(t('Quantity'))}: ${h(String(item.quantity))} ${h(t(item.quantityUnit || 'Units'))}` : ''}<br><span class="muted">${h(item.id)}${item.diagnosisCode ? ` · ${h(item.diagnosisCode)} · ${h(t('Reimbursement'))} ${h(item.discount)}%` : ''} · ${h(t('Prescribed by'))}: ${h(item.prescriber)} · ${app.stamp(item.issuedAt)} · ${h(t(item.status || 'Accepted (demo)'))}</span>${['Rejected (demo)', 'Unsent (demo)'].includes(item.status) ? ` <button class="secondary-button" data-mc-erx-retry="${h(item.id)}">${h(t('Retry'))}</button>` : ''}${item.status !== 'Annulled (demo)' ? ` <button class="secondary-button" data-mc-erx-annul="${h(item.id)}">${h(t('Annul'))}</button>` : ''}`), ...(record.medicationSubmissions || []).map(item => `${h(item.id)} · ${h(t('National medication list'))} · ${h(t(item.status))} · ${app.stamp(item.at)}`)];
   const exchangePanel = care ? `<section class="panel medication-panel"><div class="panel-header"><div><h2>${h(t('National exchanges (demo)'))}<span class="badge neutral">${sent.length}</span></h2></div><div class="row"><button class="secondary-button" data-mc="fhir">${h(t('Medication list (FHIR)'))}</button>${canPrescribe(user()) ? `<button class="secondary-button" data-mc="non-formulary">${h(t('Patient’s own medicine'))}</button><button class="secondary-button" data-mc="medication-sheet">${h(t('Patient medication sheet'))}</button><button class="secondary-button" data-mc="eprescribe">${h(t('Create e-prescriptions'))}</button>` : ''}</div></div>${sent.length ? `<ul class="mc-list">${sent.map(line => `<li class="small">${line}</li>`).join('')}</ul>` : ''}</section>` : '';
+  const vaccinations = vaccinationList(record.patient.id);
+  const vaccinationPanel = care && (vaccinations.count || vaccinations.add) ? `<section class="panel medication-panel"><div class="panel-header"><div><h2>${h(t('Vaccinations'))}<span class="badge neutral">${vaccinations.count}</span></h2></div><div class="row">${vaccinations.add}</div></div>${vaccinations.count ? `<ul class="mc-list">${vaccinations.html}</ul>` : ''}</section>` : '';
   // The day and week views show blood products too, so issued units are not missed.
   if (bloodOnly) return orders.length ? bloodPanel : '';
-  return reactionPanel + bloodPanel + exchangePanel;
+  return reactionPanel + bloodPanel + vaccinationPanel + exchangePanel;
 }
 
 // Open blood orders with no transfusion a day after they were needed: the prescriber cancels them or confirms they are still needed.
@@ -239,14 +258,21 @@ function reviewRequestDialog() {
 }
 
 // ---------------------------------------------------------------- prescription detail
-export const doseSummary = item => item.firstDose
+// SIM14: a dose in mg/kg shows the weight it was calculated from: "50 mg/kg × 2,05 kg = 102,5 mg".
+export const perKgText = item => t('{perKg} mg/kg × {weight} kg = {dose}', { perKg: app.num(item.dosePerKg), weight: app.num(item.dosingWeightKg), dose: recordText(item.dose) });
+export const doseSummary = item => (item.firstDose
   ? h(t('First {first}, then {dose}', { first: recordText(item.firstDose), dose: recordText(item.dose) }))
-  : r(item.dose);
+  : item.dosePerKg ? h(perKgText(item))
+  // SIM14 2N5: a running infusion is named by its rate (shown with it); the volume is the bag or syringe, not a dose.
+  : item.infusion && item.frequency === 'Continuous' ? h(t(item.form === 'Syringe driver' ? 'syringe {volume}' : 'bag {volume}', { volume: recordText(item.dose) }))
+  : r(item.dose)) + (releaseText(item) ? ' · ' + h(releaseText(item)) : '');
+// SIM14 1O6: a prolonged- or modified-release form is named next to the dose (nifedipine 20 mg · prolonged-release).
+export const releaseText = item => { const kind = String(item?.form || '').match(/^(Prolonged|Modified)-release/)?.[1]; return kind ? t(kind === 'Prolonged' ? 'prolonged-release' : 'modified-release') : ''; };
 export const nurseNote = item => item.nursingInstructions
   ? `<span class="mc-note"><strong>${h(t('Instructions for the nurse'))}</strong> · ${h(item.nursingInstructions)}</span>` : '';
 export function prescriptionRows(item) {
   const info = drugInfo(item.drugId, config());
-  const alerts = [...(item.decisionSupport?.alerts || []), ...(app.record().medicationReviews?.find(review => review.medicationId === item.id)?.alerts || [])];
+  const alerts = [...(item.decisionSupport?.alerts || []), ...(app.record().medicationReviews?.find(review => review.medicationId === item.id)?.alerts || [])].filter(alert => alert.kind !== 'breastfeeding');
   return [
     // SIM12 1N15/4Ph2: a pending approval names who approves; a replaced or stopped order no longer waits for it.
     item.approval ? ['Approval', `${h(t(item.approval.status === 'Pending' && !isCurrentMedication(item) ? 'Not needed: the order was replaced or stopped' : item.approval.status === 'Pending' ? 'Pending approval' : item.approval.status))}${item.approval.status === 'Pending' && isCurrentMedication(item) ? ' · ' + h(t('approved by an infectious disease specialist or clinical pharmacist, not the prescriber')) : ''}${item.approval.by ? ` · ${h(item.approval.by)} · ${app.stamp(item.approval.at)}` : ''}${item.approval.reason ? '<br>' + h(item.approval.reason) : ''}`] : null,
@@ -264,6 +290,7 @@ export function prescriptionRows(item) {
     latestValues(app.record(), item).length ? ['Latest values', latestValuesHtml(item)] : null,
     alerts.length ? ['Decision support', `<ul class="mc-alerts">${alerts.map(alert => `<li class="mc-alert-${alert.severity}">${h(alertText(alert))}</li>`).join('')}</ul>${app.record().medicationReviews?.some(review => review.medicationId === item.id) && isCurrentMedication(item) ? `<p class="small muted">${h(t('To adjust, select the dose or frequency value in this list and change it; the review then clears.'))}</p>` : ''}`] : null,
     administrationInstructions(info, item.route) ? ['Administration instructions', h(t(administrationInstructions(info, item.route)))] : null,
+    info?.breastfeeding ? ['Breastfeeding (demo, healthy term infants)', lactationText(info)] : null,
     info ? ['Medicine register', `ATC ${h(info.atc)} · ${h(info.nomenclature)} · ${h(info.hifCode)}${productBrowser(info.atc)}`] : null,
     item.messages?.length ? ['Pharmacy messages', `<details><summary>${h(t('Interface messages ({count}) · demo, not sent', { count: item.messages.length }))}</summary>${item.messages.map(message => `<p class="small">${h(t(message.type))} → ${h(t(message.system))} · ${app.stamp(message.at)}</p><pre class="imaging-hl7">${h(message.text)}</pre>`).join('')}</details>`] : null,
   ].filter(Boolean);
@@ -283,7 +310,9 @@ function doseHistory(item) {
 export function prescriptionActions(item) {
   if (app.state.role !== 'clinician' || !item.patientId) return '';
   const me = user();
+  const late = canAdminister(me) && item.status === 'Expired' && plannedDoses(item, tallinnDate(item.start), 1)[0];
   return [
+    late ? `<button class="secondary-button" data-late-dose data-dose="${h(late.id)}" data-dose-med="${h(item.id)}">${h(t('Record late dose'))}</button>` : '',
     item.verbalOrder && !item.verbalOrder.countersignedAt && item.verbalOrder.orderedById === me?.id ? `<button class="secondary-button" data-mc-countersign="${h(item.id)}">${h(t('Countersign'))}</button>` : '',
     item.approval?.status === 'Pending' && isCurrentMedication(item) && (me?.role === 'pharmacist' || me?.specialty === 'Infectious diseases') && me.id !== item.authorId ? `<button class="secondary-button" data-mc-reject="${h(item.id)}">${h(t('Reject'))}</button><button class="secondary-button" data-mc-approve="${h(item.id)}">${h(t('Approve'))}</button>` : '',
     item.approval?.reviewAt && canPrescribe(me) ? `<button class="secondary-button" data-mc-antibiotic="${h(item.id)}">${h(t('Antibiotic review'))}</button>` : '',
@@ -332,7 +361,7 @@ export function syncSchedule() {
   form.querySelector('#rx-next-doses').textContent = '';
   form.querySelector('#rx-first-warning').hidden = true;
   const interval = form.querySelector('[name="rx-timing"][value="interval"]');
-  interval.parentElement.hidden = !/^(?:Every|Over) \d+ hours$/.test(frequency);
+  interval.parentElement.hidden = !intervalHours(frequency);
   if (schedule.hidden || (interval.checked && interval.parentElement.hidden)) form.querySelector('[name="rx-timing"][value="regular"]').checked = true;
   if (schedule.hidden) return;
   // SIM13 0D10b: a first dose now on a once-a-day schedule moves its time to the start, rounded to the hour, so the next dose
@@ -377,7 +406,7 @@ export function showSchedule(draft) {
   // SIM13 4W13: a change offers today's missed dose of the current prescription now.
   const replacing = form.dataset.replacing && app.record().medications.find(item => item.id === form.dataset.replacing), missed = replacing && first && !draft.firstDoseNow && missedDose(app.record(), replacing);
   // SIM13 4N18: a first dose now followed by a much longer gap (every 8 hours from 03:45: 14:00) offers times from the first dose.
-  const hours = Number(draft.frequency.match(/^(?:Every|Over) (\d+) hours$/)?.[1]), gap = draft.firstDoseNow && hours && doses.length > 1 ? (Date.parse(doses[1].plannedAt) - Date.parse(doses[0].plannedAt)) / 3600000 : 0, longGap = gap > hours * 1.25;
+  const hours = intervalHours(draft.frequency), gap = draft.firstDoseNow && hours && doses.length > 1 ? (Date.parse(doses[1].plannedAt) - Date.parse(doses[0].plannedAt)) / 3600000 : 0, longGap = gap > hours * 1.25;
   warning.hidden = !missed && !longGap && (!doses.length || tallinnDate(doses[0].plannedAt) === day || draft.weekdays || ['Once weekly', 'Every other day'].includes(draft.frequency) || draft.firstDoseNow || draft.timesFromStart || givenToday);
   if (warning.hidden) return;
   warning.innerHTML = longGap
@@ -466,7 +495,7 @@ export function doseExtras(medication) {
   const info = drugInfo(medication.drugId, config()), instructions = administrationInstructions(info, medication.route);
   // SIM12 3N1: late documentation of a dose another nurse gave.
   const givenBy = staffPicker('dose-given-by', 'Given by (if someone else gave it)', people().filter(person => person.id !== user().id && canAdminister(person)).toSorted((a, b) => (b.wardId === user().wardId) - (a.wardId === user().wardId)), null);
-  return `${medication.repeat ? `<p class="small mc-note">${h(repeatRule(medication))}</p>` : ''}${doseChecks(medication)}${administrationFields(medication)}${injectedRoute(medication.route) ? field('Injection site (optional)', select('dose-site', 'Injection site', [['', ''], ...injectionSites.map(site => [site, h(t(site))])], '')) : ''}${givenBy}${painScored(medication.drugId) ? field('Pain score before the dose (0–10, optional)', '<input type="number" min="0" max="10" step="1" id="dose-pain"/>') : ''}${info?.controlled ? field('Quantity given (mg)', `<input ${decimalInput} id="dose-quantity" value="${h(parseFloat(medication.dose))}"/>`) : ''}${instructions ? `<div class="mc-note"><strong>${h(t('Administration instructions'))}</strong><p class="small">${h(t(instructions))}</p></div>` : ''}${info ? `${scanField('dose-scan', 'Scan package (optional)', { placeholder: 'Scan or type the GTIN', attributes: `aria-label="${h(t('Package barcode'))}"` })}<p id="dose-scan-result" class="small" aria-live="polite"></p>` : ''}`;
+  return `${medication.repeat ? `<p class="small mc-note">${h(repeatRule(medication))}</p>` : ''}${doseChecks(medication)}${administrationFields(medication, true, true)}${info?.batch ? field('Batch number', '<input id="dose-batch" maxlength="30" autocomplete="off" required/>') : ''}${injectedRoute(medication.route) ? field('Injection site (optional)', select('dose-site', 'Injection site', [['', ''], ...injectionSites.map(site => [site, h(t(site))])], '')) : ''}${givenBy}${painScored(medication.drugId) ? field('Pain score before the dose (0–10, optional)', '<input type="number" min="0" max="10" step="1" id="dose-pain"/>') : ''}${info?.controlled ? field('Quantity given (mg)', `<input ${decimalInput} id="dose-quantity" value="${h(parseFloat(medication.dose))}"/>`) : ''}${instructions ? `<div class="mc-note"><strong>${h(t('Administration instructions'))}</strong><p class="small">${h(t(instructions))}</p></div>` : ''}${info ? `${scanField('dose-scan', 'Scan package (optional)', { placeholder: 'Scan or type the GTIN', attributes: `aria-label="${h(t('Package barcode'))}"` })}<p id="dose-scan-result" class="small" aria-live="polite"></p>` : ''}`;
 }
 // What to check before giving: latest values (flagged below a hold limit), the hold parameter, nil by mouth for an oral dose,
 // the correction scale with the glucose it needs, and the end of a short IV infusion.
@@ -505,12 +534,13 @@ export function infusionProtocolFields(medication) {
   if (!protocol) return drugInfo(medication.drugId, config())?.controlled ? field('Administered quantity at stop (mg)', `<input ${decimalInput} id="infusion-quantity"/>`) : '';
   return `<div class="mc-note"><strong>${h(t('Titration protocol (demo)'))}</strong><a href="${h(protocol.reference)}" target="_blank" rel="noopener">${h(t('Source'))}</a><table><thead><tr><th>${h(t(protocol.label))}</th><th>${h(t(protocol.delta ? 'Rate change ({unit})' : 'Rate ({unit})', { unit: medication.infusion.unit }))}</th></tr></thead><tbody>${protocol.bands.map(([upper, rate], index) => `<tr><td>${upper === Infinity ? `> ${app.num(protocol.bands[index - 1][0])}` : `≤ ${app.num(upper)}`}</td><td>${rate === null || rate === 0 && !protocol.delta ? h(t('Stop and review')) : h(`${protocol.delta && rate > 0 ? '+' : ''}${app.num(rate)} ${medication.infusion.unit}`)}</td></tr>`).join('')}</tbody></table><p>${h(t('Next check after {hours} hours', { hours: protocol.nextHours }))}</p></div>${field(protocol.label, `<input ${decimalInput} id="infusion-measured"/>`)}`;
 }
-export function administrationFields(medication, band = true) {
+// SIM14 3K7: documenting a dose another nurse gave ("Given by"), the recorder may name themselves as its second checker.
+export function administrationFields(medication, band = true, self = false) {
   const high = medication && (drugInfo(medication.drugId, config())?.highRisk || medication.infusion?.additives?.some(item => item.id === 'kcl'));
-  return `${band ? scanField('dose-wristband', 'Wristband scan (optional)', { placeholder: 'Scan or type the record number' }) : ''}${high || !medication ? staffPicker('dose-second', high ? 'Second checker (required for this high-risk medicine)' : 'Second checker (optional)', people().filter(person => person.id !== user().id && canAdminister(person)).toSorted((a, b) => (b.wardId === user().wardId) - (a.wardId === user().wardId)), null) + field('Second checker password', '<input id="dose-second-password" type="password" autocomplete="off"/>') : ''}`;
+  return `${band ? scanField('dose-wristband', 'Wristband scan (optional)', { placeholder: 'Scan or type the record number' }) : ''}${high || !medication ? staffPicker('dose-second', high ? 'Second checker (required for this high-risk medicine)' : 'Second checker (optional)', people().filter(person => (self || person.id !== user().id) && canAdminister(person)).toSorted((a, b) => (b.wardId === user().wardId) - (a.wardId === user().wardId)), null) + field('Second checker password', '<input id="dose-second-password" type="password" autocomplete="off"/>') : ''}`;
 }
 export function administrationValues() {
-  return { ...(value('dose-pain') ? { painScore: Number(value('dose-pain')) } : {}), ...(value('dose-quantity') ? { quantity: decimal(value('dose-quantity')) } : {}), ...(value('dose-wristband') ? { wristband: value('dose-wristband') } : {}), ...(value('dose-second') ? { secondCheckerId: value('dose-second'), secondPassword: value('dose-second-password') } : {}), ...(value('dose-glucose') ? { glucose: decimal(value('dose-glucose')) } : {}), ...(value('dose-site') ? { site: value('dose-site') } : {}), ...(value('dose-given-by') && (app.dialog.querySelector('#dose-action')?.value ?? 'given') === 'given' ? { givenById: value('dose-given-by') } : {}), ...(app.dialog.querySelector('#dose-end') && app.readInputTime('#dose-end') ? { endTime: app.readInputTime('#dose-end') } : {}) };
+  return { ...(value('dose-pain') ? { painScore: Number(value('dose-pain')) } : {}), ...(value('dose-quantity') ? { quantity: decimal(value('dose-quantity')) } : {}), ...(value('dose-wristband') ? { wristband: value('dose-wristband') } : {}), ...(value('dose-second') ? { secondCheckerId: value('dose-second'), secondPassword: value('dose-second-password') } : {}), ...(value('dose-glucose') ? { glucose: decimal(value('dose-glucose')) } : {}), ...(value('dose-site') ? { site: value('dose-site') } : {}), ...(value('dose-batch') ? { batch: value('dose-batch') } : {}), ...(value('dose-given-by') && (app.dialog.querySelector('#dose-action')?.value ?? 'given') === 'given' ? { givenById: value('dose-given-by') } : {}), ...(app.dialog.querySelector('#dose-end') && app.readInputTime('#dose-end') ? { endTime: app.readInputTime('#dose-end') } : {}) };
 }
 // SIM13 4N7: one reason (the code) with optional details, not two fields both called a reason.
 export const doseReasons = () => field('Reason', select('dose-reason-code', 'Reason', ['', ...doseReasonCodes].map(item => [item, h(t(item || 'Choose'))]), ''));
@@ -543,6 +573,11 @@ export function medicinesTabShown(id, me) {
 }
 export function medicinesWorkspace() {
   const settings = view(), shown = tabs.filter(([id]) => medicinesTabShown(id, user()));
+  const cover = user().role === 'pharmacist' && user().wardCover?.wardId;
+  if (cover !== settings.cover && (cover || settings.cover)) {
+    settings.cover = cover;
+    settings.ward = wardById(cover)?.label || 'all';
+  }
   if (!shown.some(([id]) => id === settings.tab)) settings.tab = shown[0][0];
   const body = { report: reportView, pharmacy: pharmacyView, formulary: formularyView, settings: settingsView, controlled: controlledView }[settings.tab]();
   // The patient whose chart was open stays one click away.
@@ -574,7 +609,9 @@ function pharmacyView() {
   const me = user();
   // Verifications of today stay listed so they can be undone; high-risk medicines come first.
   const highRisk = item => Boolean(drugInfo(item.drugId, config())?.highRisk);
-  const items = app.records().flatMap(record => record.medications.filter(item => isCurrentMedication(item) && (!item.pharmacistVerified || tallinnDate(item.pharmacistVerified.at) === tallinnDate(getDemoNow()) || item.approval?.status === 'Pending' || (item.supply && item.supply.status !== 'Supplied'))).map(item => ({ record, item })))
+  const cover = me.role === 'pharmacist' && wardById(me.wardCover?.wardId);
+  const patients = cover ? app.records().filter(record => record.patient.location?.ward === cover.label) : app.records();
+  const items = patients.flatMap(record => record.medications.filter(item => isCurrentMedication(item) && (!item.pharmacistVerified || tallinnDate(item.pharmacistVerified.at) === tallinnDate(getDemoNow()) || item.approval?.status === 'Pending' || (item.supply && item.supply.status !== 'Supplied'))).map(item => ({ record, item })))
     .toSorted((a, b) => Number(highRisk(b.item)) - Number(highRisk(a.item)));
   const flags = (record, item) => [highRisk(item) ? badge('High-risk medicine', 'news-high') : '', ...(record.pharmacyInterventions || []).filter(entry => entry.medicationId === item.id).map(entry => badge(entry.status === 'Pending' ? 'Intervention sent' : `Intervention ${entry.status.toLowerCase()}`, 'amber') + (entry.reason ? ` <span class="small">${h(entry.respondedBy || '')}: ${h(entry.reason)}</span>` : '')), item.pharmacistVerified ? badge('Pharmacist verified', 'teal') : ''].join(' ');
   const actions = item => [
@@ -583,7 +620,7 @@ function pharmacyView() {
     item.supply?.status === 'Ordered' && canAdminister(me) ? `<button class="secondary-button" data-mc-supply="${h(item.id)}" data-status="Compounding">${h(t('Compounding'))}</button>` : '',
     ['Ordered', 'Compounding'].includes(item.supply?.status) && canAdminister(me) ? `<button class="secondary-button" data-mc-supply="${h(item.id)}" data-status="Supplied">${h(t('Supplied'))}</button>` : '',
   ].join('');
-  return `<section class="panel"><div class="panel-header"><div><h2>${h(t('Pharmacy orders'))}</h2></div><span class="badge neutral">${items.length}</span></div><div class="work-task-list">${items.map(({ record, item }) => `<article class="work-task"><div><strong>${r(item.name)} ${doseSummary(item)} · ${r(item.route)} · ${r(item.frequency)}</strong><p><button class="source-link" data-patient="${h(record.patient.id)}">${h(record.patient.name)}</button> · ${r(record.patient.location.ward || record.patient.location.clinic)} · ${r(item.author)} · ${app.stamp(item.start)}</p><p class="small">${item.supply || item.approval?.status === 'Pending' ? badge(item.supply?.status || 'Pending approval', 'amber') : ''} ${flags(record, item)} ${h(register[item.drugId]?.nomenclature || '')}</p></div><div class="work-task-actions">${actions(item)}</div></article>`).join('') || `<p class="empty">${h(t('No open pharmacy orders.'))}</p>`}</div></section>`;
+  return `<section class="panel"><div class="panel-header"><div><h2>${h(t('Pharmacy orders'))}${cover ? ' · ' + r(cover.label) : ''}</h2></div><span class="badge neutral">${items.length}</span></div><div class="work-task-list">${items.map(({ record, item }) => `<article class="work-task"><div><strong>${r(item.name)} ${doseSummary(item)} · ${r(item.route)} · ${r(item.frequency)}</strong><p><button class="source-link" data-patient="${h(record.patient.id)}">${h(record.patient.name)}</button> · ${r(record.patient.location.ward || record.patient.location.clinic)} · ${r(item.author)} · ${app.stamp(item.start)}</p><p class="small">${item.supply || item.approval?.status === 'Pending' ? badge(item.supply?.status || 'Pending approval', 'amber') : ''} ${flags(record, item)} ${h(register[item.drugId]?.nomenclature || '')}</p></div><div class="work-task-actions">${actions(item)}</div></article>`).join('') || `<p class="empty">${h(t('No open pharmacy orders.'))}</p>`}</div></section>`;
 }
 // The pharmacist sees the order, its decision support and any override before confirming the verification.
 function verifyDialog(id) {
@@ -601,7 +638,7 @@ function formularyView() {
   const admin = isAdmin(user());
   return `<section class="panel"><div class="panel-header"><div><h2>${h(t('Formulary'))}</h2><p>${h(t(registerSource))}</p></div></div><div class="panel-body"><div class="row wrap mc-controls">${field('Search', `<input type="search" id="mc-query" aria-label="${h(t('Search'))}" value="${h(settings.query)}" placeholder="${h(t('Name, product, active ingredient or ATC code'))}" autocomplete="off"/>`)}${field('Group', select('mc-group', 'Group', [['', h(t('All groups'))], ...chartGroups.map(([id, label]) => [id, h(t(label))])], settings.group))}${field('Route or form', searchableSelect('mc-route', 'Route or form', [['', h(t('All routes and forms'))], ...routes.map(item => [item, r(item)]), ...forms.map(item => [item, r(item)])], settings.route))}</div>
   ${productBrowser('', settings.query, Boolean(settings.query) && !matches.length, true)}
-  <div class="table-scroll"><table class="mc-table"><thead><tr>${['Medicine', 'ATC', 'Active ingredients', 'Routes and forms', 'Ward stock', 'Restricted', 'Administration instructions', ''].map(label => `<th scope="col">${label ? h(t(label)) : ''}</th>`).join('')}</tr></thead><tbody>${matches.map(({ drug }) => { const info = drugInfo(drug.id, cfg); return `<tr class="mc-group-${groupOf(drug.id)}"><td><strong>${r(drug.name)}</strong><br><span class="small muted">${h(info.nomenclature)} · ${h(info.hifCode)}</span></td><td>${h(info.atc)}</td><td>${h(info.ingredients.map(name => t(name)).join(', '))}</td><td>${drug.products.map(product => `${r(product.route)} · ${r(product.form)} <span class="small muted">GTIN ${h(info.gtin[product.route])}</span>`).join('<br>')}</td><td>${h(t(info.inStock ? 'Yes' : 'No'))}</td><td>${h(t(info.restricted ? 'Yes' : 'No'))}</td><td class="small">${h(t(info.instructions || '–'))}</td><td>${productBrowser(info.atc)}${admin ? `<br><button class="text-button" data-mc-drug="${h(drug.id)}">${icon('edit')}${h(t('Edit'))}</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="8" class="empty">${h(t('No medicines match. Try a product name, active ingredient or ATC code.'))}</td></tr>`}</tbody></table></div></div></section>`;
+  <div class="table-scroll"><table class="mc-table"><thead><tr>${['Medicine', 'ATC', 'Active ingredients', 'Routes and forms', 'Ward stock', 'Restricted', 'Administration instructions', ''].map(label => `<th scope="col">${label ? h(t(label)) : ''}</th>`).join('')}</tr></thead><tbody>${matches.map(({ drug }) => { const info = drugInfo(drug.id, cfg); return `<tr class="mc-group-${groupOf(drug.id)}"><td><strong>${r(drug.name)}</strong><br><span class="small muted">${h(info.nomenclature)} · ${h(info.hifCode)}</span></td><td>${h(info.atc)}</td><td>${h(info.ingredients.map(name => t(name)).join(', '))}</td><td>${drug.products.map(product => `${r(product.route)} · ${r(product.form)} <span class="small muted">GTIN ${h(info.gtin[product.route])}</span>`).join('<br>')}</td><td>${h(t(info.inStock ? 'Yes' : 'No'))}</td><td>${h(t(info.restricted ? 'Yes' : 'No'))}</td><td class="small">${h(t(info.instructions || '–'))}${lactationNote(info)}</td><td>${productBrowser(info.atc)}${admin ? `<br><button class="text-button" data-mc-drug="${h(drug.id)}">${icon('edit')}${h(t('Edit'))}</button>` : ''}</td></tr>`; }).join('') || `<tr><td colspan="8" class="empty">${h(t('No medicines match. Try a product name, active ingredient or ATC code.'))}</td></tr>`}</tbody></table></div></div></section>`;
 }
 function settingsView() {
   const department = departmentOf(user()), settings = chartSettings(), editable = canManageBeds(user(), department);
@@ -641,7 +678,7 @@ function centreDialog() {
   const record = app.record(), query = record.prescriptionCentre;
   if (!query) return;
   const listed = item => (record.homeMedications || []).some(entry => entry.status === 'Taking' && (entry.ePrescription?.id === item.id || entry.name.toLowerCase() === item.name.toLowerCase()));
-  app.openDialog('Prescription centre (demo)', `<form id="mc-centre-form" class="note-form">${app.patientIdentity()}<p class="small muted">${h(t('Valid prescriptions for personal code {code}, answered {time} · {id}. Fictional demo data; no national service was contacted.', { code: query.personalCode, time: app.stamp(query.at), id: query.id }))}</p>${query.items.map(item => `<label class="check-row mc-centre-item"><input type="checkbox" name="mc-centre" value="${h(item.id)}" ${listed(item) ? 'disabled' : ''}/> <span><strong>${r(item.name)} ${r(item.dose)}</strong> · ${r(item.route)} · ${r(item.frequency)}${item.quantity ? ` · ${h(t('Quantity'))}: ${h(String(item.quantity))} ${h(t(item.quantityUnit || 'Units'))}` : ''}<br><span class="small muted">${h(item.id)} · ${r(item.prescriber)} · ${h(t('prescribed {date}', { date: app.date(item.prescribedAt + 'T12:00:00Z', { year: 'numeric' }) }))}${item.drugId ? '' : ' · ' + h(t('Not in formulary'))}${listed(item) ? ' · ' + h(t('Already on the home list')) : ''}</span></span>${item.dispensedAt ? badge(t('Dispensed {date}', { date: app.date(item.dispensedAt + 'T12:00:00Z', { year: 'numeric' }) }), 'teal') : badge('Not dispensed', 'amber')}</label>`).join('') || `<p class="empty">${h(t('No valid prescriptions.'))}</p>`}${errorBox('mc-error')}</form>`, footer('mc-centre-form', 'Add to home list'), 'Home medication list');
+  app.openDialog('Prescription centre (demo)', `<form id="mc-centre-form" class="note-form">${app.patientIdentity()}<p class="small muted">${h(t('Valid prescriptions for personal code {code}, answered {time} · {id}. Fictional demo data; no national service was contacted.', { code: query.personalCode, time: app.stamp(query.at), id: query.id }))}</p>${query.items.map(item => `<label class="check-row mc-centre-item"><input type="checkbox" name="mc-centre" value="${h(item.id)}" ${listed(item) ? 'disabled' : ''}/> <span><strong>${r(item.name)} ${r(item.dose)}</strong> · ${r(item.route)} · ${r(item.frequency)}${h(homeDetailText(item))}${item.quantity ? ` · ${h(t('Quantity'))}: ${h(String(item.quantity))} ${h(t(item.quantityUnit || 'Units'))}` : ''}<br><span class="small muted">${h(item.id)} · ${r(item.prescriber)} · ${h(t('prescribed {date}', { date: app.date(item.prescribedAt + 'T12:00:00Z', { year: 'numeric' }) }))}${item.drugId ? '' : ' · ' + h(t('Not in formulary'))}${listed(item) ? ' · ' + h(t('Already on the home list')) : ''}</span></span>${item.dispensedAt ? badge(t('Dispensed {date}', { date: app.date(item.dispensedAt + 'T12:00:00Z', { year: 'numeric' }) }), 'teal') : badge('Not dispensed', 'amber')}</label>`).join('') || `<p class="empty">${h(t('No valid prescriptions.'))}</p>`}${errorBox('mc-error')}</form>`, footer('mc-centre-form', 'Add to home list'), 'Home medication list');
 }
 function saveCentre() {
   const ids = [...app.dialog.querySelectorAll('input[name="mc-centre"]:checked')].map(input => input.value);
@@ -666,18 +703,18 @@ function ePrescriptionDialog() {
   // The home medication list is the patient's list after discharge, so its entries come first, whatever the hospital prescribes
   // now; a current hospital prescription not on the home list follows. Medicines a care provider gives are not prescribed.
   const home = (record.homeMedications || []).filter(item => item.status === 'Taking' && !item.givenElsewhere), current = encounterRows(record.medications, app.state.encounterId).filter(isCurrentMedication);
-  const eligible = [...home, ...current.filter(med => !home.some(item => item.drugId === med.drugId))].filter(item => item.drugId && !item.infusion && ['Oral', 'Subcutaneous'].includes(item.route));
+  const eligible = [...home.filter(item => !homeCourseEnded(item)), ...current.filter(med => !home.some(item => item.drugId === med.drugId))].filter(item => item.drugId && !item.infusion && ['Oral', 'Subcutaneous'].includes(item.route));
   const coverage = prescriptionCoverage(record.patient);
   const choices = eligible.map((item, index) => {
     const disabled = issued.has(item.id);
     return `<div class="mc-erx-line" data-index="${index}" data-drug="${h(item.drugId)}">
       <label class="check-row"><input type="checkbox" name="mc-erx" value="${h(item.id)}" ${disabled ? 'disabled' : ''}/>
-      <span><strong>${r(item.name)} ${r(item.dose)}</strong> · ${r(item.route)} · ${r(item.frequency)}${disabled ? ' · ' + h(t('Already prescribed')) : ''}</span></label>
+      <span><strong>${r(item.name)} ${r(item.dose)}</strong>${releaseText(item) ? ' · ' + h(releaseText(item)) : ''} · ${r(item.route)} · ${r(item.frequency)}${h(homeDetailText(item))}${breastfeeding(record) ? lactationNote(drugInfo(item.drugId)) : ''}${disabled ? ' · ' + h(t('Already prescribed')) : ''}</span></label>
     </div>`;
   }).join('');
   const drugs = formulary.filter(drug => drug.products.some(item => ['Oral', 'Subcutaneous'].includes(item.route)));
   app.openDialog('Create e-prescriptions', `<form id="mc-erx-form" class="note-form">${app.patientIdentity()}
-    <div class="small"><strong>${h(t('EHIF insurance (demo)'))}</strong> · ${h(t(coverage.status))} · ${h(t('Age'))} ${coverage.age ?? '–'}
+    <div class="small"><strong>${h(t('EHIF insurance (demo)'))}</strong> · ${coverage.status === 'Insured' ? h(t(coverage.status)) : `<span class="badge amber">${h(t(coverage.status))}</span>`} · ${h(t('Age'))} ${coverage.age ?? '–'}
     <p class="muted">${h(t('Choose a diagnosis for each medicine. Demo rates cover selected medicines only. The prescription centre determines the actual rate.'))}</p></div>
     <div>${choices || `<p class="empty">${h(t('No current prescriptions can be prescribed for home.'))}</p>`}</div>
     <details class="mc-erx-line" data-index="direct"><summary>${h(t('Direct outpatient prescription'))}</summary>
@@ -718,7 +755,8 @@ function ePrescriptionDialog() {
           const defaults = prescriptionDefaults(drug, product, record, { direct: true });
           regimen.innerHTML = (drug.id === 'enoxaparin' ? enoxaparinOptions() : '')
             + field('Dose', `<input id="mc-erx-dose" value="${h(defaults.dose)}" required/>`)
-            + field('Frequency', frequencySelect('mc-erx-frequency', product.frequencies, defaults.frequency));
+            + field('Frequency', frequencySelect('mc-erx-frequency', product.frequencies, defaults.frequency))
+            + (breastfeeding(record) ? lactationNote(drugInfo(drug.id)) : '');
           showRenalOption(line);
         }
       }
@@ -895,22 +933,27 @@ function mtpAction(spec) {
   app.openDialog('Stop protocol', `<form id="mc-mtp-stop" class="note-form" data-id="${h(id)}">${field('Reason (optional)', `<input id="mc-mtp-reason" aria-label="${h(t('Reason'))}" maxlength="200"/>`)}${errorBox('mc-error')}</form>`, footer('mc-mtp-stop', 'Stop protocol'), 'Blood products');
 }
 // Looked up across patients: the laboratory's blood bank list opens orders of every patient.
+const held = unit => !['Returned', 'Released to stock'].includes(unit.status);
+const matched = order => order.unitsIssued.filter(unit => unit.crossmatch === 'Compatible' && held(unit)).length;
 const bloodOrder = id => app.records().flatMap(record => record.bloodOrders || []).find(item => item.id === id);
+// SIM14 2L13: how many units were issued, and when the last one left the blood bank.
+const issuedText = order => { const times = order.unitsIssued.filter(unit => unit.issue).map(unit => unit.issue.at).sort(); return times.length ? ' · ' + h(t('{count} issued · last {time}', { count: times.length, time: app.stamp(times.at(-1)) })) : ''; };
 // SIM12 1L1/2L3: the blood bank (laboratory workspace) sees every open blood order and crossmatches and issues its units.
 export function bloodBankList() {
-  const orders = app.records().flatMap(record => (record.bloodOrders || []).filter(order => ['Ordered', 'Ready', 'In progress'].includes(order.status))).toSorted((a, b) => Date.parse(a.neededAt) - Date.parse(b.neededAt));
-  const matched = order => order.unitsIssued.filter(unit => unit.crossmatch === 'Compatible' && unit.status !== 'Returned').length;
-  return orders.map(order => `<button class="med-row" data-mc-blood="${h(order.id)}"><span class="med-icon">${app.icon('pill')}</span><div><h3>${h(order.patient.name)} · ${h(t(order.patient.bloodType))} · ${h(t(order.product))} × ${order.units}</h3><p>${h(t(order.urgency))} · ${h(t('Needed {time}', { time: app.stamp(order.neededAt) }))} · ${h(t('{count} of {units} units crossmatched', { count: matched(order), units: order.units }))}${order.attributes.length ? ' · ' + h(order.attributes.map(item => t(item)).join(', ')) : ''} · ${h(order.id)}</p></div>${badge(order.status, order.urgency === 'Emergency' ? 'red' : 'amber')}</button>`).join('') || `<p class="empty">${h(t('No open blood product orders.'))}</p>`;
+  const orders = app.records().flatMap(record => (record.bloodOrders || []).filter(bloodBankWork)).toSorted((a, b) => Date.parse(a.neededAt) - Date.parse(b.neededAt));
+  return orders.map(order => `<button class="med-row" data-mc-blood="${h(order.id)}"><span class="med-icon">${app.icon('pill')}</span><div><h3>${h(order.patient.name)} · ${h(t(order.patient.bloodType))} · ${h(t(order.product))} × ${order.units}</h3><p>${h(t(order.urgency))} · ${h(t('Needed {time}', { time: app.stamp(order.neededAt) }))} · ${h(t('{count} of {units} units crossmatched', { count: matched(order), units: order.units }))}${issuedText(order)}${order.attributes.length ? ' · ' + h(order.attributes.map(item => t(item)).join(', ')) : ''} · ${h(order.id)}</p></div>${badge(order.status, order.urgency === 'Emergency' ? 'red' : 'amber')}</button>`).join('') || `<p class="empty">${h(t('No open blood product orders.'))}</p>`;
 }
 function bloodOrderDialog() {
   const record = app.record(), open = record.encounters.filter(item => ['Active', 'Scheduled'].includes(item.status));
   const operations = (app.state.orIcu?.operations || []).filter(item => item.patientId === record.patient.id && !['Completed', 'Cancelled'].includes(item.status));
-  app.openDialog('Order blood products', `<form id="mc-blood-form" class="note-form">${app.patientIdentity()}<p class="small">${h(t('Blood group'))}: <strong>${h(t(record.patient.bloodType || 'Unknown'))}</strong> · ${h(t('The order asks the blood bank to crossmatch the units against the latest group and screen sample.'))}</p>${groupScreenWarning(record, app.state.labResults || []) ? `<p class="mc-alert-major small" role="note">${h(t(groupScreenWarning(record, app.state.labResults || [])))}</p>` : ''}<div class="field-grid">${field('Blood product', select('mc-blood-product', 'Blood product', bloodProducts.map(item => [item.id, h(t(item.label))]), 'rbc'))}${field('Units', `<input type="number" id="mc-blood-units" aria-label="${h(t('Units'))}" min="1" max="10" value="1"/>`)}</div><fieldset class="give-list"><legend>${h(t('Special requirements'))}</legend>${bloodAttributes.map(item => `<label class="check-row"><input type="checkbox" name="mc-blood-attr" value="${h(item)}"/> ${h(t(item))}</label>`).join('')}</fieldset><div class="field-grid">${field('Urgency', select('mc-blood-urgency', 'Urgency', [['', h(t('Choose'))], ...bloodUrgencies.map(item => [item, h(t(item))])], ''))}${app.timeField('mc-blood-needed', 'Needed at', Date.parse(getDemoNow()) + 2 * 3600000)}</div>${field('Encounter', searchableSelect('mc-blood-encounter', 'Encounter', [['', h(t('Choose a treatment visit'))], ...open.map(item => [item.id, r(item.label)])], open.some(item => item.id === app.state.encounterId) ? app.state.encounterId : '', 'required'))}${field('Linked operation (pre-booking, optional)', searchableSelect('mc-blood-operation', 'Linked operation', [['', h(t('None'))], ...operations.map(item => [item.id, `${r(item.label)} · ${item.start ? app.stamp(item.start) : h(t(item.status))}`])], ''))}${field('Indication', `<input id="mc-blood-indication" aria-label="${h(t('Indication'))}" maxlength="200" placeholder="${h(t('e.g. Hb 68 g/L with symptoms'))}"/>`)}${errorBox('mc-error')}</form>`, footer('mc-blood-form', 'Place order'), 'Blood products');
+  app.openDialog('Order blood products', `<form id="mc-blood-form" class="note-form">${app.patientIdentity()}<p class="small">${h(t('Blood group'))}: <strong>${h(t(record.patient.bloodType || 'Unknown'))}</strong> · ${h(t('The order asks the blood bank to crossmatch the units against the latest group and screen sample.'))}</p>${groupScreenWarning(record, app.state.labResults || []) ? `<p class="mc-alert-major small" role="note">${h(t(groupScreenWarning(record, app.state.labResults || [])))}</p>` : ''}<div class="field-grid">${field('Blood product', select('mc-blood-product', 'Blood product', bloodProducts.map(item => [item.id, h(t(item.label))]), 'rbc'))}${field('Units', `<input type="number" id="mc-blood-units" aria-label="${h(t('Units'))}" min="1" max="10" value="1"/>`)}</div><fieldset class="give-list"><legend>${h(t('Special requirements'))}</legend>${bloodAttributes.map(item => `<label class="check-row"><input type="checkbox" name="mc-blood-attr" value="${h(item)}"/> ${h(t(item))}</label>`).join('')}</fieldset><div class="field-grid">${field('Urgency', select('mc-blood-urgency', 'Urgency', [['', h(t('Choose'))], ...bloodUrgencies.map(item => [item, h(t(item))])], ''))}${app.timeField('mc-blood-needed', 'Needed at', Date.parse(getDemoNow()) + 2 * 3600000)}</div><p class="small muted">${h(t('An emergency order is needed within an hour.'))}</p>${field('Encounter', searchableSelect('mc-blood-encounter', 'Encounter', [['', h(t('Choose a treatment visit'))], ...open.map(item => [item.id, r(item.label)])], open.some(item => item.id === app.state.encounterId) ? app.state.encounterId : '', 'required'))}${field('Linked operation (pre-booking, optional)', searchableSelect('mc-blood-operation', 'Linked operation', [['', h(t('None'))], ...operations.map(item => [item.id, `${r(item.label)} · ${item.start ? app.stamp(item.start) : h(t(item.status))}`])], ''))}${field('Indication', `<input id="mc-blood-indication" aria-label="${h(t('Indication'))}" maxlength="200" placeholder="${h(t('e.g. Hb 68 g/L with symptoms'))}"/>`)}${errorBox('mc-error')}</form>`, footer('mc-blood-form', 'Place order'), 'Blood products');
 }
 function saveBloodOrder() {
   try {
     const body = { patientId: app.state.patientId, encounterId: value('mc-blood-encounter'), productId: value('mc-blood-product'), units: Number(value('mc-blood-units')), urgency: value('mc-blood-urgency'), attributes: [...app.dialog.querySelectorAll('input[name="mc-blood-attr"]:checked')].map(input => input.value), neededAt: app.readInputTime('#mc-blood-needed'), operationId: value('mc-blood-operation') || null, indication: value('mc-blood-indication') };
-    app.saveChange('blood-orders', body, 'Blood product order sent to the Blood Centre (demo).', { errorId: 'mc-error' });
+    // SIM14 2O4: opened from the lab order, it returns there with the selected tests still to confirm.
+    const parent = app.dialog.querySelector('.dialog-back');
+    app.saveChange('blood-orders', body, 'Blood product order sent to the Blood Centre (demo).', { errorId: 'mc-error', ...(parent ? { keepDialog: true, afterSave: () => app.backDialog(true) } : {}) });
   } catch (error) { showError(error.message, 'mc-error'); }
 }
 // Issued blood units waiting for the bedside check, and running transfusions, beside the nurse's other timed tasks.
@@ -922,33 +965,39 @@ function bloodDialog(id, panel = '') {
   const order = bloodOrder(id), me = user();
   if (!order) return;
   const vitalsText = vitals => vitals ? transfusionVitals.filter(([key]) => typeof vitals[key] === 'number').map(([key, label, unit]) => `${t(label)} ${app.num(vitals[key])} ${unit}`).join(' · ') : '';
-  const unitRow = unit => `<tr><td>${h(unit.number)}</td><td>${h(unit.group)}</td><td>${unit.expiry ? h(app.date(unit.expiry + 'T12:00:00Z', { year: 'numeric' })) : ''}</td><td>${h(t(unit.crossmatch))}<br><span class="small muted">${h(unit.crossmatchedBy)}</span></td><td>${badge(unit.status, ['Issued', 'Transfusing'].includes(unit.status) ? 'amber' : 'neutral')}${unit.incomplete ? ' ' + badge('Complete later', 'amber') : ''}${unit.check ? `<br><span class="small muted">${h(t('Checked by {first} and {second}', { first: unit.check.by, second: unit.check.secondBy }))}</span>` : ''}</td><td class="small">${unit.start ? `${h(t('Started {time}', { time: app.stamp(unit.start.at) }))}<br>${h(vitalsText(unit.start.vitals))}` : ''}${unit.end ? `<br>${h(t('Ended {time}', { time: app.stamp(unit.end.at) }))} · ${unit.end.volume} mL<br>${h(vitalsText(unit.end.vitals))}${unit.end.noReaction ? '<br>' + h(t('No transfusion reaction observed')) : ''}` : ''}${unit.reaction ? `<br><strong>${h(t(unit.reaction.type))}</strong> · ${h(t(unit.reaction.severity))} · ${h(unit.reaction.note)}` : ''}${unit.returned ? `<br>${h(t('Returned'))} · ${h(unit.returned.reason)}` : ''}</td></tr>`;
+  const unitRow = unit => `<tr><td>${h(unit.number)}</td><td>${h(unit.group)}</td><td>${unit.expiry ? h(app.date(unit.expiry + 'T12:00:00Z', { year: 'numeric' })) : ''}</td><td>${h(t(unit.crossmatch))} <br><span class="small muted">${h(unit.crossmatchedBy)}${unit.crossmatchedAt ? ' · ' + app.stamp(unit.crossmatchedAt) : ''}</span></td><td>${badge(unit.status, ['Issued', 'Transfusing'].includes(unit.status) ? 'amber' : 'neutral')}${unit.incomplete ? ' ' + badge('Complete later', 'amber') : ''}${unit.issue ? `<br><span class="small muted">${h(t('Issued {time} to {name}', { time: app.stamp(unit.issue.at), name: unit.issue.receivedBy }))}</span>` : ''}${unit.check ? `<br><span class="small muted">${h(t('Checked by {first} and {second}', { first: unit.check.by, second: unit.check.secondBy }))}</span>` : ''}</td><td class="small">${unit.status === 'Issued' && !unit.start ? `<span class="muted">${h(t('Waiting for the bedside check and transfusion on the ward.'))}</span>` : ''}${unit.start ? `${h(t('Started {time}', { time: app.stamp(unit.start.at) }))}<br>${h(vitalsText(unit.start.vitals))}` : ''}${unit.end ? `<br>${h(t('Ended {time}', { time: app.stamp(unit.end.at) }))} · ${unit.end.volume} mL<br>${h(vitalsText(unit.end.vitals))}${unit.end.noReaction ? '<br>' + h(t('No transfusion reaction observed')) : ''}` : ''}${unit.reaction ? `<br><strong>${h(t(unit.reaction.type))}</strong> · ${h(t(unit.reaction.severity))} · ${h(unit.reaction.note)}` : ''}${unit.returned ? `<br>${h(t('Returned'))} · ${h(unit.returned.reason)}` : ''}${unit.released ? `<br>${h(t('Released to stock {time} by {name}', { time: app.stamp(unit.released.at), name: unit.released.by }))} · ${h(unit.released.reason)}` : ''}</td></tr>`;
   const open = !['Completed', 'Cancelled'].includes(order.status), act = open && canAdminister(me);
-  const issued = order.unitsIssued.filter(unit => unit.status === 'Issued'), running = order.unitsIssued.filter(unit => unit.status === 'Transfusing'), given = order.unitsIssued.filter(unit => ['Transfusing', 'Transfused'].includes(unit.status));
+  const crossmatched = order.unitsIssued.filter(unit => unit.status === 'Crossmatched'), issued = order.unitsIssued.filter(unit => unit.status === 'Issued'), running = order.unitsIssued.filter(unit => unit.status === 'Transfusing'), releasable = order.unitsIssued.filter(unit => ['Crossmatched', 'Returned'].includes(unit.status)), given = order.unitsIssued.filter(unit => ['Transfusing', 'Transfused'].includes(unit.status));
   const unitChoice = (units, id = 'mc-unit') => searchableSelect(id, 'Unit', units.map(unit => [unit.number, h(`${unit.number} · ${unit.group}`)]), units[0]?.number);
   const vitalsFields = prefix => `<div class="field-grid three">${transfusionVitals.map(([key, label, unit]) => field(`${label} (${unit})`, `<input ${decimalInput} id="${prefix}-${key}" aria-label="${h(t(label))}"/>`)).join('')}</div>`;
   const forms = {
     // SIM12 2N10: unit number, group and expiry come from the issued bag's label, never from a made-up default.
-    crossmatch: () => `<p class="small">${h(t('Copy the unit number, group and expiry from the label of the unit the blood bank issued for this order (one unit per entry).'))}</p><div class="field-grid">${scanField('mc-xm-number', 'Unit number', { placeholder: 'Scan or type the unit number', attributes: 'maxlength="30" required' })}${field('Unit blood group', select('mc-xm-group', 'Unit blood group', [['', h(t('Choose'))], ...unitGroups.map(group => [group, group])], ''))}</div><div class="field-grid">${field('Expiry date', `<input type="date" id="mc-xm-expiry" aria-label="${h(t('Expiry date'))}" required/>`)}${field('Crossmatch result', select('mc-xm-result', 'Crossmatch result', [['Compatible', h(t('Compatible'))], ['Incompatible', h(t('Incompatible'))]], 'Compatible'))}</div><p id="mc-xm-abo" class="small" aria-live="polite"></p>`,
+    crossmatch: () => `${groupScreenLine(order)}<p class="small">${h(t('Copy the unit number, group and expiry date from the unit label, one unit per entry.'))}</p><div class="field-grid">${scanField('mc-xm-number', 'Unit number', { placeholder: 'Scan or type the unit number', attributes: 'maxlength="30" required' })}${field('Unit blood group', select('mc-xm-group', 'Unit blood group', [['', h(t('Choose'))], ...unitGroups.map(group => [group, group])], ''))}</div><div class="field-grid">${field('Expiry date', `<input type="date" id="mc-xm-expiry" aria-label="${h(t('Expiry date'))}" required/>`)}${field('Crossmatch result', select('mc-xm-result', 'Crossmatch result', crossmatchResults, '', 'required'))}</div><p id="mc-xm-abo" class="small" aria-live="polite"></p>`,
+    issue: () => `<fieldset class="give-list"><legend>${h(t('Units to issue'))}</legend>${crossmatched.map(unit => `<label class="check-row"><input type="checkbox" name="mc-issue-unit" value="${h(unit.number)}" checked/> ${h(`${unit.number} · ${unit.group}`)}</label>`).join('')}</fieldset><div class="field-grid">${app.timeField('mc-blood-time', 'Issued at', getDemoNow())}</div>${staffPicker('mc-issue-received', 'Received by', people().filter(canAdminister), defaultNurse(people().filter(person => person.role === 'nurse'), app.records().find(item => item.patient.id === order.patientId), { teams: app.state.teams || [], assignments: app.state.assignments || [] })?.id, { required: true })}<p class="small muted">${h(t('Units issued before the paperwork: enter the actual issue time, up to 12 hours back.'))}</p>`,
     check: () => `<p class="small">${h(t('Scan the wristband and the unit label at the bedside. A second nurse or doctor confirms.'))}</p><div class="field-grid">${scanField('mc-check-wristband', 'Wristband', { placeholder: 'Scan or type the record number' })}${scanField('mc-check-unit', 'Unit label', { placeholder: 'Scan or type the unit number' })}</div>${staffPicker('mc-check-second', 'Second checker', people().filter(person => person.id !== me?.id && canAdminister(person)), null) + field('Second checker password', '<input id="mc-check-second-password" type="password" autocomplete="off"/>')}<p id="mc-check-preview" class="small" aria-live="polite"></p>`,
     start: () => `${field('Unit', unitChoice(issued.filter(unit => unit.check)))}${app.timeField('mc-blood-time', 'Start', getDemoNow())}${vitalsFields('mc-vital')}`,
     finish: () => `${field('Unit', unitChoice(running))}${app.timeField('mc-blood-time', 'End', getDemoNow())}${field('Volume given (mL)', `<input type="number" id="mc-blood-volume" aria-label="${h(t('Volume given (mL)'))}" min="1" value="${bloodProducts.find(item => item.id === order.productId).unitMl}"/>`)}${vitalsFields('mc-vital')}<label class="check-row"><input type="checkbox" id="mc-blood-no-reaction"/> ${h(t('No transfusion reaction observed'))}</label>`,
     reaction: () => `${field('Unit', unitChoice(given))}${app.timeField('mc-blood-time', 'Time', getDemoNow())}<div class="field-grid">${field('Reaction', select('mc-reaction-type', 'Reaction', reactionTypes.map(item => [item, h(t(item))]), reactionTypes[0]))}${field('Severity', select('mc-reaction-severity', 'Severity', reactionSeverities.map(item => [item, h(t(item))]), 'Moderate'))}</div>${field('Actions taken', `<input id="mc-reaction-note" aria-label="${h(t('Actions taken'))}" maxlength="300" placeholder="${h(t('e.g. transfusion stopped, line kept open, doctor informed'))}"/>`)}`,
     return: () => `${field('Unit', unitChoice(issued))}${field('Reason', `<input id="mc-blood-reason" aria-label="${h(t('Reason'))}" maxlength="200"/>`)}`,
+    release: () => `${field('Unit', unitChoice(releasable))}${field('Reason', `<input id="mc-blood-reason" aria-label="${h(t('Reason'))}" maxlength="200" required placeholder="${h(t('e.g. order cancelled, unit back in the blood bank'))}"/>`)}`,
     cancel: () => field('Reason', `<input id="mc-blood-reason" aria-label="${h(t('Reason'))}" maxlength="200"/>`),
     confirm: () => `<p class="small">${h(t('The order stays open for another {hours} hours.', { hours: staleBloodHours }))}</p>`,
     emergency: () => `<p class="small">${h(t('Uncrossmatched emergency unit: record the unit number, group and start; complete the crossmatch, bedside check and volume after stabilisation.'))}</p><div class="field-grid">${scanField('mc-xm-number', 'Unit number', { placeholder: 'Scan or type the unit number', attributes: 'maxlength="30" required' })}${field('Unit blood group', select('mc-xm-group', 'Unit blood group', unitGroups.map(group => [group, group]), order.productId === 'plasma' ? 'AB-' : 'O-'))}</div>${app.timeField('mc-blood-time', 'Start', getDemoNow())}`,
-    complete: () => `${field('Unit', unitChoice(order.unitsIssued.filter(unit => unit.incomplete)))}<div class="field-grid">${field('Crossmatch result', select('mc-xm-result', 'Crossmatch result', [['Compatible', h(t('Compatible'))], ['Incompatible', h(t('Incompatible'))]], 'Compatible'))}${scanField('mc-check-wristband', 'Wristband', { placeholder: 'Scan or type the record number' })}</div>${staffPicker('mc-check-second', 'Second checker', people().filter(person => person.id !== me?.id && canAdminister(person)), null) + field('Second checker password', '<input id="mc-check-second-password" type="password" autocomplete="off"/>')}<div class="field-grid">${app.timeField('mc-blood-time', 'End', getDemoNow())}${field('Volume given (mL)', `<input ${decimalInput} id="mc-blood-volume" aria-label="${h(t('Volume given (mL)'))}" value="${bloodProducts.find(item => item.id === order.productId).unitMl}"/>`)}</div>`,
+    complete: () => `${field('Unit', unitChoice(order.unitsIssued.filter(unit => unit.incomplete)))}<div class="field-grid">${field('Crossmatch result', select('mc-xm-result', 'Crossmatch result', crossmatchResults, '', 'required'))}${scanField('mc-check-wristband', 'Wristband', { placeholder: 'Scan or type the record number' })}</div>${staffPicker('mc-check-second', 'Second checker', people().filter(person => person.id !== me?.id && canAdminister(person)), null) + field('Second checker password', '<input id="mc-check-second-password" type="password" autocomplete="off"/>')}<div class="field-grid">${app.timeField('mc-blood-time', 'End', getDemoNow())}${field('Volume given (mL)', `<input ${decimalInput} id="mc-blood-volume" aria-label="${h(t('Volume given (mL)'))}" value="${bloodProducts.find(item => item.id === order.productId).unitMl}"/>`)}</div>`,
   };
   const allowed = {
-    emergency: act && Boolean(order.mtpId) && order.unitsIssued.filter(unit => unit.status !== 'Returned').length < order.units,
+    emergency: act && Boolean(order.mtpId) && order.unitsIssued.filter(held).length < order.units,
     complete: canAdminister(me) && order.unitsIssued.some(unit => unit.incomplete),
-    crossmatch: open && app.state.role === 'laboratory' && me?.role === 'laboratory' && order.unitsIssued.filter(unit => unit.crossmatch === 'Compatible' && unit.status !== 'Returned').length < order.units,
+    crossmatch: open && app.state.role === 'laboratory' && me?.role === 'laboratory' && matched(order) < order.units,
+    issue: open && app.state.role === 'laboratory' && me?.role === 'laboratory' && crossmatched.length > 0,
+    release: app.state.role === 'laboratory' && me?.role === 'laboratory' && releasable.length > 0,
     check: act && issued.some(unit => !unit.check), start: act && issued.some(unit => unit.check), finish: act && running.length > 0,
     reaction: canAdminister(me) && given.length > 0, return: act && issued.length > 0, cancel: open && canPrescribe(me) && !given.length && !order.unitsIssued.some(unit => unit.status === 'Transfused'),
     confirm: canPrescribe(me) && bloodOrderStale(order),
   };
-  const labels = { crossmatch: 'Record crossmatch', check: 'Bedside check', start: 'Start transfusion', finish: 'End transfusion', reaction: 'Transfusion reaction', return: 'Return unused unit', cancel: 'Cancel order', confirm: 'Confirm still needed', emergency: 'Give uncrossmatched unit', complete: 'Complete emergency unit' };
+  const labels = { crossmatch: 'Record crossmatch', issue: 'Issue units', release: 'Release to stock', check: 'Bedside check', start: 'Start transfusion', finish: 'End transfusion', reaction: 'Transfusion reaction', return: 'Return unused unit', cancel: 'Cancel order', confirm: 'Confirm still needed', emergency: 'Give uncrossmatched unit', complete: 'Complete emergency unit' };
+  // SIM14 3L2: after a crossmatch the form stays open for the next unit; once every unit is crossmatched, the issue form follows.
+  if (panel === 'crossmatch' && !allowed.crossmatch && allowed.issue) panel = 'issue';
   const details = `${printHeader()}<dl class="source-details"><dt>${h(t('Patient'))}</dt><dd>${patientLine({ patient: { name: order.patient.name, personalCode: order.patient.personalCode, id: order.patient.recordNumber } })} · ${h(order.patient.dob || '')}</dd><dt>${h(t('Blood group'))}</dt><dd><strong>${h(t(order.patient.bloodType))}</strong></dd><dt>${h(t('Blood product'))}</dt><dd>${h(t(order.product))} × ${order.units}${order.attributes.length ? ' · ' + h(order.attributes.map(item => t(item)).join(', ')) : ''}</dd><dt>${h(t('Urgency'))}</dt><dd>${h(t(order.urgency))} · ${h(t('Needed {time}', { time: app.stamp(order.neededAt) }))}${order.preBooking ? ' · ' + h(t('Pre-booked')) : ''}${order.operation ? ' · ' + r(order.operation) : ''}</dd><dt>${h(t('Indication'))}</dt><dd>${r(order.indication)}</dd><dt>${h(t('Ordered by'))}</dt><dd>${h(order.orderedBy)} · ${app.stamp(order.orderedAt)} · ${h(order.id)}</dd><dt>${h(t('Status'))}</dt><dd>${h(t(order.status))}${order.cancellation ? ' · ' + h(order.cancellation.reason) : ''}${order.confirmed ? ' · ' + h(t('Confirmed still needed by {name} {time}', { name: order.confirmed.by, time: app.stamp(order.confirmed.at) })) : ''}</dd></dl>`;
   const units = order.unitsIssued.length ? `<div class="table-scroll"><table class="mc-table"><thead><tr>${['Unit', 'Group', 'Expiry date', 'Crossmatch', 'Status', 'Transfusion record'].map(label => `<th scope="col">${h(t(label))}</th>`).join('')}</tr></thead><tbody>${order.unitsIssued.map(unitRow).join('')}</tbody></table></div>` : `<p class="empty">${h(t('No units crossmatched yet.'))}</p>`;
   const messages = `<details><summary>${h(t('Interface messages ({count}) · demo, not sent', { count: order.messages.length }))}</summary>${order.messages.map(message => `<p class="small"><strong>${h(message.type)}</strong> → ${h(t(message.system))} · ${app.stamp(message.at)}</p><pre class="imaging-hl7">${h(message.text)}</pre>`).join('')}</details>`;
@@ -959,7 +1008,18 @@ function bloodDialog(id, panel = '') {
 }
 function previewCrossmatch(order) {
   const out = app.dialog.querySelector('#mc-xm-abo');
-  if (out) out.textContent = !value('mc-xm-group') ? '' : compatible(order.productId, order.patient.bloodType, value('mc-xm-group')) ? t('ABO and RhD compatible with the patient.') : t('Not compatible with the patient’s blood group.');
+  const rule = bloodProducts.find(item => item.id === order.productId)?.rule;
+  // SIM14 3L3: plasma follows the antibody rule (AB plasma suits everyone), not the red-cell rule.
+  if (out) out.textContent = !value('mc-xm-group') ? '' : !compatible(order.productId, order.patient.bloodType, value('mc-xm-group')) ? t('Not compatible with the patient’s blood group.')
+    : rule === 'plasma' ? t('ABO compatible plasma: it has no antibodies against the patient’s red cells. AB plasma suits every patient; RhD does not apply.') : rule === 'any' ? t('Any blood group is accepted for this product.') : t('ABO and RhD compatible with the patient.');
+}
+const crossmatchResults = [['', 'Choose'], ['Compatible', 'Compatible'], ['Incompatible', 'Incompatible']].map(([id, label]) => [id, h(t(label))]);
+// SIM14 2L2: the latest released group and screen of the patient, so the blood bank confirms the antibody screen before crossmatching.
+function groupScreenLine(order) {
+  const rows = (app.state.labResults || []).filter(row => row.patientId === order.patientId && row.groupScreen?.antibodyScreen && ['Released', 'Amended'].includes(row.status));
+  const latest = rows.toSorted((a, b) => Date.parse(b.collectedAt || b.releasedAt) - Date.parse(a.collectedAt || a.releasedAt))[0];
+  const warning = groupScreenWarning({ patient: { id: order.patientId, bloodType: order.patient.bloodType } }, app.state.labResults || []);
+  return `${latest ? `<p class="small${latest.groupScreen.antibodyScreen === 'Positive' ? ' mc-alert-major' : ''}">${h(t('Group and screen {time}: {group} · antibody screen {screen}', { time: app.stamp(latest.collectedAt || latest.releasedAt), group: t(latest.groupScreen.bloodGroup || 'Unknown'), screen: t(latest.groupScreen.antibodyScreen) }))}</p>` : ''}${warning ? `<p class="mc-alert-major small" role="note">${h(t(warning))}</p>` : ''}`;
 }
 function previewCheck(order) {
   const out = app.dialog.querySelector('#mc-check-preview'), unitNumber = value('mc-check-unit').toUpperCase();
@@ -974,6 +1034,8 @@ function saveBloodAction(form) {
     const vitals = () => Object.fromEntries(transfusionVitals.filter(([key, , , , , optional]) => !optional || value(`mc-vital-${key}`) !== '').map(([key]) => [key, value(`mc-vital-${key}`) === '' ? null : decimal(value(`mc-vital-${key}`))]));
     const body = {
       crossmatch: () => ({ unitNumber: value('mc-xm-number'), group: value('mc-xm-group'), expiry: value('mc-xm-expiry'), result: value('mc-xm-result') }),
+      issue: () => ({ unitNumbers: [...app.dialog.querySelectorAll('input[name="mc-issue-unit"]:checked')].map(input => input.value), time: app.readInputTime('#mc-blood-time'), receivedById: value('mc-issue-received') }),
+      release: () => ({ unitNumber: value('mc-unit'), reason: value('mc-blood-reason') }),
       check: () => ({ unitNumber: value('mc-check-unit'), wristband: value('mc-check-wristband'), secondCheckerId: value('mc-check-second') || null, secondPassword: value('mc-check-second-password') }),
       start: () => ({ unitNumber: value('mc-unit'), time: app.readInputTime('#mc-blood-time'), vitals: vitals() }),
       finish: () => ({ unitNumber: value('mc-unit'), time: app.readInputTime('#mc-blood-time'), volume: Number(value('mc-blood-volume')), vitals: vitals(), noReaction: Boolean(app.dialog.querySelector('#mc-blood-no-reaction')?.checked) }),
@@ -984,7 +1046,7 @@ function saveBloodAction(form) {
       emergency: () => ({ unitNumber: value('mc-xm-number'), group: value('mc-xm-group'), time: app.readInputTime('#mc-blood-time') }),
       complete: () => ({ unitNumber: value('mc-unit'), result: value('mc-xm-result'), wristband: value('mc-check-wristband'), secondCheckerId: value('mc-check-second') || null, secondPassword: value('mc-check-second-password'), time: app.readInputTime('#mc-blood-time'), volume: decimal(value('mc-blood-volume')) }),
     }[action]();
-    app.saveChange(`blood-orders/${encodeURIComponent(order.id)}/${action}`, { ...body, expectedVersion: order.version || 1 }, 'Blood product order updated.', { errorId: 'mc-error', afterSave: () => setTimeout(() => bloodDialog(order.id)) });
+    app.saveChange(`blood-orders/${encodeURIComponent(order.id)}/${action}`, { ...body, expectedVersion: order.version || 1 }, 'Blood product order updated.', { errorId: 'mc-error', afterSave: () => setTimeout(() => bloodDialog(order.id, action === 'crossmatch' ? 'crossmatch' : '')) });
   } catch (error) { showError(error.message, 'mc-error'); }
 }
 
@@ -1058,7 +1120,7 @@ export function showHomeReview(then = reviewThen) {
   // SIM13 5D1: a hold kept for the stay still needs restart or stop at discharge, as the discharge summary counts it.
   const open = rows.filter(row => row.kind !== 'new').length, unprescribed = rows.filter(row => row.kind === 'unprescribed');
   app.openDialog('Home medicine decisions', `${app.patientIdentity()}<p class="small muted">${h(t('On admission, decide for each home medicine whether it continues in hospital, is withheld or stopped. After discharge the home medication list is the patient’s medicine list: the discharge summary and the next visit read it. Settle each difference from the hospital prescriptions.'))}</p>${rows.length ? `<ul class="stack">${rows.map(item).join('')}</ul>` : `<p class="empty">${h(t('The home medication list matches the hospital prescriptions.'))}</p>`}${open ? `<p class="small mc-alert-major" role="note">${h(t('{count} home medicines are still undecided. They stay on the list unchanged, and the discharge asks to confirm them.', { count: open }))}</p>` : ''}${errorBox('mc-error')}`,
-    `${unprescribed.length > 1 ? `<button type="button" class="secondary-button" data-mc="home-review-keep-all" data-ids="${h(unprescribed.map(row => row.home.id).join(' '))}">${h(t('Continue all {count} not prescribed after discharge', { count: unprescribed.length }))}</button>` : ''}<button type="button" class="primary-button" data-mc="home-review-done">${h(t('Done'))}</button>`, 'Medications');
+    `${unprescribed.length > 1 ? `<button type="button" class="secondary-button" data-mc="home-review-keep-all" data-ids="${h(unprescribed.map(row => row.home.id).join(' '))}">${h(t('Keep all {count} on the home list, not given in hospital', { count: unprescribed.length }))}</button>` : ''}<button type="button" class="primary-button" data-mc="home-review-done">${h(t('Done'))}</button>`, 'Medications');
 }
 // SIM12 1W9: one click keeps every home medicine not prescribed in hospital on the list, one save after another.
 function keepAllHome(ids) {
@@ -1143,7 +1205,9 @@ export function installMedicationChart(context) {
     if (dataset.mcDrug) return formularyDialog(dataset.mcDrug);
     ({
       'enoxaparin-prophylaxis': () => applyWeightDose(false), 'enoxaparin-treatment': () => applyWeightDose(true), 'non-formulary': () => nonFormularyDialog(), 'first-dose-now': () => { const first = app.dialog.querySelector('[name="rx-timing"][value="first"]'); first.checked = true; first.dispatchEvent(new Event('change', { bubbles: true })); }, 'times-from-first': () => { const interval = app.dialog.querySelector('[name="rx-timing"][value="interval"]'); interval.checked = true; interval.dispatchEvent(new Event('change', { bubbles: true })); }, 'medication-sheet': patientMedicationSheet, 'pharmacist-review': () => pharmacistReviewDialog(dataset.patientId), 'request-pharmacist-review': reviewRequestDialog,
-      'weight-dose': () => { const dose = decimal(value('rx-mgkg')) * app.record().patient.weightKg; if (dose > 0) { const input = app.dialog.querySelector('#rx-dose'); input.value = `${Number(dose.toFixed(1))} mg`; input.dispatchEvent(new Event('input', { bubbles: true })); } },
+      // A listed mg/kg dose fills the calculator first; the order then keeps the mg/kg dose (see rxValues in app.js).
+      'weight-dose-pick': () => { app.dialog.querySelector('#rx-mgkg').value = app.num(Number(dataset.mgkg)); click({ target: app.dialog.querySelector('[data-mc="weight-dose"]') }); },
+      'weight-dose': () => { const mgkg = decimal(value('rx-mgkg')), weight = app.record().patient.weightKg; if (mgkg > 0 && weight) { const input = app.dialog.querySelector('#rx-dose'); input.value = recordText(perKgDose(mgkg, weight)); input.dispatchEvent(new Event('input', { bubbles: true })); app.dialog.querySelector('#rx-mgkg').dispatchEvent(new Event('input', { bubbles: true })); } },
       'verbal-order': () => app.showPrescription(null, null, false, true), reaction: () => reactionDialog(), 'query-centre': queryCentre,
       fhir: fhirDialog, 'download-fhir': downloadFhir, eprescribe: ePrescriptionDialog, 'blood-order': bloodOrderDialog, mtp: mtpDialog, 'print-page': () => print(),
       'send-national': () => app.saveChange('medication/national-list', { patientId: app.state.patientId }, 'Medication list sent to the national medication list (demo).', { errorId: 'mc-error' }),
@@ -1173,7 +1237,9 @@ export function installMedicationChart(context) {
   app.dialog.addEventListener('input', event => {
     if (event.target.id !== 'rx-mgkg') return;
     const weight = app.record().patient.weightKg, dose = decimal(event.target.value) * weight;
-    app.dialog.querySelector('#rx-mgkg-result').textContent = dose > 0 ? t('= {dose} mg for {weight} kg', { dose: app.num(Number(dose.toFixed(1))), weight: app.num(weight) }) : '';
+    // SIM14 2N6: the order rounds to 0.1 mg; show the exact product too when they differ (5 mg/kg × 2.05 kg = 10.25 mg → 10.3 mg).
+    const exact = Number(dose.toFixed(3)), rounded = Number(dose.toFixed(1));
+    app.dialog.querySelector('#rx-mgkg-result').textContent = dose > 0 ? t(exact === rounded ? '= {dose} mg for {weight} kg' : '= {exact} mg for {weight} kg, rounded to {dose} mg', { exact: app.num(exact), dose: app.num(rounded), weight: app.num(weight) }) : '';
   });
   app.root.addEventListener('change', event => {
     const keys = { 'mc-ward': 'ward', 'mc-from': 'from', 'mc-to': 'to', 'mc-group': 'group', 'mc-route': 'route' };
@@ -1194,6 +1260,12 @@ export function installMedicationChart(context) {
     if (form?.dataset.actionName === 'check') previewCheck(bloodOrder(form.dataset.order));
   });
   app.dialog.addEventListener('change', event => {
+    // SIM14 2O5: an emergency order is needed now unless the doctor already chose a time within the hour.
+    if (event.target.id === 'mc-blood-urgency' && event.target.value === 'Emergency') {
+      let needed = NaN;
+      try { needed = Date.parse(app.readInputTime('#mc-blood-needed')); } catch { /* replaced below */ }
+      if (!(needed <= Date.parse(getDemoNow()) + 3600000)) app.dialog.querySelector('#mc-blood-needed-field').outerHTML = app.timeField('mc-blood-needed', 'Needed at', getDemoNow());
+    }
     if (event.target.id === 'dose-wristband') {
       const notice = event.target.form?.querySelector('.dialog-error');
       const mismatch = t('Wrong patient: the wristband does not match this chart.');

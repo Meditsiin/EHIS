@@ -36,7 +36,7 @@ test('the demo catalogue suggests diagnoses from the assessment, interventions f
   assert.throws(() => checkAssessment({ answers: {} }), /at least one assessment question/);
   // SIM13 1N5: a set-back assessment time within 24 hours is kept; a future one is refused.
   assert.equal(checkAssessment({ answers: { aids: 'glasses' }, time: local('09:00') }).time, new Date(local('09:00')).toISOString());
-  assert.throws(() => checkAssessment({ answers: { aids: 'glasses' }, time: new Date(Date.parse(demoNow) + 3600000).toISOString() }), /within the last 24 hours/);
+  assert.throws(() => checkAssessment({ answers: { aids: 'glasses' }, time: new Date(Date.parse(demoNow) + 3600000).toISOString() }), /cannot be in the future/, 'SIM14 1M5');
   assert.throws(() => checkAssessment({ answers: { ...answers, mobility: 'flying' } }), /listed options/);
   const problem = { diagnosisId: 'ND-PAI', goal: '', interventions: [{ id: 'pain-check', everyHours: 4 }], outcomes: ['pain-controlled'] };
   assert.equal(checkProblem(problem).diagnosisId, 'ND-PAI');
@@ -57,7 +57,7 @@ test('planned interventions become slots, done when performed within half an int
 test('devices need the safety checklist and raise check, change and still-needed reminders', () => {
   const pvc = deviceTypes.find(item => item.id === 'pvc');
   assert.throws(() => checkDevice({ typeId: 'pvc', site: 'Left arm', size: '', insertedAt: local('09:00'), checklist: [true, true, true, false, true] }), /safety checklist/);
-  assert.throws(() => checkDevice({ typeId: 'pvc', site: 'Left arm', insertedAt: local('11:00'), checklist: pvc.checklist.map(() => true), checkHours: 8 }), /within the last 30 days/);
+  assert.throws(() => checkDevice({ typeId: 'pvc', site: 'Left arm', insertedAt: local('11:00'), checklist: pvc.checklist.map(() => true), checkHours: 8 }), /cannot be in the future/, 'SIM14 1M5');
   assert.equal(checkDevice({ typeId: 'pvc', site: 'Left arm', insertedAt: local('09:00'), checklist: pvc.checklist.map(() => true), checkHours: 8 }).typeId, 'pvc');
   assert.deepEqual(checkDevice({ typeId: 'pvc', site: 'Left arm', insertedAt: local('09:00'), checklist: [true, true, 'na', true, true], checkHours: 8 }).checklistNotApplicable, [pvc.checklist[2]], 'a step marked not applicable is recorded');
   const [mayaCannula, leoCatheter] = seedNursingEntries.filter(item => item.kind === 'device');

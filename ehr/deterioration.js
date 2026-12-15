@@ -1,7 +1,7 @@
 // Deterioration rules: the NEWS2 trigger, the KDIGO creatinine rise (acute kidney injury) and the sepsis screen.
 // The server applies them when observations or results are saved (work items, stored warnings); the chart banner reads
 // them too. Thresholds are organisation settings (ehr/settings.js, group "Deterioration alerts").
-import { news2, getDemoNow } from './model.js';
+import { earlyWarningScore, getDemoNow } from './model.js';
 import { defaultSettings } from './settings.js';
 import { activeEncounter } from './adt.js';
 
@@ -10,8 +10,9 @@ const byTime = (a, b) => Date.parse(a.time) - Date.parse(b.time);
 const live = item => item.status !== 'Entered in error';
 
 // A complete set at or above the trigger, or with any single parameter scoring 3; null otherwise.
-export function news2Alert(values, settings = defaultSettings) {
-  const score = news2(values);
+export function news2Alert(values, settings = defaultSettings, patient = null, at) {
+  const score = earlyWarningScore(values, patient, at);
+  if (score?.name === 'Bedside PEWS') return score.risk === 'High' ? score : null;
   return score && (score.score >= settings.news2Trigger || Object.values(score.parts).includes(3)) ? score : null;
 }
 
@@ -30,15 +31,15 @@ export function akiAlert(observations, value, time, settings = defaultSettings) 
 
 // Latest complete observation set of the last 24 hours with its NEWS2.
 export function latestScoredVitals(record, now = getDemoNow()) {
-  const set = (record.vitals || []).filter(item => live(item) && news2(item.values) && Date.parse(now) - Date.parse(item.time) <= 24 * hour).toSorted(byTime).at(-1);
-  return set ? { set, news: news2(set.values) } : null;
+  const set = (record.vitals || []).filter(item => live(item) && earlyWarningScore(item.values, record.patient, item.time) && Date.parse(now) - Date.parse(item.time) <= 24 * hour).toSorted(byTime).at(-1);
+  return set ? { set, news: earlyWarningScore(set.values, record.patient, set.time) } : null;
 }
 
 // X19: alerting sets of the last 24 hours entered late, after a newer set was already charted: they never became the
 // latest set, so the banner asks about them separately.
 export function lateAlertSets(record, settings = defaultSettings, now = getDemoNow()) {
   const sets = (record.vitals || []).filter(item => live(item) && Date.parse(now) - Date.parse(item.time) <= 24 * hour);
-  return sets.filter(set => set.recordedAt && news2Alert(set.values, settings) && sets.some(other => Date.parse(other.time) > Date.parse(set.time) && Date.parse(other.recordedAt || other.time) < Date.parse(set.recordedAt)));
+  return sets.filter(set => set.recordedAt && news2Alert(set.values, settings, record.patient, set.time) && sets.some(other => Date.parse(other.time) > Date.parse(set.time) && Date.parse(other.recordedAt || other.time) < Date.parse(set.recordedAt)));
 }
 
 // qSOFA items answered from an observation set (the score definition in ehr/scores.js uses the same ids).
@@ -64,7 +65,7 @@ const infectionCodes = /^(A[0-9]|B[0-9]|J1[2-8]|J20|J22|J44\.0|K35|K57\.[2-9]|K6
 // lactate of the last 48 hours. Returns the proposed qSOFA answers and the findings, or null.
 export function sepsisScreen(record, settings = defaultSettings, now = getDemoNow()) {
   const latest = latestScoredVitals(record, now);
-  if (!latest) return null;
+  if (!latest || latest.news.name !== 'NEWS2') return null;
   const qsofa = qsofaFromVitals(latest.set.values), qsofaScore = Object.values(qsofa).filter(Boolean).length;
   if (!news2Alert(latest.set.values, settings) && qsofaScore < 2) return null;
   const result = testId => (record.observations || []).filter(item => item.testId === testId && Date.parse(now) - Date.parse(item.time) <= 48 * hour && Date.parse(item.time) <= Date.parse(now)).toSorted(byTime).at(-1);

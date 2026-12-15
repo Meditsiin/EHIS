@@ -155,6 +155,8 @@ export function showError(error, id = 'dialog-error') {
   if (!box) return false;
   box.textContent = t(error?.message || error);
   box.hidden = false;
+  // A form check clears as soon as a field changes (app.js); a refused save stays.
+  box.dataset.validation = '';
   box.scrollIntoView({ block: 'center' });
   return true;
 }

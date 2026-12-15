@@ -76,7 +76,7 @@ test('critical limits and result validation are shared demo rules', () => {
   assert.deepEqual([criticalFlag('potassium', 6.8), criticalFlag('potassium', 2.5), criticalFlag('potassium', 4), criticalFlag('hb', 65), criticalFlag('hb', 210), criticalFlag('alt', 900)], ['high', 'low', '', 'low', '', '']);
   const renal = ['sodium', 'potassium'];
   assert.deepEqual(draftResult(renal, { values: { sodium: 138 } }), { values: { sodium: 138 } }, 'A draft may be partial');
-  assert.throws(() => draftResult(renal, { values: { sodium: 138 } }, true), /every result/);
+  assert.deepEqual(draftResult(renal, { values: { sodium: 138 } }, true), { values: { sodium: 138 } }, 'SIM14 1L2: blank analytes are not reported');
   assert.throws(() => draftResult(renal, { values: { sodium: Number.NaN } }), /valid number for Sodium/);
   assert.throws(() => draftResult(renal, { values: { sodium: -1 } }), /valid number/);
   assert.throws(() => draftResult(renal, { values: { crp: 4 } }), /ordered tests/);
@@ -143,7 +143,7 @@ test('laboratory result cycle: status order, entry, release, critical value, ame
     let clinician = (await alex('/workspace')).data;
     assert.deepEqual(clinician.labResults, [], 'Unreleased entries stay in the laboratory');
     assert.equal(observation(clinician, `${id}:potassium`), undefined);
-    assert.equal((await lab(`${route}/release`, 'POST', { patientId: maya, values: { sodium: 138 }, expectedVersion: 1 }, 'laboratory')).status, 400, 'Release needs every result');
+    assert.equal((await lab(`${route}/release`, 'POST', { patientId: maya, values: { sodium: 138 }, censored: { potassium: '<' }, expectedVersion: 1 }, 'laboratory')).status, 400, 'A < or > sign needs its value');
     assert.equal((await lab(`${route}/release`, 'POST', { patientId: maya, values, expectedVersion: 0 }, 'laboratory')).status, 409, 'Stale versions are refused');
     assert.equal((await status(lab, 'Released')).status, 409, 'The status select cannot release results');
     response = await lab(`${route}/release`, 'POST', { patientId: maya, values, expectedVersion: 1 }, 'laboratory');
@@ -317,7 +317,8 @@ test('critical escalation grants only the named duty doctor access to acknowledg
 });
 
 test('results release with the entered analytes when the others are marked not done', () => {
-  assert.throws(() => draftResult(['hb', 'wbc'], { values: { hb: 120 } }, true), /Enter every result/);
+  // SIM14 1L2: blank panel analytes are not reported rather than forced to "not done".
+  assert.deepEqual(draftResult(['hb', 'wbc'], { values: { hb: 120 } }, true), { values: { hb: 120 } });
   assert.deepEqual(draftResult(['hb', 'wbc'], { values: { hb: 120 }, notDone: ['wbc'] }, true), { values: { hb: 120 }, notDone: ['wbc'] });
   assert.throws(() => draftResult(['hb', 'wbc'], { values: { hb: 120, wbc: 5 }, notDone: ['wbc'] }, true), /not done/);
 });

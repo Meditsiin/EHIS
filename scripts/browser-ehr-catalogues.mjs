@@ -142,9 +142,10 @@ try {
   await group.selectOption('immunology');
   const ttg = page.locator('[data-order-test="ttgiga"]');
   await ttg.check();
+  assert.equal(await page.locator('#draft-priority').inputValue(), 'routine');
+  await page.locator('#draft-priority').selectOption('some');
   const cito = page.locator('[data-cito-test="ttgiga"]');
   assert.equal(await cito.isChecked(), false);
-  assert.equal(await page.locator('#draft-priority').inputValue(), 'routine');
   await cito.check();
   if (full) await routing.selectOption('external');
   await group.selectOption('microbiology');

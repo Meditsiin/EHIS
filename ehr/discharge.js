@@ -5,7 +5,7 @@ import { getDemoNow, tallinnDate, addDays, tests, panels, homeListReview, sameRo
 import { t, translate, getLanguage, localeTag, recordText } from './i18n.js';
 import { icd10Name, findIcd10 } from './icd10.js';
 import { encounterDiagnoses, mainDiagnosis, problemList, newDiagnosis } from './diagnoses.js';
-import { criticalFlag } from './lab-results.js';
+import { criticalFlag, resultFlag, resultReference } from './lab-results.js';
 import { careTeamFor } from './care-teams.js';
 import { activeEncounter, stayEncounterIds, canRecordDischarge } from './adt.js';
 import { seedConfig } from './or-icu.js';
@@ -92,7 +92,7 @@ const shortText = (value, message, maximum = 120) => {
 // Rows a discharge summary can carry: the encounter's diagnoses, released laboratory values (grouped by test) and final imaging reports.
 const shownImaging = ['Final', 'Released', 'Amended'];
 const testOrder = Object.keys(tests);
-export const labFlag = (testId, value) => criticalFlag(testId, value) ? 'Critical' : value < tests[testId].reference[0] ? 'Low' : value > tests[testId].reference[1] ? 'High' : '';
+export const labFlag = (testId, value, item) => criticalFlag(testId, value, item) ? 'Critical' : { low: 'Low', high: 'High' }[resultFlag(testId, value, item)] || '';
 // An admission from the emergency department includes the ED visit's diagnoses, results and reports (e.g. the X-rays).
 // Laboratory disciplines in the order a summary lists them (TEHIK groups analyses, not single values): the test's own, else its catalogue group's.
 export const labDisciplines = ['Haematology', 'Clinical chemistry', 'Immunology', 'Coagulation', 'Blood gases'];
@@ -126,7 +126,7 @@ export function epicrisisCandidates(record, encounterId) {
   return {
     diagnoses: summaryDiagnoses(record, stay),
     labs: observations.toSorted((a, b) => rank(a) - rank(b) || analysisRank(a) - analysisRank(b) || byTime(a, b) || sampleOf(a).localeCompare(sampleOf(b)) || testOrder.indexOf(a.testId) - testOrder.indexOf(b.testId))
-      .map(item => { const test = tests[item.testId]; return { id: item.id, testId: item.testId, label: test.label, panel: analyses[`${sampleOf(item)}|${item.testId}`], discipline: disciplineOf(test), sample: sampleOf(item), value: item.value, unit: test.unit, reference: test.reference, time: item.time, flag: labFlag(item.testId, item.value) }; }),
+      .map(item => { const test = tests[item.testId]; return { id: item.id, testId: item.testId, label: test.label, panel: analyses[`${sampleOf(item)}|${item.testId}`], discipline: disciplineOf(test), sample: sampleOf(item), value: item.value, unit: test.unit, reference: item.perinatal?.needsGestation ? null : resultReference(item.testId, item), time: item.time, flag: labFlag(item.testId, item.value, item) }; }),
     imaging: (record.imaging || []).filter(item => stay.includes(item.encounterId) && shownImaging.includes(item.status)).toSorted(byTime)
       .map(({ id, title, modality, time, impression }) => ({ id, title, modality, time, impression })),
   };
@@ -270,6 +270,8 @@ export function caseItems(record, encounterId, kind = 'epicrisis', appointments 
   const eventText = event => {
     const report = event.reportId && (record.imaging || []).find(item => item.id === event.reportId);
   const detail = report?.impression || event.result || event.detail;
+    // SIM14 5Pt5: the summary (the patient reads it too) names the ward of a transfer, not the bed.
+    if (event.label === 'Transferred' && event.wardTo) return `${day(event.time)} ${t('Transferred to {ward}', { ward: recordText(event.wardTo) })}`;
     return `${day(event.time)} ${recordText(event.label)}${detail ? ': ' + recordText(detail) : ''}`;
   };
   const course = [`${day(encounter.start)} ${t('Reason')}: ${recordText(encounter.reason || encounter.label)}`, ...events.map(eventText)];
@@ -705,7 +707,7 @@ function partsEditor(record, encounterId, doc, homeNotice) {
   const diagnosisList = diagnoses.length ? `<ol class="epi-order">${diagnoses.map(row => `<li><label class="check-row">${box('data-epi-dx', row, chosen.diagnosisIds, diagnosisLine(row))}<span>${h(diagnosisLine(row))}</span></label><span class="row"><button type="button" class="text-button" data-epi-move="-1" aria-label="${h(t('Move up'))}: ${h(row.code)}">↑</button><button type="button" class="text-button" data-epi-move="1" aria-label="${h(t('Move down'))}: ${h(row.code)}">↓</button></span></li>`).join('')}</ol>` : `<p class="empty">${h(t('Record a diagnosis for this encounter first.'))}</p>`;
   const imaging = candidates.imaging.map(row => `<label class="check-row">${box('data-epi-img', row, chosen.imagingIds, imagingLine(row))}<span><strong>${h(day(row.time))} ${h(recordText(row.title))}</strong> · ${h(t(row.modality))}<br><span class="small">${h(recordText(row.impression || ''))}</span></span></label>`).join('');
   return `<div class="segmented print-hide" aria-label="${h(t('Discharge summary parts'))}">${epicrisisTabs.map(([id, label]) => `<button type="button" data-epi-tab="${id}" aria-pressed="${id === 'diagnoses'}">${h(t(label))}</button>`).join('')}</div>`
-    + `<section data-epi-panel="diagnoses">${homeNotice}<p class="small muted">${h(t('Diagnoses are recorded and changed in the chart. Choose which ones the summary lists and their order; the main diagnosis comes first.'))}</p>${diagnosisList}${writer() ? addButton('Add diagnosis', 'data-epi-dx-new') : ''}</section>`
+    + `<section data-epi-panel="diagnoses">${homeNotice}<p class="small muted">${h(t('Diagnoses are recorded and changed in the chart. Choose which ones the summary lists and their order; the main diagnosis comes first.'))}</p>${diagnosisList}${writer() ? addButton('Add diagnosis', 'data-epi-dx-new') : ''}<p class="small muted">${h(t('The course, treatment and recommendations are written under Documentation.'))} <button type="button" class="text-button" data-epi-goto="documentation">${h(t('Go to Documentation'))}</button></p></section>`
     + `<section data-epi-panel="labs" hidden>${labPicker(chosen)}</section>`
     + `<section data-epi-panel="imaging" hidden>${imaging ? `<div class="stack">${imaging}</div>` : `<p class="empty">${h(t('No imaging reports in this encounter.'))}</p>`}</section>`;
 }
@@ -905,14 +907,14 @@ export function installDischarge(context) {
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: new URL('./discharge.css', import.meta.url).href }));
   addEventListener('afterprint', () => document.body.classList.remove('printing-document', 'printing-short'));
   const click = event => {
-    const target = event.target.closest('[data-epi-generate], [data-epi-select], [data-epi-open], [data-epi-new], [data-epi-tab], [data-epi-move], [data-epi-basis], [data-epi-edit], [data-epi-save], [data-epi-insert], [data-epi-refresh], [data-epi-home-review], [data-epi-dx-new], [data-epi-undo], [data-epi-print], [data-case-close], [data-tvl-new], [data-tvl-open], [data-tvl-cancel], [data-transport-calendar], [data-transport-slip], [data-transport-status], [data-case-settings]');
+    const target = event.target.closest('[data-epi-goto], [data-epi-generate], [data-epi-select], [data-epi-open], [data-epi-new], [data-epi-tab], [data-epi-move], [data-epi-basis], [data-epi-edit], [data-epi-save], [data-epi-insert], [data-epi-refresh], [data-epi-home-review], [data-epi-dx-new], [data-epi-undo], [data-epi-print], [data-case-close], [data-tvl-new], [data-tvl-open], [data-tvl-cancel], [data-transport-calendar], [data-transport-slip], [data-transport-status], [data-case-settings]');
     if (!target) return;
     const data = target.dataset, record = app.record();
     if (data.epiOpen) return showDocument(data.epiOpen);
     if (data.epiNew) return showEditor(data.epiNew);
     if (data.epiGenerate) return generateSection(target);
     if (data.epiSelect) return selectLabs(data.epiSelect);
-    if (data.epiTab) return showTab(data.epiTab);
+    if (data.epiTab || data.epiGoto) return showTab(data.epiTab || data.epiGoto);
     if (data.epiMove) return moveDiagnosis(target);
     if (data.epiBasis) return showEditor('epicrisis', null, data.epiBasis);
     if (data.epiEdit) { const doc = docsOf(record).find(item => item.id === data.epiEdit); return doc && showEditor(doc.kind, doc); }
@@ -924,6 +926,8 @@ export function installDischarge(context) {
       app.dialog.querySelector('#epi-error').hidden = true;
       return showTab('summary');
     }
+    // SIM14 5N8: a saved draft stays open on the same part, so the writer sees it saved and carries on.
+    if (data.epiSave === 'draft') { const tab = app.dialog.querySelector('[data-epi-tab][aria-pressed="true"]')?.dataset.epiTab; return aside(reopen => { reopen(); if (tab) showTab(tab); }); }
     if (data.epiSave) return saveDocument(data.epiSave === 'sign');
     if (data.epiRefresh) return refreshSection(data.epiRefresh, target);
     if (target.hasAttribute('data-epi-home-review')) return fixHomeList();

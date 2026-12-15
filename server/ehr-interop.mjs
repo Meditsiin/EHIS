@@ -25,7 +25,7 @@ import { csvText } from '../ehr/views.js';
 import {
   canReadExchangeDiagnostics, validLaunchUrl, datasetVariables, datasetRows, interfaceSystems, systemOf, interfaceModes, nationalDocuments, exchangeType, inboundSystems, defaultDeviceInterfaces, defaultInterfaceRules, vitalFields,
   attachmentCategories, attachmentTypes, maximumAttachmentBytes, fileTypeMatches, keywordList, privacyRequestTypes, consentTypes, defaultConsents, selfMeasurements, questionnaires,
-  questionnaireScore, measurementFlag, msh, pid, hl7Stamp, hl7Escape, parseHl7, stockLevel, vaccines, payers, bloodProducts, externalTests, treatmentIntents,
+  questionnaireScore, measurementFlag, msh, pid, hl7Stamp, hl7Escape, parseHl7, stockLevel, vaccines, vaccinationSites, payers, bloodProducts, externalTests, treatmentIntents,
   radiotherapyTechniques, chemotherapyRegimens, sterileKits, measurementText,
 } from '../ehr/interop.js';
 import { fhirRead, cdaDocument, pdfText, pdfValues } from './ehr-fhir.mjs';
@@ -148,10 +148,15 @@ export function createInterop(db, { defaultLanguage = () => 'browser', disclose,
     'imu-notice': ({ record, encounter, input, user }) => {
       const vaccine = choice(input.vaccine, vaccines, 'Choose a vaccine.'), doseNumber = integer(input.doseNumber, 1, 10, 'Enter a dose number from 1 to 10.'), payer = choice(input.payer, payers, 'Choose a payer.');
       if (typeof input.batch !== 'string' || !/^[A-Za-z0-9-]{3,20}$/.test(input.batch.trim())) fail(400, 'Enter the batch number (3 to 20 letters, digits or dashes).');
+      // SIM14 5K3: time, dose and site are optional for older callers; the chart form always sends them.
+      const now = Date.parse(currentTime()), empty = value => value === undefined || value === null || value === '';
+      const givenAt = empty(input.givenAt) ? null : typeof input.givenAt === 'string' && Date.parse(input.givenAt) <= now + 60000 && Date.parse(input.givenAt) >= now - 30 * 86400000 ? new Date(Date.parse(input.givenAt)).toISOString() : fail(400, 'Enter when the vaccine was given: within the last 30 days, not in the future.');
+      const doseMl = empty(input.doseMl) ? null : typeof input.doseMl === 'number' && input.doseMl >= 0.05 && input.doseMl <= 2 ? input.doseMl : fail(400, 'Enter the dose from 0.05 to 2 mL.');
+      const site = empty(input.site) ? null : choice(input.site, vaccinationSites, 'Choose the injection site.');
       const previous = rowsOf('immunisation', record.patient.id);
-      return { request: json({ patient: record.patient.personalCode, case: `${record.patient.id}.${encounter.id}`, vaccine, doseNumber, batch: input.batch.trim(), payer, previous: previous.map(item => ({ vaccine: item.vaccine, doseNumber: item.doseNumber, at: item.at })) }), respond: () => {
+      return { request: json({ patient: record.patient.personalCode, case: `${record.patient.id}.${encounter.id}`, vaccine, doseNumber, givenAt, doseMl, site, batch: input.batch.trim(), payer, previous: previous.map(item => ({ vaccine: item.vaccine, doseNumber: item.doseNumber, at: item.at })) }), respond: () => {
         if (previous.some(item => item.vaccine === vaccine && item.doseNumber === doseNumber)) return rejected('The register already holds this dose of this vaccine.');
-        return accepted({ immunisationId: `IMU-DEMO-${String(nextId('imu')).padStart(6, '0')}`, status: 'Registered' }, message => [{ kind: 'immunisation', patientId: record.patient.id, encounterId: encounter.id, vaccine, doseNumber, batch: input.batch.trim(), payer, at: message.at, by: user.name, messageId: message.id }]);
+        return accepted({ immunisationId: `IMU-DEMO-${String(nextId('imu')).padStart(6, '0')}`, status: 'Registered' }, message => [{ kind: 'immunisation', patientId: record.patient.id, encounterId: encounter.id, vaccine, doseNumber, givenAt, doseMl, site, batch: input.batch.trim(), payer, at: message.at, by: user.name, messageId: message.id }]);
       } };
     },
     'reek-invoice': ({ record, encounter }) => {
@@ -522,7 +527,8 @@ export function createInterop(db, { defaultLanguage = () => 'browser', disclose,
     }
     for (const row of labResults.filter(item => item.patientId === patient.id && ['Released', 'Amended'].includes(item.status))) {
       const final = row.status === 'Amended' ? 'C' : 'F';
-      const obx = row.values ? Object.entries(row.values).map(([testId, value], index) => `OBX|${index + 1}|NM|${testId}^${hl7Escape(tests[testId]?.label || testId)}||${value}|${hl7Escape(tests[testId]?.unit || '')}|${resultReference(testId, row).join('-')}||||${final}`)
+      // A censored result ("<1") goes out as structured numeric (SN "<^1"), never as the bare limit.
+      const obx = row.values ? Object.entries(row.values).map(([testId, value], index) => `OBX|${index + 1}|${row.censored?.[testId] ? 'SN' : 'NM'}|${testId}^${hl7Escape(tests[testId]?.label || testId)}||${row.censored?.[testId] ? `${row.censored[testId]}^${value}` : value}|${hl7Escape(tests[testId]?.unit || '')}|${resultReference(testId, row).join('-')}||||${final}`)
         : Object.entries(row.qualitative || row.report || {}).map(([key, value], index) => `OBX|${index + 1}|TX|${key.toUpperCase()}||${hl7Escape(plainText(value))}||||||${final}`);
       out.push({ system: row.report ? 'pis' : 'lis', type: 'ORU^R01', at: row.releasedAt, text: [msh(row.report ? 'PIS' : 'LIS', 'ORU^R01', row.releasedAt, row.id), pid(patient), `OBR|1|${row.orderId || ''}|${row.id}|^${hl7Escape(row.label)}|||${hl7Stamp(row.time)}||||||||||||||||${final}`, ...obx].join('\n') });
       if (row.report) out.push({ system: 'pis', type: 'ASCII report', at: row.releasedAt, text: [`PATHOLOGY REPORT (demo) · ${row.id}`, `Patient: ${patient.name} · ${patient.personalCode}`, `Examination: ${row.label}`, `Released: ${row.releasedAt} by ${row.releasedBy}`, '', ...Object.entries(row.report).map(([key, value]) => `${key.toUpperCase()}:\n${plainText(value)}\n`)].join('\n') });
@@ -760,7 +766,7 @@ export function createInterop(db, { defaultLanguage = () => 'browser', disclose,
       if (!tests[item.testId]) continue;
       if (tests[item.testId].qualitative) { latest.set(item.testId, item); continue; }
       if (typeof item.value !== 'number') continue;
-      if (criticalFlag(item.testId, item.value) && !reviewed('lab', results.get(item.resultId))) continue;
+      if (criticalFlag(item.testId, item.value, results.get(item.resultId)) && !reviewed('lab', results.get(item.resultId))) continue;
       latest.set(item.testId, item);
     }
     return {
@@ -769,11 +775,12 @@ export function createInterop(db, { defaultLanguage = () => 'browser', disclose,
       encounters: record.encounters.filter(item => item.status !== 'Cancelled').map(({ id: encounterId, label, type, status, start, end, location }) => ({ id: encounterId, label, type, status, start, end: status === 'Active' ? null : end, location })),
       // Everyday names where the catalogue has one (SIM12 5H4); the clinical name stays alongside.
       diagnoses: (record.diagnoses || []).filter(item => item.status === 'Active').map(item => ({ code: item.code, name: icd10Name(item.code), nameEt: icd10Name(item.code, 'et'), lay: icd10LayName(item.code), layEt: icd10LayName(item.code, 'et'), kind: item.kind })),
-      medications: record.medications.filter(item => ['Active', 'Scheduled', 'Paused'].includes(item.status)).map(({ name, dose, route, frequency, status }) => ({ name, dose, route, frequency, status })),
+      // SIM14 5Pt3: orders of a finished visit or stay are not current for the patient, even when nobody stopped them.
+      medications: record.medications.filter(item => ['Active', 'Scheduled', 'Paused'].includes(item.status) && !record.encounters.some(entry => entry.id === item.encounterId && entry.status !== 'Active')).map(({ name, dose, route, frequency, status }) => ({ name, dose, route, frequency, status })),
       // SIM13 5P2: new and changed medicines are marked against the latest hospital stay, and the ones stopped during it are listed with the reason.
       homeMedications: (record.homeMedications || []).filter(item => item.status === 'Taking').map(({ name, dose, route, frequency, status, indication, source, timing, until, givenElsewhere, recordedAt, updatedAt, changeReason }) => ({ name, dose, route, frequency, status, indication, source, timing: timing || null, until: until || null, givenElsewhere: Boolean(givenElsewhere), ended: homeCourseEnded({ status, until }), change: source === 'New prescription' && duringStay(recordedAt) ? 'new' : duringStay(updatedAt) ? 'changed' : null, changeReason: duringStay(updatedAt) && changeReason || null })),
       stoppedMedications: (record.homeMedications || []).filter(item => item.status === 'Stopped' && duringStay(item.end)).map(({ name, dose, route, stopReason, end }) => ({ name, dose, route, reason: stopReason || null, end })),
-      results: [...latest.values()].map(item => ({ testId: item.testId, label: tests[item.testId].label, value: item.value, unit: tests[item.testId].unit, reference: tests[item.testId].qualitative ? null : resultReference(item.testId, results.get(item.resultId)), time: item.time })),
+      results: [...latest.values()].map(item => ({ testId: item.testId, label: tests[item.testId].label, value: item.value, ...(item.censored ? { censored: item.censored } : {}), unit: tests[item.testId].unit, reference: tests[item.testId].qualitative || item.perinatal?.needsGestation ? null : resultReference(item.testId, results.get(item.resultId)), time: item.time })),
       // Signed "Patient instructions" notes (treatment plan, when to call), written for the patient (SIM12 0H3).
       instructions: (record.notes || []).filter(item => item.kind === 'patient-instructions' && item.status === 'Signed').map(item => ({ id: item.id, time: item.eventTime || item.time, author: item.author, body: item.body })).toSorted((a, b) => Date.parse(b.time) - Date.parse(a.time)),
       careTeam: staff.filter(person => addressable.includes(person.id) && ['doctor', 'resident', 'nurse'].includes(person.role)).map(({ id, name, role }) => ({ id, name, role })),
@@ -787,7 +794,16 @@ export function createInterop(db, { defaultLanguage = () => 'browser', disclose,
       access: accessEntries.all(patientId).map(row => JSON.parse(row.data)).map(item => ({ time: item.time, userName: item.userName, role: item.role, action: item.action, recipient: item.after?.recipient || item.after?.recipientName || null, reason: item.after?.reason || null })),
       privacyRequests: db.prepare('SELECT id,kind,requested,decision,decided FROM privacy_requests WHERE patient_id=? ORDER BY requested DESC').all(patientId),
       consents, consentTypes, messages: own('portalMessage'), measurements: own('measurement'), questionnaires: own('questionnaire'), questionnaireCatalogue: questionnaires, selfMeasurements,
+      vaccinations: own('immunisation').map(({ vaccine, doseNumber, at, givenAt }) => ({ vaccine, doseNumber, at: givenAt || at })), children: childrenOf(patientId, snapshot.records),
     };
+  }
+  // P6: a parent sees a child under 18 linked by the newborn record (the mother) or, without one, by a next-of-kin entry
+  // "Parent" with the parent's name and phone. No other proxy access exists.
+  function childrenOf(parentId, records = workspace().records) {
+    const parent = records.find(item => item.patient.id === parentId)?.patient;
+    const linked = record => (record.specialties || []).some(item => item.kind === 'newborn') ? record.specialties.some(item => item.kind === 'newborn' && item.motherId === parentId)
+      : record.patient.contact?.nextOfKin?.relation === 'Parent' && record.patient.contact.nextOfKin.name === parent?.name && Boolean(parent?.contact?.phone) && record.patient.contact.nextOfKin.phone === parent.contact.phone;
+    return records.filter(record => record.patient.id !== parentId && !record.patient.mergedInto && record.patient.age < 18 && linked(record)).map(record => ({ id: record.patient.id, name: record.patient.name }));
   }
   function portalDialysis(snapshot, record, requestedFrom) {
     const today = tallinnDate(currentTime());
@@ -908,6 +924,15 @@ export function createInterop(db, { defaultLanguage = () => 'browser', disclose,
       return true;
     }
     if (!patientId) fail(401, 'Sign in to the patient portal.');
+    // A child's view is read-only; the parent link is checked on every request and each view is logged in the child's access log.
+    const childRoute = route.match(/^\/portal\/children\/([^/]+)$/);
+    if (req.method === 'GET' && childRoute) {
+      const childId = childRoute[1], children = childrenOf(patientId);
+      if (!children.some(item => item.id === childId)) fail(403, 'You can only view the information of your own child under 18.');
+      const parent = workspace().records.find(item => item.patient.id === patientId).patient;
+      disclose(childId, { id: `portal:${patientId}`, name: `${parent.name} (patient portal)`, role: 'parent' }, 'portal');
+      send(res, 200, { ...portalView(childId), child: true, childId, children, ...timing }); return true;
+    }
     if (req.method === 'GET' && route === '/portal/me') { send(res, 200, { ...portalView(patientId, new URL(req.url, 'http://localhost').searchParams.get('dialysisFrom') || undefined), ...timing }); return true; }
     if (req.method !== 'POST') fail(405, 'This API supports GET, POST, and PUT on its defined endpoints.');
     if (route === '/portal/logout') {

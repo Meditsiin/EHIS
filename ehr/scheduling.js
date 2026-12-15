@@ -125,7 +125,8 @@ function monthCalendar({ day, min, max, availableDates }) {
 
 const selectedAppointment = (day, choice, allowUntimed) => t('Selected appointment: {appointment}', { appointment: choice ? `${dateLabel(day)} · ${choice.label}${choice.resourceLabel && !choice.label.includes(choice.resourceLabel) ? ` · ${choice.resourceLabel}` : ''}` : t(allowUntimed ? 'Without a time' : 'Choose…') });
 export function appointmentTimeFields({ prefix, day, choices = [], selected, timeId = `${prefix}-time`, min = '', max = '', availableDates, allowUntimed = false, emptyMessage = 'No free times on this day.', className = '', columns, busyEntries = [], timeGrid } = {}) {
-  const selectedValue = choices.some(choice => choice.value === selected) ? selected : selected === '' && allowUntimed ? '' : choices[0]?.value || '';
+  // SIM14 5N6: nothing is chosen until the user picks a time (callers pass the time to keep, e.g. a moved booking's).
+  const selectedValue = choices.some(choice => choice.value === selected) ? selected : '';
   const choice = choices.find(entry => entry.value === selectedValue);
   const resources = columns || [...new Map([...choices, ...busyEntries].map(entry => [entry.resourceId || entry.columnId || day, { id: entry.resourceId || entry.columnId || day, label: entry.resourceLabel || dateLabel(day) }])).values()];
   const entries = [...choices.map(entry => ({ ...entry, id: entry.value, columnId: entry.resourceId || day, label: t('Available'), choiceLabel: entry.label, kind: 'free' })), ...busyEntries];

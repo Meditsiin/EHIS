@@ -1,7 +1,7 @@
 // W10 browser views: Operating rooms and the patient's intensive care monitoring tab.
 // installOrIcu receives the app helpers once; renderTheatre and renderIcu return the views for app.js to place.
 import { t, recordText, getLanguage } from './i18n.js';
-import { getDemoNow, tallinnDate, tallinnTimeToISO, addDays, news2, vitalSummary, today } from './model.js';
+import { getDemoNow, tallinnDate, tallinnTimeToISO, addDays, earlyWarningScore, newsApplies, vitalSummary, today } from './model.js';
 import { weekdayOf } from './outpatient.js';
 import { staff, careTeamFor, defaultNurse } from './care-teams.js';
 import { canAdmit, activeEncounter, encounterRows } from './adt.js';
@@ -12,11 +12,11 @@ import { icd10Name, searchIcd10 } from './icd10.js';
 import { fluidPanel, dictationButton } from './nursing-view.js';
 import { respiratoryHistory } from './specialties-view.js';
 import {
-  listOf, premedicationAllergies, priorities, urgencies, timestampEvents, phaseLabels, phaseOf, eventTime, endOf, draftRequest, draftPlan, operationConflicts, unmetPreconditions,
+  listOf, premedicationAllergies, priorities, urgencies, caesareanUrgencies, isCaesarean, timestampEvents, phaseLabels, phaseOf, eventTime, endOf, draftRequest, draftPlan, operationConflicts, unmetPreconditions,
   canRequestSurgery, needsAnaesthetist, isAnaesthetist, canManageTheatres, canDocumentTheatre, asaClasses, mallampati, draftAssessment, assessmentPrefill, criticalHistory, previousAnaesthesia,
   deviceParameters, recoveryParameters, drugUnits, currentForm, drugTotals, anaesthesiaMissing, intervals, draftMaterial, searchImplants, theatreStatistics, materialUse,
   fieldsFor, tissItems, tissClass, checkTiss, activityCategories, commonActivities, checkActivity, isIntensiveCare, monitorDevices, endoscopyCases, lowStock, countPhases, countItems, countDiscrepancies,
-  independentActions, openStatuses, completionMissing, openDuplicates, mouthOpenings, neckMovements, readiness, readinessGaps, canPerformOutside, latestLabs, lastAntimicrobial, consentGivers, consentItems,
+  independentActions, openStatuses, completionMissing, openDuplicates, mouthOpenings, neckMovements, readiness, readinessGaps, canPerformOutside, latestLabs, lastAntimicrobial, consentGivers, consentMethods, consentItems, onCallAnaesthetists,
 } from './or-icu.js';
 import { catalogueSection } from './admin-view.js';
 import { upgradeSearchSelects } from './search-select.js';
@@ -24,7 +24,7 @@ import { upgradeRichTextEditors } from './rich-text-editor.js';
 import { patientPicker } from './patient-search.js';
 import { staffPicker } from './staff-search.js';
 import { calendarNavigation, handleCalendarNavigation } from './scheduling.js';
-import { addButton, richText, h, r, field, scanField, select, searchableSelect, footer, errorBox, showError, icon, value, input, decimal, decimalText, decimalInput } from './views.js';
+import { addButton, richText, h, r, field, scanField, select, selectOptions, searchableSelect, footer, errorBox, showError, icon, value, input, decimal, decimalText, decimalInput } from './views.js';
 
 let app = null;
 const data = () => app.state.orIcu || { config: { versions: {}, theatres: [], equipment: [], services: [], materials: [], preparation: [], premedication: [], anaesthesiaForms: [], checklists: [], fields: [], workflow: [], criticalEvents: [], codes: [] }, operations: [], icu: [] };
@@ -126,7 +126,7 @@ function waitingList() {
   if (!ops.length) return `<p class="empty">${h(t('The waiting list is empty.'))}</p>`;
   return `<div class="table-scroll"><table><thead><tr>${['Priority', 'Patient', 'Operation', 'Desired date', 'Surgeon', 'Status', 'Before the plan', ''].map(label => `<th>${label ? h(t(label)) : ''}</th>`).join('')}</tr></thead><tbody>${ops.map(op => {
     const record = recordOf(op.patientId), unmet = unmetPreconditions(op, config()), conflicts = conflictsOf(op);
-    return `<tr><td>${op.priority === 'Emergency' ? `<span class="badge news-high">${h(t('Emergency'))}</span> <span class="small">${r(op.urgency)}</span>` : h(t('Elective'))}</td><td>${h(record?.patient.name || op.patientId)}</td><td>${r(op.label)}<p class="small muted">${r(op.category)}</p>${planNotes(op)}</td><td>${app.date(noonOf(op.desiredDate), { year: 'numeric' })}${op.start ? `<p class="small">${h(t('Planned {time}', { time: app.stamp(op.start) }))}</p>` : ''}</td><td>${h(nameOf(op.surgeonId))}</td><td>${r(op.status)}</td><td class="small">${[...unmet.map(item => r(item)), ...readinessGaps(op).filter(item => !unmet.includes(item)).map(item => `<span class="or-warning">${h(t(item))}</span>`), ...conflicts.map(item => `<span class="or-warning">${h(translated(item))}</span>`)].join('<br>') || h(t('Ready to confirm'))}</td><td><button class="text-button" data-or-case="${h(op.id)}">${h(t('Open case'))}</button></td></tr>`;
+    return `<tr><td>${op.priority === 'Emergency' ? `<span class="badge news-high">${h(t('Emergency'))}</span> <span class="small">${r(op.urgency)}</span>` : `${h(t('Elective'))}${op.urgency ? ` <span class="small">${r(op.urgency)}</span>` : ''}`}</td><td>${h(record?.patient.name || op.patientId)}</td><td>${r(op.label)}<p class="small muted">${r(op.category)}</p>${planNotes(op)}</td><td>${app.date(noonOf(op.desiredDate), { year: 'numeric' })}${op.start ? `<p class="small">${h(t('Planned {time}', { time: app.stamp(op.start) }))}</p>` : ''}</td><td>${h(nameOf(op.surgeonId))}</td><td>${r(op.status)}</td><td class="small">${[...unmet.map(item => r(item)), ...readinessGaps(op).filter(item => !unmet.includes(item)).map(item => `<span class="or-warning">${h(t(item))}</span>`), ...conflicts.map(item => `<span class="or-warning">${h(translated(item))}</span>`)].join('<br>') || h(t('Ready to confirm'))}</td><td><button class="text-button" data-or-case="${h(op.id)}">${h(t('Open case'))}</button></td></tr>`;
   }).join('')}</tbody></table></div>`;
 }
 function statistics(date) {
@@ -155,7 +155,10 @@ export function renderTheatre() {
   const controls = `<div class="row wrap op-filters"><div class="segmented" aria-label="${h(t('Operating room views'))}">${tabs.map(([id, label]) => `<button data-or-tab="${id}" aria-pressed="${settings.tab === id}">${h(t(label))}</button>`).join('')}</div>${dated ? calendarNavigation({ prefix: 'theatre', date: settings.date, range: settings.tab === 'stats' ? 'week' : 'day', ranges: [], dateId: 'or-calendar-day', today: today() }) : ''}${settings.tab === 'day' ? `<div class="segmented" aria-label="${h(t('Plan display'))}">${[['graphic', 'Graphic'], ['table', 'Table']].map(([id, label]) => `<button data-or-mode="${id}" aria-pressed="${settings.mode === id}">${h(t(label))}</button>`).join('')}</div>` : ''}</div>`;
   const title = settings.tab === 'day' ? (settings.date === today() ? t('Today’s operation plan') : app.date(noonOf(settings.date), { weekday: 'long', year: 'numeric' })) : t(tabs.find(([id]) => id === settings.tab)[1]);
   const legend = `<div class="row wrap or-legend">${Object.entries(phaseLabels).map(([id, label]) => `<span class="badge or-phase-${id}">${h(t(label))}</span>`).join('')}</div>`;
-  const body = settings.tab === 'day' ? `<div class="panel-body">${settings.mode === 'graphic' ? gantt(settings.date) + legend : ''}</div>${settings.mode === 'table' ? planTable(dayOps(settings.date)) : ''}`
+  // SIM14 2An1: an emergency without a room or time yet is on top of the day plan, so whoever confirms it finds it at once.
+  const unplanned = data().operations.filter(op => op.priority === 'Emergency' && !op.start && ['Requested', 'Approved'].includes(op.status));
+  const waiting = unplanned.length ? `<div class="or-alert" role="note"><strong>${h(t('Emergency operations without a room or time'))}</strong>${unplanned.map(op => `<p><button class="source-link" data-or-case="${h(op.id)}">${h(recordOf(op.patientId)?.patient.name || op.patientId)} · ${r(op.label)}</button> · ${r(op.urgency)} · ${h(t('Requested by {name} on {date}', { name: op.requestedBy, date: app.stamp(op.requestedAt) }))}</p>`).join('')}</div>` : '';
+  const body = settings.tab === 'day' ? `<div class="panel-body">${waiting}${settings.mode === 'graphic' ? gantt(settings.date) + legend : ''}</div>${settings.mode === 'table' ? planTable(dayOps(settings.date)) : ''}`
     : settings.tab === 'waiting' ? waitingList() : settings.tab === 'stats' ? statistics(settings.date) : settings.tab === 'implants' ? implants() : catalogueList();
   return `<section class="panel"><div class="panel-header wrap"><div><h2>${h(title)}</h2></div></div><div class="panel-body">${controls}</div>${body}<p class="patient-list-note">${h(t('Operations open one shared case record for surgeons, anaesthetists and nurses; changes keep a revision history.'))}</p></section>`;
 }
@@ -177,7 +180,7 @@ function requestDialog() {
     ${field('Operation or procedure', searchableSelect('or-service', 'Operation or procedure', [['', '–'], ...services], '', 'data-reference="operation" required'))}
     <fieldset id="or-surgery-fields" class="stack" hidden disabled>
     <div class="field-grid"><div id="or-diagnosis-field">${diagnosis}</div>${staffPicker('or-surgeon', 'Operating surgeon (optional)', surgeons, '')}</div><div id="or-duplicate"></div>
-    <div class="field-grid">${field('Priority', select('or-priority', 'Priority', priorities.map(item => [item, h(t(item))]), 'Elective'))}${field('Urgency', select('or-urgency', 'Urgency', [['', '–'], ...urgencies.map(item => [item, h(t(item))])], ''))}${app.timeField('or-desired', 'Desired date (empty = now for an emergency)', '')}</div>
+    <div class="field-grid">${field('Priority', select('or-priority', 'Priority', priorityOptions(false), 'Elective'))}${app.timeField('or-desired', 'Desired date (empty = now for an emergency)', '')}</div>
     ${field('Indication', `<textarea id="or-indication" aria-label="${h(t('Indication'))}" rows="3" maxlength="1000" required></textarea><span class="small muted">${h(t('Up to 1000 characters.'))}</span>`)}<label class="check-row"><input type="checkbox" id="or-isolation"/> ${h(t('Contact isolation needed'))}</label>${extraFields('Request')}</fieldset>${errorBox()}</form>`, footer('or-request-form', 'Send request'), 'Surgery request');
   syncRequest();
 }
@@ -200,12 +203,14 @@ function requestFields(patientId, encounterId = null) {
   };
 }
 const studySelected = () => /^(service|imaging):/.test(value('or-service'));
+// SIM14 2O14: a caesarean is requested by its category instead of the general urgencies.
+const priorityOptions = caesarean => caesarean ? caesareanUrgencies.map((item, index) => [`${priorities[index < 2 ? 1 : 0]}|${item}`, h(t(item))])
+  : [[priorities[0], h(t(priorities[0]))], ...urgencies.map(item => [`${priorities[1]}|${item}`, `${h(t(priorities[1]))} · ${h(t(item))}`])];
 function syncRequest() {
   const study = studySelected(), details = app.dialog.querySelector('#or-surgery-fields');
+  const priority = app.dialog.querySelector('#or-priority'), caesarean = isCaesarean(operationChoices(config().services).find(item => item.id === value('or-service')));
+  if (priority.dataset.caesarean !== String(caesarean)) { priority.innerHTML = selectOptions(priorityOptions(caesarean), null, text => text); priority.dataset.caesarean = String(caesarean); }
   details.hidden = details.disabled = study || !value('or-service');
-  const urgency = details.querySelector('#or-urgency');
-  // SIM13 3K11: the urgency of an emergency is asked for before sending, beside the field.
-  urgency.closest('.field').hidden = !(urgency.required = value('or-priority') === 'Emergency');
   const submit = app.dialog.querySelector('[form="or-request-form"]');
   submit.disabled = !value('or-service');
   submit.textContent = t(study ? 'Open study order' : 'Send request');
@@ -214,10 +219,12 @@ function saveRequest() {
   if (studySelected()) return app.openStudy(value('or-patient'), value('or-encounter'), value('or-service'));
   let body;
   try {
+    // SIM14 2O14: one control holds the priority and, for an emergency, its urgency ("Emergency|Immediate").
+    const [priority, urgency = null] = value('or-priority').split('|');
     // An elective request needs a chosen date; an emergency without one is wanted now.
-    const desired = app.readInputTime('#or-desired') || (value('or-priority') === 'Emergency' ? getDemoNow() : '');
+    const desired = app.readInputTime('#or-desired') || (priority === 'Emergency' ? getDemoNow() : '');
     if (!desired) return showError('Choose a desired date from today within a year.');
-    body = { patientId: value('or-patient'), encounterId: value('or-encounter'), priority: value('or-priority'), urgency: value('or-priority') === 'Emergency' ? value('or-urgency') || null : null, serviceId: value('or-service'), surgeonId: value('or-surgeon') || null, desiredDate: tallinnDate(desired), desiredTime: new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Tallinn', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(desired)), indication: value('or-indication'), isolation: app.dialog.querySelector('#or-isolation').checked, diagnosisCode: value('or-diagnosis') || null, fields: readFields('Request'), ...(app.dialog.querySelector('#or-duplicate-reason') ? { duplicateReason: value('or-duplicate-reason') } : {}) };
+    body = { patientId: value('or-patient'), encounterId: value('or-encounter'), priority, urgency, serviceId: value('or-service'), surgeonId: value('or-surgeon') || null, desiredDate: tallinnDate(desired), desiredTime: new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Tallinn', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(desired)), indication: value('or-indication'), isolation: app.dialog.querySelector('#or-isolation').checked, diagnosisCode: value('or-diagnosis') || null, fields: readFields('Request'), ...(app.dialog.querySelector('#or-duplicate-reason') ? { duplicateReason: value('or-duplicate-reason') } : {}) };
     draftRequest(body, { record: recordOf(body.patientId), config: config(), people: people(), diagnosisCodes: app.state.admin?.config?.diagnosisCodes, operations: data().operations });
   } catch (error) { return showError(error.message); }
   app.saveChange('operations', body, 'Surgery request saved.', { errorId: 'dialog-error', afterSave: () => { view().tab = 'waiting'; } });
@@ -245,9 +252,12 @@ function readinessList(op, record) {
   const items = readiness(op, { record, orders: app.state.orders || [], labResults: app.state.labResults || [] }), missing = items.filter(item => !item.done).length;
   // SIM13 2C5: kidney function for contrast procedures beside the bleeding and electrolyte values.
   const labs = latestLabs(record, ['inr', 'potassium', 'hb', 'egfr']), antibiotic = lastAntimicrobial(record);
-  return `<div class="row wrap small" role="list" aria-label="${h(t('Readiness for theatre'))}"><strong>${h(t('Readiness for theatre'))}${missing ? ` · ${h(t('{count} missing', { count: missing }))}` : ''}:</strong>${items.map(item => `<span role="listitem" class="badge ${item.done ? 'teal' : item.gate ? 'news-high' : 'amber'}">${item.done ? '✓' : '✗'} ${h(t(item.label))}${item.owner ? ` (${h(t(item.owner))})` : ''}: ${h(t(item.done ? 'Done' : 'Missing'))}</span>`).join('')}<span class="muted">${h(t(needsAnaesthetist(op) ? 'Missing consent, anaesthetist, assessment or approval needs a reason to confirm the operation; missing consent also to complete it.' : 'Missing consent needs a reason to confirm or complete the operation.'))}</span></div>
+  return `<div class="row wrap small" role="list" aria-label="${h(t('Readiness for theatre'))}"><strong>${h(t('Readiness for theatre'))}${missing ? ` · ${h(t('{count} missing', { count: missing }))}` : ''}:</strong>${items.map(item => `<span role="listitem" class="badge ${item.done ? 'teal' : item.gate ? 'news-high' : 'amber'}">${item.done ? '✓' : '✗'} ${h(t(item.label))}${item.done && item.by ? ` (${h(item.by)})` : item.owner ? ` (${h(t(item.owner))})` : ''}: ${h(t(item.done ? 'Done' : 'Missing'))}</span>`).join('')}<span class="muted">${h(t(needsAnaesthetist(op) ? 'Missing consent, anaesthetist, assessment or approval needs a reason to confirm the operation; missing consent also to complete it.' : 'Missing consent needs a reason to confirm or complete the operation.'))}</span></div>
     <p class="small">${h(t('Latest results'))}: ${labs.map(item => `${r(item.label)} ${h(decimalText(item.value))} ${h(item.unit)} (${app.stamp(item.time)})`).join(' · ') || '–'} · ${h(t('Last antibiotic given'))}: ${antibiotic ? `${r(antibiotic.name)} (${app.stamp(antibiotic.time)})` : h(t('None recorded.'))}</p>`;
 }
+// SIM14 2An11/2O17: a missing item names where it is recorded, with a link to that section of the case.
+const tabLink = (tab, label) => ` <button type="button" class="text-button" data-oc-tab="${tab}">${h(t(label))}</button>`;
+const consentLink = gaps => gaps.some(item => item.endsWith('consent') || item.startsWith('Consent')) ? tabLink('prep', 'Record consent on the Preparation tab') : '';
 const act = (action, label, primary = false, extra = '') => `<button type="button" class="${primary ? 'primary' : 'secondary'}-button" data-oc-action="${action}" ${extra}>${h(t(label))}</button>`;
 // With the case, an interventional radiologist may also perform a procedure outside the operating centre (not anaesthesia work).
 const may = (check, op = null) => app.state.role === 'clinician' && (check(user()) || (Boolean(op) && check !== isAnaesthetist && canPerformOutside(user(), op)));
@@ -269,14 +279,18 @@ function planTab(op) {
   const doctors = people().filter(person => canAdmit(person) || canPerformOutside(person, op)), anaesthetists = people().filter(canAdmit).toSorted((a, b) => isAnaesthetist(b) - isAnaesthetist(a)), nurses = people().filter(person => person.role === 'nurse');
   // SIM13 2C12: a room, time or team typed but not saved yet survives saving another part of the case.
   const shown = planDraft?.id === op.id ? { ...op, ...planDraft.plan } : op;
-  const form = editable ? `<form id="oc-plan" class="stack"><div class="field-grid">${field('Room', searchableSelect('oc-room', 'Room', [...(shown.theatreId ? [] : [['', '–']]), ...config().theatres.map(item => [item.id, `${r(item.label)} · ${r(item.block)}`])], shown.theatreId || ''))}${app.timeField('oc-start', 'Planned start', shown.start || tallinnTimeToISO(`${shown.desiredDate}T${shown.desiredTime || '08:00'}`))}</div>
-    <div class="field-grid">${staffPicker('oc-surgeon', 'Operating surgeon', doctors, shown.surgeonId || defaultOperator(op))}${staffPicker('oc-anaesthetist', 'Anaesthetist', anaesthetists, shown.anaesthetistId)}${config().onCall.filter(item => item.weekdays.split(',').map(Number).includes(weekdayOf(today()))).map(item => `<p class="small">${h(t('On call'))}: ${h(item.label)}${item.phone ? ` · ${h(item.phone)}` : ''}</p>`).join('')}${staffPicker('oc-nurse', 'Operating room nurse', nurses, shown.nurseId)}${field('Operating room nurse without a user account', input('oc-nurse-name', 'Operating room nurse without a user account', shown.nurseName || '', 'maxlength="80"'))}</div>
+  // SIM14 2An3: an unplanned emergency operation defaults to the room open around the clock and to now (not a time already past).
+  const emergency = op.priority === 'Emergency' && !op.start, desired = tallinnTimeToISO(`${shown.desiredDate}T${shown.desiredTime || '08:00'}`);
+  const room = shown.theatreId || (emergency && op.category === 'Operation' && config().theatres.find(item => item.weekdays.split(',').length === 7 && item.from === '00:00')?.id) || '';
+  const form = editable ? `<form id="oc-plan" class="stack"><div class="field-grid">${field('Room', searchableSelect('oc-room', 'Room', [...(room ? [] : [['', '–']]), ...config().theatres.map(item => [item.id, `${r(item.label)} · ${r(item.block)}`])], room))}${app.timeField('oc-start', 'Planned start', shown.start || (emergency && Date.parse(desired) < Date.parse(getDemoNow()) ? getDemoNow() : desired))}</div>
+    <div class="field-grid">${staffPicker('oc-surgeon', 'Operating surgeon', doctors, shown.surgeonId || defaultOperator(op))}${staffPicker('oc-anaesthetist', 'Anaesthetist', anaesthetists, shown.anaesthetistId || (emergency && needsAnaesthetist(op) ? (isAnaesthetist(user()) ? user().id : onCallAnaesthetists(config(), people(), today())[0]?.id) : null))}${config().onCall.filter(item => item.weekdays.split(',').map(Number).includes(weekdayOf(today()))).map(item => `<p class="small">${h(t('On-call anaesthetist'))}: ${h(item.label)}${item.phone ? ` · ${h(item.phone)}` : ''}</p>`).join('')}${staffPicker('oc-nurse', 'Operating room nurse', nurses, shown.nurseId)}${field('Operating room nurse without a user account', input('oc-nurse-name', 'Operating room nurse without a user account', shown.nurseName || '', 'maxlength="80"'))}</div>
     <fieldset><legend>${h(t('Shared equipment and additional tools'))}</legend><div class="choice-list">${config().equipment.map(item => `<label><input type="checkbox" name="oc-equipment" value="${h(item.id)}" ${shown.equipmentIds.includes(item.id) ? 'checked' : ''}/><span>${r(item.label)} · ${r(item.kind)}</span></label>`).join('')}</div></fieldset>
     ${op.start ? field('Postponement reason', input('oc-plan-reason', 'Postponement reason', '', 'maxlength="200"')) : ''}<div id="oc-preview"></div><div class="row wrap"><button type="submit" class="secondary-button">${h(t('Save plan'))}</button></div></form>` : '';
   const gaps = readinessGaps(op);
-  const confirm = ['Requested', 'Approved'].includes(op.status) && may(canDocumentTheatre, op) ? `<div class="stack">${gaps.length ? `<p class="small or-warning">${h(t('Missing for theatre'))}: ${gaps.map(item => h(t(item))).join(', ')}</p>${overrideField('Reason to confirm with readiness items missing')}` : conflictsOf(op).length && canManageTheatres(user()) ? overrideField('Reason to confirm despite the conflicts') : ''}<div class="row wrap">${act('confirm', 'Confirm into the plan: book the room and time', true)}</div>${unmetPreconditions(op, config()).length ? `<p class="small muted">${h(t('Still needed before confirming'))}: ${unmetPreconditions(op, config()).map(item => r(item)).join(', ')}</p>` : ''}</div>` : '';
+  const confirm = ['Requested', 'Approved'].includes(op.status) && may(canDocumentTheatre, op) ? `<div class="stack">${gaps.length ? `<p class="small or-warning">${h(t('Missing for theatre'))}: ${gaps.map(item => h(t(item))).join(', ')}${consentLink(gaps)}</p>${overrideField('Reason to confirm with readiness items missing')}` : conflictsOf(op).length && canManageTheatres(user()) ? overrideField('Reason to confirm despite the conflicts') : ''}<div class="row wrap">${act('confirm', 'Confirm into the plan: book the room and time', true)}</div>${unmetPreconditions(op, config()).length ? `<p class="small muted">${h(t('Still needed before confirming'))}: ${unmetPreconditions(op, config()).map(item => r(item)).join(', ')}</p>` : ''}</div>` : '';
   const approve = approvalStep(op);
-  const steps = ['Requested', 'Approved'].includes(op.status) && needsAnaesthetist(op) ? `<p class="small muted">${h(t('Step 1, Approve: the anaesthetist accepts the patient as fit for anaesthesia. Step 2, Confirm into the plan: the operating room books the room and time in the day plan once the preconditions are met. A changed plan needs confirming again.'))}</p>` : '';
+  const steps = !['Requested', 'Approved'].includes(op.status) ? '' : op.priority === 'Emergency' ? `<p class="small muted">${h(t('Emergency: the operating surgeon or the anaesthetist confirms the room and start time with Confirm into the plan; any change typed above is saved with it. The timestamps and checklists open once it is confirmed.'))}</p>`
+    : needsAnaesthetist(op) ? `<p class="small muted">${h(t('Step 1, Approve: the anaesthetist accepts the patient as fit for anaesthesia. Step 2, Confirm into the plan: the operating room books the room and time in the day plan once the preconditions are met. A changed plan needs confirming again.'))}</p>` : '';
   const cancel = open && may(canRequestSurgery, op) ? `<details><summary>${h(t('Cancel operation'))}</summary>${field('Cancellation reason', searchableSelect('oc-cancel-category', 'Cancellation reason', config().cancellationReasons.map(item => [item.id, r(item.label)])))}${field('Details', input('oc-cancel-reason', 'Details', '', 'maxlength="200"'))}${act('cancel', 'Cancel operation')}</details>` : '';
   const info = `<p class="small muted">${h(t('Requested by {name} on {date}', { name: op.requestedBy, date: app.stamp(op.requestedAt) }))} · ${h(op.indication)}${op.approval ? ` · ${h(t('Approved by {name}', { name: op.approval.by }))}` : ''}${op.confirmation ? ` · ${h(t('Confirmed by {name}', { name: op.confirmation.by }))}${op.confirmation.override ? ` (${h(op.confirmation.override.override)}${op.confirmation.override.gaps?.length ? ` · ${h(t('Missing for theatre'))}: ${op.confirmation.override.gaps.map(item => h(t(item))).join(', ')}` : ''})` : ''}${op.completionOverride ? ` · ${h(t('Completed with missing items: {reason}', { reason: op.completionOverride.reason }))}` : ''}` : ''}${op.cancellation ? ` · ${h(t('Cancelled: {reason}', { reason: op.cancellation.reason }))}` : ''}</p>`;
   return `${info}${form}${steps}${approve}${confirm}${cancel}`;
@@ -289,12 +303,12 @@ function approvalStep(op) {
 }
 // One tickable item with its own actual time (empty = now) while unticked, and who and when once ticked.
 function tickRow(checkbox, label, done, timeId, editable, extra = '') {
-  const detail = done ? `<br><span class="small muted">${done.na ? `${h(t('Not applicable'))} · ` : ''}${done.givenBy ? `${h(t(done.givenBy))} · ` : ''}${done.interpreter ? `${h(t('Interpreter'))}: ${h(done.interpreter)} · ` : ''}${h(done.by)} · ${app.stamp(done.time || done.at)}</span>` : '';
+  const detail = done ? `<br><span class="small muted">${done.na ? `${h(t('Not applicable'))} · ` : ''}${done.givenBy ? `${h(t(done.givenBy))} · ` : ''}${done.method ? `${h(t(done.method))} · ` : ''}${done.interpreter ? `${h(t('Interpreter'))}: ${h(done.interpreter)} · ` : ''}${h(done.by)} · ${app.stamp(done.time || done.at)}</span>` : '';
   return `<div class="row wrap"><label><input type="checkbox" ${checkbox} ${done ? 'checked' : ''} ${editable ? '' : 'disabled'}/><span>${label}${detail}</span></label>${editable && !done ? `${app.timeField(timeId, 'Actual time (optional, empty = now)', '', undefined, { compact: true })}${extra}` : ''}</div>`;
 }
 function prepTab(op) {
   const editable = ['Requested', 'Approved', 'Scheduled', 'In progress'].includes(op.status) && may(canDocumentTheatre, op);
-  const consentFields = id => `${select(`oc-consent-by-${id}`, 'Consent given by', consentGivers.map(item => [item, h(t(item))]), 'Patient')}${input(`oc-interpreter-${id}`, 'Interpreter (language and name; empty = not needed)', '', `maxlength="120" placeholder="${h(t('Interpreter (language and name; empty = not needed)'))}"`)}`;
+  const consentFields = id => `${select(`oc-consent-by-${id}`, 'Consent given by', consentGivers.map(item => [item, h(t(item))]), 'Patient')}${select(`oc-consent-method-${id}`, 'How consent was given', consentMethods.map(item => [item, h(t(item))]), 'Written')}${input(`oc-interpreter-${id}`, 'Interpreter (language and name; empty = not needed)', '', `maxlength="120" placeholder="${h(t('Interpreter (language and name; empty = not needed)'))}"`)}`;
   const owners = ['Surgeon', 'Anaesthetist', 'Ward nurse'].filter(owner => owner !== 'Anaesthetist' || needsAnaesthetist(op) || config().preparation.some(item => item.owner === owner && op.preparation[item.id]));
   if (user()?.role === 'nurse') owners.unshift(owners.pop());
   const groups = owners.map(owner => `<fieldset><legend>${h(t(owner))}</legend><div class="choice-list">${config().preparation.filter(item => item.owner === owner).map(item => tickRow(`data-oc-prepare="${h(item.id)}"`, `${r(item.label)}${item.required === 'Yes' ? ` <span class="badge neutral">${h(t('Required'))}</span>` : ''}`, op.preparation[item.id], `oc-prep-time-${item.id}`, editable,
@@ -349,7 +363,7 @@ function timesTab(op) {
     return `<tr><td>${h(t(eventLabel(op, item)))}</td><td>${entry ? `${app.stamp(entry.time)} · ${h(entry.by)}${corrections}` : '–'}</td><td>${!entry && recordable(item) ? `<button type="button" class="text-button" data-oc-event="${item.id}">${h(t('Mark'))}</button>` : correct}</td></tr>`;
   }).join('');
   const lists = config().checklists.map(list => `<fieldset><legend>${r(list.label)}</legend><div class="choice-list">${listOf(list.items).map((item, index) => tickRow(`data-oc-check="${h(list.id)}|${index}"`, r(item), op.checklists[list.id]?.[index], `oc-check-time-${list.id}-${index}`, editable)).join('')}</div></fieldset>`).join('');
-  return `${timestampEvents.some(item => recordable(item)) ? `<div class="field-grid">${app.timeField('oc-time', 'Time of the event', getDemoNow())}</div><p class="small muted">${h(t('Set the actual time first, then press Record on the row of the event. After each Record the box shows the current time again. A recorded time can be corrected with a reason.'))}</p>` : ''}${confirmed ? '' : `<p class="small muted">${h(t('Timestamps can be recorded once the operation is confirmed into the plan.'))}</p>`}<div class="table-scroll"><table><thead><tr><th>${h(t('Key event'))}</th><th>${h(t('Time'))}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+  return `${timestampEvents.some(item => recordable(item)) ? `<div class="field-grid">${app.timeField('oc-time', 'Time of the event', getDemoNow())}</div><p class="small muted">${h(t('The box shows the time when this section was opened. Change it to the actual time if needed, then press Mark on the row of the event. A recorded time can be corrected with a reason.'))}</p>` : ''}${confirmed ? '' : `<p class="small muted">${h(t('Timestamps can be recorded once the operation is confirmed into the plan.'))}${tabLink('plan', 'Open Planning')}</p>`}<div class="table-scroll"><table><thead><tr><th>${h(t('Key event'))}</th><th>${h(t('Time'))}</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
     <h3>${h(t('Calculated intervals'))}</h3><div class="table-scroll"><table><tbody>${intervals(op).map(row => `<tr><td>${h(t(row.label))}</td><td>${minutes(row.minutes)}</td></tr>`).join('')}</tbody></table></div><h3>${h(t('Checklists'))}</h3>${['Requested', 'Approved'].includes(op.status) ? `<p class="small or-warning">${h(t('The checklists open once the operation is confirmed into the plan on the Planning tab.'))}</p>` : ''}${lists}`;
 }
 const sampleColumns = ids => deviceParameters.filter(item => ids.includes(item.id));
@@ -410,7 +424,7 @@ function operationTab(op) {
     <form id="oc-material" class="field-grid">${field('Item', searchableSelect('oc-item', 'Item', [...config().materials.map(item => [item.id, `${r(item.label)} · ${r(item.kind)}`]), ['other', h(t('Other implant (not in the catalogue)'))]], ''))}${field('Name of the other implant', input('oc-material-label', 'Name of the other implant', '', 'maxlength="120"'))}${field('Quantity', input('oc-quantity', 'Quantity', '1', 'type="number" min="1" max="50"'))}${field('Lot', input('oc-lot', 'Lot', '', 'maxlength="20"'))}${field('Serial number', input('oc-serial', 'Serial number', '', 'maxlength="20"'))}${field('Expiry date', input('oc-expiry', 'Expiry date', '', 'type="date"'))}${field('Implant size', input('oc-size', 'Implant size', '', 'maxlength="40"'))}<div class="choice-list"><label><input type="checkbox" id="oc-no-trace"/><span>${h(t('Lot and serial not available'))}</span></label></div>${field('Why lot and serial are not available', input('oc-no-trace-reason', 'Why lot and serial are not available', '', 'maxlength="200"'))}<div class="field"><span>&nbsp;</span><button type="submit" class="secondary-button">${h(t('Add item'))}</button></div></form>` : '';
   const missing = completionMissing(op);
   const gaps = readinessGaps(op, 'complete');
-  const complete = op.status === 'In progress' && may(canAdmit, op) ? `${missing.length ? `<p class="small or-warning">${h(t('Still needed to complete the operation'))}: ${missing.map(item => h(t(item))).join(', ')}</p>` : ''}${gaps.length ? `<p class="small or-warning">${h(t('Missing for theatre'))}: ${gaps.map(item => h(t(item))).join(', ')}</p>${overrideField('Reason to complete with consent missing')}` : ''}<div class="row">${act('complete', 'Complete operation', true)}</div>` : '';
+  const complete = op.status === 'In progress' && may(canAdmit, op) ? `${missing.length ? `<p class="small or-warning">${h(t('Still needed to complete the operation'))}: ${missing.map(item => h(t(item))).join(', ')}${missing.includes('Patient out of operating room') ? tabLink('times', 'Record the time on the Timestamps tab') : ''}</p>` : ''}${gaps.length ? `<p class="small or-warning">${h(t('Missing for theatre'))}: ${gaps.map(item => h(t(item))).join(', ')}${consentLink(gaps)}</p>${overrideField('Reason to complete with consent missing')}` : ''}<div class="row">${act('complete', 'Complete operation', true)}</div>` : '';
   return `${noteBlock}${attached}<h3>${h(t('Materials, instruments and implants'))}</h3>${materials}${addMaterial}${complete}`;
 }
 function recoveryTab(op) {
@@ -453,10 +467,12 @@ function switchSection(button) {
     next.className = 'stack';
     next.innerHTML = caseSection(op, recordOf(op.patientId), tab);
   }
-  const top = app.dialog.scrollTop;
+  const top = app.dialog.scrollTop, strip = panel.querySelector('.or-case-tabs'), link = !strip.contains(button);
   current.replaceWith(next);
   app.state.orCaseTab = tab;
-  for (const item of panel.querySelectorAll('[data-oc-tab]')) item.setAttribute('aria-pressed', String(item === button));
+  for (const item of strip.querySelectorAll('[data-oc-tab]')) item.setAttribute('aria-pressed', String(item.dataset.ocTab === tab));
+  // A link to another section (e.g. Record consent) shows that section from its start.
+  if (link) { button = strip.querySelector(`[data-oc-tab="${tab}"]`); strip.scrollIntoView({ block: 'start' }); }
   if (!sections.has(tab)) {
     upgradeSearchSelects(next);
     upgradeRichTextEditors(next);
@@ -465,8 +481,8 @@ function switchSection(button) {
   // A short section can otherwise clamp scrollTop and push the tab strip
   // down. Reserve just enough space below its contents to keep the anchor.
   next.style.minHeight = '';
-  app.dialog.scrollTop = top;
-  if (app.dialog.scrollTop < top) {
+  if (!link) app.dialog.scrollTop = top;
+  if (!link && app.dialog.scrollTop < top) {
     next.style.minHeight = Math.ceil(next.offsetHeight + top - app.dialog.scrollTop) + 'px';
     app.dialog.scrollTop = top;
   }
@@ -622,7 +638,7 @@ export function renderIcu() {
   const record = recordOf(app.state.patientId), patientId = record.patient.id, can = isIntensiveCare(record.patient) && may(canDocumentTheatre), now = Date.parse(getDemoNow());
   const vitals = (record.vitals || []).filter(item => item.status !== 'Entered in error' && Date.parse(item.time) > now - 24 * 3600000).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time));
   const asSamples = vitals.map(item => ({ time: item.time, values: { hr: item.values.heartRate, sbp: item.values.systolic, dbp: item.values.diastolic, spo2: item.values.spo2, rr: item.values.respiratoryRate } }));
-  const flowsheet = vitals.length ? `<div class="table-scroll"><table><thead><tr>${['Time', 'Heart rate', 'Blood pressure', 'Respiratory rate', 'SpO₂', 'Temperature', 'NEWS2', 'Source'].map(label => `<th>${h(t(label))}</th>`).join('')}</tr></thead><tbody>${(app.state.settings?.timelineDirection === 'oldest' ? vitals : vitals.toReversed()).map(item => `<tr><td>${app.time(item.time)}</td><td>${item.values.heartRate ?? ''}</td><td>${item.values.systolic ? `${item.values.systolic}/${item.values.diastolic}` : ''}</td><td>${item.values.respiratoryRate ?? ''}</td><td>${item.values.spo2 ?? ''}</td><td>${decimalText(item.values.temperature)}</td><td>${news2(item.values)?.score ?? '–'}</td><td class="small">${h(t(item.source || 'Nursing observation round'))}</td></tr>`).join('')}</tbody></table></div>` : `<p class="small muted">${h(t('No observations in the last 24 hours.'))}</p>`;
+  const flowsheet = vitals.length ? `<div class="table-scroll"><table><thead><tr>${['Time', 'Heart rate', 'Blood pressure', 'Respiratory rate', 'SpO₂', 'Temperature', newsApplies(record.patient) ? 'NEWS2' : 'Bedside PEWS', 'Source'].map(label => `<th>${h(t(label))}</th>`).join('')}</tr></thead><tbody>${(app.state.settings?.timelineDirection === 'oldest' ? vitals : vitals.toReversed()).map(item => `<tr><td>${app.time(item.time)}</td><td>${item.values.heartRate ?? ''}</td><td>${item.values.systolic ? `${item.values.systolic}/${item.values.diastolic}` : ''}</td><td>${item.values.respiratoryRate ?? ''}</td><td>${item.values.spo2 ?? ''}</td><td>${decimalText(item.values.temperature)}</td><td>${earlyWarningScore(item.values, record.patient, item.time)?.score ?? '–'}</td><td class="small">${h(t(item.source || 'Nursing observation round'))}</td></tr>`).join('')}</tbody></table></div>` : `<p class="small muted">${h(t('No observations in the last 24 hours.'))}</p>`;
   const binding = icuRows(patientId, 'monitorBinding').find(item => item.status === 'Linked');
   const pumps = icuRows(patientId, 'pumps').at(-1), support = (record.specialties || []).findLast(item => item.kind === 'respiratorySupport' && item.status === 'Active');
   const pumpTable = pumps ? `<p class="small muted">${h(t('Read at {time}', { time: app.stamp(pumps.time) }))}</p><div class="table-scroll"><table><thead><tr>${['Infusion', 'Running', 'Rate', 'Additives', 'Volume in the last hour'].map(label => `<th>${h(t(label))}</th>`).join('')}</tr></thead><tbody>${pumps.readings.map(item => `<tr><td>${r(item.name)}</td><td>${h(t(item.running ? 'Yes' : 'No'))}</td><td>${h(typeof item.rate === 'number' ? decimalText(item.rate) : '–')} ${h(t(item.unit))}</td><td>${(item.additives || []).map(additive => `${r(additive.label || additive.name || additive.id)} ${h(additive.amount)}${additive.mmol != null ? ` (${h(decimalText(additive.mmol))} mmol)` : ''}${additive.concentrationMmolL != null ? ` · ${h(decimalText(additive.concentrationMmolL))} mmol/L` : ''}`).join('<br>')}</td><td>${h(t('{volume} mL', { volume: decimalText(item.volumeLastHour) }))}</td></tr>`).join('')}</tbody></table></div>` : `<p class="small muted">${h(t('No pump readings yet.'))}</p>`;
@@ -717,7 +733,7 @@ export function installOrIcu(context) {
     // Each item has its own time box, so one actual time never carries over to the next tick.
     const optional = selector => app.dialog.querySelector(selector) ? actual(selector) : undefined;
     if (target.dataset.ocPrepare) {
-      const id = target.dataset.ocPrepare, time = optional(`#oc-prep-time-${id}`), consent = target.checked && consentItems.includes(id) && app.dialog.querySelector(`#oc-consent-by-${id}`) ? { givenBy: value(`oc-consent-by-${id}`), ...(value(`oc-interpreter-${id}`) ? { interpreter: value(`oc-interpreter-${id}`) } : {}) } : {};
+      const id = target.dataset.ocPrepare, time = optional(`#oc-prep-time-${id}`), consent = target.checked && consentItems.includes(id) && app.dialog.querySelector(`#oc-consent-by-${id}`) ? { givenBy: value(`oc-consent-by-${id}`), ...(value(`oc-consent-by-${id}`) === consentGivers[2] ? {} : { method: value(`oc-consent-method-${id}`) }), ...(value(`oc-interpreter-${id}`) ? { interpreter: value(`oc-interpreter-${id}`) } : {}) } : {};
       if (time !== null) caseAction('prepare', { itemId: id, done: target.checked, time, ...consent }); else target.checked = !target.checked;
     }
     if (target.dataset.ocCheck) { const [checklistId, item] = target.dataset.ocCheck.split('|'), time = optional(`#oc-check-time-${checklistId}-${item}`); if (time !== null) caseAction('checklist', { checklistId, item: Number(item), done: target.checked, time }); else target.checked = !target.checked; }

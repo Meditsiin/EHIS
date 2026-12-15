@@ -19,7 +19,9 @@ try {
  await page.locator('.workarea-nav [data-care="ward"]').click();
  await page.locator('[data-action="choose-unit"]').click();
  await page.locator('#unit-ward').selectOption('hospice');
+ page.once('dialog', prompt => prompt.accept());
  await page.locator('[data-action="apply-unit"]').click();
+ await page.locator('#unit-form').waitFor({ state: 'detached' });
  await page.locator('.workarea-nav [data-care="ward"][aria-current="page"]').waitFor();
  assert.match(await page.locator('main').innerText(), /Hospice|Hospiits/i);
  console.log('Switching the emergency workspace to hospice opens its ward.');

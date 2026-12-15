@@ -42,7 +42,9 @@ test('F100: every-N-hours doses can follow the first dose instead of the standar
   // Started now (with seconds), the first dose is the start minute itself.
   const course = { id: 'RX-C', ...draft, start: new Date(Date.parse(at('14:22')) + 35000).toISOString(), status: 'Active' };
   assert.deepEqual(plannedDoses(course, '2026-12-04', 2).slice(0, 3).map(dose => dose.id.slice(5)), ['2026-12-04T14:22', '2026-12-04T22:22', '2026-12-05T06:22']);
-  assert.throws(() => draftPrescription({ drugId: 'bisoprolol', route: 'Oral', dose: '5 mg', frequency: 'Once daily', timesFromStart: true }, record()), /every 6, 8 or 12 hours/);
+  // SIM14 1O2: once daily may follow the start (every 24 hours); a clock-time frequency such as at night may not.
+  assert.deepEqual(draftPrescription({ drugId: 'bisoprolol', route: 'Oral', dose: '5 mg', frequency: 'Once daily', startAt: at('14:22'), timesFromStart: true }, record()).times, ['14:22']);
+  assert.throws(() => draftPrescription({ drugId: 'atorvastatin', route: 'Oral', dose: '20 mg', frequency: 'At night', timesFromStart: true }, record()), /every 2 to 24 hours/);
   assert.throws(() => draftPrescription({ drugId: 'cefazolin', route: 'IV', dose: '2 g', frequency: 'Every 8 hours', timesFromStart: 'yes' }, record()), /follow the first dose/);
 });
 

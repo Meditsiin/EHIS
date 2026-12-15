@@ -399,7 +399,7 @@ test('documentation is served to every signed-in user', async () => {
     const list = (await nurse('/ops/docs')).data.documents;
     assert.deepEqual(list.map(item => item.id), ['manual', 'workflows', 'technical', 'features', 'database', 'changelog']);
     const { markdown: workflows, keywords } = (await nurse('/ops/docs/workflows')).data;
-    assert.match(keywords['Surma registreerimine ja raviepisoodi lõpetamine'], /patient dies/);
+    assert.match(keywords['Surma registreerimine ja ravijuhu lõpetamine'], /patient dies/);
     assert.match(workflows, /^# Töövood/);
     assert.match(workflows, /Surma põhjuse tõend/);
     assert.doesNotMatch(workflows, /<!--/);

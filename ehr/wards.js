@@ -1,3 +1,4 @@
+import { allows, fieldAccessLevel } from './permissions.js';
 import { t, recordText } from './i18n.js';
 import { canManageBeds } from './care-teams.js';
 import { addButton, h, icon, r, selectOptions } from './views.js';
@@ -19,6 +20,9 @@ export const departments = [
   // W10: ward labels reduce to their ids (ICU, Recovery) like 'Ward 4B' does, so patient locations find their beds.
   { id: 'intensive-care', label: 'Anaesthesia and intensive care', wards: [{ id: 'icu', label: 'ICU' }, { id: 'recovery', label: 'Recovery' }] },
   { id: 'palliative-care', label: 'Palliative and hospice care', wards: [{ id: 'hospice', label: 'Hospice' }] },
+  { id: 'obstetrics', label: 'Obstetrics', wards: [{ id: 'delivery', label: 'Delivery unit' }, { id: 'postnatal', label: 'Postnatal ward' }] },
+  { id: 'neonatology', label: 'Neonatology', wards: [{ id: 'nicu', label: 'NICU' }] },
+  { id: 'nephrology', label: 'Nephrology', wards: [{ id: 'renal', label: 'Nephrology ward' }] },
 ];
 // Units other modules name directly, so the structure always keeps them with their type and name: the emergency module's
 // department and unit (bays, triage), and the wards that theatre recovery and intensive care move patients to by name.
@@ -30,11 +34,23 @@ export function wardStructure(units) {
     wards: units.filter(item => item.type === 'Ward' && item.parent === unit.id).map(ward => ({ id: ward.id, label: ward.label })),
   })).filter(department => department.wards.length);
 }
-// shortcut: one copy per process like the ward layouts below; pass the structure as an argument if one process ever serves
-// two databases at the same time.
+// Clinical assignments come from the organisation, never from bed counts or temporary allocations.
+const departmentStaff = new Map(), additionalHomes = new Map();
+const ids = value => (value || '').split(';').map(id => id.trim()).filter(Boolean);
 export function useWardStructure(units) {
   const next = units?.length ? wardStructure(units) : null;
-  if (next?.length) departments.splice(0, departments.length, ...next);
+  if (!next?.length) return;
+  departments.splice(0, departments.length, ...next);
+  departmentStaff.clear();
+  additionalHomes.clear();
+  for (const unit of units) {
+    if (unit.type === 'Ward') additionalHomes.set(unit.id, ids(unit.extraHomes));
+    if (!['Department', 'Ward'].includes(unit.type)) continue;
+    for (const id of ids(unit.staff)) {
+      if (!departmentStaff.has(id)) departmentStaff.set(id, new Set());
+      departmentStaff.get(id).add(unit.type === 'Ward' ? unit.parent : unit.id);
+    }
+  }
 }
 export const wardById = id => departments.flatMap(department => department.wards).find(ward => ward.id === id);
 // A patient location names its ward by label ("Ward 4B"); older locations may give only the ward's short name ("4B").
@@ -46,7 +62,7 @@ export function wardTimeline(record, stay, locationChanges = []) {
   const moves = (record.events || []).filter(event => event.encounterId === stay.id && event.wardTo);
   for (const change of locationChanges) {
     if (change.patientId !== record.patient.id || change.entityType !== 'location') continue;
-    moves.push({ time: change.time, wardFrom: change.before?.ward, wardTo: change.after?.setting === 'Inpatient' ? change.after.ward : null });
+    moves.push({ time: change.at || change.time, wardFrom: change.before?.ward, wardTo: change.after?.setting === 'Inpatient' ? change.after.ward : null });
   }
   const own = moves.filter(move => Date.parse(move.time) >= start && Date.parse(move.time) < end)
     .sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
@@ -55,12 +71,42 @@ export function wardTimeline(record, stay, locationChanges = []) {
 }
 
 // Ward assignment is distinct from access to an individual chart through a consultation or examination.
+export const canCoverWard = user => !user?.supervised && !user?.studyIds && allows(user, 'breakGlass') &&
+  (user?.baseRoles || [user?.role]).some(role => ['doctor', 'resident', 'nurse', 'midwife', 'pharmacist'].includes(role));
+
+export const medicalAccount = user => (user?.baseRoles || [user?.role]).some(role => role === 'doctor' || role === 'resident');
+export function isDepartmentDoctor(user, departmentId) {
+  if (!departmentId || !medicalAccount(user) || user.wardAccess === false) return false;
+  // An explicit ward assignment takes precedence over a previous staff listing.
+  if (user.wardId && user.wardAssigned !== false)
+    return departments.some(unit => unit.id === departmentId && unit.wards.some(ward => ward.id === user.wardId));
+  return departmentStaff.get(user.id)?.has(departmentId) || false;
+}
 export function canReadWard(user, wardId) {
+  if (wardId && user?.wardCover?.wardId === wardId && canCoverWard(user)) return true;
   if (!user || user.wardAccess === false) return false;
   const department = departments.find(item => item.wards.some(ward => ward.id === wardId));
   if (!department) return false;
-  if (user.wardId === wardId) return true;
-  return (user.baseRoles || [user.role]).some(role => ['doctor', 'resident', 'nurse'].includes(role)) && department.wards.some(ward => ward.id === user.wardId);
+  if (!medicalAccount(user)) return user.wardId === wardId;
+  return isDepartmentDoctor(user, department.id) || Boolean(additionalHomes.get(wardId)?.some(id => isDepartmentDoctor(user, id)));
+}
+
+export const hostDepartment = label => departments.find(unit => !unit.emergency && unit.wards.some(ward => locatedIn(label, ward)));
+export function treatingId(record) {
+  const stay = record.encounters?.find(item => item.type === 'Inpatient' && item.status === 'Active');
+  if (stay?.departmentId) return stay.departmentId;
+  return hostDepartment(stay?.location?.split(' · ').at(-1))?.id || hostDepartment(record.patient.location?.ward)?.id;
+}
+
+// An overflow patient remains visible to their doctors without exposing the neighbouring beds.
+export function canReadWardPatient(user, record) {
+  const location = record.patient.location;
+  const ward = departments.flatMap(unit => unit.wards).find(item => locatedIn(location?.ward, item));
+  if (!ward) return false;
+  if (canReadWard(user, ward.id)) return true;
+  if (!medicalAccount(user) || location.setting !== 'Inpatient') return false;
+  const stay = record.encounters?.find(item => item.type === 'Inpatient' && item.status === 'Active');
+  return Boolean(stay && ((user.id && stay.responsibleUserId === user.id) || isDepartmentDoctor(user, treatingId(record))));
 }
 // Emergency department treatment areas: each bay holds one patient; the waiting room has no bays.
 // level is the care the area is equipped for (intensive, general bed, ambulatory).
@@ -71,9 +117,14 @@ export const emergencyAreas = [
   // Side rooms with a door and their own toilet for patients in isolation (E2).
   { id: 'isolation', label: 'Isolation rooms', level: 'General', bays: ['I1', 'I2'] },
 ];
+// Temporary bay IDs stay distinct even if a later shift reuses a bed name.
+export function emergencyAreaFor(bay, beds = []) {
+  const temporary = beds.find(bed => bed.id === bay);
+  return emergencyAreas.find(area => temporary ? area.id === temporary.area : area.bays.includes(bay)) || null;
+}
 
 // Outpatient clinics and their consultation rooms.
-export const clinics = [{ label: 'Internal medicine', rooms: ['Consultation 1', 'Consultation 2', 'Consultation 3'] }, { label: 'Cardiology', rooms: ['Echocardiography room'] }, { label: 'Gastroenterology', rooms: ['Endoscopy room'] }, { label: 'Nephrology', rooms: ['Nephrology consultation'] }, { label: 'Dialysis', rooms: ['Dialysis station 1', 'Dialysis station 2'] }, { label: 'Oncology', rooms: ['Oncology consultation'] }, { label: 'Orthopaedics', rooms: ['Orthopaedic consultation'] }, { label: 'General surgery', rooms: ['Surgical consultation'] }];
+export const clinics = [{ label: 'Internal medicine', rooms: ['Consultation 1', 'Consultation 2', 'Consultation 3'] }, { label: 'Cardiology', rooms: ['Echocardiography room'] }, { label: 'Gastroenterology', rooms: ['Endoscopy room'] }, { label: 'Nephrology', rooms: ['Nephrology consultation'] }, { label: 'Dialysis', rooms: ['Dialysis station 1', 'Dialysis station 2'] }, { label: 'Oncology', rooms: ['Oncology consultation'] }, { label: 'Orthopaedics', rooms: ['Orthopaedic consultation'] }, { label: 'General surgery', rooms: ['Surgical consultation'] }, { label: 'Obstetrics', rooms: ['Antenatal consultation'] }, { label: 'Neonatology', rooms: ['Neonatal follow-up'] }];
 
 
 // Sample ward floor plans. No ward plans of a real hospital were available to copy, so these follow the usual floor of a
@@ -106,6 +157,14 @@ const bayWard = (label, statuses) => ({
   rooms: [{ label, kind: 'intensive', x: 0, y: 0, w: 72, h: 62 }, { label: 'Nurses’ station', kind: 'service', x: 72, y: 0, w: 28, h: 62 }, { label: 'Corridor', kind: 'corridor', x: 0, y: 62, w: 100, h: 38 }],
   beds: statuses.map((status, index) => ({ number: String(index + 1), status, x: tenth((index + .5) * 72 / statuses.length), y: 34 })),
 });
+// Single rooms on both sides of a corridor, one bed each, numbered 1, 2, ... (hospice rooms, delivery rooms).
+const roomsWard = count => {
+  const columns = Math.ceil(count / 2), width = tenth(100 / columns), cell = index => ({ x: tenth(index % columns * width), y: index < columns ? 0 : 62 });
+  return {
+    rooms: [...Array.from({ length: count }, (_, index) => ({ label: String(index + 1), kind: 'patient', ...cell(index), w: width, h: 38 })), { label: 'Corridor', kind: 'corridor', x: 0, y: 38, w: 100, h: 24 }],
+    beds: Array.from({ length: count }, (_, index) => ({ number: String(index + 1), status: 'Available', x: tenth(cell(index).x + width / 2), y: cell(index).y ? 81 : 19 })),
+  };
+};
 // A second medicine wing keeps enough beds for a full census and admission/transfer exercises.
 function medicineWard(plan, firstRoom) {
   const rooms = plan.rooms.map(room => ({ ...room, y: tenth(room.y * .55), h: tenth(room.h * .55) }));
@@ -127,10 +186,12 @@ const wardPlans = {
   '3a': towerWard(1, ['Available', 'Cleaning', 'Available', 'Reserved', 'Available', 'Closed'], { intensive: 3, shared: [2, 4] }),
   icu: bayWard('Intensive care', ['Available', 'Available', 'Cleaning', 'Available']),
   recovery: bayWard('Recovery room', ['Available', 'Available', 'Available']),
-  hospice: {
-    rooms: [...[0, 1, 2, 3].map(index => ({ label: String(index + 1), kind: 'patient', x: index % 2 * 50, y: index < 2 ? 0 : 62, w: 50, h: 38 })), { label: 'Corridor', kind: 'corridor', x: 0, y: 38, w: 100, h: 24 }],
-    beds: [0, 1, 2, 3].map(index => ({ number: String(index + 1), status: 'Available', x: index % 2 * 50 + 25, y: index < 2 ? 19 : 81 })),
-  },
+  hospice: roomsWard(4),
+  renal: roomsWard(8),
+  // SIM14: four delivery rooms, eight postnatal rooms (mother and baby together) and six NICU incubator places.
+  delivery: roomsWard(4),
+  postnatal: roomsWard(8),
+  nicu: bayWard('Incubator room', Array(6).fill('Available')),
 };
 // A plan edited by a department head or an administrator ({ rooms, beds }; older saves hold only the beds) replaces the
 // ward's sample plan.
@@ -176,12 +237,12 @@ export function findBed(bedId) {
 // `overrides` maps bed ids to statuses saved by department heads and administrators.
 export function getWardBeds(wardId, records, overrides = {}) {
   const ward = wardById(wardId) || { id: wardId, label: wardId };
-  return wardLayout(wardId).map(({ number, status: fixtureStatus, x, y }) => {
+  return wardLayout(wardId).map(({ number, status: fixtureStatus, x, y, temporary }) => {
     const status = overrides[`${wardId}-${number}`] || fixtureStatus;
     const patient = records.find(({ patient }) => patient.location.setting === 'Inpatient'
       && locatedIn(patient.location.ward, ward)
       && bedKey(patient.location.bed) === number)?.patient;
-    return { id: `${wardId}-${number}`, number, label: `Bed ${number}`, status: patient ? 'Occupied' : status, x, y, ...(patient ? { patient } : {}) };
+    return { id: `${wardId}-${number}`, number, ...(temporary ? { temporary } : {}), label: `Bed ${number}`, status: patient ? 'Occupied' : status, x, y, ...(patient ? { patient } : {}) };
   });
 }
 
@@ -214,43 +275,55 @@ export const inpatientHeading = (wardId, beds) => wardHeading(wardId, {
   occupied: beds.filter(bed => bed.status === 'Occupied').length, total: beds.length,
 });
 
+export const canPlacePatient = user => ['doctor', 'resident', 'nurse'].includes(user?.role) &&
+  allows(user, 'editPatient') && fieldAccessLevel(user, 'location') === 'write';
+
 // The ward's floor plan or its patient list. Everyone may look at every ward; a patient outside the person's care (the
 // server withholds that chart, `restricted`) shows only as an occupied bed. decorate(bed, ward, masked) gives a bed's
 // marks and details (r5 bed profiles, bookings, planned discharge); extraModes adds view buttons; canOpen is false in
 // workspaces without patient charts; edit lets a bed manager rename and move beds.
-export function renderWardWorkspace({ records, patientId, departmentId, wardId, mode, h, bedStatuses = {}, user = null, decorate = () => ({}), extraModes = '', canOpen = true, edit = false }) {
+export function renderWardWorkspace({ records, patientId, departmentId, wardId, mode, h, bedStatuses = {}, user = null, decorate = () => ({}), service = () => ({}), waitInfo = () => ({}), capacity = '', extraModes = '', canOpen = true, edit = false }) {
   const department = departments.find(item => item.id === departmentId) || departments[0];
   const ward = department.wards.find(item => item.id === wardId) || department.wards[0];
   const beds = getWardBeds(ward.id, records, bedStatuses);
   const wardVisible = !user || canReadWard(user, ward.id);
   const manage = canManageBeds(user, department.id), editing = edit && manage && !department.emergency;
-  const hidden = new Set(records.filter(item => item.restricted || item.wardRestricted).map(item => item.patient.id));
+  const hidden = new Set(records.filter(item => item.restricted || item.wardRestricted ||
+    (user && !wardVisible && !canReadWardPatient(user, item))).map(item => item.patient.id));
   const anonymous = new Set(records.filter(item => item.wardRestricted).map(item => item.patient.id));
-  const masked = bed => Boolean(bed.patient) && (hidden.has(bed.patient.id) || Boolean(user && !canReadWard(user, ward.id)));
+  const masked = bed => Boolean(bed.patient) && hidden.has(bed.patient.id);
   const ageSex = patient => t('{age} years · {sex}', { age: patient.age, sex: recordText(patient.sex) });
   const openMasked = bed => `data-patient="${h(bed.patient.id)}" data-anonymous aria-label="${h(t('Open the chart of the patient in {bed}', { bed: recordText(bed.label) }))}"`;
   const counts = Object.fromEntries(statuses.map(status => [status, beds.filter(bed => bed.status === status).length]));
-  const awaiting = records.filter(({ patient }) => patient.location.setting === 'Inpatient' && locatedIn(patient.location.ward, ward) && !beds.some(bed => bed.number === bedKey(patient.location.bed))).map(({ patient }) => ({ patient, label: 'Awaiting bed allocation' }));
-  const inpatientBeds = [...beds.filter(bed => bed.patient), ...awaiting];
+  const inpatientBeds = beds.filter(bed => bed.patient);
+  const awaiting = records.filter(({ patient }) => patient.location.setting === 'Inpatient' && locatedIn(patient.location.ward, ward) &&
+    !beds.some(bed => bed.number === bedKey(patient.location.bed))).map(({ patient }) => {
+    const bed = { patient, label: 'Awaiting bed allocation' };
+    const info = masked(bed) || !canOpen ? {} : waitInfo(patient.id);
+    return { ...bed, ...info };
+  }).sort((a, b) => (a.priority ?? 4) - (b.priority ?? 4) ||
+    (Number.isFinite(a.since) ? a.since : Infinity) - (Number.isFinite(b.since) ? b.since : Infinity));
   const planActions = `${manage && !department.emergency && mode !== 'list' ? `<button class="secondary-button" data-plan-edit aria-pressed="${editing}">${icon(editing ? 'check' : 'edit')}${h(t(editing ? 'Finish editing' : 'Edit plan'))}</button>` : ''}${editing && mode !== 'list' ? `${addButton('Add room', `data-room-add="${h(ward.id)}"`)}${addButton('Add bed', `data-bed-add="${h(ward.id)}"`)}` : ''}`;
   const counters = `<div class="ward-counters row wrap" aria-label="${t('Bed availability')}">${statuses.map(status => `<span class="badge ${status === 'Available' ? 'teal' : status === 'Occupied' ? '' : 'neutral'}">${t(status)} ${counts[status]}</span>`).join('')}</div>`;
   const marker = bed => {
     const hide = masked(bed), shown = bed.patient && !hide, selected = shown && bed.patient.id === patientId;
     const { marks = '', details = '' } = decorate(bed, ward, hide);
+    const allocation = service(ward, bed, hide);
     const who = shown ? bed.patient.name : t(bed.status);
     const away = shown && bed.patient.location.away ? t('Temporarily in {place}', { place: recordText(bed.patient.location.away.place) }) : '';
-    const about = [recordText(bed.label), who, shown ? ageSex(bed.patient) : hide ? t('Not your patient') : t(bedStatusDescription[bed.status]), away, selected ? t('Selected patient') : '', details].filter(Boolean).join(' · ');
-    const attributes = `class="bed ${h(bed.status.toLowerCase())}${selected ? ' selected' : ''}${hide ? ' masked' : ''}" data-left="${h(bed.x)}" data-top="${h(bed.y)}" title="${h(about)}"`;
-    const content = `<span class="bed-number">${h(bed.number)}</span><strong>${h(who)}</strong>${marks || away ? `<span class="bed-marks" aria-hidden="true">${h([away ? '⇢ ' + recordText(bed.patient.location.away.place) : '', marks].filter(Boolean).join(' '))}</span>` : ''}`;
+    const about = [recordText(bed.label), who, allocation.title, shown ? ageSex(bed.patient) : hide ? t('Not your patient') : t(bedStatusDescription[bed.status]), away, selected ? t('Selected patient') : '', details].filter(Boolean).join(' · ');
+    const attributes = `class="bed ${h(bed.status.toLowerCase())}${selected ? ' selected' : ''}${hide ? ' masked' : ''}${allocation.muted ? ' service-muted' : ''}" data-left="${h(bed.x)}" data-top="${h(bed.y)}" title="${h(about)}"`;
+    const content = `<span class="bed-number">${h(bed.number)}${allocation.tag ? ` <small class="service-tag${allocation.outside ? ' outside' : ''}">${h(allocation.tag)}</small>` : ''}</span><strong>${h(who)}</strong>${marks || away ? `<span class="bed-marks" aria-hidden="true">${h([away ? '⇢ ' + recordText(bed.patient.location.away.place) : '', marks].filter(Boolean).join(' '))}</span>` : ''}`;
     if (editing) return `<button ${attributes} data-bed-place="${h(bed.id)}" data-bed-info="${h(bed.id)}" aria-label="${h(t('Rename or move {bed}', { bed: recordText(bed.label) }))}">${content}</button>`;
     if (!bed.patient) return `<button ${attributes} data-bed-info="${h(bed.id)}" ${bed.status === 'Available' ? `data-bed-drop="${h(bed.id)}"` : ''} aria-label="${h(about)}">${content}</button>`;
-    if (!canOpen || !wardVisible || anonymous.has(bed.patient.id)) return `<div ${attributes}>${content}</div>`;
+    if (!canOpen || anonymous.has(bed.patient.id) || (!wardVisible && hide)) return `<div ${attributes}>${content}</div>`;
+    if (!wardVisible) return `<button ${attributes} data-patient="${h(bed.patient.id)}">${content}</button>`;
     return hide ? `<button ${attributes} ${openMasked(bed)}>${content}</button>`
       : `<button ${attributes} data-patient="${h(bed.patient.id)}" draggable="true" data-bed-drag="${h(bed.patient.id)}" aria-label="${h(`${t('Open {name} chart', { name: bed.patient.name })} · ${about}`)}">${content}</button>`;
   };
   const rooms = wardRooms(ward.id);
   const help = editing ? 'Drag a bed or a room to move it, or a room’s corner to resize it; it lines up with nearby beds and walls. Select a bed or a room to rename, retype or remove it.' : canOpen && wardVisible ? 'Select a patient to open the chart, or a free bed for its details. Drag a patient onto an available bed, or use Move to another bed in the patient list.' : 'Select a free bed for its details.';
-  const maskedHelp = wardVisible ? 'A bed of a patient outside your care shows only that it is occupied; you can open the chart by giving a reason.' : 'Patient names are hidden when you do not have access to this ward.';
+  const maskedHelp = 'Beds outside your care show occupancy only.';
   const roomTile = (room, index) => {
     const attributes = `class="floor-room ${h(room.kind)}" data-left="${h(room.x)}" data-top="${h(room.y)}" data-width="${h(room.w)}" data-height="${h(room.h)}"`, name = room.label ? `<span>${h(t(room.label))}</span>` : '';
     return editing ? `<button type="button" ${attributes} data-room="${h(`${ward.id}|${index}`)}" aria-label="${h(t('Change room {room}', { room: room.label ? t(room.label) : t(roomKindLabels[room.kind]) }))}">${name}<span class="room-resize" aria-hidden="true"></span></button>` : `<div ${attributes}>${name}</div>`;
@@ -259,13 +332,26 @@ export function renderWardWorkspace({ records, patientId, departmentId, wardId, 
     : `<p class="empty">${h(t('This unit has no ward plan.'))}</p>`;
   const patientCell = bed => {
     const { patient } = bed;
-    if (masked(bed)) return `${canOpen && wardVisible && !anonymous.has(bed.patient.id) ? `<button ${openMasked(bed)}>${h(t('Open chart'))}</button>` : h(t('Occupied'))}<p class="muted small">${h(t('Not your patient'))}</p>`;
-    return `${canOpen ? `<button data-patient="${h(patient.id)}" aria-label="${h(t('Open {name} chart', { name: patient.name }))}">${h(patient.name)}</button>` : h(patient.name)}<p class="muted small">${h(ageSex(patient))}${patient.location.away ? ' · ' + h(t('Temporarily in {place}', { place: recordText(patient.location.away.place) })) : ''}</p>`;
+    if (masked(bed)) return `${canOpen && wardVisible && !anonymous.has(bed.patient.id) ? `<button ${openMasked(bed)}>${h(t('Open chart'))}</button>` : h(bed.id ? t('Occupied') : t('Awaiting bed allocation'))}<p class="muted small">${h(t('Not your patient'))}</p>`;
+    const allocation = service(ward, bed, false);
+    return `${canOpen ? `<button data-patient="${h(patient.id)}" aria-label="${h(t('Open {name} chart', { name: patient.name }))}">${h(patient.name)}</button>` : h(patient.name)}<p class="muted small">${h(ageSex(patient))}${allocation.title ? ' · ' + h(allocation.title) : ''}${patient.location.away ? ' · ' + h(t('Temporarily in {place}', { place: recordText(patient.location.away.place) })) : ''}</p>`;
   };
   // A keyboard alternative to dragging: a patient awaiting a bed chooses one of the free beds (beds.js).
   // A placed patient moves the same way (WT3), so moving never needs dragging.
-  const chooseBed = bed => canOpen && wardVisible && !masked(bed) && ['doctor', 'resident', 'nurse'].includes(user?.role) ? ` <button class="text-button" data-bed-choose="${h(`${ward.id}|${bed.patient.id}`)}">${h(t(bed.id ? 'Move to another bed' : 'Choose bed'))}</button>` : '';
-  const list = inpatientBeds.length ? `<div class="table-scroll"><table><thead><tr><th>${t('Bed')}</th><th>${t('Patient')}</th><th>${t('Status')}</th><th>${t('Responsible clinician')}</th><th>${t('Record')}</th></tr></thead><tbody>${inpatientBeds.map(bed => `<tr class="patient-row"><td>${bed.id ? `<button class="text-button" data-bed-info="${h(bed.id)}" aria-label="${h(t('Details of {bed}', { bed: recordText(bed.label) }))}">${h(recordText(bed.label))}</button>` : '?'}</td><td>${patientCell(bed)}</td><td><span class="badge">${t(bed.id ? 'Occupied' : 'Awaiting bed allocation')}</span>${chooseBed(bed)}</td><td>${masked(bed) ? '—' : h(bed.patient.clinician)}</td><td>${masked(bed) ? '—' : h(bed.patient.id)}</td></tr>`).join('')}</tbody></table></div>`
-    : `<p class="empty">${h(t('No patients are currently assigned to {ward}.', { ward: recordText(ward.label) }))}</p>`;
-  return `${inpatientHeading(ward.id, beds)}<section class="panel"><div class="panel-header wrap">${counters}<div class="segmented"><button data-ward="map" aria-pressed="${mode !== 'list'}">${t('Ward layout')}</button><button data-ward="list" aria-pressed="${mode === 'list'}">${t('Patient list')}</button>${extraModes}</div></div>${planActions ? `<div class="panel-body row wrap">${planActions}</div>` : ''}${mode === 'list' ? list : map + (awaiting.length ? `<div class="panel-body stack"><h3>${h(t('Patients awaiting bed allocation'))}</h3>${awaiting.map(bed => `<div class="row spread">${patientCell(bed)}<span><span class="badge">${h(t('Awaiting bed allocation'))}</span>${chooseBed(bed)}</span></div>`).join('')}</div>` : '')}<div class="patient-list-note spread wrap"><span>${h(recordText(department.label))} · ${h(recordText(ward.label))}.${manage ? ' ' + h(t('You can change the status of free beds in this department.')) : ''}</span>${canOpen ? `<button class="text-button" data-action="all-patients">${t('All patients')}</button>` : ''}</div></section>`;
+  const canPlace = canOpen && wardVisible && canPlacePatient(user);
+  const chooseBed = bed => canPlace && !masked(bed) ? `<button class="text-button" data-bed-choose="${h(`${ward.id}|${bed.patient.id}`)}">${h(t(bed.id ? 'Move to another bed' : 'Choose bed'))}</button>` : '';
+  const waitingRow = bed => {
+    const hide = masked(bed), allocation = service(ward, bed, hide);
+    const tags = [bed.triage, ...(bed.requirements || [])].filter(Boolean).map(tag => `<span class="badge amber">${h(tag)}</span>`).join('');
+    const details = mode === 'list' && !hide ? `<span class="small muted">${h([bed.patient.clinician, bed.patient.id].filter(Boolean).join(' · '))}</span>` : '';
+    return `<div class="bed-queue-row${allocation.muted ? ' service-muted' : ''}">
+      <div class="bed-queue-person">${patientCell(bed)}${details}${tags}</div>
+      <div class="bed-queue-actions"><span class="small">${h(bed.wait || '')}</span>${chooseBed(bed)}</div></div>`;
+  };
+  const preview = 3;
+  const more = awaiting.length > preview ? `<details data-queue-ward="${h(ward.id)}"><summary>${icon('chevronDown')}<span>${h(t('Show all {count} patients', { count: awaiting.length }))}</span><span>${h(t('Show fewer patients'))}</span></summary>${awaiting.slice(preview).map(waitingRow).join('')}</details>` : '';
+  const queue = awaiting.length ? `<section class="bed-queue" aria-label="${h(t('Awaiting bed allocation'))}"><h3>${h(t('Patients awaiting bed allocation'))}</h3>${awaiting.slice(0, preview).map(waitingRow).join('')}${more}</section>` : '';
+  const list = inpatientBeds.length ? `<div class="table-scroll"><table><thead><tr><th>${t('Bed')}</th><th>${t('Patient')}</th><th>${t('Status')}</th><th>${t('Responsible clinician')}</th><th>${t('Record')}</th></tr></thead><tbody>${inpatientBeds.map(bed => `<tr class="patient-row${service(ward, bed, masked(bed)).muted ? ' service-muted' : ''}"><td><button class="text-button" data-bed-info="${h(bed.id)}" aria-label="${h(t('Details of {bed}', { bed: recordText(bed.label) }))}">${h(recordText(bed.label))}</button></td><td>${patientCell(bed)}</td><td><span class="badge">${t('Occupied')}</span>${chooseBed(bed)}</td><td>${masked(bed) ? '—' : h(bed.patient.clinician)}</td><td>${masked(bed) ? '—' : h(bed.patient.id)}</td></tr>`).join('')}</tbody></table></div>`
+    : awaiting.length ? '' : `<p class="empty">${h(t('No patients are currently assigned to {ward}.', { ward: recordText(ward.label) }))}</p>`;
+  return `${inpatientHeading(ward.id, beds)}<section class="panel"><div class="panel-header wrap">${counters}<div class="segmented"><button data-ward="map" aria-pressed="${mode !== 'list'}">${t('Ward layout')}</button><button data-ward="list" aria-pressed="${mode === 'list'}">${t('Patient list')}</button>${extraModes}</div></div>${queue}${planActions ? `<div class="panel-body row wrap">${planActions}</div>` : ''}${editing ? '' : capacity}${mode === 'list' ? list : map}<div class="patient-list-note spread wrap"><span>${h(recordText(department.label))} · ${h(recordText(ward.label))}.${manage ? ' ' + h(t('You can change the status of free beds in this department.')) : ''}</span>${canOpen ? `<button class="text-button" data-action="all-patients">${t('All patients')}</button>` : ''}</div></section>`;
 }

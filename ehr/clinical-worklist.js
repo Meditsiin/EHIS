@@ -1,6 +1,7 @@
 import { getDemoNow, tallinnDate, doseSchedule, observationRounds } from './model.js';
 import { activeEncounter, encounterRows } from './adt.js';
 import { allows, documentAccessLevel } from './permissions.js';
+import { escalatedTo, escalationActive } from './teamwork.js';
 import { workingRoleFor } from './navigation.js';
 import { careTeamFor, patientIdsOf, staff } from './care-teams.js';
 import { isPointOfCare, isCritical, resultOwner, isAcknowledged, mayAcknowledge, releasedStatuses } from './lab-results.js';
@@ -10,7 +11,7 @@ import { noteReadable } from './note-access.js';
 import { documentationType } from './documents.js';
 import { getStaffItems } from './staff.js';
 import { h, r } from './views.js';
-import { t, localeTag } from './i18n.js';
+import { t, localeTag, recordText } from './i18n.js';
 
 const openReferralStatuses = ['Requested', 'Accepted'];
 const openDoseStatuses = ['Not recorded', 'Planned', 'Rescheduled'];
@@ -37,7 +38,7 @@ export function clinicalWorkItems({ records = [], state = {}, user = state.curre
     const encounterId = source.encounterId === undefined ? kind === 'task' ? null : activeEncounter(record)?.id || null : source.encounterId;
     if (encounterId && !(record.encounters || []).some(encounter => encounter.id === encounterId)) return;
     const owner = values.owner || user.name;
-    rows.push({ id: `${kind}:${source.patientId}:${source.id}`, kind, patientId: source.patientId, patientName: record.patient.name, encounterId,
+    rows.push({ ...(escalationActive(source, now) ? { escalated: source.escalation.userName } : {}), id: `${kind}:${source.patientId}:${source.id}`, kind, patientId: source.patientId, patientName: record.patient.name, encounterId,
       label: source.label || source.title || '', status: source.status || '', startedAt: source.createdAt || source.time || null,
       dueAt: source.dueAt || null, owner, critical: false,
       ...values, action: { kind, sourceId: source.id, patientId: source.patientId, encounterId, ...values.action } });
@@ -45,12 +46,12 @@ export function clinicalWorkItems({ records = [], state = {}, user = state.curre
 
   // Unread messages about a patient addressed to this person (Teamwork).
   for (const message of state.teamwork?.messages || []) {
-    if (message.recipientId !== user.id || message.readAt) continue;
-    add('message', { ...message, label: message.text.length > 120 ? message.text.slice(0, 120) + '…' : message.text, status: 'Unread', encounterId: null, time: message.at }, { actionLabel: 'Read message', owner: user.name, detail: nameOf(message.senderId) || message.by, critical: message.urgent === true });
+    if (message.readAt || (message.recipientId !== user.id && !escalatedTo(message, user, now))) continue;
+    add('message', { ...message, label: message.text.length > 120 ? message.text.slice(0, 120) + '…' : message.text, status: 'Unread', encounterId: null, time: message.at }, { actionLabel: 'Read message', owner: nameOf(message.recipientId) || user.name, detail: nameOf(message.senderId) || message.by, critical: message.urgent === true });
   }
   for (const task of state.tasks || []) {
-    if (task.assignedTo !== user.id || task.status !== 'open' || task.referralId || nurse && !nurseIds.has(task.patientId)) continue;
-    add('task', task, { actionLabel: 'Review task', owner: nameOf(task.assignedTo) || user.name, ...(task.assignedBy ? { detail: task.assignedBy } : {}) });
+    if ((task.assignedTo !== user.id && !escalatedTo(task, user, now)) || task.status !== 'open' || task.referralId || nurse && !nurseIds.has(task.patientId)) continue;
+    add('task', task, { actionLabel: 'Review task', owner: nameOf(task.assignedTo) || user.name, critical: task.priority === 'High', ...(task.assignedBy ? { detail: task.assignedBy } : task.kind === 'medication' && task.body ? { detail: recordText(task.body) } : {}) }); // SIM14 3N3: a medication task names the medicine
   }
   for (const record of readable) {
     if (nurse && (ward && record.patient.location?.ward !== ward || scope !== 'all' && !mine.has(record.patient.id))) continue;
@@ -93,12 +94,13 @@ export function clinicalWorkItems({ records = [], state = {}, user = state.curre
   if (nurse && scope !== 'assigned') {
     if (allows(user, 'book')) for (const appointment of state.outpatient?.appointments || []) {
       if (ward || !eligible.has(appointment.patientId) || scope !== 'all' && !mine.has(appointment.patientId) || !['Booked', 'Arrived', 'Called in'].includes(appointment.status) || tallinnDate(appointment.start) !== today) continue;
+      // SIM14 0A10: a booked patient is not waiting until arrival; a late one shows as Overdue.
       add('arrival', { ...appointment, label: appointment.visitType, encounterId: appointment.encounterId || null }, { actionLabel: appointment.status === 'Booked' ? 'Review arrival' : 'Open visit',
-        owner: nameOf(appointment.userId) || user.name, startedAt: appointment.arrivedAt || appointment.start, dueAt: appointment.start });
+        owner: nameOf(appointment.userId) || user.name, startedAt: appointment.status === 'Booked' ? null : appointment.arrivedAt || appointment.start, dueAt: appointment.start });
     }
     for (const booking of state.wardBookings ?? state.bedBookings ?? []) {
       if (booking.anonymous || !eligible.has(booking.patientId) || scope !== 'all' && !mine.has(booking.patientId) || booking.status !== 'Booked' || ward && booking.ward !== ward || booking.from > today || booking.to <= today) continue;
-      add('arrival', { ...booking, label: 'Planned admission', encounterId: null }, { actionLabel: 'Review arrival', owner: booking.ward, startedAt: booking.createdAt, dueAt: null, dueDate: booking.from, action: { bookingId: booking.id } });
+      add('arrival', { ...booking, label: booking.expectedAt ? 'Expected newborn' : 'Planned admission', encounterId: null }, { actionLabel: 'Review arrival', owner: booking.ward, startedAt: booking.createdAt, dueAt: booking.expectedAt || null, dueDate: booking.from, action: { bookingId: booking.id } });
     }
     for (const record of nursesPatients) {
       const encounter = activeEncounter(record, 'Inpatient');
@@ -137,7 +139,7 @@ export function renderClinicalWorklist({ records = [], state = {}, user = state.
   const items = clinicalWorkItems({ records, state, user, now, ward });
   const expectedDay = value => new Intl.DateTimeFormat(localeTag(), { dateStyle: 'medium', timeZone: 'Europe/Tallinn' }).format(new Date(value + 'T12:00:00Z'));
   // The name opens the chart. Observation actions stay on the list for bedside rounds.
-  const row = item => `<tr data-work-kind="${item.kind}"><td><button class="source-link" data-patient="${h(item.patientId)}">${h(item.patientName)}</button></td><td><strong>${item.kind === 'message' ? h(item.label) : r(item.label)}</strong><div class="small muted">${h(t(groups[item.kind]))} · ${r(item.status)}${item.detail ? ` · ${h(item.detail)}` : ''}</div>${item.critical ? `<span class="badge red">${h(t(item.kind === 'result' ? 'Critical' : 'Urgent'))}</span>` : ''}</td><td><button class="secondary-button" data-clinical-work="${h(item.id)}">${h(t(item.actionLabel))}</button></td><td>${r(item.owner)}</td><td><span>${h(workWaitingText(item.startedAt, now))}</span>${item.dueAt ? instant(item.dueAt) < instant(now) ? `<div class="small"><span class="badge amber">${h(t('Overdue'))}: ${h(stamp(item.dueAt))}</span></div>` : `<div class="small muted">${h(t('Due'))}: ${h(stamp(item.dueAt))}</div>` : item.dueDate ? `<div class="small muted">${h(t('Expected {date}', { date: expectedDay(item.dueDate) }))}</div>` : ''}</td></tr>`;
+  const row = item => `<tr data-work-kind="${item.kind}"><td><button class="source-link" data-patient="${h(item.patientId)}">${h(item.patientName)}</button></td><td><strong>${item.kind === 'message' ? h(item.label) : r(item.label)}</strong><div class="small muted">${h(t(groups[item.kind]))} · ${r(item.status)}${item.detail ? ` · ${h(item.detail)}` : ''}</div>${item.escalated ? `<span class="badge amber">${h(t('Escalated to {name}', { name: item.escalated }))}</span> ` : ''}${item.critical ? `<span class="badge red">${h(t(item.kind === 'result' ? 'Critical' : 'Urgent'))}</span>` : ''}</td><td><button class="secondary-button" data-clinical-work="${h(item.id)}">${h(t(item.actionLabel))}</button></td><td>${r(item.owner)}</td><td>${item.kind === 'arrival' && !item.startedAt ? '' : `<span>${h(workWaitingText(item.startedAt, now))}</span>`}${item.dueAt ? instant(item.dueAt) < instant(now) ? `<div class="small"><span class="badge amber">${h(t('Overdue'))}: ${h(stamp(item.dueAt))}</span></div>` : `<div class="small muted">${h(t('Due'))}: ${h(stamp(item.dueAt))}</div>` : item.dueDate ? `<div class="small muted">${h(t('Expected {date}', { date: expectedDay(item.dueDate) }))}</div>` : ''}</td></tr>`;
   const table = rows => `<div class="table-scroll"><table><thead><tr>${['Patient', 'Work item', 'Next action', 'Owner', 'Waiting and deadline'].map(label => `<th>${h(t(label))}</th>`).join('')}</tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>`;
   const presentGroups = Object.entries(groups).filter(([kind]) => items.some(item => item.kind === kind));
   const counts = presentGroups.length > 1 ? presentGroups.map(([kind, label]) => `<span class="badge neutral">${h(t(label))}: ${items.filter(item => item.kind === kind).length}</span>`).join('') : '';

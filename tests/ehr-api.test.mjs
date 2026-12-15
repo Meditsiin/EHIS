@@ -18,9 +18,10 @@ const maya = 'DEMO-2048', leo = 'DEMO-2051';
 const noteBody = { patientId: maya, encounterId: 'current', kind: 'clinical', body: 'Patient reviewed. This is a fictional note.' };
 const orderBody = { patientId: maya, panelId: 'liver', timing: 'tomorrow', priority: 'routine' };
 
-// Compare the entire workspace, including the session label and rights. Only the
-// live clock and the moving inactivity deadline vary between successive reads.
-function workspaceContent({ session: { serverNow, expiresAt, ...session }, ...workspace }) {
+// Compare all records, audit history and rights. The cache tag includes the
+// current minute, so it can change even when a rejected write saved nothing.
+function workspaceContent({ workspaceTag, session: { serverNow, expiresAt, ...session }, ...workspace }) {
+  assert.match(workspaceTag, /^[a-f0-9]{64}$/);
   assert.ok(Number.isFinite(serverNow) && expiresAt > serverNow);
   return { ...workspace, session };
 }
@@ -153,7 +154,9 @@ test('workspace access follows the signed-in staff role, including after adminis
     assert.equal((await lab('/profile', 'PUT', { ...profile, role: 'doctor' }, 'laboratory')).status, 400, 'A profile cannot grant a different profession');
     assert.equal((await app.request('/admin/users/demo-anneli', 'PUT', { role: 'doctor', admin: false, headOf: null })).status, 200);
     assert.equal((await lab('/notes', 'POST', noteBody, 'laboratory')).status, 403, 'The previous workspace no longer grants access');
-    assert.equal((await lab('/notes', 'POST', noteBody, 'clinician')).status, 200, 'The assigned profession controls permissions');
+    assert.equal((await lab('/notes', 'POST', noteBody, 'clinician')).status, 403, 'A doctor role alone does not grant the default ward');
+    assert.equal((await breakGlass(lab, maya)).status, 200);
+    assert.equal((await lab('/notes', 'POST', noteBody, 'clinician')).status, 200, 'The assigned profession controls permissions on an accessible chart');
     assert.equal((await app.request('/admin/users/demo-anneli', 'PUT', { role: 'laboratory', admin: false, headOf: null })).status, 200);
     assert.equal((await lab('/profile', 'PUT', profile, 'clinician')).status, 200, 'Profile changes ignore the previous workspace');
     assert.equal((await lab('/notes', 'POST', noteBody, 'clinician')).status, 403);
@@ -443,7 +446,7 @@ test('demo sessions fix note authorship and restrict revisions to the author', a
   try {
     const initial = await app.request('/session', 'POST', { userId: 'demo-andres', password: demoPassword });
     const { roles, baseRoles, permissions, grants, revokes, idleMinutes, roleIdle, studyIds, fieldAccess, documentAccess, ...account } = initial.data.currentUser;
-    assert.deepEqual(account, { id: 'demo-andres', name: 'Andres Mägi', role: 'doctor', hospitalId: 'central', wardId: '4b', avatar: null, hasPassword: false, admin: true, headOf: null, wardAccess: true, wardAssigned: false });
+    assert.deepEqual(account, { id: 'demo-andres', name: 'Andres Mägi', role: 'doctor', hospitalId: 'central', wardId: '4b', avatar: null, hasPassword: false, admin: true, headOf: null, wardAccess: true, wardAssigned: false, edBedManager: false });
     assert.deepEqual([roles, baseRoles, grants, revokes, idleMinutes, roleIdle], [['doctor'], ['doctor'], [], [], null, null], 'Roles and rights are resolved on the server');
     assert.ok(Object.values(fieldAccess).every(level => level === 'write') && Object.values(documentAccess).every(level => level === 'write'));
     assert.ok(permissions.includes('prescribe') && !permissions.includes('readLogs'));
@@ -541,7 +544,7 @@ test('profiles save hospital, photo and a password checked on sign-in, while sta
     const saved = await app.request('/profile', 'PUT', { ...profile, newPassword: 'correct horse' });
     assert.equal(saved.status, 200);
     const { roles, baseRoles, permissions, grants, revokes, idleMinutes, roleIdle, studyIds, fieldAccess, documentAccess, ...account } = saved.data.currentUser;
-    assert.deepEqual(account, { id: 'demo-andres', name: 'Andres Mägi', role: 'doctor', admin: true, headOf: null, wardId: '4b', ...profile, hasPassword: true, wardAccess: true, wardAssigned: false });
+    assert.deepEqual(account, { id: 'demo-andres', name: 'Andres Mägi', role: 'doctor', admin: true, headOf: null, wardId: '4b', ...profile, hasPassword: true, wardAccess: true, wardAssigned: false, edBedManager: false });
     assert.ok(!JSON.stringify(saved.data).includes('passwordHash'), 'The password hash never leaves the server');
     assert.equal(saved.data.demoUsers.find(user => user.id === 'demo-andres').role, 'doctor');
     assert.equal((await app.request('/profile', 'PUT', { ...profile, newPassword: 'another secret', currentPassword: 'wrong guess' })).status, 403);
@@ -1291,12 +1294,29 @@ test('historical directory membership includes responsible clinicians, discharge
   } finally { await app.close(); }
 });
 
+test('a saved skip supersedes a fixed demo administration for the same slot', async () => {
+  const app = await fixture();
+  try {
+    const id = 'med-amlodipine@2026-12-03T08:00';
+    const entries = async () => (await app.request()).data.records.find(item => item.patient.id === maya).doseRecords.filter(dose => dose.id === id);
+    const [original] = await entries();
+    assert.ok(original.source && original.action === 'given');
+    // Simulate an existing workspace from before the fixed demo history was added.
+    const skipped = { id, patientId: maya, medicationId: original.medicationId, plannedAt: original.plannedAt,
+      action: 'skipped', time: null, reason: 'Fasting', by: 'Jaana Ilves' };
+    const db = new PostgresDatabase(app.databasePath);
+    try { db.prepare('INSERT INTO doses(id,data) VALUES (?,?)').run(id, JSON.stringify(skipped)); }
+    finally { db.close(); }
+    assert.deepEqual(await entries(), [skipped]);
+  } finally { await app.close(); }
+});
+
 test('EHR API records, moves and resets single doses with an audit trail', async () => {
   const app = await fixture();
   try {
     const dose = (slot, action, extra = {}) => ({ patientId: maya, medicationId: 'med-omeprazole', doseId: `med-omeprazole@${slot}`, action, ...extra });
-    // Recorded doses only: the seeded intensive care doses of November stay in the source record.
-    const doses = response => response.data.records.find(item => item.patient.id === maya).doseRecords.filter(item => !item.medicationId.startsWith('icu-'));
+    // Count only changes made in this workspace, excluding the fixed demo history.
+    const doses = response => response.data.records.find(item => item.patient.id === maya).doseRecords.filter(item => !item.source && !item.medicationId.startsWith('icu-'));
     assert.equal((await app.request('/doses', 'POST', dose('2026-12-04T08:00', 'skipped'))).status, 400);
     assert.equal((await app.request('/doses', 'POST', dose('2026-12-04T08:00', 'skipped', { reason: 'Fasting' }), 'laboratory')).status, 403);
     assert.equal((await app.request('/doses', 'POST', { ...dose('2026-12-04T08:00', 'skipped', { reason: 'Fasting' }), patientId: leo })).status, 400, 'Another patient cannot record it');
@@ -1353,7 +1373,7 @@ test('EHR API pauses and resumes prescriptions, records as-needed doses and give
     assert.deepEqual((await app.request()).data.records, before.records, 'A failing round records nothing');
     response = await app.request('/doses/batch', 'POST', round);
     assert.equal(response.status, 200);
-    assert.deepEqual(record(response).doseRecords.filter(item => !item.prn).map(item => [item.medicationId, item.action, item.time]), round.items.map(item => [item.medicationId, 'given', round.time]));
+    assert.deepEqual(record(response).doseRecords.filter(item => !item.prn && !item.source).map(item => [item.medicationId, item.action, item.time]), round.items.map(item => [item.medicationId, 'given', round.time]));
     assert.equal((await app.request('/doses/batch', 'POST', round)).status, 400, 'Given doses cannot be given again');
     assert.equal((await app.request('/doses/batch', 'POST', { ...round, action: 'rescheduled' })).status, 400);
   } finally { await app.close(); }

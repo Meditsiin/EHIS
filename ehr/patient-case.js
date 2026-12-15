@@ -129,7 +129,8 @@ export function ehifResponse(patient, now = getDemoNow()) {
   if (age >= 65) return { ...base, status: 'Insured', basis: 'Old-age pension', validUntil: null };
   if (age < 19) return { ...base, status: 'Insured', basis: 'Child under 19', validUntil: `${Number(parsed.dob.slice(0, 4)) + 19}${parsed.dob.slice(4)}` };
   if (patient.personalCode === '99000002062' || sum % 11 === 9) return { ...base, status: 'Not insured', basis: null, validUntil: null };
-  return { ...base, status: 'Insured', basis: 'Employment contract', validUntil: '2027-01-31' };
+  // SIM14 4O15: the demo cover runs to the end of January of next year, so a later demo date never reads as expired.
+  return { ...base, status: 'Insured', basis: 'Employment contract', validUntil: `${Number(tallinnDate(now).slice(0, 4)) + 1}-01-31` };
 }
 
 // ---- Age under one year in months and days ----
@@ -335,10 +336,11 @@ export function draftBodyMark(input, record) {
 
 // ---- Prescription-change notices for the nurse ----
 // Medication events (prescribed, changed, paused, stopped) of the user's patients since they last marked the list as seen.
-export function prescriptionNotices(records, user, context, seenAt, now = getDemoNow()) {
+// A patient's changes marked seen from their chart (patients: id → time) stay hidden for that patient only.
+export function prescriptionNotices(records, user, context, seenAt, now = getDemoNow(), patients = {}) {
   if (!user) return [];
   const mine = new Set(patientIdsOf(user.id, context)), since = Date.parse(seenAt || new Date(Date.parse(now) - 86400000).toISOString());
-  return records.filter(record => mine.has(record.patient.id)).flatMap(record => record.events.filter(event => event.type === 'medication' && Date.parse(event.time) > since).map(event => ({ ...event, patientName: record.patient.name })))
+  return records.filter(record => mine.has(record.patient.id)).flatMap(record => record.events.filter(event => event.type === 'medication' && event.status !== 'Cancelled' && Date.parse(event.time) > Math.max(since, Date.parse(patients[record.patient.id]) || -Infinity)).map(event => ({ ...event, patientName: record.patient.name })))
     .toSorted((a, b) => Date.parse(b.time) - Date.parse(a.time));
 }
 
@@ -352,6 +354,8 @@ export const allergenCatalogue = [
   ['J01EE01', 'Co-trimoxazole'], ['J01FA09', 'Clarithromycin'], ['J01DD02', 'Ceftazidime'], ['J01GB03', 'Gentamicin'], ['A10BA02', 'Metformin'], ['B01AA03', 'Warfarin'], ['B01AB01', 'Heparin'],
 ];
 
+// SIM14 5N9: a high-priority request to a doctor (e.g. a nurse's "glucose 2,4, needs assessment") is completed with a short outcome, not one click.
+export const taskNeedsOutcome = task => task?.priority === 'High' && task.kind === 'review';
 // SIM12 3P8: a repeated task is stored as one open task per occurrence; task lists show the next one and count the later ones.
 export function nextOccurrences(tasks) {
   const key = task => task.status === 'open' && !task.referralId ? [task.patientId, task.assignedTo, task.label, task.body].join('|') : task.id;

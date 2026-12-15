@@ -1,12 +1,13 @@
 // R8 Specialty records: storage, validation and workflow steps for the EHR API (rules in ehr/specialties.js).
 // National systems (population register, birth registry, Health Insurance Fund, courts) are local demo messages only.
 import { tallinnDate } from '../ehr/model.js';
+import { gestation } from '../ehr/perinatal.js';
 import { dialysisSeriesPlan } from '../ehr/dialysis.js';
 import { simulatedIdentity } from './ehr-adt.mjs';
-import { kinds, singleOpenKinds, canAddEntry, seedCatalogues, checkCatalogue, canEditCatalogues, canWrite, checkValues, checkFields, newbornCode, parsePersonalCode, involuntaryState, brainDeathTests, addDays } from '../ehr/specialties.js';
+import { kinds, singleOpenKinds, canAddEntry, checkEntry, seedCatalogues, checkCatalogue, canEditCatalogues, canWrite, checkValues, checkFields, newbornCode, parsePersonalCode, involuntaryState, brainDeathTests, addDays } from '../ehr/specialties.js';
 
 // Fields each workflow step accepts besides expectedVersion.
-const actionFields = { update: ['values'], entry: ['entry'], 'entry-done': ['index'], sign: [], status: ['to', 'reason', 'at'], send: ['message'], 'request-code': [], 'confirm-code': [], newborn: [], extend: ['courtOrder', 'until'], end: ['time', 'reason'] };
+const actionFields = { update: ['values'], entry: ['entry'], 'entry-done': ['index'], sign: [], status: ['to', 'reason', 'at'], send: ['message'], 'request-code': [], 'confirm-code': [], newborn: ['name'], extend: ['courtOrder', 'until'], end: ['time', 'reason'] };
 const closed = ['Stopped', 'Closed', 'Ended', 'Completed', 'Withdrawn', 'Not proceeding', 'Recovery completed', 'Entered in error'];
 const seed = (id, patientId, kind, status, values, author, authorId, createdAt, extra = {}) => ({ id, patientId, encounterId: 'current', kind, status, values, entries: [], messages: [], author, authorId, createdAt, version: 1, ...extra });
 export const seedRecords = [
@@ -100,7 +101,7 @@ export function createSpecialties(db, { fail, fields, change, currentTime, nextI
     if (action === 'entry') {
       if (!definition.entries) fail(400, 'This record has no entries.');
       if (!open) fail(409, 'This record is closed and cannot be changed.');
-      const entry = checkFields(definition.entries, body.entry, context(snapshot, record));
+      const entry = checkEntry(item.kind, checkFields(definition.entries, body.entry, context(snapshot, record)));
       if (entry.time && Date.parse(entry.time) > Date.parse(currentTime()) + 60000 && item.kind !== 'donation') fail(400, '“Time” cannot be in the future.');
       if (definition.entries.some(field => field.past && entry[field.key] > tallinnDate(currentTime()))) fail(400, 'The date cannot be in the future.');
       if (item.kind === 'resuscitation' && entry.event === 'Shock' && entry.joules == null) fail(400, 'Enter the shock energy in joules.');
@@ -166,10 +167,13 @@ export function createSpecialties(db, { fail, fields, change, currentTime, nextI
       if (item.newbornId) fail(409, 'The newborn record is already open.');
       const mother = record.patient, surname = mother.name.split(' ').at(-1);
       const contact = { address: mother.contact?.address || null, phone: mother.contact?.phone || null, email: null, nextOfKin: { name: mother.name, relation: 'Parent', phone: mother.contact?.phone || '+000 5550 0000' } };
-      const registered = post('/patients', { name: `Baby ${surname}`, personalCode: item.population.code, contact, [simulatedIdentity]: { dob: tallinnDate(item.values.birthTime), sex: item.values.babySex } }, user);
+      const registered = post('/patients', { name: body.name ?? `Baby ${surname}`, personalCode: item.population.code, contact, [simulatedIdentity]: { dob: tallinnDate(item.values.birthTime), sex: item.values.babySex } }, user);
       const newbornId = registered.after.id, time = currentTime();
       const { birthTime, babySex, weightG, lengthCm, headCm, apgar1, apgar5, apgar10 } = item.values;
-      const newborn = { id: `SPC-${String(nextId('specialty')).padStart(6, '0')}`, patientId: newbornId, encounterId: null, kind: 'newborn', status: 'Active', values: checkFields(kinds.newborn.fields, { feeding: 'Breastfeeding' }), entries: [], messages: [], author: user.name, authorId: user.id, createdAt: time, version: 1, motherId: mother.id, birthId: item.id, birth: { birthTime, babySex, weightG, lengthCm, headCm, apgar1, apgar5, apgar10, mode: item.values.mode } };
+      const pregnancy = record.specialties.findLast(row => row.kind === 'pregnancy' && row.status !== 'Entered in error' && row.values.lmp <= tallinnDate(birthTime));
+      const weeks = pregnancy && gestation(pregnancy.values.lmp, tallinnDate(birthTime)).weeks;
+      const values = checkFields(kinds.newborn.fields, { feeding: 'Breastfeeding', gestationalWeeks: weeks >= 20 && weeks <= 44 ? weeks : null });
+      const newborn = { id: `SPC-${String(nextId('specialty')).padStart(6, '0')}`, patientId: newbornId, encounterId: null, kind: 'newborn', status: 'Active', values, entries: [], messages: [], author: user.name, authorId: user.id, createdAt: time, version: 1, motherId: mother.id, birthId: item.id, birth: { birthTime, babySex, weightG, lengthCm, headCm, apgar1, apgar5, apgar10, mode: item.values.mode } };
       return [registered, save(null, newborn, 'created'), update(item, 'newborn-opened', { newbornId })];
     }
     if (item.kind === 'involuntary' && action === 'extend') {

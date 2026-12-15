@@ -42,7 +42,7 @@ test('EHR commands select visual views and ranges', () => {
 });
 
 test('documentation types use stable record values and retain readable legacy classifications', () => {
-  assert.deepEqual(documentationTypes.map(type => type.id), ['clinical', 'nursing', 'physiotherapy', 'consultation', 'medical-history', 'nursing-history', 'care-plan', 'admission', 'outpatient', 'emergency', 'procedure', 'day-care', 'patient-instructions']);
+  assert.deepEqual(documentationTypes.map(type => type.id), ['clinical', 'nursing', 'physiotherapy', 'consultation', 'medical-history', 'nursing-history', 'care-plan', 'admission', 'outpatient', 'emergency', 'procedure', 'day-care', 'patient-instructions', 'medication-review']);
   assert.equal(documentationType().id, 'clinical', 'Legacy source notes use the medical classification');
   for (const type of documentationTypes) assert.equal(documentationType(type.id), type);
   assert.deepEqual(documentationType('future-type'), { id: 'future-type', label: 'Other documentation', title: 'Note' });
@@ -232,13 +232,13 @@ test('EHR prescriptions validate route products, safety stops, overrides, start 
   const { medicinesBlockedBy } = await import('../ehr/model.js');
   const blocked = allergy => medicinesBlockedBy(allergy).map(drug => drug.id).sort();
   for (const [allergy, expected] of [
-    ['Penicillin · rash', ['amoxicillin', 'co-amoxiclav']], ['Penitsilliin · lööve', ['amoxicillin', 'co-amoxiclav']],
-    ['Amoxicillin · hives', ['amoxicillin', 'co-amoxiclav']], ['Amoksitsilliin', ['amoxicillin', 'co-amoxiclav']],
+    ['Penicillin · rash', ['amoxicillin', 'ampicillin', 'co-amoxiclav']], ['Penitsilliin · lööve', ['amoxicillin', 'ampicillin', 'co-amoxiclav']],
+    ['Amoxicillin · hives', ['amoxicillin', 'ampicillin', 'co-amoxiclav']], ['Amoksitsilliin', ['amoxicillin', 'ampicillin', 'co-amoxiclav']],
     ['Ibuprofen', ['aspirin', 'ibuprofen', 'naproxen']], ['MSPVA-d', ['aspirin', 'ibuprofen', 'naproxen']], ['Aspirin · bronchospasm', ['aspirin', 'ibuprofen', 'naproxen']],
     ['Naprokseen', ['aspirin', 'ibuprofen', 'naproxen']], ['M01AE02', ['naproxen']],
     ['Paracetamol · rash', ['paracetamol']], ['Latex', []], ['No known drug allergies', []],
     // Coded allergens from the allergy editor's ATC suggestions, as structured allergies store them.
-    ['J01C · Anaphylaxis (Severe)', ['amoxicillin', 'co-amoxiclav']], ['J01CR02 · Rash (Mild)', ['co-amoxiclav']], ['N02BE01', ['paracetamol']],
+    ['J01C · Anaphylaxis (Severe)', ['amoxicillin', 'ampicillin', 'co-amoxiclav']], ['J01CR02 · Rash (Mild)', ['co-amoxiclav']], ['N02BE01', ['paracetamol']],
   ]) assert.deepEqual(blocked(allergy), expected, allergy);
   assert.ok(findAllergy('amoxicillin', { allergies: [], allergyDetails: [{ allergen: 'J01C', reaction: 'Anaphylaxis', severity: 'Severe', certainty: 'Confirmed' }] }));
   assert.throws(() => draftPrescription(coAmoxiclav, maya), error => error.code === 'allergy' && /Penicillin/.test(error.message));

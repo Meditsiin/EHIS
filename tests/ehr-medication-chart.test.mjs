@@ -456,8 +456,9 @@ test('blood unit assignments span orders, cancellation is final, and expiry foll
     const input = { patientId: maya, encounterId: 'current', productId: 'rbc', units: 1, urgency: 'Urgent', attributes: [], neededAt: at('12:00'), operationId: null, indication: 'Demo order' };
     const order = async () => recordOf(await doctor('/blood-orders', 'POST', input), maya).bloodOrders.at(-1).id;
     const first = await order(), second = await order(), third = await order();
-    const issue = (id, unitNumber) => lab(`/blood-orders/${id}/crossmatch`, 'POST', { expectedVersion: 1, unitNumber, group: 'O+', expiry: '2026-12-04', result: 'Compatible' }, 'laboratory');
-    const check = (id, unitNumber, expectedVersion = 2) => nurse(`/blood-orders/${id}/check`, 'POST', { expectedVersion, unitNumber, wristband: maya, secondCheckerId: 'demo-andres', secondPassword: demoPassword });
+    // SIM14 2L9: the crossmatch and the issue are separate blood bank steps.
+    const issue = async (id, unitNumber) => { const crossmatch = await lab(`/blood-orders/${id}/crossmatch`, 'POST', { expectedVersion: 1, unitNumber, group: 'O+', expiry: '2026-12-04', result: 'Compatible' }, 'laboratory'); return crossmatch.status === 200 ? lab(`/blood-orders/${id}/issue`, 'POST', { expectedVersion: 2, unitNumbers: [unitNumber], time: at('10:00'), receivedById: 'demo-jaana' }, 'laboratory') : crossmatch; };
+    const check = (id, unitNumber, expectedVersion = 3) => nurse(`/blood-orders/${id}/check`, 'POST', { expectedVersion, unitNumber, wristband: maya, secondCheckerId: 'demo-andres', secondPassword: demoPassword });
     const start = (id, unitNumber, expectedVersion, time) => nurse(`/blood-orders/${id}/start`, 'POST', { expectedVersion, unitNumber, time, vitals: { temperature: 36.8, heartRate: 80, systolic: 120 } });
     assert.equal((await issue(first, 'EE26-0001')).status, 200);
     assert.equal((await issue(second, 'ee26-0001')).status, 409);
@@ -465,16 +466,16 @@ test('blood unit assignments span orders, cancellation is final, and expiry foll
     const emergency = recordOf(pack, maya).bloodOrders.find(item => item.mtpId);
     assert.equal((await nurse(`/blood-orders/${emergency.id}/emergency`, 'POST', { expectedVersion: 1, unitNumber: 'EE26-0001', group: 'O+', time: at('10:30') })).status, 409);
     assert.equal((await check(first, 'EE26-0001')).status, 200);
-    assert.equal((await doctor(`/blood-orders/${first}/cancel`, 'POST', { expectedVersion: 3, reason: 'Cancelled' })).status, 200);
-    assert.equal((await check(first, 'EE26-0001', 4)).status, 409);
-    assert.equal((await start(first, 'EE26-0001', 4, at('10:30'))).status, 409);
+    assert.equal((await doctor(`/blood-orders/${first}/cancel`, 'POST', { expectedVersion: 4, reason: 'Cancelled' })).status, 200);
+    assert.equal((await check(first, 'EE26-0001', 5)).status, 409);
+    assert.equal((await start(first, 'EE26-0001', 5, at('10:30'))).status, 409);
     assert.equal((await issue(second, 'EE26-0002')).status, 200);
     assert.equal((await check(second, 'EE26-0002')).status, 200);
     const clock = (await doctor('/clock')).data;
     assert.equal((await doctor('/admin/clock', 'PUT', { mode: 'fixed', now: '2026-12-05T00:30', expectedVersion: clock.version })).status, 200);
     assert.equal((await issue(third, 'EE26-0003')).status, 400);
-    assert.equal((await start(second, 'EE26-0002', 3, '2026-12-05T00:29:00+02:00')).status, 409);
-    assert.equal((await start(second, 'EE26-0002', 3, '2026-12-04T23:59:00+02:00')).status, 200, 'A start recorded for the previous day uses its actual date');
+    assert.equal((await start(second, 'EE26-0002', 4, '2026-12-05T00:29:00+02:00')).status, 409);
+    assert.equal((await start(second, 'EE26-0002', 4, '2026-12-04T23:59:00+02:00')).status, 200, 'A start recorded for the previous day uses its actual date');
   } finally { await app.close(); }
 });
 
@@ -503,7 +504,7 @@ test('API: blood products from order to transfusion, configuration and reset', a
     const late = await bank(`/blood-orders/${early.id}/crossmatch`, crossmatch);
     assert.equal(late.status, 200, JSON.stringify(late.data));
     assert.equal((await alex(`/blood-orders/${early.id}/cancel`, 'POST', { reason: 'Test order', expectedVersion: 2 })).status, 200);
-    const action = (name, body) => { const route = `/blood-orders/${order.id}/${name}`, input = { ...body, expectedVersion: order.version || 1 }; return name === 'crossmatch' ? bank(route, input) : jamie(route, 'POST', input); };
+    const action = (name, body) => { const route = `/blood-orders/${order.id}/${name}`, input = { ...body, expectedVersion: order.version || 1 }; return ['crossmatch', 'issue'].includes(name) ? bank(route, input) : jamie(route, 'POST', input); };
     const refresh = result => { assert.equal(result.status, 200, JSON.stringify(result.data)); order = recordOf(result, maya).bloodOrders[0]; return order; };
 
     const result = await action('crossmatch', { unitNumber: 'EE26-0001-1', group: 'A+', expiry: '2026-12-20', result: 'Compatible' });
@@ -511,6 +512,7 @@ test('API: blood products from order to transfusion, configuration and reset', a
     refresh(await action('crossmatch', { unitNumber: 'EE26-0001-1', group: 'O+', expiry: '2026-12-20', result: 'Compatible' }));
     refresh(await action('crossmatch', { unitNumber: 'EE26-0001-2', group: 'O-', expiry: '2026-12-20', result: 'Compatible' }));
     assert.equal(order.status, 'Ready');
+    refresh(await action('issue', { unitNumbers: ['EE26-0001-1', 'EE26-0001-2'], time: at('09:50'), receivedById: 'demo-jaana' }));
     assert.equal((await jamie(`/blood-orders/${order.id}/start`, 'POST', { unitNumber: 'EE26-0001-1', time: at('10:00'), vitals: { temperature: 36.8, heartRate: 80, systolic: 120 }, expectedVersion: 1 })).status, 409, 'Stale version');
     assert.equal((await action('start', { unitNumber: 'EE26-0001-1', time: at('10:00'), vitals: { temperature: 36.8, heartRate: 80, systolic: 120 } })).status, 409, 'Bedside check first');
 
@@ -525,7 +527,7 @@ test('API: blood products from order to transfusion, configuration and reset', a
     refresh(await action('return', { unitNumber: 'EE26-0001-2', reason: 'Hb 92 g/L after one unit' }));
     assert.equal(order.status, 'Completed');
     assert.deepEqual(order.unitsIssued.map(unit => unit.status), ['Transfused', 'Returned']);
-    assert.deepEqual(order.messages.map(message => message.type), ['OMB^O27', 'BPS^O29', 'BPS^O29', 'BTS^O31', 'BTS^O31']);
+    assert.deepEqual(order.messages.map(message => message.type), ['OMB^O27', 'BPS^O29', 'BPS^O29', 'BPS^O29', 'BTS^O31', 'BTS^O31']);
 
     // Configuration with version checks, kept on reset; entries cleared.
     response = await alex('/workspace');

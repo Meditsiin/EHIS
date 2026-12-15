@@ -60,6 +60,30 @@ test('an inpatient moves to the ICU and back in the same admission; the responsi
   }
 });
 
+test('SIM14 4I3/4O3: a transfer can be back-dated within limits and a stale dialog is refused', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres');
+    let response = await doctor('/patients', 'POST', { name: 'Kai Kask', personalCode: '38001085718', contact: { address: null, phone: null, email: null, nextOfKin: null } });
+    const id = response.data.records.at(-1).patient.id, now = Date.parse(response.data.now), hours = n => new Date(now - n * 3600000).toISOString();
+    response = await doctor(`/patients/${id}/encounters`, 'POST', { type: 'Inpatient', ward: 'Ward 4A', bed: null, reason: 'Sepsis', responsibleUserId: 'demo-andres', start: hours(3) });
+    assert.equal(response.status, 200, response.data.error);
+    const admission = activeEncounter(recordOf(response.data, id), 'Inpatient'), transfer = `/patients/${id}/encounters/${admission.id}/transfer`;
+    const icuBed = freeBed(response.data, 'icu'), body = { ward: 'ICU', bed: icuBed, reason: 'Septic shock', previousWard: 'Ward 4A', previousBed: null };
+    for (const at of [hours(4), new Date(now + 3600000).toISOString(), 'yesterday']) assert.equal((await doctor(transfer, 'POST', { ...body, at })).status, 400, `Refused: ${at}`);
+    response = await doctor(transfer, 'POST', { ...body, at: hours(1) });
+    assert.equal(response.status, 200, response.data.error);
+    assert.equal(Date.parse(recordOf(response.data, id).events.find(event => event.label === 'Transferred').time), now - 3600000, 'The event carries the transfer time');
+    // A second dialog opened before this move would move the patient from where they no longer are.
+    response = await doctor(transfer, 'POST', { ...body, ward: 'Ward 4A', bed: null });
+    assert.equal(response.status, 409);
+    assert.match(response.data.error, /moved meanwhile/);
+    assert.equal((await doctor(transfer, 'POST', { ward: 'Ward 4A', bed: null, reason: 'Back', previousWard: 'ICU', previousBed: icuBed, at: hours(2) })).status, 400, 'Not before the previous move');
+  } finally {
+    await app.close();
+  }
+});
+
 test('kidney replacement therapy records CRRT; dialysis catheters are devices and session accesses', () => {
   const values = checkValues('kidneyReplacement', { plan: 'Haemodialysis', responsibleId: 'demo-andres', dialysisStart: '2026-12-01', dialysisMethod: 'CRRT (CVVHDF)', crrtDose: 25, crrtFluidRemoval: 100, crrtAnticoagulation: 'Citrate', crrtAccess: 'Non-tunnelled dialysis catheter' }, { record: { patient: { id: 'P1' }, specialties: [], observations: [] }, now: '2026-12-09T10:00:00+02:00' });
   assert.deepEqual([values.dialysisMethod, values.crrtDose, values.crrtAnticoagulation], ['CRRT (CVVHDF)', 25, 'Citrate']);

@@ -129,7 +129,41 @@ const infusionEvents = [
   ...pump('icu-feed-target', 'Jaana Ilves', [['21T15:00', 'started', 60], ['22T08:00', 'stopped', null, 'Eating; tube feeding stopped']]),
 ];
 const prn = (medicationId, clock, reason, by = 'Piret Nõmm') => ({ id: `${medicationId}@prn@2026-11-${clock}`, medicationId, patientId: 'DEMO-2048', plannedAt: null, action: 'given', time: new Date(`2026-11-${clock}:00+02:00`).toISOString(), reason, prn: true, by });
+// Fixed fictional administration rounds in November and December 2026, before the
+// opening day of the demo. These entries are independent of the clock and orders.
+function rounds(patientId, medicationId, dates, hours) {
+  return dates.flatMap(date => hours.map(hour => {
+    const slot = `2026-${date}T${hour}:00`;
+    const time = new Date(slot + ':00+02:00').toISOString();
+    return { id: `${medicationId}@${slot}`, medicationId, patientId, plannedAt: time,
+      action: 'given', time, by: 'Nursing medication record', reason: null, source: true };
+  }));
+}
+const wardDays = ['11-27', '11-28', '11-29', '11-30', '12-01', '12-02', '12-03'];
+export const leoDoseRecords = [
+  ...rounds('DEMO-2051', 'leo-med', wardDays, ['08']),
+  ...rounds('DEMO-2051', 'leo-atorvastatin', wardDays, ['22']),
+];
+const mayaWardDays = ['11-09', '11-10', '11-11', '11-12', '11-13', '11-14', '11-15', '11-16', '11-17',
+  '11-22', '11-23', '11-24', '11-25', '11-26', ...wardDays];
 const doseRecords = [
+  ...rounds('DEMO-2048', 'med-amlodipine', mayaWardDays, ['08']),
+  ...rounds('DEMO-2048', 'med-omeprazole', mayaWardDays, ['08']),
+  ...rounds('DEMO-2048', 'med-enoxaparin', ['12-02', '12-03'], ['21']),
+  ...rounds('DEMO-2048', 'icu-meropenem', ['11-17'], ['22']),
+  ...rounds('DEMO-2048', 'icu-meropenem', ['11-18', '11-19', '11-20', '11-21', '11-22', '11-23'], ['06', '14', '22']),
+  ...rounds('DEMO-2048', 'icu-meropenem', ['11-24'], ['06', '14']),
+  ...rounds('DEMO-2048', 'icu-paracetamol-iv', ['11-18'], ['00', '06', '12', '18']),
+  ...rounds('DEMO-2048', 'icu-paracetamol-iv', ['11-19'], ['00', '06']),
+  ...rounds('DEMO-2048', 'icu-omeprazole-iv', ['11-18', '11-19'], ['08']),
+  ...rounds('DEMO-2048', 'icu-enoxaparin', ['11-18', '11-19', '11-20', '11-21', '11-22', '11-23'], ['21']),
+  ...rounds('DEMO-2048', 'icu-paracetamol-ng', ['11-19'], ['12', '18']),
+  ...rounds('DEMO-2048', 'icu-paracetamol-ng', ['11-20', '11-21'], ['00', '06', '12', '18']),
+  ...rounds('DEMO-2048', 'icu-lactulose-ng', ['11-19'], ['20']),
+  ...rounds('DEMO-2048', 'icu-lactulose-ng', ['11-20', '11-21'], ['08', '20']),
+  ...rounds('DEMO-2048', 'icu-lactulose-ng', ['11-22'], ['08']),
+  ...rounds('DEMO-2048', 'icu-omeprazole-ng', ['11-20', '11-21'], ['08']),
+  ...rounds('DEMO-2048', 'icu-amlodipine-ng', ['11-21'], ['08']),
   prn('icu-morphine', '18T00:30', 'Abdominal pain NRS 7'), prn('icu-morphine', '18T05:10', 'Abdominal pain NRS 6'), prn('icu-morphine', '18T14:00', 'Pain after ERCP NRS 5'), prn('icu-morphine', '19T09:30', 'Pain on repositioning NRS 5'),
   prn('icu-metoclopramide', '19T06:30', 'Gastric aspirate 180 mL'), prn('icu-metoclopramide', '19T14:30', 'Gastric aspirate 160 mL'),
 ];

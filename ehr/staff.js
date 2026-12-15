@@ -2,6 +2,10 @@ import { panels, tests as testCatalog, testLabels, labRouteFor } from './model.j
 import { t, recordText } from './i18n.js';
 import { realAllergies } from './patient-case.js';
 
+// A return awaiting stock release is still laboratory work, even after the ward completes the order.
+export const bloodBankWork = order => ['Ordered', 'Ready', 'In progress'].includes(order.status)
+  || order.unitsIssued?.some(unit => ['Crossmatched', 'Returned'].includes(unit.status));
+
 // Fictional contracts for the demo. These are not assertions about real providers.
 export const partnerLabs = [
   { id: 'north', name: 'Põhjala Diagnostika' },

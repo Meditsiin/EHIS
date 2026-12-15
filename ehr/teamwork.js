@@ -1,6 +1,6 @@
 // Shared staff-calendar calculations. These are demo staffing flags, not employment-law validation.
 import { getDemoNow, tallinnDate } from './model.js';
-import { isAdmin } from './care-teams.js';
+import { isAdmin, canPrescribe } from './care-teams.js';
 import { register } from './medication-chart.js';
 import { departments } from './wards.js';
 // ---- Department medicine stock ----
@@ -22,6 +22,10 @@ export function outOfStock(record, drugId, stock = []) {
   return row && row.quantity <= 0 ? { replacements: stockReplacements(drugId, stock, unitId) } : null;
 }
 // SIM13 3K4/5X2: radiologists message the ordering team and see who is on call.
+export const escalationActive = (row, now = getDemoNow()) => Boolean(row.escalation && Date.parse(row.escalation.dueAt) <= Date.parse(now) &&
+  (row.kind === 'message' ? row.urgent && !row.readAt : row.priority === 'High' && row.status === 'open'));
+export const escalatedTo = (row, user, now) => Boolean(user?.id && row.escalation?.userId === user.id && canPrescribe(user) && escalationActive(row, now));
+
 export const canTeamwork = user => ['doctor', 'resident', 'nurse', 'physiotherapist', 'pharmacist', 'radiologist'].includes(user?.role);
 export const managesRoster = (user, unitId) => isAdmin(user) || user?.headOf === unitId;
 export const overlap = (left, right) => Date.parse(left.start) < Date.parse(right.end) && Date.parse(right.start) < Date.parse(left.end);

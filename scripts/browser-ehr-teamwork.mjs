@@ -248,7 +248,44 @@ try {
     }
   });
   await check([145,151], 'Overdue urgent specialist request forwards to substitute, who accepts and documents answer', async()=>{
-    await chart(doctor); await care(doctor,'chart'); await catalogue(doctor,'consultation:internal-medicine',tr('Internal medicine')); await doctor.locator('#referral-target').selectOption('colleague'); await selectStaff(doctor, 'referral-target-colleague', 'demo-eleri'); await doctor.locator('#referral-priority').selectOption('Urgent'); await doctor.locator('.rich-text-editor:has(#referral-question) .rich-text-surface').fill('Assess persistent tachycardia.'); await submit(doctor,'referral-form'); const referral=(await workspace(doctor)).referrals.at(-1); const changed=await doctor.request.post(url+'/api/ehr/simulation/clock',{data:{now:'2026-12-04T14:00'}}); assert.equal(changed.status(),200); await next.reload(); await workarea(next,'tasks'); const row=next.locator('.work-task').filter({has:next.locator(`[data-referral="${referral.id}"]`)}); assert.match(await row.innerText(),new RegExp([tr('Overdue'),tr('Urgent')].join('|'),'i')); await next.locator(`[data-referral="${referral.id}"]`).click(); await next.locator('.referral-forward summary').click(); await next.locator('#referral-forward-target').selectOption('colleague'); await selectStaff(next, 'referral-forward-target-colleague', 'demo-siim'); await next.locator('#referral-forward-note').fill('Substitute on duty'); await next.locator('[data-referral-action="forward"]').click(); await next.locator('#referral-forward-target').waitFor({state:'hidden'}); await substitute.reload(); await workarea(substitute,'tasks'); await substitute.locator(`[data-referral="${referral.id}"]`).click(); await substitute.locator('[data-referral-action="accept"]').click(); await substitute.locator('#detail-dialog:not([aria-busy]) [data-referral-answer]').click(); await substitute.locator('.rich-text-editor:has(#note-body) .rich-text-surface').fill('Substitute reviewed: repeat observations and continue monitoring.'); await submit(substitute,'note-form'); assert.equal((await workspace(substitute)).referrals.find(row=>row.id===referral.id).status,'Answered');
+    await chart(doctor);
+    await care(doctor, 'chart');
+    await catalogue(doctor, 'consultation:colleague', tr('Named colleague'));
+    await selectStaff(doctor, 'referral-target-colleague', 'demo-eleri');
+    await doctor.locator('#referral-priority').selectOption('Urgent');
+    await doctor.locator('.rich-text-editor:has(#referral-question) .rich-text-surface').fill('Assess persistent tachycardia.');
+    await submit(doctor, 'referral-form');
+    const referral = (await workspace(doctor)).referrals.at(-1);
+    assert.equal(referral.encounterId, 'current');
+    // The admission is still active more than a day after the seed snapshot.
+    const changed = await doctor.request.post(url + '/api/ehr/simulation/clock', { data: { now: '2026-12-06T14:00' } });
+    assert.equal(changed.status(), 200);
+    await next.reload();
+    await workarea(next, 'tasks');
+    const row = next.locator('.work-task').filter({ has: next.locator(`[data-referral="${referral.id}"]`) });
+    assert.match(await row.innerText(), rx('Overdue'));
+    await row.locator('[data-referral]').click();
+    await next.locator('.referral-forward summary').click();
+    await next.locator('#referral-forward-target').selectOption('colleague');
+    await selectStaff(next, 'referral-forward-target-colleague', 'demo-siim');
+    await next.locator('#referral-forward-note').fill('Substitute on duty');
+    await next.locator('[data-referral-action="forward"]').click();
+    await next.locator('#referral-forward-target').waitFor({ state: 'hidden' });
+    await substitute.reload();
+    await workarea(substitute, 'tasks');
+    await substitute.locator(`[data-referral="${referral.id}"]`).click();
+    const accept = substitute.locator('#detail-dialog [data-referral-action="accept"]');
+    await accept.click();
+    await accept.waitFor({ state: 'hidden' });
+    await substitute.locator('#detail-dialog:not([aria-busy]) [data-referral-answer]').click();
+    await substitute.locator('.rich-text-editor:has(#note-body) .rich-text-surface').fill('Substitute reviewed: repeat observations and continue monitoring.');
+    await submit(substitute, 'note-form');
+    const saved = await workspace(substitute);
+    const answered = saved.referrals.find(item => item.id === referral.id);
+    assert.equal(answered.status, 'Answered');
+    const note = saved.records.find(item => item.patient.id === maya).notes.find(item => item.id === answered.noteId);
+    assert.equal(note.authorId, 'demo-siim');
+    assert.equal(note.encounterId, referral.encounterId);
   });
   await check([149], 'Booked virtual encounter records authentication, visit note and distinct DEMOVID billing', async()=>{
     const changed=await doctor.request.post(url+'/api/ehr/simulation/clock',{data:{now:'2026-12-07T08:00'}}); assert.equal(changed.status(),200); await next.reload(); await workarea(next,'schedule'); await next.locator('#op-by').selectOption('doctor'); await selectStaff(next, 'op-id', 'demo-eleri'); const appointment=await book(next,'DEMO-2062','TPL-ELENA-IM','2026-12-07T06:00','Virtual visit'); await next.locator('#op-by').selectOption('patient'); await next.locator('#op-id').selectOption('DEMO-2062'); await next.locator(`[data-op-action="arrive"][data-op-id="${appointment.id}"]`).click(); await chart(next,'DEMO-2062'); await care(next,'chart'); await clickChartControl(next.locator('[data-spc-hub="all"]').first()); await clickChartControl(next.locator('[data-spc-hub="telemedicine"]')); await next.locator('[data-spc-video]').click(); await next.locator('#spc-v-appointment').selectOption(appointment.id); await next.locator('#spc-v-confirmed').check(); await next.locator('.rich-text-editor:has(#spc-v-note) .rich-text-surface').fill('Remote symptom and medication review.'); await submit(next,'spc-video-form'); await close(next); const data=await workspace(next),visit=data.records.find(row=>row.patient.id==='DEMO-2062').specialties.find(row=>row.kind==='telemedicine'); assert.equal(visit.values.appointmentId,appointment.id); await billing(next); assert.match(await next.locator('dialog').innerText(),/DEMOVID/);

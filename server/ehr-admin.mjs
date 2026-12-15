@@ -13,7 +13,7 @@ export function snomedSeed(rows) {
 const initialConfig = { ...seedAdminConfig, snomed: snomedSeed(privateCatalogue('ehis-snomed.json')) };
 
 // Stored configuration carries a schema version; rows saved by an older version are filled up to the current fields.
-export const adminSchemaVersion = 5;
+export const adminSchemaVersion = 8;
 const historyLimit = 20;
 export function migrateCatalogue(key, items, schema = adminSchemaVersion) {
   const blank = Object.fromEntries(fieldsOf(key).map(definition => [definition.id, definition.options && !definition.optional ? definition.options[0] : '']));
@@ -26,6 +26,18 @@ export function migrateCatalogue(key, items, schema = adminSchemaVersion) {
   }
   // Version 5 adds the hospital level: a structure saved before takes the sample hospitals' levels.
   if (key === 'orgUnits' && schema < 5) items = items.map(item => ({ level: seedAdminConfig.orgUnits.find(unit => unit.id === item.id)?.level || '', ...item }));
+  // Version 6 adds the women's clinic (SIM14) to a structure saved before.
+  const womensClinic = ['womens-centre', 'obstetrics', 'delivery', 'postnatal', 'clinic-obstetrics', 'neonatology', 'nicu'];
+  if (key === 'orgUnits' && schema < 6) items = [...items, ...seedAdminConfig.orgUnits.filter(unit => womensClinic.includes(unit.id) && !items.some(item => item.id === unit.id))];
+  if (key === 'orgUnits' && schema < 7) {
+    const ids = ['rheumatology', 'nephrology', 'renal'];
+    for (const id of ids) {
+      const unit = seedAdminConfig.orgUnits.find(item => item.id === id);
+      if (items.some(item => item.id === unit.parent && (id !== 'renal' || item.type === 'Department')) &&
+          !items.some(item => item.id === id || item.label === unit.label)) items = [...items, unit];
+    }
+  }
+  // Older custom structures keep their existing parent wards. Only the demo seed opts into shared access.
   return items.map(item => ({ ...blank, ...item }));
 }
 
@@ -40,6 +52,13 @@ export function createAdmin(db, { fail, fields, text, change, currentTime, nextI
   // The assistant only needs published definitions. Avoid loading patient form values,
   // incident reports, or other administrative catalogues for an instructional question.
   const readPublishedFields = db.prepare("SELECT data::jsonb->>'items' AS items, data::jsonb->>'schema' AS schema FROM admin_config WHERE id='fields'");
+  const readOrganisation = db.prepare("SELECT data FROM admin_config WHERE id='orgUnits'");
+  function organisation() {
+    const row = readOrganisation.get();
+    if (!row) return initialConfig.orgUnits;
+    const saved = JSON.parse(row.data);
+    return migrateCatalogue('orgUnits', saved.items, saved.schema || 0);
+  }
   function publishedFields() {
     const saved = readPublishedFields.get();
     if (!saved) return initialConfig.fields;
@@ -217,5 +236,5 @@ export function createAdmin(db, { fail, fields, text, change, currentTime, nextI
     return null;
   }
 
-  return { data, payload, publishedFields, mutate, reset: () => db.exec('DELETE FROM form_values; DELETE FROM incidents;') };
+  return { data, payload, publishedFields, organisation, mutate, reset: () => db.exec('DELETE FROM form_values; DELETE FROM incidents;') };
 }

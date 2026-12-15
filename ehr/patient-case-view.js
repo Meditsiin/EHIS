@@ -17,7 +17,7 @@ import { enabledScores, scoreCatalogue, findScore, calculateScore, partialScore,
 import { openScoreEditor } from './score-editor.js';
 import {
   caseDetails, caseDetailTypes, caseDetail, ageParts, admissionKind, caseDuration, patientAlerts, overviewIcons, overviewFields, hourUnitChoices, defaultOverview,
-  bmiOf, bodyViews, markKinds, bodyRegion, prescriptionNotices, allergenCatalogue, decidesLimits, limitsDecision, treatmentLimits, observationTimesEvery,
+  bmiOf, bodyViews, markKinds, bodyRegion, prescriptionNotices, allergenCatalogue, decidesLimits, limitsDecision, treatmentLimits, observationTimesEvery, taskNeedsOutcome,
 } from './patient-case.js';
 import { addButton, inputValue, h, r, field, select, footer, errorBox, showError, icon, sectionHeader, decimal, decimalText, decimalInput } from './views.js';
 import { patientPicker } from './patient-search.js';
@@ -32,9 +32,13 @@ const day = value => app.date(value + 'T12:00:00Z', { year: 'numeric' });
 const encounterOf = record => record.encounters.find(item => item.id === app.state.encounterId)?.id ?? activeEncounter(record)?.id ?? record.encounters[0]?.id ?? null;
 
 // ---- Age: months and days under one year ----
-export function ageLabel(patient) {
+// A newborn counts hours from the recorded birth time over the first three days, then days over the first month.
+export function ageLabel(patient, birthTime = null) {
   const parts = ageParts(patient.dob);
   if (!parts || parts.years >= 1) return null;
+  const hours = birthTime ? Math.floor((Date.parse(getDemoNow()) - Date.parse(birthTime)) / 3600000) : NaN;
+  if (hours >= 0 && hours < 72) return t('{hours} h', { hours });
+  if (!parts.months) return t('{days} d', { days: parts.days });
   return t('{months} mo {days} d', { months: parts.months, days: parts.days });
 }
 
@@ -434,7 +438,7 @@ export function prescriptionNoticesBlock() {
   const { notices } = config();
   if (!user() || app.state.role !== 'clinician') return '';
   const toggle = `<label class="check-row"><input type="checkbox" data-pc-notices ${notices.enabled ? 'checked' : ''}/>${h(t('Notify me about prescription changes'))}</label>`;
-  const items = notices.enabled ? prescriptionNotices(app.records(), user(), app.careContext(), notices.seenAt) : [];
+  const items = notices.enabled ? prescriptionNotices(app.records(), user(), app.careContext(), notices.seenAt, undefined, notices.patients) : [];
   const list = notices.enabled ? `<div class="work-task-list">${items.map(item => `<article class="work-task"><div><strong>${r(item.label)}</strong><p><button class="source-link" data-patient="${h(item.patientId)}">${h(item.patientName)}</button> · ${app.stamp(item.time)}</p><p class="small muted">${r(item.detail || '')}</p></div></article>`).join('') || `<p class="empty">${h(t('No prescription changes since you last checked.'))}</p>`}</div>` : '';
   return `<section class="panel"><div class="panel-header spread"><div><h2>${h(t('Prescription changes'))}</h2><p>${h(notices.seenAt ? t('Since {time}', { time: app.stamp(notices.seenAt) }) : t('Last 24 hours'))}</p></div><div class="row wrap">${toggle}${items.length ? `<button class="secondary-button" data-pc-seen>${h(t('Mark as seen'))}</button>` : ''}</div></div>${list}</section>`;
 }
@@ -469,7 +473,7 @@ export function taskControls(task) {
   const handover = [task.assignedTo, task.assignedById].includes(user()?.id) ? `<button class="text-button" data-pc-assign-task="${h(task.id)}">${h(t('Hand over'))}</button>` : '';
   if (task.kind === 'score') return controls(handover + `<button class="secondary-button" data-pc-score-task="${h(task.id)}">${h(t('Record assessment'))}</button>`);
   const priority = task.priority || 'Normal';
-  return controls(`${handover}<label class="check-row pc-task-select"><input type="checkbox" data-pc-select-task="${h(task.id)}" ${taskView.selected.has(task.id) ? 'checked' : ''} aria-label="${h(t('Select {task}', { task: recordText(task.label) }))}"/></label><span class="select-wrap pc-priority"><select data-pc-priority="${h(task.id)}" aria-label="${h(t('Priority'))}">${['High', 'Normal', 'Low'].map(value => `<option value="${value}" ${value === priority ? 'selected' : ''}>${h(t(value))}</option>`).join('')}</select></span>`);
+  return controls(`${handover}${taskNeedsOutcome(task) ? '' : `<label class="check-row pc-task-select"><input type="checkbox" data-pc-select-task="${h(task.id)}" ${taskView.selected.has(task.id) ? 'checked' : ''} aria-label="${h(t('Select {task}', { task: recordText(task.label) }))}"/></label>`}<span class="select-wrap pc-priority"><select data-pc-priority="${h(task.id)}" aria-label="${h(t('Priority'))}">${['High', 'Normal', 'Low'].map(value => `<option value="${value}" ${value === priority ? 'selected' : ''}>${h(t(value))}</option>`).join('')}</select></span>`);
 }
 
 // ---- Keeping windows current, and links that open a patient view in a new window ----
@@ -546,7 +550,7 @@ export function installPatientCase(context) {
     if (dataset.pcAddRow) { const definition = caseDetails[dataset.pcAddRow], rows = app.dialog.querySelector(`[data-pc-rows="${dataset.pcAddRow}"]`); rows.insertAdjacentHTML('beforeend', rowEditor(definition, null, rows.children.length + Date.now())); if (dataset.pcAddRow === 'allergyDetails') rows.lastElementChild.open = true; return rows.lastElementChild.querySelector('input, select')?.focus(); }
     if (dataset.pcRemoveRow !== undefined) return target.closest('.pc-row').remove();
     if (dataset.pcEditScore !== undefined) return openScoreEditor(app, config().scores, dataset.copy ? '' : dataset.pcEditScore, dataset.copy, itemInput, scoreValues);
-    if (dataset.pcSeen !== undefined) return quickSave('prescription-notices', {}, 'Prescription changes marked as seen.');
+    if (dataset.pcSeen !== undefined) return quickSave('prescription-notices', dataset.pcSeen ? { patientId: dataset.pcSeen } : {}, 'Prescription changes marked as seen.');
     if (dataset.pcCompleteSelected !== undefined) {
       const items = selectedTasks(app.scopedTasks()).map(task => ({ id: task.id, expectedVersion: task.version }));
       return quickSave('tasks/complete', { items }, 'Selected tasks completed.', 'POST', () => taskView.selected.clear());

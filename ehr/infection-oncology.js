@@ -2,6 +2,7 @@
 // Breakpoints, reference ranges and protocols here are demo values, not clinical guidance.
 import { tests, getDemoNow, addDays, tallinnDate } from './model.js';
 import { ageOn } from './adt.js';
+import { perinatalReference } from './perinatal.js';
 import { allows } from './permissions.js';
 import { isAdmin } from './care-teams.js';
 
@@ -410,13 +411,15 @@ export const analysers = [
 ];
 export const sexes = ['Any', 'Female', 'Male'];
 // Most specific matching range for the analyser, sex and age, otherwise the test catalogue's interval.
-export function referenceFor(testId, analyserId, patient, ranges, on = getDemoNow()) {
+export function referenceFor(testId, analyserId, patient, ranges, on = getDemoNow(), specialties) {
   const analyser = analysers.find(item => item.id === analyserId), age = patient?.dob ? ageOn(patient.dob, tallinnDate(on)) : null;
+  const special = perinatalReference(testId, patient, specialties, on);
+  if (special) return { ...special, analyser: analyser?.label || '', method: analyser?.method || '' };
   const matches = ranges.filter(item => item.testId === testId && item.analyserId === analyserId && (item.sex === 'Any' || item.sex === patient?.sex) && (age === null || (age >= item.minAge && age <= item.maxAge)));
   const best = matches.sort((a, b) => Number(b.sex !== 'Any') - Number(a.sex !== 'Any') || (a.maxAge - a.minAge) - (b.maxAge - b.minAge))[0];
   return best
     ? { low: best.low, high: best.high, analyser: analyser?.label || '', method: analyser?.method || '', basis: `${best.sex} · ${best.minAge}–${best.maxAge}` }
-    : { low: tests[testId].reference[0], high: tests[testId].reference[1], analyser: analyser?.label || '', method: analyser?.method || '', basis: 'Catalogue default' };
+    : { low: tests[testId].reference[0], high: tests[testId].reference[1], analyser: analyser?.label || '', method: analyser?.method || '', basis: tests[testId].group === 'drug' ? 'Therapeutic target' : 'Catalogue default' };
 }
 export const qualityMarkers = ['Haemolysis index', 'Lipaemia index', 'Icterus index'];
 // Mock analyser indices for a work item: a stable value per item and marker.

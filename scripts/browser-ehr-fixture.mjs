@@ -6,10 +6,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
 
-function serverUrl(server) {
+function serverUrl(server, startupTimeout) {
   return new Promise((resolve, reject) => {
     let output = '';
-    const timer = setTimeout(() => reject(new Error('EHR startup timed out: ' + output)), 30000);
+    const timer = setTimeout(() => reject(new Error('EHR startup timed out: ' + output)), startupTimeout);
     server.once('error', error => { clearTimeout(timer); reject(error); });
     server.once('exit', code => { clearTimeout(timer); reject(new Error(`EHR exited ${code}: ${output}`)); });
     server.stderr.on('data', chunk => { output += chunk; });
@@ -22,7 +22,7 @@ function serverUrl(server) {
 }
 
 // Each check owns a fixed-clock server, a disposable database and one Edge instance.
-export async function withEhrBrowser(check) {
+export async function withEhrBrowser(check, { startupTimeout = 30000 } = {}) {
   const directory = await createTestSite(path.join(tmpdir(), 'ehr-browser-'));
   assert.equal(path.dirname(directory), path.resolve(tmpdir()));
   const server = spawn(process.execPath, ['scripts/serve.mjs', '--port', '0'], {
@@ -30,7 +30,7 @@ export async function withEhrBrowser(check) {
     env: { ...process.env, HOST: '127.0.0.1', EHR_CLOCK_MODE: 'fixed', EHR_DB_PATH: path.join(directory, 'ehr') },
   });
   try {
-    const url = await serverUrl(server);
+    const url = await serverUrl(server, startupTimeout);
     const browser = await chromium.launch({ channel: 'msedge', headless: true });
     try { await check({ browser, url, directory }); }
     finally { await browser.close(); }

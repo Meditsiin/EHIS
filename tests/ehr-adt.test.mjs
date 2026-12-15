@@ -420,6 +420,8 @@ test('a day care case shows its hours and continues as an inpatient stay in the 
     const record = recordOf(changed.data, id);
     assert.deepEqual(record.encounters.map(item => [item.id, item.type, item.status]), [[visit.id, 'Inpatient', 'Active']], 'One case, not a second one');
     assert.deepEqual([record.encounters[0].typeChanges[0].from, record.encounters[0].typeChanges[0].reason, record.patient.location.bed], ['Outpatient', 'Needs overnight observation', null]);
+    // SIM14 0O4: the visit start reads as the visit, the admission as the time of the change.
+    assert.deepEqual(record.events.filter(event => event.encounterId === visit.id).map(event => [event.label, event.time]), [['Visit started', visit.start], ['Admitted', record.encounters[0].typeChanges[0].at]]);
     const allocated = await alex(`/patients/${id}/details/location`, 'PUT', { value: { setting: 'Inpatient', ward: 'Ward 4B', bed: '11' } });
     assert.equal(allocated.status, 200, allocated.data.error);
     assert.equal(activeEncounter(recordOf(allocated.data, id), 'Inpatient').id, visit.id, 'Later bed allocation stays in the same case');

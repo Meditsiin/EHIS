@@ -1,4 +1,4 @@
-import { getDemoNow, vitalSummary, vitalSigns, latestMeasuredWeight, news2, hasVitalSigns } from './model.js';
+import { getDemoNow, vitalSummary, vitalSigns, latestMeasuredWeight, earlyWarningScore, hasVitalSigns } from './model.js';
 import { encounterRows } from './adt.js';
 import { careTeamFor } from './care-teams.js';
 import { realAllergies, treatmentLimits, caseDetails } from './patient-case.js';
@@ -26,20 +26,22 @@ export function patientContext(record, { encounterId = 'all', teams = [], assign
   };
 }
 
-export const newsClass = news => news.score >= 5 ? 'amber news-high' : news.risk === 'Low' ? 'teal' : 'amber';
+export const newsClass = news => news.name === 'Bedside PEWS' ? (news.risk === 'High' ? 'amber news-high' : 'teal') : news.score >= 5 ? 'amber news-high' : news.risk === 'Low' ? 'teal' : 'amber';
 
 export function renderHeaderVitals(record, options = {}) {
   const vital = patientContext(record, options)?.vital;
   const { weight, ...values } = vital?.values || {};
   const summary = vital && vitalSummary(values);
   if (!summary) return '';
-  const news = news2(values);
+  const news = earlyWarningScore(values, record.patient, vital.time);
   const measuredAt = new Intl.DateTimeFormat(localeTag(), { timeZone: 'Europe/Tallinn', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(vital.time));
-  return `<span class="header-patient-vitals" title="${h(t('Latest observations'))} · ${h(options.stamp ? options.stamp(vital.time) : vital.time)}">${news ? `<span class="badge ${newsClass(news)}" title="${h(t(news.risk))} · ${h(t(news.response))}">NEWS2 ${news.score}</span>` : ''}<span>${h(summary)}</span><time datetime="${h(vital.time)}">${h(measuredAt)}</time></span>`;
+  return `<span class="header-patient-vitals" title="${h(t('Latest observations'))} · ${h(options.stamp ? options.stamp(vital.time) : vital.time)}">${news ? `<span class="badge ${newsClass(news)}" title="${h(t(news.risk))} · ${h(t(news.response))}">${news.name} ${news.score}</span>` : ''}<span>${h(summary)}</span><time datetime="${h(vital.time)}">${h(measuredAt)}</time></span>`;
 }
 
 // Without a measured weight, a dialysis patient's target (dry) weight from the kidney replacement record (D9).
 const dryWeight = (record, range) => { const item = (record.specialties || []).findLast(entry => ['kidneyReplacement', 'dialysisPlan'].includes(entry.kind) && entry.status === 'Active' && Number.isFinite(entry.values?.dryWeight)); return item && item.values.dryWeight >= range.min && item.values.dryWeight <= range.max ? { value: item.values.dryWeight, time: null, source: 'Dry weight (kidney replacement therapy)' } : null; };
+// A newborn without a later weighing shows the birth weight from the newborn record.
+const birthMeasure = (record, key, divisor = 1) => { const birth = (record.specialties || []).find(item => item.kind === 'newborn')?.birth; return birth?.[key] ? { value: birth[key] / divisor, time: birth.birthTime || null, source: 'Newborn record' } : null; };
 export function headerMeasurements(record, { user, now = getDemoNow() } = {}) {
   if (!record || record.restricted) return null;
   const past = item => item.status !== 'Entered in error' && Number.isFinite(Date.parse(item.time)) && Date.parse(item.time) <= Date.parse(now);
@@ -48,8 +50,8 @@ export function headerMeasurements(record, { user, now = getDemoNow() } = {}) {
   const latestWeight = latestMeasuredWeight(record, now);
   const weight = user && fieldAccessLevel(user, 'weightKg') === 'none' ? null : latestWeight
     ? { value: latestWeight.values.weight, time: latestWeight.time, source: 'Latest observations', by: latestWeight.by || '' }
-    : valid(record.patient.weightKg, weightRange) ? { value: record.patient.weightKg, time: null, source: 'Patient details' } : dryWeight(record, weightRange);
-  const height = valid(record.patient.heightCm, caseDetails.heightCm.number) ? { value: record.patient.heightCm, time: null, source: 'Patient details' } : null;
+    : valid(record.patient.weightKg, weightRange) ? { value: record.patient.weightKg, time: null, source: 'Patient details' } : dryWeight(record, weightRange) || birthMeasure(record, 'weightG', 1000);
+  const height = valid(record.patient.heightCm, caseDetails.heightCm.number) ? { value: record.patient.heightCm, time: null, source: 'Patient details' } : birthMeasure(record, 'lengthCm');
   const canCalculate = Number.isFinite(record.patient.age) && record.patient.age >= 18 && ['Female', 'Male'].includes(record.patient.sex);
   const observations = (record.observations || []).filter(item => past(item) && Number.isFinite(item.value) && (item.testId === 'egfr' && item.value >= 0 || item.testId === 'creatinine' && item.value > 0 && canCalculate));
   const renal = renalFunction({ ...record, observations });
@@ -69,8 +71,9 @@ export function renderHeaderMeasurements(record, options = {}) {
   const stamp = options.stamp || (value => new Intl.DateTimeFormat(localeTag(), { timeZone: 'Europe/Tallinn', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)));
   const physical = (key, label, unit) => {
     const measurement = facts[key];
+    if (key === 'weight' && record.patient.age < 1) unit = 'g'; // an infant's weight reads in grams
     if (!measurement) return key === 'weight' && options.user && fieldAccessLevel(options.user, 'weightKg') === 'none' ? '' : `<span class="header-patient-measurement" aria-label="${h(t(label) + ': ' + t('Not recorded'))}" title="${h(t(label) + ': ' + t('Not recorded'))}">— ${unit}</span>`;
-    const text = `${number(measurement.value)} ${unit}`, title = `${t(label)}: ${text} · ${t(measurement.source)}${measurement.time ? ' · ' + stamp(measurement.time) : ''}${measurement.by ? ' · ' + measurement.by : ''}`;
+    const text = `${number(unit === 'g' ? Math.round(measurement.value * 1000) : measurement.value)} ${unit}`, title = `${t(label)}: ${text} · ${t(measurement.source)}${measurement.time ? ' · ' + stamp(measurement.time) : ''}${measurement.by ? ' · ' + measurement.by : ''}`;
     return `<span class="header-patient-measurement" title="${h(title)}" aria-label="${h(title)}">${h(text)}</span>`;
   };
   const renal = facts.renal;

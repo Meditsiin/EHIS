@@ -71,6 +71,11 @@ const server = createServer(async (req, res) => {
     }
     if (await ehr.handle(req, res, url)) return;
     if (!['GET', 'HEAD'].includes(req.method)) { res.writeHead(405, plain).end('Method not allowed'); return; }
+    // The portal's relative assets and service worker need /portal/ as their base.
+    if (url.pathname === '/portal') {
+      res.writeHead(308, { ...plain, Location: '/portal/' + url.search }).end();
+      return;
+    }
     const filename = await publicFile(root, decodeURIComponent(url.pathname));
     if (!filename || ehr.isDatabaseFile(filename)) { res.writeHead(403, plain).end('Forbidden'); return; }
     const target = (await stat(filename)).isDirectory() ? path.join(filename, 'index.html') : filename;

@@ -173,3 +173,13 @@ test('the worklist uses the same instant for escalation eligibility and ownershi
   assert.equal(clinicalWorkItems(input).some(item => item.kind === 'result'), false);
   assert.equal(clinicalWorkItems({ ...input, now: dueAt }).find(item => item.kind === 'result').owner, doctor.name);
 });
+
+test('SIM14 3N2: a high-priority task is marked urgent and listed first, like an urgent message', () => {
+  const input = context();
+  input.state.tasks = [
+    { id: 'T-NORMAL', patientId: 'P1', assignedTo: doctor.id, kind: 'review', status: 'open', priority: 'Normal', label: 'Routine review', dueAt: '2026-12-04T06:00:00+02:00' },
+    { id: 'T-HIGH', patientId: 'P1', assignedTo: doctor.id, kind: 'review', status: 'open', priority: 'High', label: 'Glucose 2.4, needs assessment', dueAt: '2026-12-04T08:00:00+02:00' },
+  ];
+  const rows = clinicalWorkItems(input).filter(row => row.kind === 'task');
+  assert.deepEqual(rows.map(row => [row.action.sourceId, row.critical]), [['T-HIGH', true], ['T-NORMAL', false]]);
+});

@@ -88,6 +88,7 @@ const searchTerms = {
   Gastroscopy: ['Gastroskoopia', 'Upper endoscopy', 'UJD02'],
   Colonoscopy: ['Koloskoopia', 'Kolonoskoopia', 'Coloscopy', 'UJF32'],
   ECG: ['EKG', 'Electrocardiogram', 'Electrocardiography', '12-lead ECG'], 'Transthoracic echocardiography': ['Echo', 'TTE', 'Echocardiogram', 'Cardiac ultrasound', 'Ehhokardiograafia'], groupscreen: ['G&S', 'Type and screen', 'Blood group', 'Crossmatch', 'Ristsobivus', 'Sobivusproov'],
+  cordgroup: ['Cord blood', 'Nabaväädiveri', 'DAT', 'Coombs', 'Direct antiglobulin test', 'Otsene antiglobuliintest', 'Newborn blood group', 'Vastsündinu veregrupp'],
   // SIM12 2R6/0O4: blood gas and tumour markers by their ward names, in English and Estonian.
   gas: ['ABG', 'VBG', 'Blood gases', 'Arterial blood gas', 'Venous blood gas', 'Veregaas', 'Veregaasid', 'Happe-aluse', 'Astrup'], cea: ['Tumour marker', 'Kasvajamarker', 'Tuumorimarker'], ca199: ['Tumour marker', 'Kasvajamarker', 'Tuumorimarker', 'CA19-9'],
   // F83/F106, F110: bedside glucose and single electrolytes by their ward names and symbols.
@@ -96,12 +97,15 @@ const searchTerms = {
   // Kidney failure and peritoneal dialysis.
   pth: ['Parathormone', 'iPTH', 'Parathormoon'], ferritin: ['Iron studies', 'Ferritiin'], tsat: ['Iron studies', 'Transferrin saturation', 'Transferriini küllastus'],
   vancomycin: ['Vanco', 'Trough', 'Drug level', 'TDM', 'Vankomütsiin'],
+  gentamicin: ['Genta', 'Trough', 'Drug level', 'TDM', 'Gentamütsiin', 'Gentamitsiin'],
   pdwbc: ['Dialysate', 'Effluent', 'PD fluid', 'Peritonitis', 'Dialüsaat'], pdneut: ['Dialysate', 'Effluent', 'PD fluid', 'Peritonitis', 'Dialüsaat'],
   pdgram: ['Dialysate', 'Effluent', 'PD fluid', 'Gram', 'Dialüsaat'], pdculture: ['Dialysate', 'Effluent', 'PD fluid', 'Peritonitis', 'Dialüsaat', 'Külv'],
   // SIM13 2C6: catheter procedures by their common names and spellings.
   'coronary-angio': ['Coronarography', 'Koronarograafia', 'Koronaarangiograafia', 'Cath lab', 'Südame kateteriseerimine'], pci: ['PCI', 'Angioplasty', 'Stenting', 'Koronarograafia', 'Koronaarangioplastika', 'Stentimine', 'PTCA'],
   'cerebral-thrombectomy': ['Thrombectomy', 'Trombektoomia', 'Stroke', 'Insult', 'EVT'],
-  bloodculture: ['Blood cultures', 'Verekülv', 'Sepsis'], cdiff: ['C. diff', 'C. difficile', 'Clostridium difficile', 'CDT', 'Stool toxin', 'Väljaheide'] };
+  // SIM14 0O7/2N2: Estonian ward names and spellings.
+  bloodculture: ['Blood cultures', 'Verekülv', 'Verekultuur', 'Hemokultuur', 'Kultuur', 'Külv', 'Sepsis'], culture: ['Kultuur', 'Külv', 'Bakteriaalne külv'],
+  alt: ['ALAT', 'GPT', 'Alaniinaminotransferaas', 'Transaminaas'], ast: ['ASAT', 'GOT', 'Aspartaat', 'Aspartaataminotransferaas', 'Transaminaas'], cdiff: ['C. diff', 'C. difficile', 'Clostridium difficile', 'CDT', 'Stool toxin', 'Väljaheide'] };
 export const labSearchTerms = id => [...(searchTerms[id] || []), ...(immunologyTerms[id] || []), ...labTerms(id)];
 // Short queries otherwise match unrelated registry names such as HbA1c.
 export const panelQuery = query => /^(?:hb|wbc|cbc|egfr)$/i.test(query.trim());
@@ -114,6 +118,7 @@ export const panelSearchTerms = panel => [
     ...panel.testIds.flatMap(id => [tests[id].label, tests[id].shortLabel, labLoinc[id], ...labSearchTerms(id)])].filter(Boolean) : []),
 ];
 export const monitoringKind = id => ({ 'services-weight-monitor': 'weight', 'services-urine-monitor': 'urine' })[id] || null;
+export const monitoringHours = id => monitoringKind(id) === 'urine' ? [1, 2, 4, 6, 12] : monitoringKind(id) ? [6, 12] : [];
 export const closedServiceStatuses = ['Done', 'Cancelled', 'Declined'];
 // Performing units: Radiology for imaging studies; a service's specialty is its unit.
 export const studyUnits = ['Radiology', ...serviceSpecialties];
@@ -221,6 +226,8 @@ export const defaultOrderConfig = {
     { id: 'sets-sepsis', label: 'Sepsis', items: 'Blood culture ×2; Lactate; C-reactive protein; Full blood count; Renal panel; Radiograph · Chest', dayOffset: 0, bedNights: 0, ward: 'None' },
     // F16: the standard emergency department admission bloods.
     { id: 'sets-ed-bloods', label: 'ED bloods', items: 'Full blood count; Renal panel; Glucose; C-reactive protein; Coagulation screen; Group & screen', dayOffset: 0, bedNights: 0, ward: 'None' },
+    // SIM14 2O7: severe pre-eclampsia and HELLP work-up in one step.
+    { id: 'sets-preeclampsia', label: 'Pre-eclampsia and HELLP', items: 'Full blood count; Renal panel; Uric acid; Liver panel; Lactate dehydrogenase; Coagulation screen; Urine protein/creatinine ratio; Group & screen', dayOffset: 0, bedNights: 0, ward: 'None' },
     { id: 'sets-acs', label: 'Acute coronary syndrome', items: 'High-sensitivity troponin T; High-sensitivity troponin T +1 h; ECG; Full blood count; Renal panel; Coagulation screen; Radiograph · Chest', dayOffset: 0, bedNights: 0, ward: 'None' },
   ]),
   statuses: seed('statuses', [{ label: 'Scheduled' }, { label: 'In progress' }]),
@@ -567,7 +574,8 @@ export function draftServiceOrders(input, { record, book }) {
   const note = input.note === undefined || input.note === null || input.note === '' ? null : clean(input.note, 1000, true) ?? fail(400, 'The note can have up to 1,000 characters.');
   const values = checkFieldValues(input.fields, prerequisites(config, study));
   const repeat = input.repeat ?? { count: 1, everyDays: 1 };
-  if (!repeat || !Number.isInteger(repeat.count) || repeat.count < 1 || repeat.count > 10 || (repeat.weekdays !== undefined ? !validWeekdays(repeat.weekdays) || repeat.everyHours !== undefined || repeat.everyDays !== undefined : repeat.everyHours !== undefined ? ![6, 12, 24, 48, 72, 168].includes(repeat.everyHours) || repeat.everyDays !== undefined : !Number.isInteger(repeat.everyDays) || repeat.everyDays < 1 || repeat.everyDays > 7)) fail(400, 'Repeat 1 to 10 times, every 6 hours to 7 days or on chosen weekdays.');
+  const intervals = [...monitoringHours(service.id), 6, 12, 24, 48, 72, 168];
+  if (!repeat || !Number.isInteger(repeat.count) || repeat.count < 1 || repeat.count > 10 || (repeat.weekdays !== undefined ? !validWeekdays(repeat.weekdays) || repeat.everyHours !== undefined || repeat.everyDays !== undefined : repeat.everyHours !== undefined ? !intervals.includes(repeat.everyHours) || repeat.everyDays !== undefined : !Number.isInteger(repeat.everyDays) || repeat.everyDays < 1 || repeat.everyDays > 7)) fail(400, 'Choose 1 to 10 orders and a valid repeat interval or weekdays.');
   if (repeat.weekdays && repeat.count > 1 && !planned) fail(400, 'Choose the time of the first order to repeat it on weekdays.');
   const weekly = repeat.weekdays && planned ? weekdayTimes(planned, repeat.weekdays, repeat.count) : null;
   let nextStart = 0;
@@ -716,11 +724,13 @@ export function patientOrders(patientId, data) {
     ...mine(data.appointments).map(item => ({ kind: 'appointment', id: item.id, label: item.visitType ? `Appointment · ${item.visitType}` : 'Appointment', status: item.status, open: item.status === 'Booked', time: item.start, priority: item.priority, requester: item.createdBy || null, requesterId: item.createdById || null, encounterId: item.encounterId })),
     ...mine(data.serviceOrders).map(item => ({ kind: 'service', id: item.id, label: item.label, status: item.status, open: !closedServiceStatuses.includes(item.status), time: item.plannedAt || item.createdAt, untimed: !item.plannedAt, priority: item.priority, requester: item.requester, requesterId: item.requesterId, encounterId: item.encounterId })),
     ...mine(data.consilia).map(item => ({ kind: 'consilium', id: item.id, label: 'Consilium or tumour board', status: item.status, open: item.status === 'Invited', time: item.at, priority: 'Routine', requester: item.requester, requesterId: item.requesterId, encounterId: item.encounterId, participants: item.participants.map(entry => nameOf(entry.id)) })),
+    // SIM14 2O6: blood product orders (record.bloodOrders, server/ehr-medication.mjs) are orders too.
+    ...mine((data.records || []).find(record => record.patient.id === patientId)?.bloodOrders).map(item => ({ kind: 'blood', id: item.id, label: `${item.product} · ×${item.units}`, status: item.status, open: !['Completed', 'Cancelled'].includes(item.status), time: item.neededAt, priority: item.urgency, requester: item.orderedBy, requesterId: item.orderedById, encounterId: item.encounterId })),
     ...mine(data.bedBookings).map(item => ({ kind: 'bed', id: item.id, label: `Bed booking · ${item.ward} · Bed ${item.bed}`, status: item.status, open: item.status === 'Booked', time: item.from, priority: 'Routine', requester: item.bookedBy, requesterId: item.bookedById, encounterId: null })),
   ].toSorted((a, b) => Number(b.open) - Number(a.open) || Date.parse(b.time) - Date.parse(a.time));
 }
-export const orderKinds = ['laboratory', 'imaging', 'consultation', 'surgery', 'appointment', 'service', 'consilium', 'bed'];
-export const orderKindLabels = { laboratory: 'Laboratory', imaging: 'Imaging', consultation: 'Consultation', surgery: 'Surgery', appointment: 'Appointment', service: 'Service order', consilium: 'Consilium', bed: 'Bed booking' };
+export const orderKinds = ['laboratory', 'blood', 'imaging', 'consultation', 'surgery', 'appointment', 'service', 'consilium', 'bed'];
+export const orderKindLabels = { laboratory: 'Laboratory', blood: 'Blood products', imaging: 'Imaging', consultation: 'Consultation', surgery: 'Surgery', appointment: 'Appointment', service: 'Service order', consilium: 'Consilium', bed: 'Bed booking' };
 
 // Fills {placeholders} of a notification or form template.
 export const fillTemplate = (text, values) => String(text).replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match);

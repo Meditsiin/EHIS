@@ -154,6 +154,21 @@ export const demoIcd10 = [
   entry('Z92.1', 'Personal history of long-term use of anticoagulants', 'Pikaajaline antikoagulantravi anamneesis'),
   entry('Z96.6', 'Presence of orthopaedic joint implants', 'Ortopeediliste liigesimplantaatide olemasolu'),
   entry('Z95.0', 'Presence of cardiac pacemaker', 'Südamestimulaatori olemasolu'),
+  // SIM14: obstetric and newborn codes, so the women's clinic and the NICU can code a stay without the national snapshot.
+  entry('O13', 'Gestational hypertension', 'Rasedusaegne hüpertensioon'),
+  entry('O14.1', 'Severe pre-eclampsia', 'Raske preeklampsia'),
+  entry('O14.2', 'HELLP syndrome', 'HELLP-sündroom'),
+  entry('O14.9', 'Pre-eclampsia, unspecified', 'Preeklampsia, täpsustamata'),
+  entry('O72.1', 'Other immediate postpartum haemorrhage', 'Muu varajane sünnitusjärgne verejooks'),
+  entry('O82.1', 'Delivery by emergency caesarean section', 'Sünnitus erakorralise keisrilõikega'),
+  entry('O99.0', 'Anaemia complicating pregnancy, childbirth and the puerperium', 'Rasedust, sünnitust ja sünnitusjärgset perioodi tüsistav aneemia'),
+  entry('Z37.0', 'Single live birth', 'Üksik elussünd'),
+  entry('P07.1', 'Other low birth weight', 'Muu väike sünnikaal'),
+  entry('P07.3', 'Other preterm infants', 'Muud enneaegsed vastsündinud'),
+  entry('P22.1', 'Transient tachypnoea of newborn', 'Vastsündinu mööduv tahhüpnoe'),
+  entry('P59.0', 'Neonatal jaundice associated with preterm delivery', 'Enneaegsusega seotud vastsündinu kollasus'),
+  entry('P70.4', 'Other neonatal hypoglycaemia', 'Muu vastsündinu hüpoglükeemia'),
+  entry('Z38.0', 'Singleton, born in hospital', 'Üksiksündinu, sündinud haiglas'),
 ];
 
 // Chapter and block ranges are useful in the reference browser only.

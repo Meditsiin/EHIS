@@ -48,6 +48,7 @@ test('record text is translated as whole phrases, with Estonian numbers and date
     assert.deepEqual(['Lactate', 'Blood culture'].map(recordText), ['Laktaat', 'Verekülv']);
     assert.equal(recordText('Procedure note · 19 Jan 2027'), 'Protseduuri protokoll · 19. jaan 2027');
     assert.equal(recordText('2027-02-05'), '5. veebr 2027');
+    assert.equal(recordText('Majors · Temporary bed Home'), 'Raskemad haiged · Ajutine voodikoht Home');
     assert.equal(recordText('38.4 °C'), '38,4 °C');
     assert.equal(recordText('16 breaths/min'), '16 hingetõmmet/min');
     assert.equal(recordText('1,000 mL'), '1000 mL');

@@ -73,12 +73,15 @@ await withEhrBrowser(async ({ browser, url }) => {
       if (width === 1440) {
         await blood.locator('summary').click();
         await blood.locator('[data-panel-id="fbc"]').click();
+        await page.locator('#draft-priority').selectOption('some');
         await page.locator('[data-cito-test~="hb"]').check();
         await page.locator('#draft-indication').fill('Routine review');
       }
       assert.ok(await page.locator('[data-cito-test~="hb"]').isChecked());
       assert.equal(await page.locator('#draft-indication').inputValue(), 'Routine review');
       assert.ok(await blood.evaluate(el => el.open));
+      const price = await blood.locator('[data-panel-id="fbc"]').locator('..').getAttribute('title');
+      assert.match(price, language === 'et' ? /^Hind: .*\d,\d{2}.*€/ : /^Price: .*€.*\d\.\d{2}/);
       await checkLayout('lab-' + width);
       await section('endoscopy');
       await item('service:services-gastroscopy').locator('..').locator('summary').click();

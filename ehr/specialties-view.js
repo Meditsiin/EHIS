@@ -9,12 +9,15 @@ import {
   kinds, groups, canWrite, optionsFor, checkValues, checkFields, seedCatalogues, nrsScore, nutritionNeeds, intakeSummary, kitchenList, dueDate, gestation, partogramAlerts,
   involuntaryState, studies, study, studyVisits, operators, screeningDue, specialtyBadges as badgesFor, specialtyTasks, modalityWorklist,
   catalogueFields, catalogueTitles, canEditCatalogues, checkCatalogue, addDays, resuscitationEvents, respiratoryTimeline, respiratoryText, respiratoryFields, respiratorySettingKeys, rehabResponsible,
-  singleOpenKinds, canAddEntry,
+  singleOpenKinds, canAddEntry, checkEntry, ctgLabels,
 } from './specialties.js';
 import { dialysisSeriesPlan } from './dialysis.js';
+import { canAdmit } from './adt.js';
+import { caesareanUrgencies } from './or-icu.js';
 import { nilByMouth } from './nursing.js';
 import { inputValue, richText, h, errorBox, showError, icon, addButton, sectionHeader, sectionList, cancel, decimal, decimalText, decimalInput, csvText, downloadFile, searchableSelect, footer } from './views.js';
 import { canSearchRecords } from './reports.js';
+import { vaccinationList } from './interop-view.js';
 import { accessComplications, followUpState, cultureOrganisms, dialysisReport, latestResult, nephrologyVisitWithin, predialysisCandidate, krtPaused } from './nephrology.js';
 
 let app = null, kitchen = { date: null, meal: 'lunch' }, catalogueKey = 'menus', catalogueRows = null, reportPeriod = null;
@@ -104,7 +107,7 @@ const recordButton = item => `<button class="encounter-item" data-spc-record="${
 
 export function specialtyBadges() {
   const record = app.record();
-  const allBadges = badgesFor(record);
+  const allBadges = badgesFor(record, getDemoNow(), { records: app.records?.() || [], labResults: app.state?.labResults || [] });
   // SIM13 4N4: a nil-by-mouth diet set by the nurse shows like a diet order's.
   if (!allBadges.some(badge => badge.text === 'Nil by mouth') && nilByMouth(record, app.state?.nursing?.entries)) allBadges.push({ text: 'Nil by mouth', tone: 'amber', care: 'nursing-care' });
   const label = badge => {
@@ -121,6 +124,12 @@ export function specialtyBadges() {
   if (screening.length) {
     const screeningDetails = h(screening.map(label).join('; '));
     primary.push(`<button class="badge amber" data-spc-hub="screening" title="${screeningDetails}" aria-label="${screeningDetails}">${h(t('Screening'))}</button>`);
+  }
+  // Mother and newborn charts link to each other; the linked chart opens through the usual access check.
+  for (const item of record.specialties || []) {
+    const [text, id] = item.kind === 'newborn' ? ['Mother: {name}', item.motherId] : item.kind === 'birth' && item.newbornId ? ['Newborn: {name}', item.newbornId] : [];
+    const other = id && recordOf(id);
+    if (other) secondary.push(`<button class="source-link" data-patient="${h(id)}">${h(t(text, { name: other.patient.name }))}</button>`);
   }
   const wrap = badges => badges.length ? `<div class="specialty-badges">${badges.join('')}</div>` : '';
   return { primary: wrap(primary), secondary: wrap(secondary) };
@@ -158,7 +167,9 @@ export function renderSpecialtyCare() {
       const description = Object.values(kinds).filter(definition => definition.group === id).map(definition => t(definition.title)).join(' · ');
       return `<button class="specialty-choice" data-spc-hub="${id}"><span class="spread"><strong>${h(t(id === 'screening' ? 'Screening records' : label))}</strong><span class="small muted">${h(t('Records: {count}', { count }))}</span></span><span class="small muted">${h(description)}</span></button>`;
     }).join('');
-    return app.heading('Specialty records') + `<section class="panel specialty-care"><div class="panel-body stack">${identity(record)}<p class="small muted">${h(t('Choose the records you want to view or add for this patient.'))}</p><div class="specialty-choices">${choices}</div></div></section>`;
+    // SIM14 0O2: the patient's open records (a pregnancy, a labour) are one click from the tab.
+    const open = (record.specialties || []).filter(item => isOpen(item) && item.status !== 'Recorded');
+    return app.heading('Specialty records') + `<section class="panel specialty-care"><div class="panel-body stack">${identity(record)}${open.length ? `<div class="encounter-list">${open.map(recordButton).join('')}</div>` : ''}<p class="small muted">${h(t('Choose the records you want to view or add for this patient.'))}</p><div class="specialty-choices">${choices}</div></div></section>`;
   }
   const title = group === 'screening' ? 'Screening records' : groups.find(([id]) => id === group)[1];
   const own = (record.specialties || []).filter(item => kinds[item.kind].group === group).toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
@@ -333,15 +344,17 @@ function summary(item, record) {
       ...(needs.product ? [['Product volume', `${number(needs.volume)} mL/24 h · ${number(needs.productProtein)} g ${h(t('protein'))}`], ['Rate', `${number(needs.rate)} mL/h · ${number(values.hours || 24)} h`]] : []),
       ['Intake today', `${number(today.energy)} kcal (${today.energyPercent}%) · ${h(t('fluid in {in} mL, out {out} mL, balance {balance} mL', { in: number(today.fluidIn), out: number(today.fluidOut), balance: number(today.balance) }))}`]])}</div>`;
   }
-  if (item.kind === 'pregnancy') { const age = gestation(values.lmp); return rows([['Estimated due date', day(dueDate(values.lmp))], ['Gestational age', h(t('{weeks}+{days} weeks', age))]]); }
-  if (item.kind === 'labour') return partogram(item);
+  if (item.kind === 'pregnancy') { const age = gestation(values.lmp); return rows([['Estimated due date', day(dueDate(values.lmp))], ['Gestational age', h(t('{weeks}+{days} weeks', age))], ...latestCtg(item)]); }
+  if (item.kind === 'labour') return rows(latestCtg(item)) + partogram(item);
   if (item.kind === 'birth') {
     const population = item.population, baby = item.newbornId ? recordOf(item.newbornId) : null;
-    return rows([['Population register (demo)', population ? `${h(population.code)} · ${h(population.requestId)}${population.confirmed ? ` · <span class="badge teal">${h(t('Confirmed (demo)'))}</span> ${h(population.confirmed.messageId)}` : ''}` : h(t('No code requested'))], ['Newborn record', baby ? `${h(baby.patient.name)} · ${h(baby.patient.personalCode)}` : h(t('Not opened'))]]);
+    return rows([['Population register (demo)', population ? `${h(population.code)} · ${h(population.requestId)}${population.confirmed ? ` · <span class="badge teal">${h(t('Confirmed (demo)'))}</span> ${h(population.confirmed.messageId)}` : ''}` : h(t('No code requested'))], ['Newborn record', baby ? `<button class="source-link" data-patient="${h(baby.patient.id)}">${h(baby.patient.name)}</button> · ${h(baby.patient.personalCode)}` : h(t('Not opened'))]]);
   }
   if (item.kind === 'newborn') {
     const mother = recordOf(item.motherId), birth = item.birth || {};
-    return rows([['Mother', mother ? `${h(mother.patient.name)} · ${h(mother.patient.personalCode)}` : '—'], ['Time of birth', birth.birthTime ? app.stamp(birth.birthTime) : '—'], ['Mode of delivery', h(t(birth.mode || '—'))], ['Birth weight (g)', number(birth.weightG ?? 0)], ['Length (cm)', number(birth.lengthCm ?? 0)], ['Apgar', [birth.apgar1, birth.apgar5, birth.apgar10].filter(value => value !== null && value !== undefined).join(' / ')]]);
+    const vaccinations = vaccinationList(item.patientId);
+    return rows([['Mother', mother ? `<button class="source-link" data-patient="${h(mother.patient.id)}">${h(mother.patient.name)}</button> · ${h(mother.patient.personalCode)}` : '—'], ['Time of birth', birth.birthTime ? app.stamp(birth.birthTime) : '—'], ['Mode of delivery', h(t(birth.mode || '—'))], ['Birth weight (g)', number(birth.weightG ?? 0)], ['Length (cm)', number(birth.lengthCm ?? 0)], ['Apgar', [birth.apgar1, birth.apgar5, birth.apgar10].filter(value => value !== null && value !== undefined).join(' / ')],
+      ['Vaccinations', `${vaccinations.count ? `<ul class="small">${vaccinations.html}</ul>` : vaccinations.add ? '' : '—'}${vaccinations.add}`]]);
   }
   if (item.kind === 'involuntary') {
     const state = involuntaryState(item), court = catalogues().courts.find(entry => entry.id === values.courtId)?.label || values.courtId;
@@ -393,9 +406,13 @@ function showDialysisReport() {
     ${table(['Patient', 'Date', 'Complication', 'Details'], report.complications.map(row => `<tr><td><button class="source-link" data-patient="${h(row.patientId)}">${h(row.name)}</button></td><td>${day(row.date)}</td><td>${h(t(accessComplications.find(([id]) => id === row.complication)[1]))}</td><td>${h(row.detail || '—')}</td></tr>`), 'No access complications in this period.')}`,
     `<button class="secondary-button" data-epi-print>${h(t('Print'))}</button>`, 'Dialysis', showDialysisReport);
 }
+const latestCtg = item => {
+  const ctg = item.entries.filter(entry => entry.ctgCategory).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
+  return ctg ? [['Latest CTG', `<span class="${ctg.ctgCategory === 'Pathological' ? 'badge red' : ''}">${h(t(ctgLabels[ctg.ctgCategory]))}</span> · ${app.stamp(ctg.time)} · ${h(t('Baseline {rate}/min', { rate: number(ctg.fetalHeart) }))}${ctg.ctgDecelerations && ctg.ctgDecelerations !== 'None' ? ` · ${h(t('{type} decelerations', { type: t(ctg.ctgDecelerations) }))}` : ''}`]] : [];
+};
 // Partogram: cervical dilatation over hours of active labour, with the 1 cm/h alert line from the first point at 4 cm or more.
 function partogram(item) {
-  const entries = item.entries.toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)), start = Date.parse(item.values.start);
+  const entries = item.entries.filter(entry => entry.dilatation != null).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)), start = Date.parse(item.values.start);
   const x = time => 30 + Math.min(12, Math.max(0, (Date.parse(time) - start) / 3600000)) * 30, y = cm => 170 - cm * 15;
   const active = entries.find(entry => entry.dilatation >= 4);
   const alert = active ? `<line x1="${x(active.time)}" y1="${y(active.dilatation)}" x2="${x(active.time) + (10 - active.dilatation) * 30}" y2="${y(10)}" class="partogram-alert"/>` : '';
@@ -406,11 +423,14 @@ function partogram(item) {
 function entriesTable(item, record) {
   const definition = kinds[item.kind];
   if (!definition.entries) return '';
-  const header = `<tr>${definition.entries.map(field => `<th>${h(t(field.label))}</th>`).join('')}<th>${h(t('Recorded by'))}</th>${definition.planned ? `<th>${h(t('Status'))}</th>` : ''}</tr>`;
+  // CTG columns appear once the record holds a CTG; a pathological category stands out.
+  const fields = definition.entries.filter(field => !field.ctg || item.entries.some(entry => entry[field.key] != null));
+  const cell = (field, entry) => field.key === 'ctgCategory' && entry.ctgCategory === 'Pathological' ? `<span class="badge red">${valueText(field, entry.ctgCategory, record)}</span>` : valueText(field, entry[field.key], record);
+  const header = `<tr>${fields.map(field => `<th>${h(t(field.label))}</th>`).join('')}<th>${h(t('Recorded by'))}</th>${definition.planned ? `<th>${h(t('Status'))}</th>` : ''}</tr>`;
   // The resuscitation log reads in event order, so entries made later fall into place; other kinds keep their indexes.
   const list = item.kind === 'resuscitation' ? item.entries.toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)) : item.entries;
-  const body = list.map((entry, index) => `<tr>${definition.entries.map(field => `<td>${valueText(field, entry[field.key], record)}</td>`).join('')}<td>${h(entry.by)}${entry.retrospective ? ` <span class="badge amber">${h(t('Entered later {time}', { time: app.stamp(entry.at) }))}</span>` : ''}</td>${definition.planned ? `<td>${entry.done ? `${h(t('Done'))} · ${h(entry.done.by)}` : entry.assigneeId === app.state.currentUser?.id || writer(item.kind) ? button('Mark done', `data-spc-done="${index}" data-spc-id="${h(item.id)}"`) : h(t('Open'))}</td>` : ''}</tr>`).join('');
-  return `<div class="eyebrow">${h(t(item.kind === 'donation' ? 'Coordinator and team tasks' : definition.planned ? 'Planned items' : 'Entries'))}</div><div class="table-scroll"><table>${header}${body || `<tr><td colspan="${definition.entries.length + 1}" class="empty">${h(t('No entries yet.'))}</td></tr>`}</table></div>`;
+  const body = list.map((entry, index) => `<tr>${fields.map(field => `<td>${cell(field, entry)}</td>`).join('')}<td>${h(entry.by)}${entry.retrospective ? ` <span class="badge amber">${h(t('Entered later {time}', { time: app.stamp(entry.at) }))}</span>` : ''}</td>${definition.planned ? `<td>${entry.done ? `${h(t('Done'))} · ${h(entry.done.by)}` : entry.assigneeId === app.state.currentUser?.id || writer(item.kind) ? button('Mark done', `data-spc-done="${index}" data-spc-id="${h(item.id)}"`) : h(t('Open'))}</td>` : ''}</tr>`).join('');
+  return `<div class="eyebrow">${h(t(item.kind === 'donation' ? 'Coordinator and team tasks' : definition.planned ? 'Planned items' : 'Entries'))}</div><div class="table-scroll"><table>${header}${body || `<tr><td colspan="${fields.length + 1}" class="empty">${h(t('No entries yet.'))}</td></tr>`}</table></div>`;
 }
 
 export function openSpecialty(id) {
@@ -439,9 +459,15 @@ export function openSpecialty(id) {
       // SIM12 3P2: the plan is shared; the therapy itself is written as a physiotherapy note in the documentation.
       if (app.state.currentUser?.role === 'physiotherapist') actions.push(button('Write physiotherapy note', 'data-pc-form="physiotherapy"')); }
   }
-  if (open && definition.entries && app.state.role === 'clinician' && canAddEntry(item.kind, app.state.currentUser)) actions.push(addButton('Add entry', `data-spc-entry="${h(item.id)}"`));
+  if (open && definition.entries && app.state.role === 'clinician' && canAddEntry(item.kind, app.state.currentUser)) {
+    if (definition.entries.some(field => field.ctg) && item.status === 'Active') actions.push(button('Record CTG', `data-spc-ctg="${h(item.id)}"`));
+    actions.push(addButton('Add entry', `data-spc-entry="${h(item.id)}"`));
+  }
   if (['kidneyReplacement', 'dialysisAccess'].includes(item.kind) && writer('dialysisAccess')) actions.push(newRecordButton('dialysisAccess'));
   if (can && !open && item.kind === 'restraint') for (const [key, label] of definition.messages || []) if (!item.messages.some(message => message.key === key)) actions.push(button(t('Send: {message}', { message: t(label) }), `data-spc-send="${key}" data-spc-id="${h(item.id)}"`));
+  // P5: the registered newborn is admitted (NICU by default) through the usual admission dialog in the baby's chart.
+  const baby = item.kind === 'birth' && item.newbornId && recordOf(item.newbornId);
+  if (baby && !baby.restricted && canAdmit(app.state.currentUser) && !baby.encounters.some(entry => entry.type === 'Inpatient')) actions.push(button('Admit newborn', `data-adt="newborn-admit" data-adt-patient="${h(baby.patient.id)}"`, true));
   if (item.kind === 'birth' && item.population?.confirmed) actions.push(button('Birth certificate', `data-spc-print="certificate" data-spc-id="${h(item.id)}"`));
   if (item.kind === 'nutritionPlan') actions.push(button('Handover summary', `data-spc-print="handover" data-spc-id="${h(item.id)}"`), button('Instructions for the patient', `data-spc-print="instructions" data-spc-id="${h(item.id)}"`));
   if (item.kind === 'resuscitation') actions.push(button('Print protocol', `data-spc-print="resuscitation" data-spc-id="${h(item.id)}"`));
@@ -449,8 +475,10 @@ export function openSpecialty(id) {
   const quick = item.kind === 'resuscitation' && can && open ? `<div class="eyebrow">${h(t('Record event'))}</div><div class="field-grid">${app.timeField('spq-time', 'Event time', new Date(Date.parse(getDemoNow())).toISOString())}<label class="field">${h(t('Shock energy (J)'))}<input type="number" id="spq-joules" aria-label="${h(t('Shock energy (J)'))}" min="1" max="400" value="200"/></label><label class="field">${h(t('Dose or detail'))}<input id="spq-detail" aria-label="${h(t('Dose or detail'))}" maxlength="120"/></label></div><div class="row wrap">${resuscitationEvents.map(event => `<button class="secondary-button" data-spc-quick="${h(event)}" data-spc-id="${h(item.id)}">${h(t(event))}</button>`).join('')}</div>` : '';
   const respiratory = item.kind === 'respiratorySupport';
   // CK7: the CRRT prescription shows only while the current method is CRRT.
-  const detailFields = definition.fields.filter(field => !(item.kind === 'kidneyReplacement' && field.key.startsWith('crrt') && !/^CRRT/.test(item.values.dialysisMethod || ''))).filter(field => !respiratory || (respiratorySettingKeys.includes(field.key) ? respiratoryFields[item.values.mode]?.includes(field.key) && item.values[field.key] != null : field.key !== 'note' || item.values.note));
-  app.openDialog(definition.title, `${identity(record)}<p class="small muted">${meta}</p>${expired ? `<p class="dialog-error">${h(t('The legal time limit has passed. End the involuntary treatment or record a court order.'))}</p>` : ''}${rows(detailFields.map(field => [field.label, valueText(field, item.values[field.key], item)]), respiratory ? 'respiratory-details' : '')}${summary(item, record)}${quick}${entriesTable(item, record)}${messages ? `<div class="eyebrow">${h(t('Messages (demo, nothing leaves this computer)'))}</div><ul class="small">${messages}</ul>` : ''}${errorBox('spc-error')}`,
+  // SIM14 2M1: the newborn's code and chart come from the signed birth record, not from a new unknown patient.
+  const draftHint = item.kind === 'birth' && item.status === 'Draft' ? `<p class="small">${h(t('Sign the birth record to register the newborn: it requests the personal identification code and then opens the newborn’s chart. Do not register the baby as an unknown patient.'))}</p>` : '';
+  const detailFields = definition.fields.filter(field => !(['caesareanCategory', 'obstetricianId'].includes(field.key) && !item.values[field.key])).filter(field => !(item.kind === 'kidneyReplacement' && field.key.startsWith('crrt') && !/^CRRT/.test(item.values.dialysisMethod || ''))).filter(field => !respiratory || (respiratorySettingKeys.includes(field.key) ? respiratoryFields[item.values.mode]?.includes(field.key) && item.values[field.key] != null : field.key !== 'note' || item.values.note));
+  app.openDialog(definition.title, `${identity(record)}<p class="small muted">${meta}</p>${expired ? `<p class="dialog-error">${h(t('The legal time limit has passed. End the involuntary treatment or record a court order.'))}</p>` : ''}${draftHint}${rows(detailFields.map(field => [field.label, valueText(field, item.values[field.key], item)]), respiratory ? 'respiratory-details' : '')}${summary(item, record)}${quick}${entriesTable(item, record)}${messages ? `<div class="eyebrow">${h(t('Messages (demo, nothing leaves this computer)'))}</div><ul class="small">${messages}</ul>` : ''}${errorBox('spc-error')}`,
     `<button class="secondary-button" data-history="${h(item.id)}" data-history-type="specialty" data-history-patient="${h(item.patientId)}">${h(t('Revision history'))}</button>${actions.join('')}`, 'Specialty records');
 }
 
@@ -470,7 +498,17 @@ function defaults(kind, record) {
     transplantFollowUp: { organ: 'Kidney', responsibleId: ['doctor', 'resident'].includes(app.state.currentUser?.role) ? app.state.currentUser.id : null, monitoringTests: ['creatinine', 'egfr', 'potassium', 'hb', 'tacrolimus'], monitoringDays: 30 },
     dialysisAccess: { created: today }, accessComplication: { date: today }, peritonitis: { onset: today, episode: 'New episode' },
     resuscitation: { type: 'Cardiac arrest', start: now, leaderId: ['doctor', 'resident'].includes(app.state.currentUser?.role) ? app.state.currentUser.id : null },
+    birth: kind === 'birth' ? caesareanPrefill(record) : {},
   }[kind] || {};
+}
+const specialtyEncounter = record => record.encounters.find(entry => entry.id === app.state.encounterId && entry.status !== 'Cancelled')?.id
+  ?? record.encounters.find(entry => entry.status === 'Active')?.id ?? null;
+// SIM14 2O14: a new birth record takes the mode and category from the patient's latest caesarean request in theatre.
+function caesareanPrefill(record) {
+  const encounter = specialtyEncounter(record);
+  const op = (app.state.orIcu?.operations || []).filter(item => encounter && item.encounterId === encounter && item.patientId === record.patient.id && item.status !== 'Cancelled' && caesareanUrgencies.includes(item.urgency)).toSorted((a, b) => String(a.requestedAt).localeCompare(String(b.requestedAt))).at(-1);
+  const category = op ? caesareanUrgencies.indexOf(op.urgency) + 1 : 0;
+  return category ? { mode: category >= 3 ? 'Elective caesarean section' : 'Emergency caesarean section', caesareanCategory: String(category) } : {};
 }
 // patient: a record other than the open chart (the emergency board starts a protocol for its patient).
 function showForm(kind, item = null, patient = null, preset = {}) {
@@ -481,8 +519,9 @@ function showForm(kind, item = null, patient = null, preset = {}) {
     // SIM13 4P4: "shared" means the ward team sees it.
     : kind === 'rehabilitation' ? `<p class="small muted">${h(t('Shared with the ward team: doctors and nurses see this plan, and its goals and activities go into the nursing handover.'))}</p>` : '';
   app.openDialog(item ? t('Edit: {record}', { record: t(definition.title) }) : definition.title, `<form id="spc-form" class="stack" data-kind="${kind}" data-id="${h(item?.id || '')}" data-patient="${h(record.patient.id)}">${identity(record)}${hint}<div class="field-grid">${definition.fields.filter(field => !['area', 'multi', 'check'].includes(field.type)).map(field => control(field, values[field.key], { ...record, values }, 'spc')).join('')}</div>${definition.fields.filter(field => ['area', 'multi', 'check'].includes(field.type)).map(field => control(field, values[field.key], { ...record, values }, 'spc')).join('')}${errorBox('spc-error')}</form>`,
-    footer('spc-form', 'Save'), 'Specialty records');
+    footer('spc-form', definition.sign && (!item || item.status === 'Draft') ? 'Save draft' : 'Save'), 'Specialty records');
   if (kind === 'respiratorySupport') showRespiratoryFields(false);
+  if (kind === 'birth') showBirthFields();
 }
 // Shows the settings of the chosen respiratory mode; a mode change clears the previous mode's settings.
 function showRespiratoryFields(clear) {
@@ -493,8 +532,22 @@ function showRespiratoryFields(clear) {
     input.closest('label').hidden = !respiratoryFields[mode]?.includes(key);
   }
 }
+// SIM14 2M4: the caesarean category is asked for a caesarean only.
+function showBirthFields() {
+  const caesarean = app.dialog.querySelector('#spc-mode').value.endsWith('caesarean section');
+  app.dialog.querySelector('#spc-caesareanCategory').closest('label').hidden = !caesarean;
+  if (!caesarean) app.dialog.querySelector('#spc-caesareanCategory').value = '';
+}
+const entryFields = (item, ctg) => kinds[item.kind].entries.filter(field => ctg ? field.ctg || ['time', 'fetalHeart', 'contractions', 'note'].includes(field.key) : !field.ctg);
+// SIM14 1M1: the CTG form (from the flowsheet or the record) holds only the CTG fields; `reopen` returns to the record after saving.
+function showCtgForm(item, reopen) {
+  const record = recordOf(item.patientId), now = new Date(Date.parse(getDemoNow())).toISOString();
+  const fields = entryFields(item, true).map(field => field.key === 'fetalHeart' ? { ...field, label: 'Baseline fetal heart rate (/min)' } : field.key === 'time' ? { ...field, label: 'CTG start' } : field);
+  app.openDialog(t('Record CTG: {record}', { record: t(kinds[item.kind].title) }), `<form id="spc-entry-form" class="stack" data-id="${h(item.id)}" data-ctg="${reopen ? 'reopen' : 'close'}">${identity(record)}<div class="field-grid">${fields.map(field => control(field, field.key === 'time' ? now : null, record, 'spe')).join('')}</div>${errorBox('spc-error')}</form>`,
+    footer('spc-entry-form', 'Save'), reopen ? 'Specialty records' : 'Flowsheet');
+}
 function showEntryForm(item) {
-  const record = recordOf(item.patientId), fields = kinds[item.kind].entries;
+  const record = recordOf(item.patientId), fields = entryFields(item, false);
   const values = { time: new Date(Date.parse(getDemoNow())).toISOString(), due: new Date(Date.parse(getDemoNow()) + 3600000).toISOString(), enteredBy: 'Staff', billing: 'Study sponsor' };
   app.openDialog(t('Add entry: {record}', { record: t(kinds[item.kind].title) }), `<form id="spc-entry-form" class="stack" data-id="${h(item.id)}">${identity(record)}<div class="field-grid">${fields.map(field => control(field, values[field.key], { ...record, values }, 'spe')).join('')}</div>${errorBox('spc-error')}</form>`,
     footer('spc-entry-form', 'Save'), 'Specialty records');
@@ -597,15 +650,15 @@ function submit(form) {
       const values = readControls(kinds[kind].fields, 'spc');
       checkValues(kind, values, { ...context(record), id: item?.id });
       if (item) return app.saveChange(`specialties/${encodeURIComponent(item.id)}`, { expectedVersion: item.version, values }, 'Record saved.', { method: 'PUT', errorId: 'spc-error', afterSave: () => openSpecialty(item.id) });
-      const encounterId = record.encounters.find(entry => entry.id === app.state.encounterId && entry.status !== 'Cancelled')?.id ?? record.encounters.find(entry => entry.status === 'Active')?.id ?? null;
+      const encounterId = specialtyEncounter(record);
       // A new resuscitation protocol opens straight away for event entry.
       const known = new Set(allRecords().map(entry => entry.id));
       return app.saveChange('specialties', { patientId: record.patient.id, encounterId, kind, values }, 'Record saved.', { errorId: 'spc-error', afterSave: () => { const added = kind === 'resuscitation' && allRecords().find(entry => !known.has(entry.id)); return added ? openSpecialty(added.id) : showHub(kinds[kind].group); } });
     }
     if (form.id === 'spc-entry-form') {
-      const item = allRecords().find(entry => entry.id === form.dataset.id), record = recordOf(item.patientId), entry = readControls(kinds[item.kind].entries, 'spe');
-      checkFields(kinds[item.kind].entries, entry, context(record));
-      return post(`specialties/${encodeURIComponent(item.id)}/entry`, { expectedVersion: item.version, entry }, 'Entry saved.', () => openSpecialty(item.id));
+      const item = allRecords().find(entry => entry.id === form.dataset.id), record = recordOf(item.patientId), entry = readControls(entryFields(item, Boolean(form.dataset.ctg)), 'spe');
+      checkEntry(item.kind, checkFields(kinds[item.kind].entries, entry, context(record)));
+      return post(`specialties/${encodeURIComponent(item.id)}/entry`, { expectedVersion: item.version, entry }, form.dataset.ctg ? 'CTG saved.' : 'Entry saved.', form.dataset.ctg === 'close' ? undefined : () => openSpecialty(item.id));
     }
     if (form.id === 'spc-status-form') {
       const item = allRecords().find(entry => entry.id === form.dataset.id), reason = inputValue(app.dialog.querySelector('#spc-status-reason')).trim();
@@ -642,7 +695,7 @@ export function installSpecialties(appContext) {
   const click = event => {
     const trend = event.target.closest('.resp-plot, [data-resp-step]');
     if (trend) return inspectRespiratoryTrend(event, trend);
-    const target = event.target.closest('[data-spc-candidates-csv], [data-spc-hub], [data-spc-record], [data-spc-new], [data-spc-rehab], [data-spc-edit], [data-spc-entry], [data-spc-act], [data-spc-status], [data-spc-send], [data-spc-done], [data-spc-extend], [data-spc-end], [data-spc-print], [data-spc-resus], [data-spc-quick], [data-spc-kitchen], [data-spc-home], [data-spc-catalogue], [data-spc-studies], [data-spc-video], [data-spc-worklist], [data-spc-report], [data-spc-screening], [data-spc-dialysis-series], [data-spc-session], [data-spc-status-form], [data-cat-add], [data-cat-remove], [data-cat-save]');
+    const target = event.target.closest('[data-spc-candidates-csv], [data-spc-hub], [data-spc-record], [data-spc-new], [data-spc-rehab], [data-spc-edit], [data-spc-entry], [data-spc-ctg], [data-spc-act], [data-spc-status], [data-spc-send], [data-spc-done], [data-spc-extend], [data-spc-end], [data-spc-print], [data-spc-resus], [data-spc-quick], [data-spc-kitchen], [data-spc-home], [data-spc-catalogue], [data-spc-studies], [data-spc-video], [data-spc-worklist], [data-spc-report], [data-spc-screening], [data-spc-dialysis-series], [data-spc-session], [data-spc-status-form], [data-cat-add], [data-cat-remove], [data-cat-save]');
     if (!target) return;
     const data = target.dataset, item = allRecords().find(entry => entry.id === (data.spcId || data.spcEdit || data.spcEntry || data.spcExtend || data.spcEnd));
     if (data.spcHub) return showHub(data.spcHub);
@@ -657,6 +710,7 @@ export function installSpecialties(appContext) {
     if (data.spcScreening) { const referral = app.state.referrals.find(entry => entry.id === data.spcScreening); return showForm('screening', null, recordOf(referral.patientId), { referralId: referral.id }); }
     if (data.spcEdit) return showForm(item.kind, item);
     if (data.spcEntry) return showEntryForm(item);
+    if (data.spcCtg) { const open = allRecords().find(entry => entry.id === data.spcCtg); return open && showCtgForm(open, app.dialog.contains(target)); }
     if (data.spcExtend) return showCourtForm(item, false);
     if (data.spcEnd) return showCourtForm(item, true);
     if (data.spcPrint) return showPrint(data.spcPrint, item);
@@ -678,7 +732,8 @@ export function installSpecialties(appContext) {
       } catch (error) { return showError(error.message, 'spc-error'); }
     }
     const reopen = () => openSpecialty(item.id), path = action => `specialties/${encodeURIComponent(item.id)}/${action}`;
-    if (data.spcAct) return post(path(data.spcAct), { expectedVersion: item.version }, { sign: 'Record signed.', 'request-code': 'Personal identification code received (demo).', 'confirm-code': 'Code confirmed to the population register (demo).', newborn: 'Newborn registered and newborn record opened.' }[data.spcAct], reopen);
+    // SIM14 2N10: the newborn's provisional name is written in the language of the person registering ("Vastsündinu Saar").
+    if (data.spcAct) return post(path(data.spcAct), { expectedVersion: item.version, ...(data.spcAct === 'newborn' ? { name: t('Baby {surname}', { surname: recordOf(item.patientId).patient.name.split(' ').at(-1) }) } : {}) }, { sign: 'Record signed.', 'request-code': 'Personal identification code received (demo).', 'confirm-code': 'Code confirmed to the population register (demo).', newborn: 'Newborn registered and newborn record opened.' }[data.spcAct], reopen);
     if (data.spcStatus) return closedStatuses.includes(data.spcStatus) ? showStatusForm(item, data.spcStatus) : post(path('status'), { expectedVersion: item.version, to: data.spcStatus }, 'Status changed.', reopen);
     if (data.spcSend) return post(path('send'), { expectedVersion: item.version, message: data.spcSend }, 'Message sent (demo).', reopen);
     if (data.spcDone) return post(path('entry-done'), { expectedVersion: item.version, index: Number(data.spcDone) }, 'Task completed.', reopen);
@@ -714,6 +769,7 @@ export function installSpecialties(appContext) {
     if (id === 'spc-study') showStudies(event.target.value);
     if (['spc-r-from', 'spc-r-to'].includes(id)) { const from = inputValue(app.dialog.querySelector('#spc-r-from')), to = inputValue(app.dialog.querySelector('#spc-r-to')); if (from && to && from <= to) { reportPeriod = { from, to }; showDialysisReport(); } }
     if (id === 'spc-mode' && event.target.closest('#spc-form')?.dataset.kind === 'respiratorySupport') showRespiratoryFields(true);
+    if (id === 'spc-mode' && event.target.closest('#spc-form')?.dataset.kind === 'birth') showBirthFields();
     if (id === 'spc-studyId') {
       const arm = app.dialog.querySelector('#spc-arm');
       arm.innerHTML = (study(event.target.value)?.arms || []).map(value => `<option value="${h(value)}">${h(t(value))}</option>`).join('');

@@ -144,7 +144,7 @@ test('sim11 lab rules: eGFR from creatinine, Gram stain and C. difficile results
   assert.equal(egfrFrom(80, { sex: 'Unknown', age: 60 }), null);
   assert.equal(draftResult(['creatinine', 'egfr'], { values: { creatinine: 600 } }, true, maya).values.egfr, egfrFrom(600, maya), 'a blank eGFR is calculated');
   assert.equal(draftResult(['creatinine', 'egfr'], { values: { creatinine: 600, egfr: 9 } }, true, maya).values.egfr, 9, 'a typed eGFR stays');
-  assert.throws(() => draftResult(['creatinine', 'egfr'], { values: { creatinine: 600 } }, true), /not done/, 'without the patient nothing is calculated');
+  assert.equal(draftResult(['creatinine', 'egfr'], { values: { creatinine: 600 } }, true).values.egfr, undefined, 'without the patient nothing is calculated');
   const gram = draftMicro({ micro: { material: 'Peritoneal dialysis effluent', growth: true, organisms: [], gram: 'Gram-positive cocci in clusters' } }, true).micro;
   assert.deepEqual([gram.preliminary, gram.gram], [true, 'Gram-positive cocci in clusters'], 'a Gram stain alone is a releasable preliminary report');
   assert.throws(() => draftMicro({ micro: { material: 'Stool', growth: true, organisms: [], gram: 'Purple' } }));

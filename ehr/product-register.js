@@ -24,7 +24,7 @@ const pageSize = 12;
 const packageLine = (link, [code, size]) => {
   const url = spcUrl(link, code);
   const title = h(t('Summary of product characteristics')) + ' · ' + h(code);
-  return `<div>${h(size)} · ${h(code)} ${url ? `<a href="${h(url)}" target="_blank" rel="noopener noreferrer" title="${title}" aria-label="${title}">SPC</a>` : ''}</div>`;
+  return `<div>${h(size)} · ${h(code)} ${url ? `<a href="${h(url)}" target="_blank" rel="noopener noreferrer" title="${title}" aria-label="${title}">${h(t('SPC'))}</a>` : ''}</div>`;
 };
 export function productResults(query, atc, page = 0) {
   const matches = searchProducts(query, atc), offset = pageSize * page;
@@ -44,7 +44,7 @@ export function renderProducts({ rows, total }, page) {
 // SIM13 4F11: `linked` uses the page's own search box (the formulary search), so one query searches both lists.
 export function productBrowser(atc = '', query = '', expanded = Boolean(query), linked = false) {
   return `<details class="mc-products" data-product-atc="${h(atc)}" ${expanded ? 'open' : ''}>
-    <summary class="text-button">${h(t('Medicine register'))} · ${atc ? h(atc) : 'Ravimiregister'} · SPC</summary>
+    <summary class="text-button">${h(t('Medicine register'))} · ${atc ? h(atc) : 'Ravimiregister'} · ${h(t('SPC'))}</summary>
     <p class="small muted" data-product-note>${sample ? 'Demo' : h(t('Estonian human medicines, 12 Dec 2026. Check the product, strength and package before opening the SPC.'))}</p>
     <input type="${linked ? 'hidden' : 'search'}" data-product-query autocomplete="off" aria-label="${h(t('Search the medicine register'))}" placeholder="${h(t('Name, active ingredient, ATC or package code'))}" value="${h(query)}"/>
     <div data-product-results></div></details>`;

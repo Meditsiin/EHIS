@@ -115,7 +115,7 @@ export function summaryEvidence(record, workspace, user, scope) {
     add('Medication order', med, 'name dose route frequency indication start end status stopReason holds infusion');
   }
   for (const row of [...timed('doseRecords'), ...timed('infusionEvents')].sort(byTime)) {
-    if (medicines.has(row.medicationId)) add('Medication administration', { ...row, drug: medicines.get(row.medicationId) }, 'time drug action dose rate volume reason');
+    if (medicines.has(row.medicationId)) add('Medication administration', { ...row, drug: medicines.get(row.medicationId) }, 'time runUntil drug action dose rate volume reason');
   }
   for (const row of timed('pharmacyInterventions')) add('Pharmacy intervention', row, 'at kind message status response');
   for (const row of rows('adverseReactions')) add('Adverse reaction', row, 'recordedAt onset medicine reaction severity action outcome status');

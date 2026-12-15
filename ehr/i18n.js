@@ -150,6 +150,8 @@ export function recordText(value, selected = language) {
   const isoDate = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (isoDate) return recordDate(isoDate[3], Number(isoDate[2]) - 1, isoDate[1], selected);
   if (text.includes(' · ') && !own(catalogue, text)) return text.split(' · ').map(part => recordText(part, selected)).join(' · ');
+  // Keep the staff-entered bed name verbatim, even when it is a translatable word.
+  if (text.startsWith('Temporary bed ') && !own(catalogue, text)) return translate(selected, 'Temporary bed {name}', { name: text.slice('Temporary bed '.length) });
   // SIM12 1W11: an allergy reaction with its severity, "Anaphylaxis (Severe)" (model findAllergy).
   const severity = text.match(/^(.+) \((Mild|Moderate|Severe)\)$/);
   if (severity && !own(catalogues[normalizeLanguage(selected)], text)) return `${recordText(severity[1], selected)} (${translate(selected, severity[2]).toLocaleLowerCase()})`;

@@ -45,6 +45,12 @@ test('staff roles determine available workspaces and starting destination', () =
     'demo-apteek': { clinician: ['medicines', 'tasks', 'patients', 'ward', 'oncology', 'teamwork'] },
     'demo-anneli': { laboratory: ['worklist'] },
     'demo-indrek': { radiology: ['worklist', 'schedule'], clinician: ['patients', 'teamwork'] },
+    // SIM14 midwives work as nurses; the antenatal clinic midwife also has the clinic calendar.
+    'demo-maret': { clinician: ['tasks', 'patients', 'ward', 'medicines', 'teamwork'] },
+    'demo-epp': { clinician: ['tasks', 'patients', 'ward', 'schedule', 'medicines', 'teamwork'] },
+    'demo-tiina': { clinician: ['tasks', 'patients', 'ward', 'medicines', 'teamwork'] },
+    'demo-renal-nurse': { clinician: ['tasks', 'patients', 'ward', 'medicines', 'teamwork'] },
+    'demo-kertu': { clinician: ['tasks', 'patients', 'ward', 'medicines', 'teamwork'] },
   };
   for (const user of staff) {
     // Other ward doctors work in the ward and its clinics.

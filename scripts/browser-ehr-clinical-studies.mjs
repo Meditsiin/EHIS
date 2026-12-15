@@ -69,6 +69,7 @@ try {
   let order, itemId;
   await check([44, 49], 'Doctor orders a renal panel with potassium marked cito', async () => {
     await doctor.locator('[data-order="renal"]').click();
+    await doctor.locator('#draft-priority').selectOption('some');
     await doctor.locator('[data-cito-test="potassium"]').click();
     await doctor.locator('[data-action="confirm-order"]').click();
     await doctor.locator('#draft-components').waitFor({ state: 'hidden' });

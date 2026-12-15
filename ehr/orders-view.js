@@ -15,7 +15,7 @@ import { barcodeSvg, readScan } from './barcode.js';
 import { showForms } from './forms.js';
 import { plainText } from './rich-text.js';
 import {
-  monitoringKind, orderCatalogue, orderSection, orderBrowseGroup, searchCatalogue, orderCatalogues, patientOrders, orderKinds, orderKindLabels, canOrderServices, canOrderService, fillsService, approversOf,
+  monitoringKind, monitoringHours, orderCatalogue, orderSection, orderBrowseGroup, searchCatalogue, orderCatalogues, patientOrders, orderKinds, orderKindLabels, canOrderServices, canOrderService, fillsService, approversOf,
   closedServiceStatuses, functionalMeasurements, servicePriorities, formFields, listOf, fillTemplate, stayPlaceholders, bedCatalogueKeys, bookOf, studiesOf, imagingStudyOf, orderSetPlan, orderSetStudies, prerequisites, isEcg, ecgRhythms, isEcho, sedationLevels, isProcedure, isProcedureStudy,
 } from './orders.js';
 import { imagingModalities, imagingRegions, showImagingComposer, asksPregnancy, pregnancyStatuses, showImagingOrder } from './radiology.js';
@@ -99,7 +99,7 @@ export function showOrderDetail(kind, id) {
   if (kind === 'imaging') return showImagingOrder(id);
   if (kind === 'service') return showServiceOrder(id);
   if (kind === 'consilium') return showConsilium(id);
-  const native = { consultation: `data-referral="${h(id)}"`, surgery: `data-or-case="${h(id)}"`, bed: `data-bed-booking="${h(id)}"` }[kind];
+  const native = { consultation: `data-referral="${h(id)}"`, surgery: `data-or-case="${h(id)}"`, bed: `data-bed-booking="${h(id)}"`, blood: `data-mc-blood="${h(id)}"` }[kind];
   const again = kind === 'laboratory' && canOrderServices(user()) ? `<button class="secondary-button" data-order-again="${h(kind)}|${h(id)}">${h(t('Order again'))}</button>` : '';
   const labOrder = kind === 'laboratory' && state().orders.find(order => order.id === id);
   const rows = [...(labOrder?.studyId ? [['Study', h(labOrder.studyId)], ['Study sponsor', h(labOrder.studySponsor)]] : []), ['Type', h(t(orderKindLabels[kind]))], ['Status', statusBadge(item.status)], ...(item.labRoute === 'external' ? [['Performing laboratory', h(labDestination(item))]] : []), ['Time', item.time ? app.stamp(item.time) : '–'], ['Ordered by', h(item.requester || '–')], ...(item.reason ? [['Cancellation reason', r(item.reason)]] : []), ...(item.repeatOf ? [['Repeat of', `<button class="text-button" data-order-detail="laboratory|${h(item.repeatOf)}">${h(item.repeatOf)}</button>`]] : []), ...(item.repeatedBy ? [['Repeated by', `<button class="text-button" data-order-detail="laboratory|${h(item.repeatedBy)}">${h(item.repeatedBy)}</button>`]] : []), ...(item.accession ? [['Accession number', h(item.accession)]] : [])];
@@ -274,7 +274,8 @@ export function showNewOrder(labCommand = null) {
   const protectLab = event => {
     if (!lab.dataset.changed) return;
     const action = event.target.closest('[data-catalogue-item], [data-order-saved], [data-order-set], [data-order-again], [data-orders="settings"], [data-instructions-print]');
-    if (!action || action.dataset.catalogueItem?.startsWith('lab:')) return;
+    // SIM14 2O4: the blood products form inside the lab order returns to it after ordering.
+    if (!action || action.dataset.catalogueItem?.startsWith('lab:') || action.matches('.lab-blood-order')) return;
     if (!window.confirm(t('Open another form? You can go back to your lab order before saving or closing.'))) {
       event.preventDefault();
       event.stopPropagation();
@@ -472,7 +473,7 @@ function printInstructions(id) {
 function serviceRepetitionFields(service) {
   const options = [
     ['', h(t('Once'))],
-    ...(monitoringKind(service.id) ? [6, 12].map(hours => [hours, h(t('Every {hours} hours', { hours }))]) : []),
+    ...monitoringHours(service.id).map(hours => [hours, h(hours === 1 ? t('Every hour') : t('Every {hours} hours', { hours }))]),
     [24, h(t('Every day'))], [48, h(t('Every other day'))], [72, h(t('Every 3 days'))],
     [168, h(t('Weekly'))], ['weekdays', h(t('On selected days'))],
   ];
@@ -639,7 +640,7 @@ export function ordersTaskBlock() {
     .map(item => row(`${r(item.label)}${item.priority === 'Urgent' ? ` <span class="badge amber">${r(item.priority)}</span>` : ''}`, item.patientId, item.plannedAt, `${statusBadge(item.status)}<button class="secondary-button" data-service-open="${h(item.id)}">${h(t('Open order'))}</button>`, h(item.requester)));
   const invitations = state().consilia.filter(item => item.status === 'Invited' && item.participants.some(entry => entry.id === me?.id && !entry.answer)).map(item => row(h(t('Consilium or tumour board')), item.patientId, item.at, `<button class="primary-button" data-consilium-open="${h(item.id)}">${h(t('Open'))}</button>`, h(plainText(item.question))));
   // Status changes of orders I placed, newest first: anything past its first status.
-  const updates = app.records().flatMap(entry => patientOrders(entry.patient.id, orderData()).filter(item => item.requesterId === me?.id && !['Awaiting collection', 'Scheduled', 'Requested', 'Booked', 'Invited', 'Awaiting approval', 'Ordered at another hospital'].includes(item.status)).map(item => ({ ...item, patientId: entry.patient.id })))
+  const updates = app.records().flatMap(entry => patientOrders(entry.patient.id, orderData()).filter(item => item.requesterId === me?.id && !['Awaiting collection', 'Scheduled', 'Requested', 'Booked', 'Invited', 'Awaiting approval', 'Ordered at another hospital', 'Ordered'].includes(item.status)).map(item => ({ ...item, patientId: entry.patient.id })))
     .toSorted((a, b) => (Date.parse(b.time) || 0) - (Date.parse(a.time) || 0)).slice(0, 10).map(item => row(`${r(item.label)} ${statusBadge(item.status)}${item.reason ? ` · ${r(item.reason)}` : ''}`, item.patientId, item.time, `<button class="secondary-button" data-order-detail="${h(item.kind)}|${h(item.id)}" data-order-patient="${h(item.patientId)}">${h(t('Open'))}</button>`, h(t(orderKindLabels[item.kind]))));
   const cancellations = state().serviceOrders.filter(item => ['Cancelled', 'Declined'].includes(item.status) && app.records().some(record => record.patient.id === item.patientId && !record.restricted) && (item.requesterId === me?.id || fillsService(me, serviceChoices(config()).find(service => service.id === item.serviceId) || { filler: item.filler })))
     .toSorted((a, b) => Date.parse(b.updatedAt || b.createdAt) - Date.parse(a.updatedAt || a.createdAt)).slice(0, 5).map(item => row(`${r(item.label)} ${statusBadge(item.status)}`, item.patientId, item.updatedAt || item.createdAt, `<button class="secondary-button" data-service-open="${h(item.id)}">${h(t('Open order'))}</button>`, `${item.reason ? r(item.reason) + ' · ' : ''}${h(t('Requesting clinician'))}: ${h(item.requester)} · ${h(t('Review the rejection or cancellation'))}`));

@@ -10,13 +10,13 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomBytes } from 'node:crypto';
-import { tests as labTests, patientRecords, kinRelations, bloodTypes, emptyListText, getDemoNow, tallinnDate, tallinnTimeToISO, workTasks, draftOrder, confirmOrder, draftOrderSeries, confirmOrderSeries, splitOrderCommand, addOnTests, updateCareEvent, draftPrescription, isCurrentMedication, updateDose, pauseMedication, draftVitals, latestMeasuredWeight, vitalSummary, news2, updateInfusion, plannedDoses, infusionState, singleBagDone, importCandidates, activeObservationPlan } from '../ehr/model.js';
+import { tests as labTests, patientRecords, kinRelations, bloodTypes, emptyListText, getDemoNow, tallinnDate, tallinnTimeToISO, workTasks, draftOrder, confirmOrder, draftOrderSeries, confirmOrderSeries, splitOrderCommand, addOnTests, updateCareEvent, draftPrescription, isCurrentMedication, updateDose, pauseMedication, draftVitals, latestMeasuredWeight, vitalSummary, warningText, updateInfusion, plannedDoses, infusionState, singleBagDone, onceStatus, importCandidates, activeObservationPlan } from '../ehr/model.js';
 import { createDemoClock } from './ehr-clock.mjs';
 import { getStaffItems, staffStatuses, withWorkflowHistory, partnerLab, partnerLabs } from '../ehr/staff.js';
 import { actualTime, criticalImagingRecipients } from '../ehr/lab-results.js';
 import { staff as demoUsers, staffRoles, isAdmin, canManageBeds, canFinishCleaning,mergeTeams, mergeAssignments, careTeamFor, defaultNurse, canManageCare, canPrescribe, canRecordHomeMedication, canAdminister } from '../ehr/care-teams.js';
 import { alertOrganismTasks } from '../ehr/infection-oncology.js';
-import { departments, hospitals, clinics, getWardBeds, findBed, settableBedStatuses, useWardLayouts, useWardStructure, wardStructure, wardLayout, wardRooms, roomKinds, validBedName, canReadWard } from '../ehr/wards.js';
+import { departments, hospitals, clinics, getWardBeds, findBed, settableBedStatuses, useWardLayouts, useWardStructure, wardStructure, wardLayout, wardRooms, roomKinds, validBedName, canCoverWard, canReadWard, canReadWardPatient, medicalAccount } from '../ehr/wards.js';
 import { bedLabel } from '../ehr/beds.js';
 import { documentationTypes, documentationType, authoredDocumentKinds } from '../ehr/documents.js';
 import { canUseWorkspace, signInAreas, workingRoleFor, workingRolesFor } from '../ehr/navigation.js';
@@ -39,9 +39,10 @@ import { seedEmergencyDemo } from './ehr-demo-emergency.mjs';
 import { createOrIcu } from './ehr-or-icu.mjs';
 import { createNursing } from './ehr-nursing.mjs';
 import { observationTargetsValue } from '../ehr/nursing.js';
+import { escalationFor } from './ehr-escalation.mjs';
 import { createTeamwork } from './ehr-teamwork.mjs';
 import { createPatientCase } from './ehr-patient-case.mjs';
-import { patientMatches, searchTerms, caseDetailTypes, caseDetailValue, decidesLimits, careProfiles, allergyEntries, allergySummary } from '../ehr/patient-case.js';
+import { patientMatches, searchTerms, caseDetailTypes, caseDetailValue, decidesLimits, careProfiles, allergyEntries, allergySummary, taskNeedsOutcome } from '../ehr/patient-case.js';
 import { canDocumentTheatre } from '../ehr/or-icu.js';
 import { study as clinicalStudy } from '../ehr/specialties.js';
 import { createSpecialties } from './ehr-specialties.mjs';
@@ -49,6 +50,8 @@ import { createAdmin } from './ehr-admin.mjs';
 import { createBilling } from './ehr-billing.mjs';
 import { createInterop } from './ehr-interop.mjs';
 import { createOrders } from './ehr-orders.mjs';
+import { createCapacity } from './ehr-capacity.mjs';
+import { capacityCensus } from '../ehr/bed-capacity.js';
 import { createBeds } from './ehr-beds.mjs';
 import { createInfectionOncology } from './ehr-infection-oncology.mjs';
 import { createMedication } from './ehr-medication.mjs';
@@ -68,7 +71,7 @@ const maximumBody = 64 * 1024;
 // Nurses may order tests by protocol; a doctor's order is cancelled by a prescriber, a nurse cancels only their own.
 const mayCancelOrder = (user, order) => allows(user, 'prescribe') || order.requesterId === user.id;
 const roles = ['clinician', 'laboratory', 'radiology'];
-const medicationFields = ['patientId', 'encounterId', 'drugId', 'dose', 'route', 'frequency', 'times', 'timesFromStart', 'repeat', 'infusion', 'indication', 'startAt', 'endAt', 'ownSupply', 'allergyOverride', 'minimumIntervalHours', 'maximumDailyMg', 'maximumDoses', 'infuseOverMinutes', 'doseCount', 'supportOverride', 'approvalReason', 'nonFormulary', 'name', 'dosingIntent', 'weekdays', 'firstDoseNow', 'firstDose', 'nursingInstructions', 'holdParameter', 'correctionScale', 'spo2Target'];
+const medicationFields = ['patientId', 'encounterId', 'drugId', 'dose', 'dosePerKg', 'route', 'frequency', 'times', 'timesFromStart', 'repeat', 'infusion', 'indication', 'startAt', 'endAt', 'ownSupply', 'allergyOverride', 'minimumIntervalHours', 'maximumDailyMg', 'maximumDoses', 'infuseOverMinutes', 'doseCount', 'supportOverride', 'approvalReason', 'nonFormulary', 'name', 'dosingIntent', 'weekdays', 'firstDoseNow', 'firstDose', 'nursingInstructions', 'holdParameter', 'correctionScale', 'spo2Target'];
 const homeMedicationFields = ['changeReason', 'patientId', 'drugId', 'dose', 'route', 'frequency', 'indication', 'source', 'allergyOverride', 'timing', 'from', 'until', 'givenElsewhere'];
 const encounterFor = record => activeEncounter(record)?.id ?? record.encounters[0]?.id ?? null;
 const sessionHash = token => createHash('sha256').update(token).digest('hex');
@@ -298,7 +301,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   const readCareHistory = db.prepare(`SELECT data FROM audit WHERE id > (SELECT coalesce(max(id),0) FROM audit WHERE ehr_text(data,'$.action')='workspace.reset')
     AND ehr_text(data,'$.entityType') IN ('assignment','team') ORDER BY id DESC`);
   const nextSequence = db.prepare('INSERT INTO sequences(name,value) VALUES (?,1) ON CONFLICT(name) DO UPDATE SET value=sequences.value+1 RETURNING value');
-  const readSession = db.prepare(`SELECT s.user_id, s.last_seen, s.expires_at, p.data AS profile, a.data AS access, cfg.data AS settings,
+  const readSession = db.prepare(`SELECT s.user_id, s.last_seen, s.expires_at, s.data AS session_data, p.data AS profile, a.data AS access, cfg.data AS settings,
       ARRAY(SELECT data FROM role_definitions ORDER BY rowid) AS roles
     FROM sessions s LEFT JOIN profiles p USING(user_id) LEFT JOIN staff_access a USING(user_id)
     LEFT JOIN app_settings cfg ON cfg.id=1 WHERE s.token_hash=?`);
@@ -339,10 +342,9 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   const staffById = new Map(demoUsers.map(user => [user.id, user]));
   const storedAccessOf = (user, access = storedAccess(user.id)) => {
     const { role, ...stored } = access;
-    return { roles: [role || user.role], admin: user.admin === true, headOf: user.headOf || null, grants: [], revokes: [], idleMinutes: null, ...stored };
+    return { roles: role ? [role] : user.roles || [user.role], admin: user.admin === true, headOf: user.headOf || null, grants: [], revokes: [], idleMinutes: null, ...stored };
   };
   const accessOf = user => security.access(storedAccessOf(user));
-  // The ward decides chart access, so administrators assign it; a ward once chosen in the profile applies until they do.
   // Another user's view preferences (favourite patients included), quick phrases and lab favourites are theirs alone.
   // The personal code links the account to the person (see the shared settings below); only administrators see a colleague's.
   const withoutPersonal = ({ preferences, caseNotifications, phrases, labFavorites, avatar, hasPassword, personalCode, ...person }, viewer) =>
@@ -443,11 +445,16 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     // Credentials never leave the server: not to colleagues, and not to the person's own browser.
     // sharedAt (when each shared setting last changed) is bookkeeping for the exchange between hospitals.
     const { passwordHash, workingRole, totpSecret, encryptedTotp, totpStep, sharedAt, ...profile } = saved;
-    const wardId = access.wardId || staffById.get(user.id)?.wardId;
+    const wardId = access.wardId === undefined ? staffById.get(user.id)?.wardId : access.wardId;
     const resolved = { hospitalId: organisation.defaultHospitalId, wardId: organisation.defaultWardId, avatar: null, ...user, ...profile, ...security.access(storedAccessOf(user, access), roles), hasPassword: Boolean(passwordHash) };
+    const medical = medicalAccount(resolved);
+    if (wardId === null) resolved.wardId = organisation.defaultWardId;
+    else if (medical && wardId) resolved.wardId = wardId;
     resolved.wardAccess = Boolean(wardId || resolved.baseRoles.some(role => ['doctor', 'resident', 'nurse', 'student', 'physiotherapist'].includes(role)));
-    // A ward of one's own (assigned, seeded or once chosen), not the organisation default: ward-based rights such as acknowledging critical results need it.
-    resolved.wardAssigned = Boolean(wardId || profile.wardId);
+    // A legacy profile preference must never confer a doctor's clinical assignment.
+    resolved.wardAssigned = Boolean(wardId || (profile.wardId && !medical));
+    // Capacity changes require an assigned ER unit, independent of the selected ward.
+    resolved.edBedManager = wardId === 'ed' && allows(resolved, 'register') && !resolved.supervised && !resolved.studyIds;
     delete resolved.workingRole;
     return workingRolesFor(resolved).includes(workingRole) ? { ...resolved, workingRole } : resolved;
   };
@@ -543,14 +550,15 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   }
   // Registration and ADT: registered patients and stored encounters join the seeded records.
   const assignCare = (assignment, before) => { saveAssignment.run(assignment.patientId, JSON.stringify(assignment)); return change('assignment.updated', 'assignment', assignment.patientId, assignment.patientId, before, assignment); };
-  const adt = createAdt(db, { fail, fields, text, roleRequired, contactValue: value => patientDetailValue('contact', value), locationValue, nextId, currentTime, change, saveDetail, saveBedStatus, people: allStaff, assignCare });
+  const capacity = createCapacity(db, { fail, fields, change });
+  const adt = createAdt(db, { capacity, fail, fields, text, roleRequired, contactValue: value => patientDetailValue('contact', value), locationValue, nextId, currentTime, change, saveDetail, saveBedStatus, people: allStaff, assignCare, noteEventTime });
   const patient = id => adt.record(id);
   const accessLog = createAccessLog(db, currentTime);
   const security = createSecurity(db, { ...sealing, settings, syslog });
   if (security.keyPath) privateFiles.push(normalizePath(security.keyPath), normalizePath(security.headsPath));
   const diagnoses = createDiagnoses({ db, fail, fields, change, currentTime, nextId, orderConfig: () => orderBook.config() });
   const referrals = createReferrals(db, { coverage: () => teamwork.data(), people: allStaff, notice: (...args) => teamwork.notice(...args), fail, fields, text, change, currentTime, nextId, roleRequired, settings, consultationFields: input => orderBook.consultationFields(input) });
-  const labResults = createLabResults({ db, fail, fields, text, change, currentTime, nextId, referenceRanges: () => infectionOncology.config().referenceRanges, settings: () => settings() });
+  const labResults = createLabResults({ db, fail, fields, text, change, currentTime, nextId, referenceRanges: () => infectionOncology.config().referenceRanges, settings: () => settings(), message: (...args) => teamwork.message(...args) });
   const discharge = createDischarge({ db, fail, fields, change, currentTime, nextId, roleRequired });
   const outpatient = createOutpatient(db, { mutateAdt, fail, fields, text, change, currentTime, nextId, roleRequired, adt, referrals, saveDetail, people: allStaff, vdr: (...args) => interop.vdrNotice(...args), audit: entry => appendAudit(entry, 'system', { id: 'system', name: 'EHIS' }, { ip: null, sessionId: null }) });
   const radiology = createRadiology({ db, fail, fields, text, change, currentTime, nextId, studyBook: () => orderBook.book(), notify: (...args) => orderBook.notify(...args), post: (...args) => post(...args) });
@@ -566,7 +574,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     const delta = (after?.action === 'given' && !after.elsewhere) - (previous?.action === 'given' && !previous.elsewhere), drugId = record.medications.find(item => item.id === medicationId)?.drugId;
     return delta && drugId ? teamwork.adjustStock(unitOfRecord(record), drugId, -delta, user) : [];
   };
-  const teamwork = createTeamwork(db, { fail, fields, text, change, currentTime, nextId, people: allStaff, saveTask,
+  const teamwork = createTeamwork(db, { fail, fields, text, change, currentTime, nextId, people: allStaff, saveTask, settings,
     standingHead: id => storedAccessOf(staffById.get(id)).headOf });
   const patientCase = createPatientCase(db, { fail, fields, text, change, currentTime, nextId, roleRequired, saveDetail, saveTask, notice: teamwork.notice, people: allStaff, post: (route, body, user) => mutate('POST', route, body, 'clinician', user) });
   // Newborn registration and dialysis series reuse the patient and appointment routes inside the same transaction.
@@ -575,6 +583,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   // A ward's name is how patient locations and bed bookings refer to it, and staff are assigned to wards and departments, so a
   // change of the organisation structure may not rename or remove a ward or department that is in use.
   function checkStructure(beforeUnits, afterUnits, snapshot) {
+    capacity.checkStructure(afterUnits, snapshot, beds.bookings());
     const before = wardStructure(beforeUnits), after = wardStructure(afterUnits), wardsAfter = after.flatMap(item => item.wards), staff = allStaff();
     for (const row of snapshot.teamwork) {
       if (!['consultTeam','leadership','consultDuty'].includes(row.kind) || Date.parse(row.end) <= Date.parse(getDemoNow())) continue;
@@ -597,7 +606,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   const interop = createInterop(db, { defaultLanguage: () => settings().defaultLanguage, disclose: accessLog.disclose, fail, fields, text, change, currentTime, nextId, roleRequired, post: (route, body, role, user) => mutate('POST', route, body, role, user), workspace, audit: appendAudit, readJson: json, send, readableBy: (user, snapshot) => readableBy(user, snapshot), fileDetail: (patientId, field, value) => saveDetail.run(patientId, field, JSON.stringify(value)), labResultRows: labResults.rows, labPayload: labResults.payload, demoSignIn: () => demoSignIn(), event: (...args) => security.event(...args), locked: (...args) => security.locked(...args), notice: (...args) => teamwork.notice(...args) });
   // r5: order catalogue, service orders, order sets, consilia, forms and bed bookings; their nested saves reuse mutate() like the ED does.
   const post = (route, body, user) => mutate('POST', route, body, 'clinician', user);
-  const beds = createBeds(db, { fail, fields, text, change, currentTime, nextId, roleRequired, post, config: () => orderBook.config(), notify: (...args) => orderBook.notify(...args) });
+  const beds = createBeds(db, { capacity, fail, fields, text, change, currentTime, nextId, roleRequired, post, config: () => orderBook.config(), notify: (...args) => orderBook.notify(...args) });
   const orderBook = createOrders(db, { fail, fields, text, change, currentTime, nextId, roleRequired, post, put: (route, body, user) => mutate('PUT', route, body, 'clinician', user), sources: () => ({ ...radiology.payload(null), staffUpdates: decode(readStaff) }), people: allStaff, beds });
   const infectionOncology = createInfectionOncology(db, { fail, fields, change, currentTime, nextId, roleRequired, labRows: () => labResults.rows(), post: (route, body, user, role) => mutate('POST', route, body, role, user), verifySecond, people: allStaff });
   const medicationChart = createMedication(db, { fail, fields, text, change, currentTime, nextId, roleRequired, saveDetail, saveMedication, saveHome, saveTask, saveDose, prescriptionEncounter, verifySecond, people: allStaff });
@@ -673,6 +682,33 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     cachedWorkspace = null;
     return 'Demo data reset.';
   }
+  // Cover belongs to this sign-in only. Never change the person's profile, administrative rights or home department.
+  const updateCover = db.prepare('UPDATE sessions SET data=? WHERE token_hash=? AND data=?');
+  function setCover(hash, user, context, next, reason) {
+    const standalone = !db.isTransaction;
+    if (standalone) db.exec('BEGIN');
+    try {
+      updateSessionCover(hash, user, context, next, reason);
+      if (standalone) db.exec('COMMIT');
+    } catch (error) {
+      if (standalone && db.isTransaction) db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+  function updateSessionCover(hash, user, context, next, reason) {
+    const row = readSession.get(hash);
+    if (!row) fail(401, 'Sign in to continue.');
+    const data = JSON.parse(row.session_data || '{}'), previous = data.wardCover;
+    if (!next && !previous) return;
+    if (next) data.wardCover = next;
+    else delete data.wardCover;
+    if (!updateCover.run(JSON.stringify(data), hash, row.session_data).changes) fail(409, 'Your access changed. Refresh the workspace.');
+    const log = (action, before, after) => appendAudit(change(action, 'wardCover', context.sessionId, `staff:${user.id}`, before, after), 'clinician', user, context, reason);
+    if (previous) log('ward.cover-ended', previous, null);
+    if (next) log('ward.cover-started', null, next);
+    if (next) user.wardCover = next;
+    else delete user.wardCover;
+  }
   function userFor(req, context, touch = true) {
     const token = sessionToken(req);
     if (!/^[a-f0-9]{64}$/.test(token || '')) return null;
@@ -690,8 +726,14 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     const user = effectiveHead(resolveProfile(found, JSON.parse(session.profile || '{}'), access, organisation, security.roles(session.roles.map(value => JSON.parse(value)))), leadershipRows());
     sessionSettings.set(user, organisation);
     context.sessionId = hash.slice(0, 16);
+    const cover = JSON.parse(session.session_data || '{}').wardCover;
+    if (cover) {
+      if (canCoverWard(user) && Date.parse(cover.start) <= Date.parse(getDemoNow()) && Date.parse(cover.until) > Date.parse(getDemoNow())) user.wardCover = cover;
+      else setCover(hash, user, context, null, 'Expired');
+    }
     const idle = idleMinutesOf(user) * 60000;
     if (!session.last_seen || now - session.last_seen >= idle) {
+      if (user.wardCover) setCover(hash, user, context, null, 'Session expired');
       deleteSession.run(hash);
       security.event('session.idleExpired', context, { userId: user.id, userName: user.name, idleMinutes: idleMinutesOf(user) });
       context.expired = true;
@@ -751,9 +793,9 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   function accessContexts(snapshot) {
     const group = rows => Map.groupBy(rows || [], row => row.patientId);
     const appointments = group(snapshot.outpatient?.appointments), referrals = group(snapshot.referrals);
-    const tasks = group(snapshot.tasks), orders = group(snapshot.orders), imaging = group(snapshot.imagingOrders), updates = group(snapshot.staffUpdates);
+    const tasks = group(snapshot.tasks), orders = group(snapshot.orders), imaging = group(snapshot.imagingOrders), updates = group(snapshot.staffUpdates), operations = group(snapshot.orIcu?.operations);
     return id => ({
-      teams: snapshot.teams, assignments: snapshot.assignments, teamwork: snapshot.teamwork,
+      teams: snapshot.teams, assignments: snapshot.assignments, teamwork: snapshot.teamwork, orIcu: { operations: operations.get(id) },
       outpatient: { appointments: appointments.get(id) }, referrals: referrals.get(id) || [],
       tasks: tasks.get(id), orders: orders.get(id), imagingOrders: imaging.get(id), staffUpdates: updates.get(id),
     });
@@ -815,14 +857,15 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     }
   }
   function searchScope(user) {
+    useWardStructure(admin.organisation());
     // Reports need care relationships and encounters, not every note, medicine and imaging report.
     const records = adt.records(), byId = new Map(records.map(record => [record.patient.id, record]));
     for (const row of readDetails.all()) if (row.field === 'location' && byId.has(row.patient_id)) byId.get(row.patient_id).patient.location = JSON.parse(row.data);
     specialties.attach(records);
     diagnoses.attach(records);
-    const tasks = decode(readTasks), snapshot = { records, teamwork: teamwork.data(), tasks: [...workTasks.filter(task => !tasks.some(item => item.id === task.id)), ...tasks], teams: mergeTeams(decode(readTeams)), assignments: mergeAssignments(decode(readAssignments)), referrals: referrals.list(), outpatient: outpatient.data(), orders: decode(readOrders) };
+    const tasks = decode(readTasks), snapshot = { records, teamwork: teamwork.data(), tasks: [...workTasks.filter(task => !tasks.some(item => item.id === task.id)), ...tasks], teams: mergeTeams(decode(readTeams)), assignments: mergeAssignments(decode(readAssignments)), referrals: referrals.list(), outpatient: outpatient.data(), orIcu: orIcu.data(), orders: decode(readOrders) };
     const readable = readableBy(user, snapshot);
-    return { ...snapshot, records: records.map(record => ({ ...record, restricted: !readable(record), wardRestricted: !canReadWard(user, departments.flatMap(department => department.wards).find(ward => ward.label === record.patient.location?.ward)?.id) })), bedStatuses: Object.fromEntries(readBedStatuses.all().map(row => [row.bed_id, JSON.parse(row.data).status])), wardLayouts: Object.fromEntries(readWardLayouts.all().map(row => [row.ward_id, JSON.parse(row.data)])) };
+    return { ...snapshot, records: records.map(record => ({ ...record, restricted: !readable(record), wardRestricted: !canReadWardPatient(user, record) })), bedStatuses: Object.fromEntries(readBedStatuses.all().map(row => [row.bed_id, JSON.parse(row.data).status])), wardLayouts: Object.fromEntries(readWardLayouts.all().map(row => [row.ward_id, JSON.parse(row.data)])) };
   }
   function history(patientId, role = 'clinician', user = null) {
     // The chart request already needs this snapshot. Avoid rebuilding every ADT
@@ -948,11 +991,13 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       const storedHome = homeBy.get(id) || [], sourceHome = record.homeMedications || [];
       const sourceIds = new Set(record.medications.map(item => item.id));
       const storedVitals = vitalsBy.get(id) || [], patientDoses = dosesBy.get(id) || [];
+      // A saved entry (including a skip or reschedule) supersedes any demo entry for that slot.
+      const doseRecords = [...new Map([...(record.doseRecords || []), ...patientDoses].map(dose => [dose.id, dose])).values()];
       const infusionEvents = [...(record.infusionEvents || []), ...(infusionsBy.get(id) || [])];
       const medicationEvents = stored.flatMap(item => [
         ...(sourceIds.has(item.id) ? [] : [{
           id: `medication-${item.id}`, patientId: item.patientId, encounterId: item.encounterId, time: item.start, type: 'medication', medicationId: item.id,
-          label: `${item.replaces ? 'Changed' : 'Prescribed'}: ${item.name}`, status: item.status === 'Entered in error' ? 'Cancelled' : (item.status === 'Scheduled' && Date.parse(item.start) > Date.parse(getDemoNow())) || (item.status === 'Active' && item.frequency === 'Once' && !patientDoses.some(dose => dose.medicationId === item.id && ['given', 'skipped'].includes(dose.action))) ? 'Ordered' : 'Done',
+          label: `${item.replaces ? 'Changed' : 'Prescribed'}: ${item.name}`, status: item.status === 'Entered in error' || onceStatus(item, patientDoses) === 'Expired' ? 'Cancelled' : (item.status === 'Scheduled' && Date.parse(item.start) > Date.parse(getDemoNow())) || (item.status === 'Active' && item.frequency === 'Once' && onceStatus(item, patientDoses) === 'Active') ? 'Ordered' : 'Done',
           detail: `${item.dose} · ${item.route} · ${item.frequency}${item.status === 'Entered in error' ? ' · entered in error' : ''}`,
         }]),
         ...(item.holds || []).map((hold, index) => ({ id: `medication-${item.id}-hold-${index}`, patientId: item.patientId, encounterId: item.encounterId || encounterFor(record), time: hold.from, type: 'medication', medicationId: item.id, label: `Paused: ${item.name}`, status: 'Done', detail: hold.reason })),
@@ -966,14 +1011,17 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         ...record,
         patient: { ...record.patient, careProfile: record.patient.careProfile ?? 'General care' },
         notes: [...record.notes, ...additions],
-        medications: [...record.medications.map(item => stored.find(saved => saved.id === item.id) || item), ...stored.filter(item => !sourceIds.has(item.id))].map(item => isCurrentMedication(item) && ((item.frequency === 'Once' && patientDoses.some(dose => dose.medicationId === item.id && ['given', 'skipped'].includes(dose.action))) || singleBagDone({ patient: record.patient, infusionEvents }, item)) ? { ...item, status: 'Completed' } : item),
-        doseRecords: [...(record.doseRecords || []), ...patientDoses],
+        medications: [...record.medications.map(item => stored.find(saved => saved.id === item.id) || item), ...stored.filter(item => !sourceIds.has(item.id))].map(item => {
+          const status = isCurrentMedication(item) && singleBagDone({ patient: record.patient, infusionEvents }, item) ? 'Completed' : onceStatus(item, doseRecords);
+          return status === item.status ? item : { ...item, status };
+        }),
+        doseRecords,
         homeMedications: [...sourceHome.map(item => storedHome.find(saved => saved.id === item.id) || item), ...storedHome.filter(item => !sourceHome.some(source => source.id === item.id))],
         infusionEvents,
         vitals: [...(record.vitals || []), ...storedVitals],
         events: [...record.events, ...additions.map(noteEvent), ...medicationEvents, ...storedVitals.map(item => ({
           id: `vitals-${item.id}`, patientId: item.patientId, encounterId: item.encounterId ?? encounterFor(record), time: item.time, type: 'observation',
-          label: 'Observations recorded', status: item.status === 'Entered in error' ? 'Cancelled' : 'Done', values: item.values, by: item.by, detail: `${news2(item.values) ? `NEWS2 ${news2(item.values).score} · ` : ''}${vitalSummary(item.values)} · ${item.by}`,
+          label: 'Observations recorded', status: item.status === 'Entered in error' ? 'Cancelled' : 'Done', values: item.values, by: item.by, detail: [warningText(item.values, record.patient, item.time), vitalSummary(item.values), item.by].filter(Boolean).join(' · '),
         }))],
       };
       afterNotes.set(assembled, record.events.length + additions.length);
@@ -1008,7 +1056,8 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     ops.applyTo(records);
     const savedTasks = decode(readTasks);
     const bedStatuses = Object.fromEntries(readBedStatuses.all().map(row => [row.bed_id, JSON.parse(row.data).status]));
-    return { records, bedStatuses, wardLayouts, orders: decode(readOrders), eventUpdates: decode(readEvents), staffUpdates: decode(readStaff), tasks: [...workTasks.map(task => savedTasks.find(item => item.id === task.id) || { ...task }), ...savedTasks.filter(item => !workTasks.some(task => task.id === item.id))], teams: mergeTeams(decode(readTeams)), assignments: mergeAssignments(decode(readAssignments)), referrals: referralRows, outpatient: outpatient.data(), orIcu: orIcu.data(), nursing: nursing.data(), teamwork: teamwork.data(), specialties: specialties.data(), admin: adminData, billing: billing.data(), infectionOncology: infectionOncology.data(), medication: medicationChart.data(), careTransitions: careTransitions.data() };
+    const census = capacityCensus(records, adminData.config.orgUnits, capacity.plans());
+    return { records, capacity: census, bedStatuses, wardLayouts, edBeds: emergency.beds(), orders: decode(readOrders), eventUpdates: decode(readEvents), staffUpdates: decode(readStaff), tasks: [...workTasks.map(task => savedTasks.find(item => item.id === task.id) || { ...task }), ...savedTasks.filter(item => !workTasks.some(task => task.id === item.id))], teams: mergeTeams(decode(readTeams)), assignments: mergeAssignments(decode(readAssignments)), referrals: referralRows, outpatient: outpatient.data(), orIcu: orIcu.data(), nursing: nursing.data(), teamwork: teamwork.data(), specialties: specialties.data(), admin: adminData, billing: billing.data(), infectionOncology: infectionOncology.data(), medication: medicationChart.data(), careTransitions: careTransitions.data() };
   }
   function previousCareUsers(snapshot) {
     const records = new Map(snapshot.records.map(record => [record.patient.id, record]));
@@ -1074,7 +1123,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     const denied = deniedNotes(single, user);
     const scoped = scopeNotes({ records: single.records, teams: snapshot.teams, assignments: snapshot.assignments, referrals: snapshot.referrals }, user, denied);
     const previousCareUserIds = previousCareUsers(scoped).get(record.patient.id) || [];
-    const presented = presentRecord({ ...scoped.records[0], previousCareUserIds, wardRestricted: !canReadWard(user, recordWard(record)) },
+    const presented = presentRecord({ ...scoped.records[0], previousCareUserIds, wardRestricted: !canReadWardPatient(user, record) },
       scoped, user, rules.accessGiven, allows(user, 'exchangeData') ? sync.outsidePatientIds() : null, withProfile);
     const chart = scopeNoteValues(presented, user, denied);
     const version = createHash('sha256').update(JSON.stringify(chart)).digest('hex');
@@ -1173,27 +1222,35 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     const { readable, accessGiven } = chartRules(user, base), hidden = new Set(base.records.filter(record => !readable(record)).map(record => record.patient.id));
     const waitingByWard = new Map();
     const wardRecords = base.records.filter(record => record.patient.location?.setting === 'Inpatient').map(record => {
-      if (canReadWard(user, recordWard(record)) && !hidden.has(record.patient.id)) return { patient: record.patient, encounters: record.encounters, restricted: false, wardRestricted: false };
+      if (canReadWardPatient(user, record) && !hidden.has(record.patient.id)) return { patient: record.patient, encounters: record.encounters, restricted: false, wardRestricted: false };
       const location = record.patient.location;
       const ward = recordWard(record);
       if (!location.bed) waitingByWard.set(ward, (waitingByWard.get(ward) || 0) + 1);
       return { patient: { id: `occupied-${ward}-${location.bed || `waiting-${waitingByWard.get(ward)}`}`, name: 'Occupied', initials: '', location: { setting: 'Inpatient', ward: location.ward, bed: location.bed } }, encounters: [], restricted: true, wardRestricted: true };
     }).sort((a, b) => String(a.patient.location.ward).localeCompare(String(b.patient.location.ward), 'en') || String(a.patient.location.bed || '').localeCompare(String(b.patient.location.bed || ''), 'en', { numeric: true }) || a.patient.id.localeCompare(b.patient.id, 'en', { numeric: true }));
+    const incomingTransfers = [];
+    for (const plan of beds.plans()) {
+      if (!plan.transfer) continue;
+      const record = chartRecord(base, plan.patientId), target = departments.flatMap(unit => unit.wards).find(ward => ward.label === plan.transfer.ward);
+      if (!target || !canReadWard(user, target.id) || !record || record.patient.location?.ward !== plan.transfer.from ||
+          !record.encounters.some(stay => stay.id === plan.encounterId && stay.type === 'Inpatient' && stay.status === 'Active')) continue;
+      incomingTransfers.push({ wardId: target.id, at: plan.transfer.at, ...(!hidden.has(plan.patientId) ? { name: record.patient.name, patientId: plan.patientId } : {}) });
+    }
     const wardBookings = beds.bookings().map(booking => {
       const wardId = departments.flatMap(department => department.wards).find(ward => ward.label === booking.ward)?.id;
       // Whoever made a booking keeps seeing it in another ward, as long as they can read the chart.
       if ((canReadWard(user, wardId) || booking.bookedById === user.id) && !hidden.has(booking.patientId)) return booking;
       const id = `occupied-booking-${wardId}-${booking.bed}-${booking.from}`;
-      return { id, patientId: id, patientName: 'Occupied', ward: booking.ward, bed: booking.bed, from: booking.from, to: booking.to, nights: booking.nights, status: booking.status, anonymous: true };
+      return { id, patientId: id, patientName: 'Occupied', ...(booking.expectedAt && canReadWard(user, wardId) ? { expectedAt: booking.expectedAt } : {}), ward: booking.ward, bed: booking.bed, from: booking.from, to: booking.to, nights: booking.nights, status: booking.status, anonymous: true };
     });
     // Browser clients can restore the same empty lists from a shared set of field names.
     const emptyLists = new Set();
     const edOccupancy = Array.from(maskedEmergency(base.records, user, hidden), item => item.row)
       .sort((a, b) => a.ref.localeCompare(b.ref));
-    const snapshot = { ...base, wardRecords, wardBookings, edOccupancy, records: base.records.map(record => {
+    const snapshot = { ...base, wardRecords, wardBookings, incomingTransfers, edOccupancy, records: base.records.map(record => {
       const { id, name, initials, unknown, mergedInto } = record.patient;
       const previousCareUserIds = previousCare.get(id) || [];
-      if (!hidden.has(id)) return { ...record, previousCareUserIds, wardRestricted: !canReadWard(user, recordWard(record)) };
+      if (!hidden.has(id)) return { ...record, previousCareUserIds, wardRestricted: !canReadWardPatient(user, record) };
       // Keep directory identifiers and empty lists. Never copy a hidden chart's location.
       const withheld = { patient: { id, ...(user.baseRoles?.length ? { name, initials, unknown, mergedInto } : {}), allergies: [], conditions: [], observationTimes: [], location: {} },
         restricted: true, wardRestricted: true, previousCareUserIds: previousCareUserIds.filter(person => person === user.id) };
@@ -1441,7 +1498,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     return { current, restored, linked };
   }
   function mutate(method, route, body, role, user) {
-    if (route !== '/reset' && !route.startsWith('/admin/') && !(method === 'POST' && route === '/study-hours' && isAdmin(user)) && !canUseWorkspace(user, role)) fail(403, 'Your staff role cannot use this workspace.');
+    if (route !== '/reset' && !route.startsWith('/admin/') && !(method === 'PUT' && /^\/wards\/[^/]+\/allocation$/.test(route) && isAdmin(user)) && !(method === 'POST' && route === '/study-hours' && isAdmin(user)) && !canUseWorkspace(user, role)) fail(403, 'Your staff role cannot use this workspace.');
     const accessGrant = route.match(/^\/patients\/([^/]+)\/access-grants$/);
     if (method === 'POST' && accessGrant) {
       fields(body, ['userId', 'durationHours', 'reason']);
@@ -1455,7 +1512,9 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     const snapshot = workspace();
     const adminChange = admin.mutate(method, route, body, role, user, snapshot) || billing.mutate(method, route, body, role, user, snapshot);
     if (adminChange) return adminChange;
-    beds.check(method, route, body, snapshot);
+    const allocation = route.match(/^\/wards\/([^/]+)\/allocation$/);
+    if (method === 'PUT' && allocation) return capacity.update(allocation[1], body, user, snapshot);
+    beds.check(method, route, body, snapshot, user);
     const orderChange = orderBook.mutate(method, route, body, role, user, snapshot) || beds.mutate(method, route, body, role, user, snapshot);
     if (orderChange) return orderChange;
     const transitionChange = careTransitions.mutate(method, route, body, role, user, snapshot);
@@ -1514,7 +1573,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     const taskMatch = route.match(/^\/tasks\/([^/]+)\/(complete|reopen)$/);
     if (method === 'POST' && taskMatch) {
       roleRequired(role, 'clinician');
-      fields(body, ['expectedVersion']);
+      fields(body, ['expectedVersion', 'outcome']);
       const task = snapshot.tasks.find(item => item.id === taskMatch[1]);
       if (!task) fail(404, 'The work item was not found.');
       if (task.assignedTo !== user.id) fail(403, 'Only the assigned staff member can update this work item.');
@@ -1526,7 +1585,9 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       if (body.expectedVersion !== task.version) fail(409, 'This work item changed in another session. Review its current status.', { code: 'version_conflict', current: task });
       const status = taskMatch[2] === 'complete' ? 'done' : 'open';
       if (task.status === status) fail(409, 'This work item already has that status.');
-      const after = { ...task, status, version: task.version + 1, updatedAt: currentTime() };
+      if (status === 'done' && taskNeedsOutcome(task) && !String(body.outcome ?? '').trim()) fail(400, 'Record the outcome of this high-priority task.');
+      const { outcome: _previous, ...rest } = task;
+      const after = { ...rest, status, version: task.version + 1, updatedAt: currentTime(), ...(status === 'done' && body.outcome !== undefined ? { outcome: text(body.outcome, 'Outcome', 300, true) } : {}) };
       saveTask.run(task.id, JSON.stringify(after));
       // SIM12 4I9: the person who assigned the work (e.g. a consultation) hears that it is done.
       if (status === 'done' && task.assignedById && task.assignedById !== user.id) teamwork.notice(task.assignedById, 'A task you assigned was completed', task.id);
@@ -1833,7 +1894,8 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       if (!isCurrentMedication(current)) fail(409, 'Only active or scheduled prescriptions can be changed.');
       // A change closes the old prescription and starts a linked new one, so administrations stay attributable.
       const replacement = prescription(body, record, user, current);
-      const replaced = { ...current, patientId: body.patientId, status: 'Replaced', end: replacement.start, replacedBy: replacement.id };
+      // SIM14 4N1: a changed 36/48-hour interval starts from the last dose given; the old interval ends now, not then.
+      const replaced = { ...current, patientId: body.patientId, status: 'Replaced', end: !body.startAt && Date.parse(replacement.start) > Date.parse(currentTime()) ? currentTime() : replacement.start, replacedBy: replacement.id };
       saveMedication.run(current.id, JSON.stringify(replaced));
       saveMedication.run(replacement.id, JSON.stringify(replacement));
       // A running infusion whose solution is unchanged (a rate change) keeps running on the new prescription at the pump's
@@ -1938,7 +2000,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     if (method === 'POST' && route === '/infusions') {
       roleRequired(role, 'clinician');
       if (!canAdminister(user)) fail(403, 'Your staff role cannot record medication administration.');
-      fields(body, ['patientId', 'medicationId', 'action', 'time', 'rate', 'reason', 'secondCheckerId', 'secondPassword', 'measuredValue', 'quantity']);
+      fields(body, ['patientId', 'medicationId', 'action', 'time', 'rate', 'reason', 'secondCheckerId', 'secondPassword', 'measuredValue', 'quantity', 'runUntil']);
       patient(body.patientId);
       let saved;
       const infusionBefore = snapshot.records.find(item => item.patient.id === body.patientId), infused = infusionBefore.medications.find(item => item.id === body.medicationId);
@@ -1957,14 +2019,26 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     if (method === 'POST' && match) {
       roleRequired(role, 'clinician');
       if (!canPrescribe(user)) fail(403, 'Only doctors prescribe medicines.');
-      fields(body, ['reason']);
+      fields(body, ['reason', 'pumpStoppedAt']);
       const record = snapshot.records.find(item => item.medications.some(medication => medication.id === match[1]));
       const current = record && medicationFor(snapshot, record.patient.id, match[1]);
       if (!current) fail(404, 'The prescription was not found.');
       if (!isCurrentMedication(current)) fail(409, 'Only active or scheduled prescriptions can be stopped.');
       const stopped = { ...current, patientId: record.patient.id, status: 'Stopped', end: currentTime(), stoppedBy: user.name, stopReason: text(body.reason, 'Stop reason', 200) };
+      // SIM14 5N10: a doctor who stopped the pump too records when, so the infusion does not read "running" until a nurse does.
+      let pump = null;
+      if (body.pumpStoppedAt !== undefined) {
+        if (!canAdminister(user)) fail(403, 'Your staff role cannot record medication administration.');
+        if (!current.infusion || !infusionState(record, current).running) fail(409, 'This infusion is not running.');
+        const chart = { ...record, medications: record.medications.map(item => item.id === current.id ? stopped : item) };
+        try { pump = { id: `INF-${String(nextId('infusion')).padStart(6, '0')}`, ...updateInfusion(chart, { medicationId: current.id, action: 'stopped', time: body.pumpStoppedAt, reason: stopped.stopReason }), by: user.name, recordedAt: currentTime() }; } catch (error) { fail(400, error.message); }
+        medicationChart.infusionTasks(chart, stopped, pump, infusionState(record, current).last, user);
+      }
       saveMedication.run(current.id, JSON.stringify(stopped));
-      return change('medication.stopped', 'medication', current.id, record.patient.id, current, stopped);
+      const changed = change('medication.stopped', 'medication', current.id, record.patient.id, current, stopped);
+      if (!pump) return changed;
+      saveInfusion.run(pump.id, JSON.stringify(pump));
+      return [changed, change('infusion.stopped', 'infusion', pump.id, pump.patientId, null, pump)];
     }
     match = route.match(/^[/]medications[/]([^/]+)[/](pause|resume)$/);
     if (method === 'POST' && match) {
@@ -1998,10 +2072,10 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       // Each dose is validated against the records saved so far; one failure rolls back the whole round.
       let record = snapshot.records.find(item => item.patient.id === body.patientId);
       return body.items.flatMap(item => {
-        fields(item, ['medicationId', 'doseId', 'barcode', 'quantity']);
+        fields(item, ['medicationId', 'doseId', 'barcode', 'quantity', 'time']);
         const previous = record.doseRecords.find(entry => entry.id === item.doseId) || null;
         let saved;
-        try { saved = updateDose(record, { ...item, action: body.action, time: body.time, reason: body.reason }); } catch (error) { fail(error.code ? 409 : 400, error.message, error.code ? { code: error.code } : {}); }
+        try { saved = updateDose(record, { ...item, action: body.action, time: item.time === undefined ? body.time : item.time, reason: body.reason }); } catch (error) { fail(error.code ? 409 : 400, error.message, error.code ? { code: error.code } : {}); }
         const administration = medicationChart.administration(record, { ...body, ...item, prescribedDose: saved.prescribedDose }, user);
         const after = { ...saved, ...administration, by: user.name, recordedAt: currentTime() };
         medicationChart.administrationTasks(record, after, user);
@@ -2013,7 +2087,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     if (method === 'POST' && route === '/doses') {
       roleRequired(role, 'clinician');
       if (!canAdminister(user)) fail(403, 'Your staff role cannot record medication administration.');
-      fields(body, ['patientId', 'medicationId', 'doseId', 'action', 'time', 'reason', 'barcode', 'wristband', 'secondCheckerId', 'secondPassword', 'reasonCode', 'quantity', 'painScore', 'glucose', 'endTime', 'givenById', 'elsewhere', 'site']);
+      fields(body, ['patientId', 'medicationId', 'doseId', 'action', 'time', 'reason', 'barcode', 'wristband', 'secondCheckerId', 'secondPassword', 'reasonCode', 'quantity', 'painScore', 'glucose', 'endTime', 'givenById', 'elsewhere', 'site', 'batch']);
       // SIM12 3N1: late documentation names the nurse who gave the dose; the signed-in user stays the recorder.
       const givenBy = body.givenById === undefined ? null : demoUsers.find(item => item.id === body.givenById && item.id !== user.id && canAdminister(item)) || fail(400, 'Choose the nurse or doctor who gave the dose.');
       if (givenBy && body.action !== 'given') fail(400, 'Choose the nurse or doctor who gave the dose.');
@@ -2023,7 +2097,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       const previous = record.doseRecords.find(item => item.id === body.doseId) || null;
       let saved;
       try { saved = updateDose(record, body); } catch (error) { fail(error.code ? 409 : 400, error.message, error.code ? { code: error.code } : {}); }
-      const administration = saved ? medicationChart.administration(record, { ...body, prescribedDose: saved.prescribedDose }, user) : {};
+      const administration = saved ? medicationChart.administration(record, { ...body, prescribedDose: saved.prescribedDose }, user, false, givenBy) : {};
       const after = saved && { ...saved, ...administration, by: givenBy?.name || user.name, ...(givenBy ? { givenById: givenBy.id, recordedBy: user.name } : {}), recordedAt: currentTime() };
       if (after) medicationChart.administrationTasks(record, after, user);
       if (after) saveDose.run(after.id, JSON.stringify(after)); else deleteDose.run(body.doseId);
@@ -2046,13 +2120,13 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       saveVitals.run(set.id, JSON.stringify(set));
       const measured = change('vitals.recorded', 'vitals', set.id, set.patientId, null, set);
       // A NEWS2 alert is a work item for the responsible doctor and the patient's nurses, so nobody has to open the chart to see it.
-      const alert = news2Alert(set.values, settings());
+      const alert = news2Alert(set.values, settings(), source.patient, set.time);
       if (!alert) return measured;
       const record = snapshot.records.find(item => item.patient.id === set.patientId), team = careTeamFor(set.patientId, snapshot);
       const doctorId = encounter?.responsibleUserId || team.find(person => person.role === 'doctor')?.id;
       const assignees = [...new Set([doctorId, ...team.filter(person => person.role === 'nurse').map(person => person.id)].filter(Boolean))];
       return [measured].concat(assignees.map(assignedTo => {
-        const task = { id: `TASK-NEWS-${set.id}-${assignedTo}`, patientId: set.patientId, assignedTo, kind: 'deterioration', vitalsId: set.id, label: 'NEWS2 alert: review the patient', body: alert.response, news2: alert.score, priority: 'High', status: 'open', createdAt: currentTime(), dueAt: set.time, version: 1 };
+        const task = { id: `TASK-NEWS-${set.id}-${assignedTo}`, patientId: set.patientId, assignedTo, kind: 'deterioration', vitalsId: set.id, label: alert.name === 'NEWS2' ? 'NEWS2 alert: review the patient' : 'Bedside PEWS alert: review the patient', body: alert.response, [alert.name === 'NEWS2' ? 'news2' : 'pews']: alert.score, priority: 'High', status: 'open', createdAt: currentTime(), dueAt: set.time, version: 1 };
         saveTask.run(task.id, JSON.stringify(task));
         return change('task.created', 'task', task.id, task.patientId, null, task);
       }));
@@ -2067,6 +2141,13 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       return change('procedure.updated', 'procedure', update.eventId, update.patientId, previous, update);
     }
     if (method === 'POST' && route === '/staff') {
+      // SIM14 1L6: one draw, one step: the laboratory records collection or receipt for the patient's other work items from the same draw too (audited one by one, all or none).
+      if (body?.sameDraw !== undefined) {
+        const { sameDraw, performingLabId, ...step } = body;
+        roleRequired(role, 'laboratory');
+        if (step.role !== 'laboratory' || !['Collected', 'Specimen received'].includes(step.status) || !Array.isArray(sameDraw) || !sameDraw.length || sameDraw.length > 20 || sameDraw.some(id => typeof id !== 'string' || id === step.id) || new Set(sameDraw).size !== sameDraw.length) fail(400, 'Choose up to 20 other work items from the same draw.');
+        return [mutate('POST', '/staff', { ...step, ...(performingLabId === undefined ? {} : { performingLabId }) }, role, user), ...sameDraw.map(id => mutate('POST', '/staff', { ...step, id }, role, user))].flat();
+      }
       fields(body, ['id', 'patientId', 'role', 'status', 'reason', 'at', 'lateReason', 'collectedBy', 'site', 'performingLabId', 'wristband']);
       // Ward staff (clinician role) may record specimen collection; every later step belongs to the department.
       const collecting = role === 'clinician' && body.role === 'laboratory' && body.status === 'Collected';
@@ -2218,8 +2299,8 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     match = route.match(/^\/patients\/([^/]+)\/details\/([^/]+)$/);
     if (method === 'PUT' && match) {
       roleRequired(role, 'clinician');
-      fields(body, ['value']);
       const field = match[2];
+      fields(body, field === 'observationTargets' ? ['value', 'hourlyUrine', 'encounterId'] : ['value']);
       if (!allows(user, 'editPatient')) fail(403, 'Your role cannot edit patient details.');
       if (!patientDetailTypes.includes(field)) fail(404, 'This patient detail cannot be edited.');
       const record = snapshot.records.find(item => item.patient.id === patient(match[1]).patient.id);
@@ -2255,10 +2336,14 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         const decision = value => value && JSON.stringify([value.resuscitation, value.limitations, value.decidedAt || value.decidedOn, value.decidedBy]);
         if (before?.confirmedBy && decision(before) === decision(after)) after = { ...after, confirmedBy: before.confirmedBy, confirmedAt: before.confirmedAt };
       }
+      const urine = field === 'observationTargets' && body.hourlyUrine !== undefined
+        ? nursing.mutate('POST', `/nursing/patients/${record.patient.id}/urine-monitoring`, { enabled: body.hourlyUrine, encounterId: body.encounterId }, role, user, snapshot) : null;
+      if (urine && isDeepStrictEqual(after, before)) return urine;
       if (isDeepStrictEqual(after, before) && field !== 'allergyDetails' && !(field === 'observationTimes' && activeObservationPlan(record)?.frequency)) fail(400, 'No changes to save.');
       if (field === 'observationTimes') saveObservationTimeHistory(record, after);
       saveDetail.run(record.patient.id, field, JSON.stringify(after));
-      return { ...change(`${field}.updated`, field, `${record.patient.id}-${field}`, record.patient.id, before, after), ...(field === 'weightKg' ? { manual: true } : {}), ...(field === 'observationTimes' ? { observationPlanBefore: activeObservationPlan(record) || null } : {}) };
+      const detailChange = { ...change(`${field}.updated`, field, `${record.patient.id}-${field}`, record.patient.id, before, after), ...(field === 'weightKg' ? { manual: true } : {}), ...(field === 'observationTimes' ? { observationPlanBefore: activeObservationPlan(record) || null } : {}) };
+      return urine ? [detailChange, urine] : detailChange;
     }
     match = route.match(/^\/admin\/settings\/([^/]+)$/);
     if (method === 'PUT' && match) {
@@ -2310,7 +2395,8 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       if (typeof body.admin !== 'boolean') fail(400, 'Choose whether the account is an administrator.');
       if (body.headOf !== null && !departments.some(department => department.id === body.headOf)) fail(400, 'Choose a known department.');
       if (body.headOf && body.headOf !== storedAccessOf(target).headOf && leadershipRows().some(row => !row.wardId && row.userId === target.id && row.unitId !== body.headOf && (!row.end || Date.parse(row.end) > Date.parse(getDemoNow())))) fail(409, 'Leadership appointments overlap.');
-      if (body.wardId !== undefined && !departments.some(department => department.wards.some(ward => ward.id === body.wardId))) fail(400, 'Choose a known ward.');
+      if (body.wardId === null && !medicalAccount(security.access({ ...storedAccessOf(target), roles: roleIds }, known))) fail(400, 'Choose a known ward.');
+      if (body.wardId != null && !departments.some(department => department.wards.some(ward => ward.id === body.wardId))) fail(400, 'Choose a known ward.');
       if (!rights(body.grants) || !rights(body.revokes)) fail(400, 'Choose rights from the list.');
       if (body.idleMinutes !== undefined && body.idleMinutes !== null && !(Number.isInteger(body.idleMinutes) && body.idleMinutes >= 1 && body.idleMinutes <= 720)) fail(400, 'Enter a whole number from 1 to 720, or leave it empty.');
       if (body.disabled !== undefined && typeof body.disabled !== 'boolean') fail(400, 'Choose whether the account is disabled.');
@@ -2356,6 +2442,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         if (![body.x, body.y].every(value => typeof value === 'number' && value >= 0 && value <= 100)) fail(400, 'Place the bed inside the ward plan.');
         const before = { number: current.number, x: current.x, y: current.y }, after = { number: body.number, x: Math.round(body.x * 10) / 10, y: Math.round(body.y * 10) / 10 };
         if (after.number !== before.number) {
+          capacity.checkBed(bed.ward.id, before.number, snapshot);
           if (wardBeds.some(item => item.number === after.number)) fail(409, 'Another bed in this ward has this name.');
           if (current.patient || beds.bookings().some(item => item.status === 'Booked' && item.ward === bed.ward.label && item.bed === before.number)) fail(409, 'Rename a bed while it is free and has no open booking.');
           // The bed's saved status and bed profile follow it to the new name.
@@ -2407,15 +2494,17 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         fields(body, []);
         const current = wardBeds.find(item => item.id === match[1]);
         if (current.patient || beds.bookings().some(item => item.status === 'Booked' && item.ward === ward.label && item.bed === current.number)) fail(409, 'Remove a bed while it is free and has no open booking.');
+        capacity.checkBed(ward.id, current.number, snapshot);
         save(rooms, wardLayout(ward.id).filter(item => item.number !== current.number));
         deleteBedStatus.run(current.id);
         orderBook.renameBed(bedLabel(ward.label, current.number), null, user);
         return [change('bed.removed', 'bed', current.id, `ward:${ward.id}`, { number: current.number, x: current.x, y: current.y }, null)];
       }
-      fields(body, ['number', 'x', 'y']);
+      fields(body, ['number', 'x', 'y', 'temporary']);
+      if (body.temporary !== undefined && typeof body.temporary !== 'boolean') fail(400, 'Choose whether this bed is temporary.');
       if (!validBedName(body.number)) fail(400, 'A bed name has up to 8 letters and digits with at most one hyphen, like 12, 4-1 or INT-2.');
       if (wardBeds.some(item => item.number === body.number)) fail(409, 'Another bed in this ward has this name.');
-      const added = { number: body.number, x: position(body.x), y: position(body.y) };
+      const added = { number: body.number, x: position(body.x), y: position(body.y), ...(body.temporary ? { temporary: true } : {}) };
       save(rooms, [...wardLayout(ward.id), { ...added, status: 'Available' }]);
       // A bed of this name removed earlier may have left a status behind.
       deleteBedStatus.run(`${ward.id}-${added.number}`);
@@ -2447,6 +2536,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       interop.reset();
       orderBook.reset();
       beds.reset();
+      capacity.reset();
       infectionOncology.reset();
       medicationChart.reset();
       // What other hospitals sent and who follows whom go with the data; the partner hospitals themselves stay.
@@ -2494,10 +2584,11 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         if (!record.dischargeDocuments.some(doc => doc.encounterId === death.entityId && doc.kind === 'autopsy')) cancelled.push(discharge.mutate('POST', '/discharge-documents', { patientId: death.patientId, encounterId: death.entityId, kind: 'autopsy', sections: draftSections(caseItems(record, death.entityId, 'autopsy'), 'autopsy'), sign: false }, role, user, workspace()));
       }
       // A discharge may end the stay's hospital prescriptions (the dialog ticks this by default), through the usual stop route.
-      const discharged = !death && body?.stopMedications === true && entries.find(entry => entry.action === 'encounter.discharged' && entry.after.type === 'Inpatient');
+      const chosen = (value, id) => value === true || Array.isArray(value) && value.includes(id);
+      const discharged = !death && body?.stopMedications && entries.find(entry => entry.action === 'encounter.discharged' && entry.after.type === 'Inpatient');
       if (discharged) {
         const record = workspace().records.find(record => record.patient.id === discharged.patientId);
-        for (const medication of record.medications.filter(isCurrentMedication)) {
+        for (const medication of record.medications.filter(item => isCurrentMedication(item) && chosen(body.stopMedications, item.id))) {
           const stoppedAt = discharged.after.end;
           const end = Date.parse(medication.start) > Date.parse(stoppedAt) ? medication.start : stoppedAt;
           const stopped = { ...medication, patientId: discharged.patientId, status: 'Stopped', end, stoppedAt, stoppedBy: user.name, stopReason: dischargeStopReason };
@@ -2509,10 +2600,11 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       const left = !death && entries.find(entry => entry.action === 'encounter.discharged' && entry.after.type === 'Inpatient');
       if (left) cancelled.push(...careTransitions.refreshAtDischarge(workspace().records.find(record => record.patient.id === left.patientId), left.entityId));
       // SIM13 5D12: the stay's open tasks (old alerts, dose and infusion checks) close with the discharge when the dialog ticks this.
-      if (left && body?.closeTasks === true) {
+      // SIM14 5N1: "all" leaves a high-priority request to a doctor open; the dialog lists it for an explicit tick.
+      if (left && body?.closeTasks) {
         const after = workspace(), record = after.records.find(item => item.patient.id === left.patientId);
         // The task route's own rule: a doctor cancels any task, others their own.
-        for (const task of after.tasks.filter(task => dischargeClosesTask(task, record) && (['doctor', 'resident'].includes(user.role) || [task.assignedTo, task.assignedById].includes(user.id)))) cancelled.push(...[post(`/tasks/${task.id}/cancel`, { expectedVersion: task.version, reason: 'Patient discharged' }, user)].flat());
+        for (const task of after.tasks.filter(task => dischargeClosesTask(task, record) && (Array.isArray(body.closeTasks) ? body.closeTasks.includes(task.id) : !taskNeedsOutcome(task)) && (['doctor', 'resident'].includes(user.role) || [task.assignedTo, task.assignedById].includes(user.id)))) cancelled.push(...[post(`/tasks/${task.id}/cancel`, { expectedVersion: task.version, reason: 'Patient discharged' }, user)].flat());
       }
       return cancelled.length ? [...entries, ...cancelled] : adtChanges;
     }
@@ -2673,7 +2765,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       // can force a refresh but cannot label an old snapshot as up to date.
       const current = revision.get(), session = sessionInfo(person, context);
       const since = Date.now() - settings().breakGlassHours * 3600000;
-      const inputs = [current, session.sessionId, session.accessVersion, person.id, recent, clock.current().version,
+      const inputs = [current, session.sessionId, session.accessVersion, person.id, person.wardCover, recent, clock.current().version,
         Math.floor(Date.now() / 60000), Math.floor(Date.parse(getDemoNow()) / 60000),
         accessLog.decisions(person.id, since), allows(person, 'exchangeData') ? [...sync.outsidePatientIds()] : null];
       return createHash('sha256').update(JSON.stringify(inputs)).digest('hex');
@@ -2738,7 +2830,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         return true;
       }
       // The demo is shared: organisation settings, system tools and ward plans stay as seeded for everyone.
-      if (ops.environment === 'demo' && req.method !== 'GET' && /^\/(admin|ops|order-config|io-config|teams)(?:\/|$)|^\/(nursing|medication|or)\/config(?:\/|$)|^\/specialties\/catalogues\/|^\/beds\/[^/]+\/(layout|remove)$|^\/wards\/[^/]+\/(rooms|beds)$/.test(route)) fail(403, 'This setting cannot be changed in the demo environment.', { code: 'demo_locked' });
+      if (ops.environment === 'demo' && req.method !== 'GET' && /^\/(admin|ops|order-config|io-config|teams)(?:\/|$)|^\/(nursing|medication|or)\/config(?:\/|$)|^\/specialties\/catalogues\/|^\/beds\/[^/]+\/(layout|remove)$|^\/wards\/[^/]+\/(rooms|beds|allocation)$/.test(route)) fail(403, 'This setting cannot be changed in the demo environment.', { code: 'demo_locked' });
       if (await ops.handle(req, res, route, url, user, request => { const token = sessionToken(request); return token ? sessionHash(token) : null; })) return true;
       if (await interop.handle(req, res, route, url, user, context)) return true;
       if (await sync.handle(req, res, route, url, user)) return true;
@@ -2752,11 +2844,24 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       if (req.method === 'POST' && ['/session/smart-id', '/session/mobile-id'].includes(route)) { const result = phoneSignIn(req, res, await json(req), context, route.split('/').at(-1)); send(res, 200, result.demo ? result : clientWorkspace(result)); return true; }
       if (ending) {
         const token = sessionToken(req);
+        if (user?.wardCover) setCover(sessionHash(token), user, context, null, 'Signed out');
         if (user && deleteSession.run(sessionHash(token)).changes) {
           security.event('signout', context, { userId: user.id, userName: user.name, account: user.id });
           res.setHeader('Set-Cookie', 'ehr_session=; Path=/api/ehr; Max-Age=0; HttpOnly; SameSite=Strict');
         }
         send(res, 200, signInInfo(null)); return true;
+      }
+      if (req.method === 'POST' && route === '/session/cover') {
+        const body = await json(req);
+        fields(body, ['wardId']);
+        refreshWriter();
+        if (!canCoverWard(user)) fail(403, 'Your role cannot cover another ward.');
+        if (body.wardId !== null && !departments.some(unit => unit.wards.some(ward => ward.id === body.wardId))) fail(400, 'Choose a known ward.');
+        const start = getDemoNow();
+        const cover = body.wardId === null ? null : { wardId: body.wardId, start, until: new Date(Date.parse(start) + 12 * 3600000).toISOString() };
+        setCover(sessionHash(sessionToken(req)), user, context, cover, 'Shift cover');
+        send(res, 200, clientWorkspace(user));
+        return true;
       }
       // Only authenticated browser errors enter the technical log.
       if (user && req.method === 'POST' && route === '/client-log') {
@@ -2812,6 +2917,11 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         } catch (error) { db.exec('ROLLBACK'); clock.refresh(); throw error; }
         cachedWorkspace = null;
         send(res, 200, clientWorkspace(user)); return true;
+      }
+      if (req.method === 'GET' && route === '/reports/bed-capacity') {
+        if (!isAdmin(user) && !allows(user, 'searchRecords') && !user.headOf) fail(403, 'You cannot view bed allocation history.');
+        send(res, 200, { history: capacity.history() });
+        return true;
       }
       if (req.method === 'GET' && route === '/workspace') {
         // A directory click rechecks a withheld chart in case care has started.
@@ -3008,7 +3118,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       // start one: an emergency arrival, an admission or visit (also from a bed booking or an outpatient arrival), and booking an appointment,
       // a dialysis series or a bed. Inbound interface messages stand in for a device or another system, which names the patient.
       const patientId = typeof body?.patientId === 'string' ? body.patientId : route.match(/^\/patients\/([^/]+)\//)?.[1];
-      const startsCare = req.method === 'POST' && (['/emergency/arrivals', '/appointments', '/specialties/dialysis-series', '/bed-bookings'].includes(route) || /^\/patients\/[^/]+\/encounters$|^\/bed-bookings\/[^/]+\/admit$|^\/appointments\/[^/]+\/arrive$|^\/interfaces\/[^/]+\/messages$/.test(route));
+      const startsCare = req.method === 'POST' && !(route === '/bed-bookings' && body?.expectedAt !== undefined) && (['/emergency/arrivals', '/appointments', '/specialties/dialysis-series', '/bed-bookings'].includes(route) || /^\/patients\/[^/]+\/encounters$|^\/bed-bookings\/[^/]+\/admit$|^\/appointments\/[^/]+\/arrive$|^\/interfaces\/[^/]+\/messages$/.test(route));
       // These change scheduling metadata only; the outpatient module checks the booking right, version and slot rules.
       const schedulesAppointment = req.method === 'POST' && /^\/appointments\/[^/]+\/(move|cancel|no-show)$/.test(route);
       // Reset and administration act on the whole system and are limited by role instead.
@@ -3026,6 +3136,15 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         if (patientId && !startsCare && !schedulesAppointment && !canRead(user, patientId, before || undefined)) fail(403, 'Open this patient’s chart with a reason for access first.');
         activeAddress = context.ip;
         const changes = [mutate(req.method, route, body, role, user)].flat().map(entry => synchronizeAllergyChange(entry, before));
+        changes.push(...beds.placementChanges(changes));
+        // Tasks also come from nursing, theatre and orders. Schedule on all creation paths and reassignment.
+        for (const { entityType, before: previous, after: task } of changes) {
+          if (entityType !== 'task' || task?.priority !== 'High' || task.status !== 'open' || !Number.isFinite(Date.parse(task.dueAt))) continue;
+          if (previous?.status === 'open' && previous.assignedTo === task.assignedTo && previous.dueAt === task.dueAt && previous.priority === task.priority) continue;
+          const record = chartRecord(before || beforeStart || workspace(), task.patientId);
+          task.escalation = escalationFor(record, task.assignedTo, task.dueAt, settings(), allStaff());
+          saveTask.run(task.id, JSON.stringify(task));
+        }
         if (route === '/patients') registeredPatientId = changes.find(entry => entry.action === 'patient.registered')?.patientId;
         // Imports and secondary modules must respect the same structured-field policy.
         for (const entry of changes) {
@@ -3043,6 +3162,14 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         // Log derived responsibility changes separately. Scheduling staff never receive the affected charts.
         if (['/teamwork/coverage','/teamwork/absences'].includes(route) || route.startsWith('/admin/users/') || route.startsWith('/admin/roles/')) recordRoutingChanges(user,context);
         for (const entry of changes) appendAudit(entry, role, user, context, reason);
+        if (changes.some(item => item.entityType === 'location' || item.entityType === 'bed' ||
+          item.entityType === 'encounter' && [item.before, item.after].some(stay => stay?.type === 'Inpatient'))) {
+          const census = workspace().capacity;
+          for (const entry of changes) if (['bed.placed', 'ward.rooms', 'bed.removed'].includes(entry.action)) {
+            capacity.checkLayout(census, entry.patientId.slice('ward:'.length));
+          }
+          capacity.record(census);
+        }
         if (beforeStart) for (const id of new Set(changes.map(entry => entry.patientId))) if (id && !canRead(user, id, beforeStart)) accessLog.disclose(id, user, 'careStarted');
         db.exec('COMMIT');
       }

@@ -27,6 +27,9 @@ export function chronologyEvents(record, events, labResults = []) {
     if ([...rows.values()].some(event => event.chronologyResultId === result.id)) continue;
     const observations = (record.observations || []).filter(item => item.resultId === result.id);
     for (const observation of observations) represented.add(observation.id);
+    // SIM14 4N12: an ordered test shows its released result in its own entry, filed under results, instead of a second entry.
+    const ordered = result.orderId && [...rows.values()].find(event => event.orderId === result.orderId);
+    if (ordered) { ordered.category = 'results'; continue; }
     add({ id: `released-result-${result.id}`, encounterId: result.encounterId, time: result.amendments?.at(-1)?.at || result.releasedAt || result.time, type: 'laboratory', category: 'results', chronologyResultId: result.id, resultId: result.id, observationIds: observations.map(item => item.id), label: result.label || 'Laboratory results', detail: result.releasedBy || '', status: result.status });
   }
   const samples = Map.groupBy((record.observations || []).filter(item => !represented.has(item.id) && !['Entered', 'Draft', 'Cancelled', 'Entered in error'].includes(item.status)), item => `${item.encounterId}|${item.time}`);

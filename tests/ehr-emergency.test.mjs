@@ -16,6 +16,79 @@ const entryOf = (data, id) => board(data).find(entry => entry.record.patient.id 
 const unknownArrival = { unknown: { name: 'Unknown man, about 40', sex: 'Male', age: 40 }, expected: false, time: fortyMinutesAgo, arrivalMode: 'Ambulance', careLevel: 'General', complaint: 'Found collapsed in the street', flags: ['Foreigner'] };
 const visitRoute = (entry, action) => `/emergency/${entry.record.patient.id}/${entry.encounter.id}/${action}`;
 
+test('ER staff manage shared temporary beds, with unique names, occupancy checks and an audit trail', async () => {
+  const app = await fixture();
+  try {
+    const nurse = await app.as('demo-toomas'), doctor = await app.as('demo-mari'), ward = await app.as('demo-andres');
+    const add = (user, body) => user('/emergency/beds', 'POST', body);
+    const remove = (user, id) => user('/emergency/beds/remove', 'POST', { id });
+    const area = 'majors';
+    assert.equal((await add(ward, { area })).status, 403);
+    for (const body of [{ area: 'waiting' }, { area, name: '<test>' }, { area, name: null }, { area, id: 'M1' }]) {
+      assert.equal((await add(nurse, body)).status, 400);
+    }
+    assert.equal((await add(nurse, { area, name: 'm1' })).status, 409);
+    const created = await add(nurse, { area, name: 'Temp-1' });
+    assert.equal(created.status, 200, created.data.error);
+    const [bed] = created.data.edBeds;
+    assert.deepEqual(bed, { id: bed.id, area, name: 'Temp-1' });
+    assert.equal((await add(doctor, { area: 'resus', name: 'TEMP-1' })).status, 409);
+    assert.equal((await remove(ward, bed.id)).status, 403);
+    assert.equal((await remove(nurse, 'M1')).status, 404);
+    const automatic = await Promise.all([add(doctor, { area }), add(nurse, { area: 'minors', name: '' })]);
+    assert.deepEqual(automatic.map(result => result.status), [200, 200]);
+    assert.deepEqual((await nurse('/workspace')).data.edBeds.map(item => item.name), ['Temp-1', 'T1', 'T2']);
+    const entry = board((await nurse('/emergency/arrivals', 'POST', unknownArrival)).data)[0];
+    const move = (item, bay) => nurse(visitRoute(item, 'update'), 'POST', { expectedVersion: item.visit.version, bay });
+    const moved = await move(entry, bed.id);
+    assert.equal(moved.status, 200, moved.data.error);
+    const placed = entryOf(moved.data, entry.record.patient.id);
+    assert.match(placed.visit.log.at(-1).detail, /Majors · Temporary bed Temp-1/);
+    assert.equal((await ward('/workspace')).data.edOccupancy[0].bay, bed.id);
+    const other = board((await nurse('/emergency/arrivals', 'POST', unknownArrival)).data).find(item => item.record.patient.id !== entry.record.patient.id);
+    assert.equal((await move(other, bed.id)).status, 409);
+    assert.equal((await remove(doctor, bed.id)).status, 409);
+    assert.equal((await move(placed, 'M1')).status, 200);
+    assert.equal((await remove(doctor, bed.id)).status, 200);
+    assert.equal((await remove(nurse, bed.id)).status, 404);
+    assert.equal((await move(other, bed.id)).status, 400);
+    const log = (await ward('/admin/audit')).data.entries.filter(item => item.entityId === bed.id);
+    assert.deepEqual(log.map(item => item.action), ['ed.bedRemoved', 'ed.bedAdded']);
+    assert.deepEqual(log[0].before, bed);
+    assert.deepEqual(log[1].after, bed);
+  } finally { await app.close(); }
+});
+
+test('a removed temporary bed cannot be restored by undoing a discharge or ward transfer, even after name reuse', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-mari');
+    for (const disposition of ['Home', 'Admitted to ward']) {
+      const create = () => doctor('/emergency/beds', 'POST', { area: 'isolation', name: 'Side-3' });
+      const [bed] = (await create()).data.edBeds;
+      const entry = board((await doctor('/emergency/arrivals', 'POST', unknownArrival)).data)[0], id = entry.record.patient.id;
+      const move = await doctor(visitRoute(entry, 'update'), 'POST', { expectedVersion: entry.visit.version, bay: bed.id });
+      const transfer = disposition === 'Home' ? {} : { ward: 'Ward 4B', reason: 'Observation', responsibleUserId: 'demo-mari' };
+      const departed = await doctor(visitRoute(entry, 'depart'), 'POST', { expectedVersion: entryOf(move.data, id).visit.version, disposition, wristband: id, ...transfer });
+      assert.equal(departed.status, 200, departed.data.error);
+      const remove = id => doctor('/emergency/beds/remove', 'POST', { id });
+      assert.equal((await remove(bed.id)).status, 200);
+      const [replacement] = (await create()).data.edBeds;
+      assert.notEqual(replacement.id, bed.id);
+      if (disposition === 'Home') {
+        const discharge = (await doctor(`/patients/${id}/history`)).data.history.find(item => item.action === 'encounter.discharged');
+        assert.equal((await doctor(`/revisions/${discharge.id}/revert`, 'POST', {})).status, 409);
+      } else {
+        const visit = recordOf(departed.data, id).emergency[0];
+        const result = await doctor(visitRoute(entry, 'cancel-transfer'), 'POST', { expectedVersion: visit.version, reason: 'Correct ward' });
+        assert.equal(result.status, 409);
+        assert.match(result.data.error, /earlier emergency location/);
+      }
+      assert.equal((await remove(replacement.id)).status, 200);
+    }
+  } finally { await app.close(); }
+});
+
 test('doctors see anonymous ER bays, recipients see their consultations and chart access follows the selected visit', async () => {
   const app = await fixture();
   try {

@@ -1,13 +1,14 @@
 import { t } from './i18n.js';
 import { careTeamFor } from './care-teams.js';
-import { departments, canReadWard } from './wards.js';
-import { getStaffItems } from './staff.js';
+import { canReadWardPatient } from './wards.js';
+import { getStaffItems, bloodBankWork } from './staff.js';
 import { bookedWithToday } from './outpatient.js';
 import { h, errorBox } from './views.js';
-import { handoverActive } from './teamwork.js';
+import { handoverActive, escalatedTo } from './teamwork.js';
 import { activeEncounter } from './adt.js';
 import { isAllocator, isSupervisor } from './consultation-coverage.js';
 import { isReferralRecipient } from './referrals.js';
+import { canRequestSurgery, isAnaesthetist, needsAnaesthetist, openStatuses } from './or-icu.js';
 
 // Restricted directory entries contain no clinical rows. Restore fresh empty
 // arrays per record so mutations in one chart never affect another.
@@ -30,17 +31,25 @@ export function accessGrantExpiry(durationHours, now = Date.now()) {
   return expiresAt > now && Number.isFinite(new Date(expiresAt).getTime()) ? expiresAt : null;
 }
 
-// Staff outside the patient's care team and away from the patient's unit give a reason. A doctor, resident or nurse works
-// for the whole department of their unit (the ward chosen in their profile) and needs no reason for any of its patients;
-// other staff only on the patient's own ward. A patient booked with the user today (outpatient schedule) or an open consultation request to the user counts as a care relationship.
+// Clinical relationships grant individual chart access independently of ward access.
 export function needsAccessReason(user, record, context) {
   // ED assignments belong to the visit, including consultants from another unit.
   if (user?.id && record.emergency?.some(visit => visit.doctorId === user.id &&
     record.encounters?.some(encounter => encounter.id === visit.encounterId && encounter.type === 'Emergency' && encounter.status === 'Active'))) return false;
   const handovers = Array.isArray(context.teamwork) ? context.teamwork : context.teamwork?.handovers || [];
+  const messages = Array.isArray(context.teamwork) ? context.teamwork : context.teamwork?.messages || [];
+  if (messages.some(row => row.kind === 'message' && row.patientId === record.patient.id && escalatedTo(row, user))) return false;
+  if (context.tasks?.some(task => task.patientId === record.patient.id && escalatedTo(task, user))) return false;
   if (handovers.some(row => row.recipientId === user?.id && handoverActive(row) && row.items.some(item => item.patientId === record.patient.id))) return false;
   if (context.tasks?.some(task => task.patientId === record.patient.id && task.assignedTo === user?.id && task.assignedById && task.status === 'open')) return false;
   if (bookedWithToday(user, record.patient.id, context.outpatient?.appointments)) return false;
+  // Open cases give the named surgeon and pre-assessing anaesthetists access to this chart only.
+  if (user?.id && context.orIcu?.operations?.some(op => {
+    if (op.patientId !== record.patient.id) return false;
+    const pending = openStatuses.includes(op.status);
+    if (op.surgeonId === user.id && canRequestSurgery(user) && (pending || op.status === 'In progress')) return true;
+    return pending && isAnaesthetist(user) && needsAnaesthetist(op);
+  })) return false;
   // An open consultation request addressed to the user is the reason for opening the chart.
   if (user?.id && context.referrals?.some(item => item.patientId === record.patient.id && ['Requested', 'Accepted'].includes(item.status) && (isReferralRecipient(item,user) || isAllocator(item,user) || isSupervisor(item,user) || item.routing?.handoverTo === user.id))) return false;
   if (careTeamFor(record.patient.id, context).some(person => person.id === user?.id)) return false;
@@ -48,10 +57,11 @@ export function needsAccessReason(user, record, context) {
     if (context.imagingOrders?.some(order => order.patientId === record.patient.id && !order.destinationId && order.status === 'ordered' && !context.staffUpdates?.some(update => update.role === 'radiology' && update.patientId === order.patientId && update.id === `event:${order.patientId}:imaging-${order.id}` && update.status === 'Cancelled'))) return false;
     if (getStaffItems({ role: 'radiology', records: [record], staffUpdates: context.staffUpdates || [] }).some(item => item.status !== 'Cancelled')) return false;
   }
-  if ((user?.baseRoles || [user?.role]).includes('laboratory') && getStaffItems({ role: 'laboratory', records: [record], orders: context.orders || [], staffUpdates: context.staffUpdates || [] }).some(item => item.status !== 'Cancelled')) return false;
-  const department = departments.find(item => item.wards.some(ward => ward.label === record.patient.location?.ward));
-  const ward = department?.wards.find(item => item.label === record.patient.location.ward);
-  return !ward || !canReadWard(user, ward.id);
+  if ((user?.baseRoles || [user?.role]).includes('laboratory')) {
+    if (user.role === 'laboratory' && record.bloodOrders?.some(bloodBankWork)) return false;
+    if (getStaffItems({ role: 'laboratory', records: [record], orders: context.orders || [], staffUpdates: context.staffUpdates || [] }).some(item => item.status !== 'Cancelled')) return false;
+  }
+  return !canReadWardPatient(user, record);
 }
 // The patient's current hospital stay: a reason given for opening the chart lasts until this stay ends.
 export const stayIdOf = record => activeEncounter(record, 'Inpatient')?.id || (record.patient.location?.setting === 'Inpatient' ? record.patient.encounterId || 'current' : null);
@@ -74,6 +84,7 @@ const accessLabels = {
   outside: 'Reviewed records from other hospitals',
   careStarted: 'Started care without an earlier care relationship',
   exported: 'Exported',
+  portal: 'Viewed by a parent in the patient portal',
 };
 export const accessActionLabel = action => {
   const key = String(action || '').replace(/^(chart|record)\./, '');

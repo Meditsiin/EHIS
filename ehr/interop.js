@@ -95,7 +95,8 @@ export const nationalDocuments = [
   { id: 'time-critical', label: 'Time-critical data query', system: 'tis', query: true },
 ];
 
-export const vaccines = ['Influenza (inactivated)', 'Tetanus and diphtheria (Td)', 'Hepatitis B', 'Pneumococcal (PCV)', 'COVID-19 (mRNA)'];
+export const vaccines = ['Influenza (inactivated)', 'Tetanus and diphtheria (Td)', 'Hepatitis B', 'BCG (tuberculosis)', 'Pneumococcal (PCV)', 'COVID-19 (mRNA)'];
+export const vaccinationSites = ['Left upper arm', 'Right upper arm', 'Left thigh', 'Right thigh', 'Oral'];
 export const payers = ['Health Insurance Fund', 'Patient', 'Employer', 'Hospital'];
 export const bloodProducts = ['Red blood cells', 'Fresh frozen plasma', 'Platelets'];
 export const externalTests = ['Borrelia IgG antibodies', 'Vitamin D (25-OH)', 'HLA-B27', 'Coeliac antibodies (tTG IgA)'];
@@ -115,7 +116,7 @@ export const exchangeTypes = [
   { id: 'imu-passport', system: 'imu', label: 'Query immunisation passport (demo)', scope: 'patient', fields: [] },
   { id: 'tis-query', system: 'tis', label: 'Query documents from other providers', scope: 'patient', fields: [] },
   { id: 'ekk-chart', system: 'ekk', label: 'Query the ambulance chart', scope: 'encounter', fields: [] },
-  { id: 'imu-notice', system: 'imu', label: 'Record and send an immunisation', scope: 'encounter', fields: [{ id: 'vaccine', label: 'Vaccine', type: 'select', options: vaccines.map(item => [item, item]) }, { id: 'doseNumber', label: 'Dose number', type: 'number', min: 1, max: 10 }, { id: 'batch', label: 'Batch number', type: 'text', max: 20 }, { id: 'payer', label: 'Payer', type: 'select', options: payers.map(item => [item, item]) }] },
+  { id: 'imu-notice', system: 'imu', label: 'Record and send an immunisation', scope: 'encounter', fields: [{ id: 'vaccine', label: 'Vaccine', type: 'select', options: vaccines.map(item => [item, item]) }, { id: 'givenAt', label: 'Time given', type: 'datetime' }, { id: 'doseNumber', label: 'Dose number', type: 'number', min: 1, max: 10 }, { id: 'doseMl', label: 'Dose (mL)', type: 'decimal' }, { id: 'site', label: 'Injection site', type: 'select', options: vaccinationSites.map(item => [item, item]) }, { id: 'batch', label: 'Batch number', type: 'text', max: 20 }, { id: 'payer', label: 'Payer', type: 'select', options: payers.map(item => [item, item]) }] },
   { id: 'reek-invoice', system: 'reek', label: 'Send the treatment invoice', scope: 'encounter', fields: [] },
   { id: 'erp-invoice', system: 'erp', label: 'Start invoicing', scope: 'encounter', fields: [{ id: 'payer', label: 'Payer', type: 'select', options: payers.map(item => [item, item]) }] },
   { id: 'uvis-request', system: 'uvis', label: 'Request blood products', scope: 'encounter', fields: [{ id: 'product', label: 'Blood product', type: 'select', options: bloodProducts.map(item => [item, item]) }, { id: 'units', label: 'Units', type: 'number', min: 1, max: 6 }] },

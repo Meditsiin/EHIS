@@ -46,4 +46,5 @@ export default {
   'Access log': 'Vaatamiste logi',
   'Loading the access log…': 'Vaatamiste logi laaditakse…',
   'chart opened': 'Haiguslugu avatud',
+  'Viewed by a parent in the patient portal': 'Vanem vaatas patsiendiportaalis',
 };

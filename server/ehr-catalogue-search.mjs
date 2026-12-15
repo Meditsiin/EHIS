@@ -1,4 +1,4 @@
-import { labBillingItems, eventTariffKey, unlinkedOperations } from '../ehr/billing.js';
+import { labBillingItems, labTestPrice, eventTariffKey, unlinkedOperations } from '../ehr/billing.js';
 import { rhk, ncsp, rfk, atc, elhr, labDomains, other, tariffs, sample, tariffLinks } from '../ehr/catalogue-data.js';
 import { foldTerm, searchRows } from '../ehr/reference-search.js';
 import { searchProducts } from '../ehr/product-register.js';
@@ -101,6 +101,12 @@ export function searchCatalogues(input, { workspace, orderConfig, fail }) {
     || !Number.isSafeInteger(page) || page < 0 || page > 100000 || (date != null && !/^\d{4}-\d\d-\d\d$/.test(date)))
     fail(400, 'Invalid catalogue query.');
   const today = tallinnDate(getDemoNow());
+  // Each test's billed price today, shown as order metadata (SIM14 decision 2).
+  const labPrices = ids => {
+    const config = workspace?.().admin?.config;
+    if (!config) return {};
+    return Object.fromEntries(ids.map(id => [id, labTestPrice(id, config, today)]).filter(([, price]) => price != null));
+  };
   switch (kind) {
     case 'systems': return { systems, sample };
     case 'reference': {
@@ -156,7 +162,7 @@ export function searchCatalogues(input, { workspace, orderConfig, fail }) {
       const result = pageOf(filter ? index.byGroup.get(filter) || [] : index.all, page, 40);
       return { total: result.total, groups: page ? undefined : index.groups,
         rows: result.rows.map(item => item.id), details: result.rows.map(item => item.row || null),
-        rowGroups: result.rows.map(item => item.group) };
+        rowGroups: result.rows.map(item => item.group), prices: labPrices(result.rows.map(item => item.id)) };
     }
     case 'lab': {
       const panels = labRoute === 'external' ? [] : orderGroups.filter(panel => !query.trim() || match(query, panel.label, ...panelSearchTerms(panel), ...(labs.get(panel.code) || [])));
@@ -165,10 +171,15 @@ export function searchCatalogues(input, { workspace, orderConfig, fail }) {
       // A local synonym may find a mapped test whose registry name did not match.
       // Return it only once, even if its registry row is on a later page.
       const matched = query.trim() && !page ? new Set(registry.map(([code]) => labIdForCode(code))) : null;
-      const local = matched && labRoute !== 'external' && !panelQuery(query) ? Object.keys(configuredTests).filter(id =>
-        !matched.has(id) && catalogueTest(id) && !panelForAnalyte(id) && match(query, ...labSearchTerms(id))) : [];
-      return { total: result.total, rows: result.rows.map(row => Array.isArray(row) ? labIdForCode(row[0]) : 'panel:' + row.id),
-        details: result.rows.map(row => Array.isArray(row) ? row : null), local };
+      // Local results render immediately in the browser, even when the registry match is on a later page.
+      // Include their prices up front, in both languages, without repeating the registry choices.
+      const displayed = matched && labRoute !== 'external' && !panelQuery(query) ? Object.keys(configuredTests).filter(id => {
+        const { label, shortLabel } = configuredTests[id];
+        return catalogueTest(id) && !panelForAnalyte(id) && match(query, label, shortLabel, recordText(label, 'et'), recordText(shortLabel, 'et'), ...labSearchTerms(id));
+      }) : [];
+      const local = displayed.filter(id => !matched.has(id));
+      const rows = result.rows.map(row => Array.isArray(row) ? labIdForCode(row[0]) : 'panel:' + row.id);
+      return { total: result.total, rows, details: result.rows.map(row => Array.isArray(row) ? row : null), local, prices: labPrices([...new Set([...rows, ...displayed])]) };
     }
     case 'imaging': {
       const matches = findImagingStudies(orderConfig(), query, modality, hospital || null).filter(item => nationalImaging.has(item.id));

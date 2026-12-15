@@ -16,7 +16,7 @@
 1. Ava **Patsiendiloend**. Alusta oma patsientide või meeskonna loendist. Osakonna tööks vali oma osakond. Kui patsient puudub, kontrolli filtrit ja vali vajaduse korral **Kõik patsiendid**.
 2. Otsi isikukoodi või nime ja sünniaja järgi. Võrdle sarnaste nimede korral vähemalt kahte tunnust. Kui küsitakse avamise põhjust, vali tegelik tööülesanne. Piiratud kirje võib vajada täpsemat otsingut ja eraldi õigust.
 3. Enne patsiendi vahetamist salvesta pooleliolev kanne mustandina. Vali külgribal **Lemmikud ja viimati vaadatud**. Noolenuppudega saad sirvida kuni 100 viimati vaadatud patsiendikaarti, 20 kaupa. Igas haiglas on sul oma loend, mis säilib ka pärast väljalogimist.
-4. Püsiva otsetee lisamiseks vali patsiendi nime kõrval tärn. **Lemmikpatsiendid** ja **Viimati vaadatud** avanevad samas aknas. Lemmikuks lisamine ei anna ligipääsu. Patsiendi vahetamisel kontrolli uuesti nime, asukohta ja raviepisoodi.
+4. Püsiva otsetee lisamiseks vali patsiendi nime kõrval tärn. **Lemmikpatsiendid** ja **Viimati vaadatud** avanevad samas aknas. Lemmikuks lisamine ei anna ligipääsu. Patsiendi vahetamisel kontrolli uuesti nime, asukohta ja ravijuhtu.
 
 ### Ligipääsu põhjus, ajutine ligipääs ja vaatamiste logi
 <!-- 153,172 | access denied break glass audit temporary grant privacy log ligipääs juurdepääs vaatamine logi -->
@@ -50,9 +50,9 @@
 ### Varasemad ravijuhud, ajajoon ja muudatuste võrdlus
 <!-- 2,4,188 | timeline previous history compare legacy migrated events encounter trend ajalugu ajajoon sündmus arhiiv varasem -->
 
-1. Kontrolli päises hoiatusi, allergiaid, ravipiiranguid ja asukohta. Ava **Haiguslugu**, vali raviepisood ning vaata **Kokkuvõte** ja **Sündmused**. Kitsenda liigi järgi või eemalda sündmuste filter.
-2. Puuduva tulemuse või kande puhul vali kõik raviepisoodid ja laiendatud ajavahemik. Ava algne sündmus ning kontrolli aega, autorit ja olekut. Kasuta analüüsides või piltdiagnostikas varasema episoodi võrdlust, kui see on saadaval.
-3. Varasema süsteemi andmetel kontrolli allikat ja kuupäeva. Arhiivikirje on lugemiseks. Teise haigla andmed ava **Andmevahetus** alt. Uue dokumendi koostamisel kontrolli valitud kohalikku raviepisoodi.
+1. Kontrolli päises hoiatusi, allergiaid, ravipiiranguid ja asukohta. Ava **Haiguslugu**, vali ravijuht ning vaata **Kokkuvõte** ja **Sündmused**. Kitsenda liigi järgi või eemalda sündmuste filter.
+2. Puuduva tulemuse või kande puhul vali kõik ravijuhud ja laiendatud ajavahemik. Ava algne sündmus ning kontrolli aega, autorit ja olekut. Kasuta analüüsides või piltdiagnostikas varasema episoodi võrdlust, kui see on saadaval.
+3. Varasema süsteemi andmetel kontrolli allikat ja kuupäeva. Arhiivikirje on lugemiseks. Teise haigla andmed ava **Andmevahetus** alt. Uue dokumendi koostamisel kontrolli valitud kohalikku ravijuhtu.
 
 ### Mobiilivaade, katkestus ja salvestuskonflikt
 <!-- 43,183,184 | mobile bedside narrow offline outage unsaved stale conflict concurrent reload telefon tahvel katkestus konflikt salvestamine -->
@@ -87,7 +87,7 @@
 ### Saabumine, vastuvõtule kutsumine ja mitteilmumine
 <!-- 11,13,15,17,27 | arrival check in call in no show end visit outpatient note ambulatoorne saabus kutsu ilmunud visiit -->
 
-1. Ava kalendris tänane broneering või patsiendi haigusloos tänase vastuvõtu tegevus. Kontrolli patsienti ja märgi saabumine. Ava sama broneeringuga seotud visiit. Kontrolli enne uue visiidi avamist aktiivseid raviepisoode.
+1. Ava kalendris tänane broneering või patsiendi haigusloos tänase vastuvõtu tegevus. Kontrolli patsienti ja märgi saabumine. Ava sama broneeringuga seotud visiit. Kontrolli enne uue visiidi avamist aktiivseid ravijuhte.
 2. Kutsu patsient sisse, ava **Dokumentatsioon** ja loo ambulatoorse visiidi kanne. Kontrolli diagnoose, korraldusi ja järelplaani, allkirjasta kanne ning vali **Lõpeta visiit**. Kontrolli kalendri olekut eraldi.
 3. Kui patsient ei tulnud, vali broneeringu juures mitteilmumine ja põhjus. Uue aja vajadusel vali **Broneeri uuesti**. Mitteilmunud patsiendi visiiti ära alusta.
 
@@ -96,7 +96,7 @@
 
 1. Kontrolli patsiendi tänaseid broneeringuid ja avatud visiite. Olemasoleva vastuvõtu korral jätka selle kaudu.
 2. Uue visiidi alustamiseks vali **Haiguslugu → Visiidid ja haiglaravi → Veel → Uus ambulatoorne visiit**. Vajad vastavat õigust ja patsiendil ei tohi olla avatud ambulatoorset visiiti.
-3. Vali **Vastuvõtukabinet**, sisesta **Visiidi põhjus** ning kontrolli välja **Raviarst**. **Alusta visiiti** avab raviepisoodi kohe. Tulevase aja jaoks kasuta vastuvõtukalendrit.
+3. Vali **Vastuvõtukabinet**, sisesta **Visiidi põhjus** ning kontrolli välja **Raviarst**. **Alusta visiiti** avab ravijuhu kohe. Tulevase aja jaoks kasuta vastuvõtukalendrit.
 4. Vali loodud episood ja ava **Dokumentatsioon → Uus kanne**. Pärast dokumenteerimist kontrolli tellimusi ja vali **Lõpeta visiit**.
 
 ### EMO eelteade, saabumine ja triaaž
@@ -114,7 +114,14 @@
 
 1. Ava **EMO → Ruumide vaade** või ootenimekiri. Vali patsient, kontrolli triaaži ja määra sobiv ala, asukoht ning vastutaja. Kontrolli osakonda ootavaid patsiente eraldi.
 2. Patsiendi EMO visiidil ava **Elustamise / trauma protokoll**. Dokumenteeri tegelikud sündmused ja ajad. Kontrolli pärast salvestamist protokolli ja haigusloo sissekandeid.
-3. Vali **EMO lahkumine või hospitaliseerimine**. Koju suunamisel täida juhend, hospitaliseerimisel osakond ja üleandmine, teise haiglasse saatmisel asutus ning põhjus. Kontrolli tahvlilt lõppolekut ja haigusloost uut raviepisoodi.
+3. Vali **EMO lahkumine või hospitaliseerimine**. Koju suunamisel täida juhend, hospitaliseerimisel osakond ja üleandmine, teise haiglasse saatmisel asutus ning põhjus. Kontrolli tahvlilt lõppolekut ja haigusloost uut ravijuhtu.
+
+### Ajutine voodikoht EMOs
+<!-- - | emergency temporary bed extra bay ED ER EMO ajutine voodikoht lisavoodi -->
+
+1. Kui oled määratud EMOsse ja sul on patsiendi registreerimise õigus, vali **+ Ajutine voodikoht**. Vali ala ja sisesta nimi või jäta väli automaatseks nummerdamiseks tühjaks. Vali **Lisa voodikoht**.
+2. Lohista patsient ruumide vaates voodikohale või vali **Halda visiiti → Asukoht**. Ajutised voodikohad lähevad arvesse raviala ja kogu EMO hõivatuses.
+3. Koht jääb alles ka pärast vahetuse lõppu. Kui seda enam vaja ei ole, vali vaba koha juures **Eemalda voodikoht** ja kinnita eemaldamine.
 
 ### Hospitaliseerimine, voodi määramine ja broneering
 <!-- 129,133 | inpatient admission admit preadmission bed reservation vacancy assign ward hospitaliseeri võta ravile voodikoht palat -->
@@ -122,11 +129,27 @@
 1. Vali **Voodikohad**, osakond ja kuupäev. Vaata profiili, hõivatust, broneeringuid ja koristuse olekut. Plaanilise saabumise jaoks vali **Broneeri voodi** ning kontrolli patsiendi ja ajavahemiku andmeid.
 2. Broneeringuta hospitaliseerimiseks ava **Patsiendiloend → patsiendi haiguslugu → Haiguslugu**. Leia ploki **Visiidid ja haiglaravi** päisest **Võta ravile**. Arst või resident valib osakonna ja vaba voodikoha, sisestab hospitaliseerimise põhjuse ja vastutava raviarsti ning kinnitab **Võta ravile**.
 3. Aktiivse EMO-visiidi korral kasuta **EMO lahkumine või hospitaliseerimine**. Jätkuva ambulatoorse visiidi korral kontrolli võimalust **Muuda statsionaarseks**.
-4. Kui voodikoht jäi määramata, leia osakonna ootel patsient ja paiguta ta sobivale vabale voodile. Kontrolli päist ja voodiplaani. Hommikusel ülevaatusel võrdle ootel patsiente, kavandatud lahkumisi ja vabu kohti.
+4. Kui voodikoht jäi määramata, leia patsient osakonna plaani või loendi ülaosast jaotisest **Voodikohta ootavad patsiendid**. Üle kolme ootaja korral vali **Näita kõiki**. Kontrolli voodikoha nõudeid, vali **Vali voodikoht** ja kinnita paigutus.
+
+### Asendamine ja plaanitud üleviimine
+<!-- - | ward cover planned transfer asendamine plaanitud üleviimine -->
+
+1. Vali külgribalt **Vali haigla ja osakond**. Teises osakonnas asendades kinnita osakond ja lõppaeg. Ligipääs logitakse ja kestab kuni 12 tundi. Osakonna vahetamine või väljalogimine lõpetab asenduse.
+2. Ava haigusloos plaanitud väljakirjutamise ja üleviimise juures pliiats. Vali **Vastuvõttev osakond**, sisesta üleviimise aeg ja salvesta.
+3. Vastuvõttev osakond näeb voodiplaanil saabumise aega. Nime näevad haigusloo lugemise õigusega töötajad. Patsiendi saabudes vormista tegelik üleviimine.
+
+### Ühised voodikohad ja raviosakond
+<!-- - | shared ward capacity allocation overflow treating department nursing access voodifond jaotus raviosakond üle plaani -->
+
+1. Vali **Voodikohad** ja füüsiline osakond. Tabel **Kasutus / plaan** näitab intensiivravi- ja tavakohti raviosakonniti. Raviosakonna nimel klõpsates tõstad selle patsiendid esile.
+2. Osakonnajuht või haldur saab vaates **Voodikohtade jaotus** määrata püsiva ja ajutise jaotuse. Kaitstud koha saab teise raviosakonna patsiendile määrata juht või haldur.
+3. Vali **Üleviimine teise osakonda või voodisse**. Kui sisehaiguste patsient läheb nefroloogia voodisse, muuda asukohta ning jäta **Raviosakond** ja raviarst samaks. Hiljem dokumenteerides muuda **Üleviimise aeg** (kuni 7 päeva tagasi, mitte enne eelmist üleviimist). Sisesta põhjus ja kinnita üleviimine. Kui keegi viis patsiendi vahepeal üle, ava üleviimine uuesti.
+4. Põhiosakondade arstid, kohalikud õed ja asendajad näevad kõiki patsiente. Sisehaiguste arstid näevad oma patsienti ka nefroloogias. Teiste voodite puhul näevad nad ainult hõivatust.
+5. Vaates **Aruanded → Voodifond** näed sisehaiguste patsiendi kohta märget **Väljaspool jaotust**, kui nefroloogias pole sisehaigustele kohti ette nähtud.
 
 ### Vale hospitaliseerimine, asukoha muutmine ja koristus
 <!-- 16,128,136 | reverse admission encounter history wrong ward undo discharge bed cleaning tagasivõtmine tühista hospitaliseerimine koristus -->
 
 1. Asukoha muutmiseks kasuta patsiendi üleviimist teise voodisse või ajutist asukohta. Osakondadevahelise kliinilise üleandmise korral vormista ka üleandmine.
-2. Eksliku raviepisoodi puhul ava **Raviepisoodide ajalugu**, vali õige sündmus, vaata tagasivõtmise mõju ja sisesta põhjus. Seotud hilisemad toimingud võivad tagasivõtmise blokeerida. Kontrolli ajaloost tulemust.
+2. Eksliku ravijuhu puhul ava **Ravijuhtude ajalugu**, vali õige sündmus, vaata tagasivõtmise mõju ja sisesta põhjus. Seotud hilisemad toimingud võivad tagasivõtmise blokeerida. Kontrolli ajaloost tulemust.
 3. Lahkunud patsiendi voodi juures kontrolli koristuse olekut. Vastutav töötaja märgib pärast tegelikku koristust **Koristus tehtud**. Kontrolli enne järgmist paigutust, kas voodi on vaba ja broneeringuta.

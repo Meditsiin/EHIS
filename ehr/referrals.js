@@ -26,6 +26,9 @@ export const referralSpecialties = [
   { id: 'vascular-surgery', label: 'Vascular surgery', memberIds: ['demo-mart'] },
   // SIM12 4O2: palliative care consultation (symptom control, goals of care, hospice).
   { id: 'palliative-care', label: 'Palliative care', memberIds: ['demo-eleri'] },
+  // SIM14: the obstetrician and the neonatologist.
+  { id: 'obstetrics', label: 'Obstetrics', memberIds: ['demo-helenorg'] },
+  { id: 'neonatology', label: 'Neonatology', memberIds: ['demo-marko'] },
 ];
 export const referralTargetTypes = ['specialty', 'colleague', 'outpatient', 'external'];
 // Risk factors an outpatient (waiting list) referral can carry with its procedure.

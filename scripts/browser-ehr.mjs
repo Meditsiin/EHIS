@@ -333,6 +333,9 @@ await withEhrBrowser(async ({ browser, url: baseURL, directory: testDirectory })
   assert.equal(await page.locator('#ed-admission').isVisible(), true);
   assert.equal(await page.locator('#ed-transfer').isVisible(), false);
   await page.locator('.dialog-header .close-button').click();
+  await page.locator('#ed-depart-form .dialog-error:visible').waitFor();
+  assert.equal(await page.locator('#ed-disposition').inputValue(), 'Admitted to ward', 'The first close protects the changed disposition');
+  await page.locator('.dialog-header .close-button').click();
   await tile.locator('[data-ed-visit]').click();
   await page.locator('[data-spc-resus]').click();
   await page.locator('button[form="spc-form"]').click();

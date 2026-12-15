@@ -1,5 +1,5 @@
-import { tests, news2, vitalSummary, tallinnDate, getDemoNow } from './model.js';
-import { criticalFlag } from './lab-results.js';
+import { tests, earlyWarningScore, vitalSummary, tallinnDate, getDemoNow } from './model.js';
+import { criticalFlag, resultFlag } from './lab-results.js';
 import { localeTag } from './i18n.js';
 
 export const documentationTypes = [
@@ -18,6 +18,8 @@ export const documentationTypes = [
   { id: 'day-care', label: 'Day care note', title: 'Day care note', sections: ['Planned treatment', 'Arrival and assessment', 'Treatment given', 'Observation after treatment', 'Discharge and instructions'] },
   // Written for the patient in plain words; once signed it is shown in the patient portal (SIM12 0H3).
   { id: 'patient-instructions', label: 'Patient instructions', title: 'Patient instructions', sections: ['Your treatment plan', 'Medicines and side effects', 'When to contact us', 'Next visit'] },
+  // SIM14 3F6: the pharmacist's medication review.
+  { id: 'medication-review', label: 'Medication review note', title: 'Medication review', sections: ['Medicines reviewed', 'Problems found', 'Recommendations'] },
 ];
 
 // The form for a case type, offered when that case starts.
@@ -33,7 +35,7 @@ export function documentationType(kind = 'clinical') {
 // The document types a working role writes (every type stays readable). Nurses write nursing documentation, not doctors' notes.
 // The server refuses a new note of another role's type (POST /notes); the admin-configurable document access policy applies on top.
 const nursingKinds = ['nursing', 'nursing-history', 'care-plan', 'day-care'];
-export const authoredDocumentKinds = role => role === 'nurse' ? [...nursingKinds, 'patient-instructions'] : role === 'physiotherapist' ? ['physiotherapy'] : role === 'pharmacist' ? ['consultation']
+export const authoredDocumentKinds = role => role === 'nurse' ? [...nursingKinds, 'patient-instructions'] : role === 'physiotherapist' ? ['physiotherapy'] : role === 'pharmacist' ? ['medication-review', 'consultation']
   : role === 'radiologist' ? ['procedure', 'consultation'] : documentationTypes.map(type => type.id).filter(id => id === 'day-care' || ![...nursingKinds, 'physiotherapy'].includes(id));
 // A note with no text, or only the untouched headings of its form, is empty: neither signed nor kept as a draft.
 export const noteIsEmpty = (text, kind, translate = value => value) => { const body = String(text || '').trim(); return !body || body === documentTemplate(kind, translate).trim(); };
@@ -52,7 +54,7 @@ export function withoutSections(text, kind, drop, translate = value => value) {
 // A patient with no entries yet starts with the history (anamnesis) form of the role.
 export function defaultDocumentationType(role, firstEntry = false) {
   if (firstEntry && role !== 'physiotherapist') return role === 'nurse' ? 'nursing-history' : 'medical-history';
-  return role === 'nurse' ? 'nursing' : role === 'physiotherapist' ? 'physiotherapy' : 'clinical';
+  return role === 'nurse' ? 'nursing' : role === 'physiotherapist' ? 'physiotherapy' : role === 'pharmacist' ? 'medication-review' : 'clinical';
 }
 
 // Note editor inserts: today's latest observation set with its NEWS2, and today's laboratory values with their flags.
@@ -62,20 +64,26 @@ const clock = time => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Talli
 export function todaysVitalsText(record, translate = fill, now = getDemoNow()) {
   const set = (record.vitals || []).filter(item => live(item) && tallinnDate(item.time) === tallinnDate(now) && Date.parse(item.time) <= Date.parse(now)).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
   if (!set) return translate('No observations recorded today.');
-  const news = news2(set.values);
-  return translate('Observations {time}: {values}', { time: clock(set.time), values: vitalSummary(set.values) }) + (news ? translate(' · NEWS2 {score} ({risk})', { score: news.score, risk: translate(news.risk) }) : '');
+  const news = earlyWarningScore(set.values, record.patient, set.time);
+  return translate('Observations {time}: {values}', { time: clock(set.time), values: vitalSummary(set.values) }) + (news ? translate(news.name === 'NEWS2' ? ' · NEWS2 {score} ({risk})' : ' · Bedside PEWS {score} ({risk})', { score: news.score, risk: translate(news.risk) }) : '');
 }
 export function todaysResultsText(record, translate = fill, now = getDemoNow()) {
   const rows = (record.observations || []).filter(item => typeof item.value === 'number' && tests[item.testId] && tallinnDate(item.time) === tallinnDate(now) && Date.parse(item.time) <= Date.parse(now)).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time));
   if (!rows.length) return translate('No laboratory results today.');
   return rows.map(item => {
-    const test = tests[item.testId], [low, high] = test.reference || [], critical = criticalFlag(item.testId, item.value);
-    const flag = critical ? translate(critical === 'low' ? 'critically low' : 'critically high') : low !== undefined && item.value < low ? 'L' : high !== undefined && item.value > high ? 'H' : '';
+    const test = tests[item.testId], critical = criticalFlag(item.testId, item.value, item);
+    const flag = critical ? translate(critical === 'low' ? 'critically low' : 'critically high') : { low: 'L', high: 'H' }[resultFlag(item.testId, item.value, item)] || '';
     return `${clock(item.time)} ${translate(test.shortLabel || test.label)} ${new Intl.NumberFormat(localeTag(), { useGrouping: false, maximumFractionDigits: 3 }).format(item.value)} ${test.unit}${flag ? ` (${flag})` : ''}`;
   }).join('\n');
 }
 // Copy forward: the latest earlier entry of the same type in this chart that can be copied.
 export const previousEntry = (record, kind) => (record.notes || []).filter(item => item.kind === kind && !['Voided', 'Draft', 'Awaiting signature'].includes(item.status) && !item.addendumTo && item.body).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1) || null;
+// An active demo stay can carry the snapshot time in its end field.
+export const noteEncounterEnd = encounter => encounter.status === 'Active' ? null : encounter.end;
 // X12: a note timed before its encounter began, or more than a day after it ended, probably belongs to another encounter.
 // Minute precision: a visit opened at 07:45:20 takes a note timed 07:45 (SIM12 0N12).
-export const outsideEncounter = (encounter, time) => Boolean(encounter) && (Date.parse(time) < Math.floor(Date.parse(encounter.start) / 60000) * 60000 || (Boolean(encounter.end) && Date.parse(time) > Date.parse(encounter.end) + 86400000));
+export function outsideEncounter(encounter, time) {
+  if (!encounter) return false;
+  const at = Date.parse(time), end = noteEncounterEnd(encounter);
+  return at < Math.floor(Date.parse(encounter.start) / 60000) * 60000 || Boolean(end && at > Date.parse(end) + 86400000);
+}

@@ -2,7 +2,7 @@ import { t, recordText } from './i18n.js';
 import { getDemoNow, consciousnessLevels } from './model.js';
 import { staff } from './care-teams.js';
 import { allows } from './permissions.js';
-import { departments, emergencyAreas, wardHeading } from './wards.js';
+import { departments, emergencyAreas, emergencyAreaFor, wardHeading } from './wards.js';
 import { canRegister, canAdmit, dischargeWarnings, hasRecordedDeath, showRegister, activeEncounter } from './adt.js';
 import { criticalFlag } from './lab-results.js';
 import { limitsLabel, limitsDecision, searchTerms } from './patient-case.js';
@@ -13,6 +13,7 @@ import { addButton, h, r, field, scanField, select, searchableSelect, footer, er
 import { patientPicker } from './patient-search.js';
 import { staffPicker } from './staff-search.js';
 import { showNew as showLeaflet } from './forms.js';
+import { serviceField } from './bed-capacity-view.js';
 import { isolationWarning, bedField, refreshBedField } from './beds.js';
 
 // Emergency department (W7), shared by the browser and the API: tracking board, triage, waiting area and departure.
@@ -55,9 +56,18 @@ export const canDepart = (user, disposition) => canAdmit(user) || (disposition =
 // The demo wristband barcode carries the record number; a scanner types it like a keyboard.
 export const wristbandCode = patient => patient.id;
 export const wristbandMatches = (patient, code) => typeof code === 'string' && code.trim().toUpperCase() === wristbandCode(patient).toUpperCase();
-export const bayArea = bay => emergencyAreas.find(area => area.bays.includes(bay)) || null;
+const boardBeds = () => app?.state.edBeds || [];
+const areaBays = area => [...area.bays, ...boardBeds().filter(bed => bed.area === area.id).map(bed => bed.id)];
+const bayName = (bay, beds = boardBeds()) => beds.find(bed => bed.id === bay)?.name ?? bay;
+export const bayArea = (bay, beds = boardBeds()) => emergencyAreaFor(bay, beds);
 // English record text: "Majors · M2", or the waiting room.
-export const bayLabel = bay => bay ? `${bayArea(bay)?.label} · ${bay}` : 'Waiting room';
+export function bayLabel(bay, beds = boardBeds()) {
+  if (!bay) return 'Waiting room';
+  const area = bayArea(bay, beds);
+  if (!area) return 'Unknown location';
+  const name = bayName(bay, beds);
+  return `${area.label} · ${name === bay ? bay : 'Temporary bed ' + name}`;
+}
 export const triageLevel = triage => triage ? triageSystems.find(system => system.id === triage.system)?.levels.find(item => item.level === triage.level) || null : null;
 export const minutesSince = (from, to = getDemoNow()) => Math.max(0, Math.floor((Date.parse(to) - Date.parse(from)) / 60000));
 
@@ -88,7 +98,7 @@ export function filterBoard(entries, { area = '', status = '', scope = '', query
     const bay = record.patient.location.bay ?? null;
     return (!area || (area === 'waiting' ? !bay : bayArea(bay)?.id === area)) && (!status || (status === 'overdue' ? waitState(visit, settings).overdue : visit.status === status))
       && (!scope || (scope === 'mine' ? [visit.doctorId, visit.nurseId].includes(userId) : !visit.doctorId && !visit.doctor))
-      && (!search || textMatches([bay, ...(visit.ref ? [record.patient.name] : [...searchTerms(record), visit.number, visit.triage?.complaint, record.encounters?.find(item => item.id === visit.encounterId)?.reason])].filter(Boolean).flatMap(value => [value, recordText(value, 'en'), recordText(value, 'et')]), search));
+      && (!search || textMatches([bayName(bay), ...(visit.ref ? [record.patient.name] : [...searchTerms(record), visit.number, visit.triage?.complaint, record.encounters?.find(item => item.id === visit.encounterId)?.reason])].filter(Boolean).flatMap(value => [value, recordText(value, 'en'), recordText(value, 'et')]), search));
   });
 }
 // Chart events from the visit log.
@@ -112,7 +122,7 @@ function resultMarkers({ record, encounter }) {
     .filter(item => ['laboratory', 'imaging'].includes(item.kind) && item.encounterId === encounter.id && item.status !== 'Cancelled');
   const released = items.filter(item => item.status === 'Released'), ready = released.length, awaited = items.length - ready;
   // Critical: a released laboratory value beyond the critical limits (or an AKI warning), or an imaging report flagged critical.
-  const critical = released.filter(item => item.kind === 'laboratory' ? (state.labResults || []).some(row => row.orderId === item.id && row.patientId === record.patient.id && (row.aki || Object.entries(row.values || {}).some(([id, value]) => criticalFlag(id, value)))) : (state.imagingReports || []).some(row => row.imagingOrderId === item.id && row.critical)).length;
+  const critical = released.filter(item => item.kind === 'laboratory' ? (state.labResults || []).some(row => row.orderId === item.id && row.patientId === record.patient.id && (row.aki || Object.entries(row.values || {}).some(([id, value]) => criticalFlag(id, value, row)))) : (state.imagingReports || []).some(row => row.imagingOrderId === item.id && row.critical)).length;
   return (awaited ? `<span class="badge amber" title="${h(items.filter(item => item.status !== 'Released').map(item => recordText(item.label)).join(', '))}">${h(t('Results awaited: {count}', { count: awaited }))}</span>` : '')
     + (ready ? `<span class="badge teal" title="${h(released.map(item => recordText(item.label)).join(', '))}">${h(t('Results ready: {count}', { count: ready }))}</span>` : '')
     + (critical ? `<span class="badge red">${h(t('Critical results: {count}', { count: critical }))}</span>` : '');
@@ -129,7 +139,7 @@ const characteristics = ({ record, visit }) => [record.patient.unknown ? 'Unknow
 const locationOf = entry => entry.record.patient.location.bay ?? null;
 // Anonymous rows are only for board layout and selection, never chart lookup.
 function maskedLabel({ bay, status, ward, ref }) {
-  const place = ward ? recordText(ward) : bay ? t('Bay {bay}', { bay }) : t(status === 'Expected' ? 'Expected' : 'Waiting room');
+  const place = ward ? recordText(ward) : bay ? t('Bay {bay}', { bay: bayName(bay) }) : t(status === 'Expected' ? 'Expected' : 'Waiting room');
   return place + ' · ' + ref.slice(0, 6).toUpperCase();
 }
 function maskedLink(row) {
@@ -176,12 +186,17 @@ function roomView(entries, shown, area) {
   const waiting = present.filter(entry => !locationOf(entry));
   const expected = shown.filter(entry => entry.visit.status === 'Expected' && !locationOf(entry));
   const areas = emergencyAreas.filter(item => visible(item.id)).map(area => {
-    const bays = area.bays.map(bay => {
+    const ids = areaBays(area);
+    const bays = ids.map(bay => {
       const occupant = entries.find(entry => locationOf(entry) === bay);
-      return `<div class="ed-bay ${occupant ? 'occupied' : ''}" data-ed-drop="${h(bay)}"><div class="ed-bay-label">${h(bay)}</div>${occupant ? (shown.includes(occupant) ? tile(occupant) : `<p class="small muted">${h(t('Occupied · hidden by the filter'))}</p>`) : `<p class="small muted">${h(t('Free'))}</p>`}</div>`;
+      const bed = boardBeds().find(item => item.id === bay);
+      const tag = bed ? `<span class="badge teal">${h(t('Temporary bed'))}</span>` : '';
+      const remove = bed && !occupant && app.state.currentUser.edBedManager
+        ? `<button class="text-button" data-ed-remove-bed="${h(bay)}" aria-label="${h(t('Remove bed {name}', { name: bed.name }))}">${h(t('Remove bed'))}</button>` : '';
+      return `<div class="ed-bay ${occupant ? 'occupied' : ''}" data-ed-drop="${h(bay)}"><div class="ed-bay-label row wrap">${h(bed?.name ?? bay)}${tag}</div>${occupant ? (shown.includes(occupant) ? tile(occupant) : `<p class="small muted">${h(t('Occupied · hidden by the filter'))}</p>`) : `<div class="spread"><p class="small muted">${h(t('Free'))}</p>${remove}</div>`}</div>`;
     }).join('');
-    const used = area.bays.filter(bay => entries.some(entry => locationOf(entry) === bay)).length;
-    return zone(area.id, area.label, `<p class="small muted">${h(t('Case type'))}: ${h(caseType(area.level))}</p><div class="ed-bays">${bays}</div>`, `${used}/${area.bays.length}`);
+    const used = ids.filter(bay => entries.some(entry => locationOf(entry) === bay)).length;
+    return zone(area.id, area.label, `<p class="small muted">${h(t('Case type'))}: ${h(caseType(area.level))}</p><div class="ed-bays">${bays}</div>`, `${used}/${ids.length}`);
   }).join('');
   const list = items => items.length ? `<div class="ed-bays">${items.map(tile).join('')}</div>` : `<p class="small muted">${h(t('No patients'))}</p>`;
   return `<p class="small muted">${h(t('Drag a patient to a bay or back to the waiting room, or use Manage visit.'))}</p><div class="ed-board">${visible('waiting') ? zone('waiting', 'Waiting room', list(waiting), String(waiting.length)) : ''}${areas}${visible('waiting') ? zone('expected', 'Expected arrivals', list(expected), String(expected.length)) : ''}</div>`;
@@ -223,13 +238,14 @@ export function emergencyWorkspace() {
   const waitingForBed = [...boarders(app.records()), ...(app.state.edOccupancy || []).filter(row => row.ward)];
   const count = status => entries.filter(entry => entry.visit.status === status).length;
   const metrics = [...edStatuses.map(status => [status, count(status), status]), ['Over target', entries.filter(entry => waitState(entry.visit, app.state.settings).overdue).length, 'overdue']].filter(([, value]) => value > 0);
-  const actions = canWorkInEmergency(user) ? `<button class="secondary-button" data-ed-arrival="expected">${h(t('Expected arrival'))}</button>${addButton('Register arrival', 'data-ed-arrival="arrived"')}` : '';
+  const temporary = user?.edBedManager ? addButton('Temporary bed', 'data-ed-add-bed') : '';
+  const actions = canWorkInEmergency(user) ? `${temporary}<button class="secondary-button" data-ed-arrival="expected">${h(t('Expected arrival'))}</button>${addButton('Register arrival', 'data-ed-arrival="arrived"')}` : '';
   const filters = boardFilters(), shown = filterBoard(entries, { ...filters, query: app.state.edQuery || '' }, user?.id, app.state.settings);
   const filterRow = `<div class="row wrap ed-filters">${field('Area', select('ed-filter-area', 'Area', [['', h(t('All areas'))], ['waiting', h(t('Waiting room'))], ...emergencyAreas.map(area => [area.id, h(t(area.label))])], filters.area || ''))}${field('Status', select('ed-filter-status', 'Status', [['', h(t('All statuses'))], ...edStatuses.map(item => [item, h(t(item))]), ['overdue', h(t('Over target'))]], filters.status || ''))}${field('Patients', select('ed-filter-scope', 'Patients', [['', h(t('All patients'))], ['mine', h(t('My patients'))], ['unassigned', h(t('No doctor assigned'))]], filters.scope || ''))}${shown.length < entries.length ? `<span class="small muted">${h(t('{shown} of {total} patients shown', { shown: shown.length, total: entries.length }))}</span>` : ''}</div>`;
   const scan = `<form id="ed-scan-form" class="row ed-scan" role="search">${scanField('ed-scan', 'Scan wristband', { placeholder: 'Scan wristband or type its code', attributes: 'maxlength="40"', hideLabel: true })}<button class="secondary-button" type="submit">${h(t('Find patient'))}</button></form>`;
-  const bays = emergencyAreas.flatMap(area => area.bays);
+  const bays = emergencyAreas.flatMap(areaBays);
   const present = entries.filter(entry => entry.visit.status !== 'Expected');
-  const occupied = new Set(present.map(locationOf).filter(bay => bays.includes(bay)));
+  const occupied = new Set(entries.map(locationOf).filter(bay => bays.includes(bay)));
   return `${wardHeading('ed', { patients: present.length + waitingForBed.length, occupied: occupied.size, total: bays.length }, actions)}
     <div class="stack ed-workspace"><section class="panel"><div class="panel-header ed-toolbar"><label class="field ed-query"><span class="sr-only">${h(t('Search emergency patients'))}</span><input id="ed-search" type="search" placeholder="${h(t('Bay, name, code or presenting complaint'))}" value="${h(app.state.edQuery || '')}" autocomplete="off"/></label><div class="segmented"><button data-ed-mode="list" aria-pressed="${mode === 'list'}">${h(t('Waiting list'))}</button><button data-ed-mode="rooms" aria-pressed="${mode === 'rooms'}">${h(t('Room view'))}</button></div><details class="ed-scan-menu"><summary>${h(t('Scan wristband'))}</summary>${scan}</details></div>
     <div class="ed-status-counts" role="group" aria-label="${h(t('Status'))}"><button class="text-button" data-ed-status="" aria-pressed="${!filters.status}">${h(t('All patients'))} <strong>${entries.length}</strong></button>${metrics.map(([label, value, status]) => `<button class="text-button ${status === 'overdue' ? 'ed-overdue-count' : ''}" data-ed-status="${h(status)}" aria-pressed="${filters.status === status}">${h(t(label))} <strong>${value}</strong></button>`).join('')}</div>
@@ -239,6 +255,20 @@ export function emergencyWorkspace() {
 
 const visitPath = entry => `emergency/${encodeURIComponent(entry.record.patient.id)}/${encodeURIComponent(entry.encounter.id)}`;
 const identity = entry => app.patientIdentity(entry.record.patient);
+function showTemporaryBed() {
+  const areas = [['', h(t('Choose a treatment area.'))], ...emergencyAreas.map(area => [area.id, h(t(area.label))])];
+  app.openDialog('Temporary bed', `<form id="ed-bed-form" class="stack">
+    ${field('Area', select('ed-bed-area', 'Area', areas, boardFilters().area || '', 'required'))}
+    ${field('Bed name', `<input id="ed-bed-name" maxlength="8" autocomplete="off" placeholder="${h(t('Automatic numbering'))}"/>`)}
+    ${errorBox()}</form>`, footer('ed-bed-form', 'Add bed'), 'Emergency department');
+}
+function showRemoveBed(id) {
+  const bed = boardBeds().find(item => item.id === id);
+  if (!bed) return;
+  app.openDialog('Remove bed', `<form id="ed-remove-bed-form" data-id="${h(id)}" class="stack">
+    <p>${h(t('Remove {name} from {area}?', { name: bed.name, area: recordText(bayArea(id).label) }))}</p>
+    ${errorBox()}</form>`, footer('ed-remove-bed-form', 'Remove bed'), 'Emergency department');
+}
 // The chosen patient's age and sex, shown in place of the unknown patient's fields (unknown for a chart this user cannot read yet).
 const patientSummary = id => { const patient = app.records().find(record => record.patient.id === id)?.patient; return patient?.age != null ? h(t('{age} years · {sex}', { age: patient.age, sex: recordText(patient.sex) })) : ''; };
 // selected: a patient just registered from this form ("Register new patient" returns here).
@@ -262,7 +292,7 @@ function showVisit(key) {
   const { record, encounter, visit } = entry, wait = waitState(visit, app.state.settings), level = triageLevel(visit.triage), expected = visit.status === 'Expected';
   const occupied = bay => boardEntries().some(other => (other.visit.ref || keyOf(other) !== key) && locationOf(other) === bay);
   // Occupied bays stay listed (the searchable list hides disabled options) so the picker shows occupancy; the server refuses them.
-  const places = [['', r('Waiting room')], ...emergencyAreas.flatMap(area => area.bays.map(bay => [bay, r(bayLabel(bay)) + ' · ' + h(t(occupied(bay) ? 'Occupied' : 'Free'))]))];
+  const places = [['', r('Waiting room')], ...emergencyAreas.flatMap(area => areaBays(area).map(bay => [bay, r(bayLabel(bay)) + ' · ' + h(t(occupied(bay) ? 'Occupied' : 'Free'))]))];
   const rows = [
     ['Status', h(t(visit.status))],
     ['Arrival', `${visit.arrivalMode ? h(t(visit.arrivalMode)) + ' · ' : ''}${visit.arrivedAt ? h(app.stamp(visit.arrivedAt)) : h(t('Expected {time}', { time: app.stamp(visit.expectedAt || encounter.start) }))}`],
@@ -308,7 +338,7 @@ function showDeparture(key) {
   const review = warnings.length ? `<div class="reversal-preview" id="ed-review"><div class="eyebrow">${h(t('Review before discharge'))}</div><ul>${warnings.map(item => `<li>${h(t(item.kind === 'infusion' ? 'Running infusion: {medicine}' : 'Active prescription: {medicine}', { medicine: recordText(item.name) }))}</li>`).join('')}</ul><label class="check-row"><input type="checkbox" id="ed-confirm"/> ${h(t('I have reviewed these and want to discharge the patient.'))}</label></div>` : '';
   app.openDialog('ED departure or admission', `<form id="ed-depart-form" class="stack" data-key="${h(key)}">${identity(entry)}
     ${field('Disposition', select('ed-disposition', 'Disposition', dispositions.map(item => [item, h(caseType(item)), !canDepart(user, item)]), canAdmit(user) ? 'Home' : 'Left without being seen'))}
-    <div id="ed-admission" class="stack" hidden>${isolationWarning(entry.record.patient.id) ? `<p class="feedback error" role="alert">${h(isolationWarning(entry.record.patient.id))}</p>` : ''}<div class="field-grid">${field('Ward', `<span class="select-wrap"><select data-searchable id="ed-ward" aria-label="${h(t('Ward'))}">${wardOptions()}</select></span>`)}${bedField('ed-bed', firstWard, entry.record)}</div>
+    <div id="ed-admission" class="stack" hidden>${isolationWarning(entry.record.patient.id) ? `<p class="feedback error" role="alert">${h(isolationWarning(entry.record.patient.id))}</p>` : ''}<div class="field-grid">${field('Ward', `<span class="select-wrap"><select data-searchable id="ed-ward" aria-label="${h(t('Ward'))}">${wardOptions()}</select></span>`)}${bedField('ed-bed', firstWard, entry.record)}</div>${serviceField(firstWard)}
     ${field('Reason for admission', `<input id="ed-reason" maxlength="200" aria-label="${h(t('Reason for admission'))}" value="${h(entry.visit.triage?.complaint || entry.encounter.reason)}"/>`)}${staffPicker('ed-responsible', 'Responsible clinician', doctors(), canAdmit(user) ? user.id : doctors()[0].id)}
     ${staffPicker('ed-receiving-nurse', 'Receiving nurse', nurses(), '')}${field('Handover note', '<textarea id="ed-handover" maxlength="2000" rows="3"></textarea>')}<p class="small muted">${h(t('The responsible clinician and receiving nurse join the patient’s care team, so the ward sees the patient.'))}</p></div>
     <div id="ed-transfer" class="stack" hidden>${field('Receiving hospital', '<input id="ed-hospital" maxlength="200"/>')}${field('Reason for transfer', '<textarea id="ed-transfer-reason" maxlength="2000" rows="3"></textarea>')}</div>
@@ -345,6 +375,16 @@ function readTime() {
 }
 function save(form) {
   const value = id => app.dialog.querySelector('#' + id)?.value.trim();
+  if (form.id === 'ed-bed-form') {
+    const area = value('ed-bed-area');
+    return app.saveChange('emergency/beds', { area, name: value('ed-bed-name') }, 'Bed added.', { errorId: 'dialog-error', afterSave() {
+      const filters = boardFilters();
+      app.state.edMode = 'rooms';
+      localStorage.setItem(filterKey(), JSON.stringify({ ...filters, mode: 'rooms', area: filters.area ? area : '' }));
+      requestAnimationFrame(() => app.root.querySelector(`[data-ed-drop="${area}"] .ed-bay:last-child`)?.scrollIntoView({ block: 'nearest' }));
+    } });
+  }
+  if (form.id === 'ed-remove-bed-form') return app.saveChange('emergency/beds/remove', { id: form.dataset.id }, 'Bed removed.', { errorId: 'dialog-error' });
   const flags = () => [...app.dialog.querySelectorAll('input[name="ed-flag"]:checked')].map(input => input.value);
   if (form.id === 'ed-cancel-transfer-form') {
     const [patientId, encounterId] = form.dataset.key.split('|');
@@ -378,7 +418,7 @@ function save(form) {
     if (time === undefined) return;
     const disposition = value('ed-disposition'), admitted = disposition === 'Admitted to ward', leaflet = disposition === 'Home' && value('ed-leaflet');
     if (disposition === 'Other hospital' && (!value('ed-hospital') || !value('ed-transfer-reason'))) return showError('Enter the receiving hospital and reason for transfer.');
-    return app.saveChange(`${visitPath(entry)}/depart`, { ...base, time, disposition, ...(disposition === 'Other hospital' ? { receivingHospital: value('ed-hospital'), transferReason: value('ed-transfer-reason') } : {}), ...(admitted ? { ward: value('ed-ward'), bed: value('ed-bed') || null, reason: value('ed-reason'), responsibleUserId: value('ed-responsible'), ...(value('ed-receiving-nurse') ? { receivingNurseId: value('ed-receiving-nurse') } : {}), ...(value('ed-handover') ? { handoverNote: value('ed-handover') } : {}) } : { confirmWarnings: Boolean(app.dialog.querySelector('#ed-confirm')?.checked) }), ...(wristbandRequired() && disposition !== 'Left without being seen' ? { wristband: value('ed-wristband') } : {}) }, admitted ? 'Admission recorded.' : 'Departure recorded.', { errorId: 'dialog-error', afterSave: () => { if (leaflet) { app.state.patientId = entry.record.patient.id; showLeaflet(leaflet); } } });
+    return app.saveChange(`${visitPath(entry)}/depart`, { ...base, time, disposition, ...(disposition === 'Other hospital' ? { receivingHospital: value('ed-hospital'), transferReason: value('ed-transfer-reason') } : {}), ...(admitted ? { departmentId: value('treating-unit'), ward: value('ed-ward'), bed: value('ed-bed') || null, reason: value('ed-reason'), responsibleUserId: value('ed-responsible'), ...(value('ed-receiving-nurse') ? { receivingNurseId: value('ed-receiving-nurse') } : {}), ...(value('ed-handover') ? { handoverNote: value('ed-handover') } : {}) } : { confirmWarnings: Boolean(app.dialog.querySelector('#ed-confirm')?.checked) }), ...(wristbandRequired() && disposition !== 'Left without being seen' ? { wristband: value('ed-wristband') } : {}) }, admitted ? 'Admission recorded.' : 'Departure recorded.', { errorId: 'dialog-error', afterSave: () => { if (leaflet) { app.state.patientId = entry.record.patient.id; showLeaflet(leaflet); } } });
   }
 }
 function scan(code) {
@@ -391,10 +431,12 @@ function scan(code) {
 export function installEmergency(context) {
   app = context;
   const click = event => {
-    const target = event.target.closest('[data-ed-arrival], [data-ed-register], [data-ed-visit], [data-ed-cancel-transfer], [data-ed-action], [data-ed-mode], [data-ed-sort], [data-ed-status], [data-patient-chart]');
+    const target = event.target.closest('[data-ed-add-bed], [data-ed-remove-bed], [data-ed-arrival], [data-ed-register], [data-ed-visit], [data-ed-cancel-transfer], [data-ed-action], [data-ed-mode], [data-ed-sort], [data-ed-status], [data-patient-chart]');
     if (!target) return;
     const { dataset } = target;
     if (dataset.patientChart) { app.dialog.close(); app.openChart(dataset.patientChart); return; }
+    if (target.hasAttribute('data-ed-add-bed')) return showTemporaryBed();
+    if (dataset.edRemoveBed) return showRemoveBed(dataset.edRemoveBed);
     if (dataset.edArrival) { showArrival(dataset.edArrival === 'expected'); return; }
     // The registration dialog replaces this one and returns to the arrival form with the new patient chosen.
     if (dataset.edRegister) { const expected = dataset.edRegister === 'true'; showRegister(patientId => showArrival(expected, patientId)); return; }

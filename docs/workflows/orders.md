@@ -16,8 +16,8 @@
 <!-- 44 | order labs tellin analüüsid laboratory panel order set cito urgent renal chest pain analüüsipaneel neerupaneel rindkerevalu kiire tellimus -->
 
 1. Vali **Haiguslugu → Kokkuvõte → Uus tellimus → Labor**. **Analüüsid → Uus analüüsitellimus** avab sama vaate otse.
-2. Ava analüüsirühm või otsi analüüsi või paketti. Kontrolli valitud analüüse, raviepisoodi ja proovivõtu aega. Teise jaotise vaatamisel jäävad valikud alles.
-3. Üksiku kiire analüüsi puhul jäta tellimuse prioriteediks **Tavaline** ja vali analüüsi juures **CITO**. Kontrolli, milliseid paneeli liikmeid valik hõlmab.
+2. Ava analüüsirühm või otsi analüüsi või paketti. Hinna vaatamiseks hoia kursorit analüüsil. Kontrolli valitud analüüse, ravijuhtu ja proovivõtu aega. Teise jaotise vaatamisel jäävad valikud alles.
+3. Üksiku kiire analüüsi puhul vali **Kiireloomulisus → Osaliselt kiire** ja märgi analüüsi juures **CITO**. Kontrolli, milliseid paneeli liikmeid valik hõlmab. Eri proovimaterjaliga analüüsid (nt uriin ja veri) saavad igaüks oma tellimuse ja kleebise.
 4. Vaata valikud üle, vali **Esita tellimus** ning kontrolli tellimuse aega ja prioriteeti.
 
 ### Proovivõtt, kleebis ja eksliku võtmise parandus
@@ -32,7 +32,7 @@
 <!-- 50,51 | laboratory worklist receipt add on specimen processing rejection labori tööloend vastuvõtt lisaanalüüs täitmine tagasilükkamine -->
 
 1. Ava labori töökeskkonnas **Laboriuuringud**. Leia tellimus patsiendi, tähtaja ja prioriteedi järgi ning kontrolli proovi tunnust.
-2. Märgi proovi vastuvõtt tegeliku ajaga ja liigu lubatud järgmisesse olekusse. Proovivõtt ja laborisse vastuvõtt on eraldi sündmused.
+2. Märgi proovi vastuvõtt tegeliku ajaga ja liigu lubatud järgmisesse olekusse. Vastuvõtt märgib ka proovivõtu. Patsiendi teised samast proovivõtust tellimused on loendis **Samast proovivõtust** ja salvestuvad samas sammus.
 3. Ava **Lisa analüüse sellele proovile**, vali analüüsid ning kinnita lisamine. Külvi jaoks kasuta **Telli sellest proovist külv või Grami värving**.
 4. Tagasilükkamisel või tühistamisel vali põhjus ja salvesta olek. Kontrolli tellimuse ajalugu ning tellijale tekkinud muudatuse teadet.
 
@@ -47,9 +47,9 @@
 ### Laboritulemuse sisestamine, kinnitamine ja parandus
 <!-- 45,51,182 | laboratory result release amend reference method units analüüsitulemus kinnitamine parandamine referents meetod ühik -->
 
-1. Ava laboris vastuvõetud proov. Enne vastuvõttu ei saa selle tulemusi sisestada.
-2. Vali analüsaator ja meetod ning sisesta väärtused koos ühikute kontrolliga. Vaata kõrvalekalde ja kriitilisuse tähiseid.
-3. Mustandi jaoks vali **Salvesta tulemused**, avaldamiseks **Kinnita tulemused**. Märgi tegemata analüüsid eraldi tegemata.
+1. Ava laboris vastuvõetud proov. Raseduse ajal kontrolli trimestrit. Alla 14 päeva vanuse lapse bilirubiini piirväärtused lähtuvad gestatsioonivanusest sünnil ja vanusest proovivõtu ajal. Puuduva gestatsioonivanuse saab lisada vastsündinu arengulukku.
+2. Vali analüsaator ja meetod ning sisesta väärtused koos ühikute kontrolliga. Mõõtepiirist väljas väärtuse sisesta märgiga, nt `<1` või `>2000`. Vaata kõrvalekalde ja kriitilisuse tähiseid.
+3. Mustandi jaoks vali **Salvesta tulemused**, avaldamiseks **Kinnita tulemused**. Tühjaks jäetud paneeli analüüse ei väljastata; tegemata analüüsid märgi **Tühjaks jäetud analüüse ei tehtud**.
 4. Parandamisel sisesta põhjus ja vali **Paranda tulemust**. Kontrolli uut versiooni ning säilinud varasemaid versioone, arsti varasem tutvumine ei asenda parandatud versiooniga tutvumist.
 
 ### Uued vastused ja tutvumise kinnitamine
@@ -66,7 +66,8 @@
 1. Avalda laboris kriitiline tulemus ja kontrolli kuvatud vastutajat. Vastutav raviarst ja eskalatsiooni valvearst võivad erineda.
 2. Ava **Dokumenteeri telefoniteavitus**, märgi tegelik saaja ning aeg. Märgi **Vastuvõtja kordas tulemuse** ainult tegeliku tagasilugemise korral.
 3. Vastuvõtmata tulemuse puhul jälgi eskalatsiooni olekut ja kasuta kohalikku teavitamiskorda. Demo ülesanne ei tõenda päris telefonikõnet.
-4. Vastuvõttev arst avab **Raviülesanded → Ava tulemus** ja kinnitab tutvumise. Kontrolli telefoniteavituse ja tutvumise eraldi jälgi.
+4. Mittekriitilise, kuid tegevust vajava tulemuse (nt jääkkontsentratsioon üle sihtväärtuse) korral vali **Sõnum raviarstile**. Sõnum jõuab tellija ja raviarsti **Raviülesannetesse**.
+5. Vastuvõttev arst avab **Raviülesanded → Ava tulemus** ja kinnitab tutvumise. Kontrolli telefoniteavituse ja tutvumise eraldi jälgi.
 
 ### Analüüsitrendid ja haiglavälised väärtused
 <!-- 46 | laboratory trend graph external results national query kreatiniin kaalium trend graafik haiglavälised tulemused -->
@@ -113,14 +114,14 @@
 <!-- 49 | standing recurring order repetition weight diuresis blood gas korduvtellimus kaalumine diurees Astrup kordused -->
 
 1. Ava **Haiguslugu → Kokkuvõte → Uus tellimus** ja vali analüüs või jälgimisteenus. Kaalumine ning diureesi jälgimine on eraldi tegevused.
-2. Määra esimene aeg ja vali **Kordus**. Jälgimisteenuse puhul sisaldab **Tellimusi kokku** ka esimest korda. Näiteks kolmeks päevaks kaks korda päevas vali **Iga 12 tunni järel** ja **6**.
+2. Määra esimene aeg ja vali **Kordus**. Diureesi jälgimisel saab valida ka 1-, 2- või 4-tunnise vahe. Jälgimisteenuse puhul sisaldab **Tellimusi kokku** ka esimest korda. Näiteks kolmeks päevaks kaks korda päevas vali **Iga 12 tunni järel** ja **6**.
 3. Kontrolli loodud kordade kuupäevi ja iga korra ülesannet. Ühe korra lõpetamine ei lõpeta kogu seeriat.
 4. Ülejäänud proovivõttude lõpetamiseks kasuta seeria allesjäänud kogumiste tühistamist. Juba dokumenteeritud korrad peavad jääma ajalukku.
 
 ### Vastuvõtueelne analüüs ja ribakood
 <!-- 53 | outpatient laboratory ambulatoorsed vereanalüüsid visiidita pre visit preoperative barcode scan appointment notification vastuvõtueelne operatsioonieelne analüüs kleebis skannimine teavitus -->
 
-1. Vali **Analüüsid → Uus analüüsitellimus** ja vajalikud analüüsid. Hilisemaks ambulatoorseks proovivõtuks vali **Raviepisood → Visiidita: seotakse proovi võtmisel**.
+1. Vali **Analüüsid → Uus analüüsitellimus** ja vajalikud analüüsid. Hilisemaks ambulatoorseks proovivõtuks vali **Ravijuht → Visiidita: seotakse proovi võtmisel**.
 2. Vali **Proovivõtu aeg → Muu aeg…**, sisesta aeg ja vali **Esita tellimus**. See ei broneeri vastuvõttu.
 3. Vali **Prindi tellimuse kleebis** või **Prindi proovi kleebis**. Proovivõtul vali **Tellimused → Skanni ribakood** ja kontrolli tellimust.
 4. Proovivõtul seotakse tellimus avatud episoodiga, ka jätkuva haiglaraviga. Avatud episoodi puudumisel tekib ambulatoorne laborivisiit.
@@ -132,14 +133,14 @@
 
 1. Vali sama patsiendi vahekaart **Piltdiagnostika → Uus radioloogiatellimus**. Kui oled vaates **Analüüsid**, vaheta kõigepealt vahekaarti. Tellimiseks on vaja määramisõigust.
 2. Vali väljal **Uuring** **Röntgenülesvõte** ja väljal **Piirkond** **Rindkere**. Kui valid kataloogist juba piirkonnaga uuringu, kontrolli piirkonda uuringu nimes.
-3. Kontrolli raviepisoodi, teostavat haiglat ja kiireloomulisust. Täida **Kliiniline küsimus** ja vormil nõutud väljad. Alles pärast ülevaatust vali **Saada radioloogiatellimus**.
+3. Kontrolli ravijuhtu, teostavat haiglat ja kiireloomulisust. Täida **Kliiniline küsimus** ja vormil nõutud väljad. Alles pärast ülevaatust vali **Saada radioloogiatellimus**.
 
 ### Röntgeni, ultraheli või muu piltdiagnostika tellimine
 <!-- 47 | order imaging radiology X-ray radiograph XR RTG ultrasound sonography röntgen röntgenülesvõte ultraheli radioloogiatellimus piltdiagnostika -->
 
 1. Ava patsiendi **Piltdiagnostika → Uus radioloogiatellimus**. Kontrolli välja **Uuringut teostav haigla**. Tellimiseks on vaja määramisõigust.
 2. Otsi väljal **Uuring** uuringu nime või modaliteeti. Vali sobiv uuring ning täida **Piirkond** ja kehapool, kui vorm neid küsib.
-3. Kontrolli välju **Raviepisood** ja **Kiireloomulisus**. Sisesta **Kliiniline küsimus**, täida uuringu eeltingimused ja vaata hoiatused üle.
+3. Kontrolli välju **Ravijuht** ja **Kiireloomulisus**. Sisesta **Kliiniline küsimus**, täida uuringu eeltingimused ja vaata hoiatused üle.
 4. Vali **Saada radioloogiatellimus** alles siis, kui soovid tellimuse esitada. Kontrolli tellimuse olekut vahekaardil **Piltdiagnostika**.
 
 ### Kontrastainega KT tellimine
@@ -189,7 +190,7 @@
 <!-- - | central venous catheter insertion CVC CVK TVK tsentraalveenikateeter operatsioon veeniport -->
 
 1. Ava **Haiguslugu → Kokkuvõte → Uus tellimus → Operatsioonid**.
-2. Otsi **CVC** ja vali **Tsentraalveenikateetri paigaldus**. Kontrolli patsienti ja raviepisoodi.
+2. Otsi **CVC** ja vali **Tsentraalveenikateetri paigaldus**. Kontrolli patsienti ja ravijuhtu.
 3. Täida operatsioonitaotluse andmed ja salvesta. Veenipordi paigaldamine on eraldi valik jaotises **Radioloogia → Menetlusradioloogia**.
 
 ### Kiire radioloogiline protseduur ja protokoll
@@ -268,18 +269,19 @@
 ## Ravimite määramine ja kooskõlastamine
 
 ### Ravimi määramine ja manustamisviisi muutmine
-<!-- 59,70 | inpatient medication prescribe formulary ingredient ATC switch IV oral dose route frequency haiglaravim toimeaine ravimiloend annus manustamisviis -->
+<!-- 59,70 | inpatient medication prescribe formulary ingredient ATC switch IV oral dose route frequency mg/kg weight neonatal haiglaravim toimeaine ravimiloend annus manustamisviis kehakaal vastsündinu -->
 
-1. Ava määramisõigusega arstina või residendina aktiivses ravijuhus **Ravimid → Uus ravikorraldus**. Otsi nime, toimeaine või ATC järgi ning kontrolli tugevust ja ravimvormi.
-2. Vali manustamisviis ja sagedus. Annuse võid sisestada käsitsi, näiteks **250mg** või **0,5 g**. **Ülepäeviti** arvestab päevi esimesest annusest. Vali **Näidustus** diagnoosidest või sisesta vaba tekst. Kui **Algus** jääb tühjaks, algab korraldus salvestamisel. Hilisemaks alguseks sisesta kuupäev ja kellaaeg.
-3. Vali **Manustamisgraafik** ja kontrolli annustamisaegu. Tavaannusest erinev esimene annus sisesta eraldi. Väljale **Juhised õele** kirjuta, mida enne manustamist kontrollida. Vajadusel ava **Manustamispäevad** ja vali nädalapäevad. Kontrolli otsusetuge ja osakonna varu.
-4. Veenisiseselt suukaudsele ravile üleminekul vali vormil ravimi vahetamine. Kontrolli, et vana korraldus lõpeb uue algusajal ja varasemad annused säilivad.
-5. Infusioonikleebise printimiseks ava korraldus ja vali **Prindi kleebis**. Kontrolli patsienti, ravimit, lisandeid ning kiirust. Vastava õigusega saad rühmitamist muuta vaates **Ravimihaldus → Ravimilehe seaded**.
+1. Ava arstina või residendina **Ravimid → Uus ravikorraldus**. Otsi nime, toimeaine või ATC järgi ning kontrolli tugevust ja ravimvormi.
+2. Vali manustamisviis, sagedus ja annus (nt **0,5 g**) ning **Näidustus**. Tühi **Algus** alustab korraldust salvestamisel.
+3. Kehakaalu järgi annustamisel sisesta **Annuse arvutamine (mg/kg)** ja vali **Rakenda kehakaalu järgi arvutatud annus**; vastsündinul arvestatakse ka sünnikaalu. Säilitusinfusioonil sisesta **Kiirus (mL/kg ööpäevas)**. Toitmiseks otsi **Väljalüpstud rinnapiim** või **Imiku piimasegu**.
+4. Vali **Manustamisgraafik** ja kontrolli aegu. Kui esimene annus peab olema algusajal, vali **Kindla intervalliga alates algusajast**. Väljale **Juhised õele** kirjuta, mida enne manustamist kontrollida.
+5. Veenisiseselt suukaudsele ravile üleminekul vali vormil ravimi vahetamine. Vana korraldus lõpeb uue algusajal.
+6. Infusioonikleebise printimiseks ava korraldus ja vali **Prindi kleebis**.
 
 ### Koostoime, topelttoimeaine ja annuse hoiatused
 <!-- 60,64,70 | decision support interaction duplication dose renal weight warning override otsusetugi koostoime topelttoimeaine neerufunktsioon kehakaal -->
 
-1. Ava ravikorralduse **Otsusetugi**. Kontrolli kehakaalu, eGFR-i ning nende mõõtmise aega.
+1. Ava ravikorralduse **Otsusetugi**. Kontrolli kehakaalu, eGFR-i ning nende mõõtmise aega. Sünnikaardil või sünnitusjärgsetes kontrollides märgitud rinnaga toitmise, segatoitmise või piima lüpsmise puhul vaata imetamissoovitust. Näidis käsitleb terveid ajalisi imikuid.
 2. Võrdle hoiatust kehtivate haigla- ja endiselt kasutatavate koduravimitega. Kontrolli manustamisviisi ja varem lõpetatud ravimi põhjust.
 3. Muuda vajadusel ravimit või annust. Valiku **Rakenda soovitus** järel kontrolli kõiki annustamise välju uuesti.
 4. Lubatud erandi puhul täida **Hoiatuse eiramise põhjendus**. Blokeeriva vea korral paranda alusandmed või korraldus enne salvestamist.
@@ -307,7 +309,7 @@
 <!-- 63,73 | discharge reconciliation e prescription reimbursement retry annul medication sheet väljakirjutamine ravimiloend digiretsept soodustus retseptikeskus -->
 
 1. Vaata koduravimite ja haiglaravi erinevused läbi. Vali iga erinevuse puhul õige annus ning otsusta peatatud või lõpetatud ravimi edasine kasutus.
-2. Lisa koju jätkuvad uued ravimid ja ravikuuri lõpp. Väljakirjutamise loend tekib parandatud koduravimite loendist.
+2. Lisa koju jätkuvad uued ravimid ja ravikuuri lõpp. Koduravimi viimane päev kandub digiretsepti annustamisjuhisesse.
 3. Ava **Koosta digiretseptid**, vali ravimid ning kontrolli annust, manustamisviisi, sagedust, kogust ja soodustust. Kontrolli iga retsepti saatmise vastust.
 4. Saatmata või tagasilükatud demo retsepti puhul paranda põhjus ja vali **Proovi uuesti**. Vale retsepti puhul vali **Tühista** ning kontrolli uut olekut.
 5. Ava **Patsiendi ravimileht** ja võrdle seda epikriisi ning retseptidega. Retseptikeskuse vastus on demos kohalik simulatsioon.
@@ -316,10 +318,20 @@
 <!-- 65,67 | high risk infusion insulin heparin titration protocol second check rate suure riskiga infusioon insuliin hepariin tiitrimine topeltkontroll -->
 
 1. Ava määramisõigusega kasutajana **Ravimid → Uus ravikorraldus** ja vali infusiooniravim. Sisesta lahus, kontsentratsioon, kiirus ning lisandid.
-2. Täida tiitrimisjuhis ja kontrolli protokolli. Määra vajalikud kontrollid ja korralduse kestus.
+2. Täida tiitrimisjuhis ja kontrolli protokolli. Püsiva kiirusega infusioonil, näiteks magneesiumsulfaat 1 g/h, märgi **Püsiv kiirus, tiitrimiseta**. Määra vajalikud kontrollid ja korralduse kestus.
 3. Õde avab manustamise, kontrollib värskeid mõõtmisi ning skannib patsiendi ja pakendi tunnused.
 4. Suure riskiga ravimil vali sõltumatu teine kontrollija ning lase tal kinnitada nõutud viisil. Kontrollija ei saa olla sama kasutaja.
 5. Dokumenteeri alustamine ja iga kiiruse muutmine tegeliku ajaga. Kontrolli ajalugu ja järgmise kontrolli ülesannet, tiitrimisprotokoll on piiratud näidis.
+
+### Juba manustatud ravim ja hilised kanded
+<!-- - | retrospective dose theatre emergency late entry infusion pump stopped batch number prescription changes acknowledge tagantjärele hiline kanne pump partii number muudatused -->
+
+1. Arst määrab juba manustatud ühekordse annuse või infusiooni tegeliku algusajaga kuni 24 tundi tagasi selle haiglaravi jooksul. Õde registreerib manustamise sama ajaga.
+2. **Anna kõik** kasutab ühist kellaaega. Vajadusel muuda annuse real aega. Üle 12 tunni vanusele kandele lisa põhjus (kuni 7 päeva tagasi). Ühekordne korraldus aegub 24 tunniga. Vali ajaloos **Dokumenteeri annus tagantjärele**.
+3. Pumba peatamisel koos korraldusega märgi **Peatasin ka pumba** ja aeg. Lõpetatud korraldusel vali **Infusiooni kanded → Dokumenteeri varasem infusioon**, märgi algus ja lõpp enne lõpetamist ning põhjenda.
+4. Kolleegi manustatud annuse registreerimisel vali **Manustas (kui manustas keegi teine)**. Suure riskiga ravimi teiseks kontrollijaks võid siis valida iseenda, kui kontrollisid annust koos temaga.
+5. Anti-D immunoglobuliini manustamisel sisesta pakendilt **Partii number**.
+6. Vaata ravimilehel üle arsti muudatused ja vali **Kinnita tutvumine**.
 
 ### Proviisori kontroll ja piiratud antibiootikum
 <!-- 68,69 | pharmacist verification intervention restricted antibiotic approval 72 hour review proviisor kontroll sekkumine piiratud antibiootikum kinnitus ülevaatus -->
@@ -382,12 +394,12 @@
 ### Veretoote tellimine, sobivus, transfusioon ja tagastus
 <!-- 106 | blood product crossmatch bedside check transfusion return reaction blood bank veretoode vereülekanne sobivustest tagastus reaktsioon -->
 
-1. Ava arstina **Ravimid → Veretooted → Telli veretooted**. Vali toode, ühikute arv, vajaduse aeg, kiireloomulisus, näidustus ja erinõuded.
-2. Labori verepanga kasutaja dokumenteerib sobitatud ühikute tunnused, veregrupi, kehtivuse ja sobivustesti. Kontrolli sobitatud ühikute arvu.
-3. Õde avab **Voodikõrvane kontroll**, skannib käepaela ja etiketi ning kaasab teise kontrollija. Sobimatu patsiendi, ühiku või testi korral lahenda vastuolu enne jätkamist.
-4. Vali **Alusta vereülekannet**, seejärel **Lõpeta vereülekanne** ning sisesta tegelikud ajad ja maht. Reaktsiooni korral ava **Vereülekande reaktsioon** ning dokumenteeri aeg, liik ja tehtud toimingud.
-5. Kasutamata ühikul vali **Tagasta kasutamata ühik** ning salvesta põhjus. Üle ööpäeva vana kasutamata tellimuse puhul arst valib **Tühista tellimus** või **Kinnita, et on endiselt vajalik**.
-6. Kontrolli ühiku numbrit, kontrollijaid, aegu, mahtu ja tagastust patsiendi ajaloos. Verekeskuse ühendus on kohalikus demos simuleeritud.
+1. Ava arstina **Ravimid → Veretooted → Telli veretooted** või analüüsitellimuses **Veretooted (sobivusproov ja väljastus)**. Vali toode, ühikud, vajaduse aeg, kiireloomulisus ja näidustus.
+2. Verepank kontrollib veregruppi ja sõeluuringut ning valib iga ühiku kohta **Dokumenteeri sobivustest**.
+3. Verepank valib **Väljasta ühikud** ning märgib aja ja vastuvõtja. Vaikimisi on valitud patsiendi õde. Väljastatud ühik ilmub osakonnale voodikõrvaseks kontrolliks.
+4. Õde avab **Voodikõrvane kontroll**, skannib käepaela ja etiketi ning kaasab teise kontrollija.
+5. Vali **Alusta vereülekannet** ja **Lõpeta vereülekanne** ning sisesta ajad ja maht. Reaktsiooni korral ava **Vereülekande reaktsioon**.
+6. Kasutamata ühikul vali **Tagasta kasutamata ühik**. Verepank saab tagastatud või sobitatud ühiku toiminguga **Vabasta varusse** põhjendusega vabastada. Üle ööpäeva vanal tellimusel valib arst **Tühista tellimus** või **Kinnita, et on endiselt vajalik**. Verekeskuse ühendus on demos simuleeritud.
 
 ### Massiivse transfusiooni protokoll
 <!-- 107,106 | massive transfusion MTP emergency uncrossmatched pack retrospective completion massiivne transfusioon erakorraline sobivustestimata pakk -->

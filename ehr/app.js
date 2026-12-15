@@ -1,6 +1,7 @@
 import { installCareTransitions, transitionsBlock, flowButton } from './care-transitions-view.js';
 import { noteAudienceFields, readNoteAudience, copyNoteAudience, syncNoteAudience } from './note-access-view.js';
 import * as model from './model.js';
+import { parseTimeInput } from './date-input.js';
 import { installDemoClock, applyDemoClock, demoClockHeader, renderDemoClockSettings } from './demo-clock-view.js';
 import { doseDisplayTime, effectiveStatus, switchTime, drugInfo, prescriptionDefaults } from './medication-chart.js';
 import { textMatches } from './search.js';
@@ -14,13 +15,13 @@ import { installCatalogueApi, queueSearch, cancelSearch } from './catalogue-clie
 import { lookupOptions, restoreCatalogueSelections } from './catalogue-pickers.js';
 import { patientListRows, localDischargeSummary, defaultPatientScope, unseenPatients } from './patient-list.js';
 import { installCameraScans } from './camera.js';
-import { footer, scanField, h, r, richText, icon, addButton, actionMenu, installActionMenus, installDateInputs, inputValue, field, select, sectionHeader, decimal, decimalText, decimalInput, surgicalSpecimenText, medicationStopBadge, cancel, errorBox, selectOptions, searchableSelect } from './views.js';
+import { footer, scanField, h, r, richText, icon, addButton, actionMenu, installActionMenus, installDateInputs, inputValue, field, select, sectionHeader, decimal, decimalText, decimalInput, surgicalSpecimenText, medicationStopBadge, cancel, errorBox, showError, selectOptions, searchableSelect } from './views.js';
 import { t, getLanguage, setLanguage, applyDefaultLanguage, localeTag, recordText, LANGUAGES } from './i18n.js';
 import { getStaffItems, patientLabWorkflow, renderStaffWorkspace, staffStatuses, labRouteFilter, labDestination, partnerLabs } from './staff.js';
-import { criticalBanner, acknowledgementTasks, resultEntry, resultDetail, resultForEvent, reviewSummary, changesSinceYesterday, qualitativeObservations, sampleColumns, resultReference, resultFlag, handleLabClick, labCellMark, isReportTest, isPointOfCare, labResultInput, actualTime, externalResultButton, releasedStatuses } from './lab-results.js';
-import { departments, hospitals, clinics, bedChoices, findBed, renderWardWorkspace, wardById, wardPicker, getWardBeds, inpatientHeading, useWardLayouts, useWardStructure } from './wards.js';
+import { criticalBanner, acknowledgementTasks, resultEntry, resultDetail, resultForEvent, reviewSummary, changesSinceYesterday, qualitativeObservations, sampleColumns, resultReference, resultFlag, labRangeText, handleLabClick, labCellMark, isReportTest, isPointOfCare, labResultInput, actualTime, externalResultButton, releasedStatuses } from './lab-results.js';
+import { departments, hospitals, clinics, bedChoices, findBed, renderWardWorkspace, wardById, wardPicker, getWardBeds, inpatientHeading, useWardLayouts, useWardStructure, canCoverWard, canReadWard, medicalAccount, isDepartmentDoctor } from './wards.js';
 import { staff, staffRoles, assignmentFor, careTeamFor, patientIdsOf, canViewPatientsOf, canManageCare, canPrescribe, canRecordHomeMedication, canAdminister } from './care-teams.js';
-import { documentationTypes, documentationType, defaultDocumentationType, caseForm, todaysVitalsText, todaysResultsText, previousEntry, outsideEncounter } from './documents.js';
+import { documentationTypes, documentationType, defaultDocumentationType, caseForm, todaysVitalsText, todaysResultsText, previousEntry, outsideEncounter, noteEncounterEnd } from './documents.js';
 import { settingDefinitions, settingGroups, demoSignInEnvironments } from './settings.js';
 import { installChat } from './chat.js';
 import { writableTypes } from './chat-actions.js';
@@ -39,27 +40,31 @@ import { calendarNavigation, handleCalendarNavigation } from './scheduling.js';
 import { installEmergency, emergencyWorkspace, bayLabel, noteTemplate } from './emergency.js';
 import { installOrIcu, renderTheatre, renderIcu, theatreActions, openCase, interventionalCases } from './or-icu-view.js';
 import { hasIntensiveCare, canDocumentTheatre } from './or-icu.js';
+import { reflexMonitoring } from './nursing.js';
 import { installNursing, renderNursingCare, renderFlowsheet, syncFlowsheetHeaders, nursingTaskSection, nursingOpenCount, handoverButton, dictationButton, vitalSignsFor, deteriorationBanner, observationTargetsText } from './nursing-view.js';
 import { consultationPanel, allocationClick } from './consultation-queue.js';
-import { installTeamwork, renderConsultants, renderTeamwork, stockWarning } from './teamwork-view.js';
+import { escalatedTo } from './teamwork.js';
+import { openTeamMessage, installTeamwork, renderConsultants, renderTeamwork, stockWarning } from './teamwork-view.js';
 import { installPatientCase, ageLabel, headerStrip, caseDetailRows, caseDetailEditor, readCaseDetail, caseDetailHtml, caseDetailLabels, caseActions, caseTools, priorCasesBlock, caseSettings, prescriptionNoticesBlock, arrangeTasks, resetTaskFilters, taskToolbar, taskWard, taskControls, noteWorkspace, invalidateWorkspace, openFromLocation, openCaseEvent } from './patient-case-view.js';
-import { caseDetailTypes, careProfiles, limitsLabel, limitsDecision, filterEncounters, encounterPlace, encounterPeriods, realAllergies, allergyEntries, isSevereAllergy, nextOccurrences } from './patient-case.js';
+import { caseDetailTypes, careProfiles, limitsLabel, limitsDecision, filterEncounters, encounterPlace, encounterPeriods, realAllergies, allergyEntries, isSevereAllergy, nextOccurrences, taskNeedsOutcome } from './patient-case.js';
 import { noteIsEmpty } from './documents.js';
 import { renderPatientContext, renderHeaderVitals, renderHeaderMeasurements, newsClass } from './patient-context.js';
 import { fitPatientHeader } from './patient-header.js';
-import { clinicalWorkItems, renderClinicalWorklist } from './clinical-worklist.js';
+import { clinicalWorkItems, renderClinicalWorklist, workWaitingText } from './clinical-worklist.js';
 import { chronologyEvents, filterChronology, chronologyCategories } from './chronology.js';
 import { noteRevisionDetails } from './note-revisions.js';
 import { study as clinicalStudy } from './specialties.js';
 import { installSpecialties, specialtiesBlock, specialtyBadges, specialtyTasksBlock, openSpecialty, renderSpecialtyCare } from './specialties-view.js';
 import { installAdminView, adminTabs, renderAdminTab, chartExtras, templatePicker } from './admin-view.js';
-import { installBillingView, billingBlock, renderBillingAdmin } from './billing-view.js';
+import { installBillingView, billingBlock, renderBillingAdmin, money } from './billing-view.js';
 import { installInterop, nationalPortalLinks, renderExchange, renderInterfaceAdmin, showAttachment } from './interop-view.js';
 import { outsideNotice } from './outside-records.js';
 import { openCatalogueOrder, showNewOrder, installOrders, applyOrders, orderControls, orderTools, ordersTaskBlock, staffItemExtras, worklistActions, openOrderEvent, openOrdersOf, nurseServiceSection, orderReuseNotice, showOrderDetail } from './orders-view.js';
 import { studiesOf, bookOf, prerequisites, checkFieldValues, checkStudyTime, labSearchTerms, panelSearchTerms, panelQuery } from './orders.js';
 import { installStudyScheduling, renderStudyScheduling, studyTimeFields, prerequisiteFields, readPrerequisites, readStudyTime, readStudyMachine } from './study-scheduling.js';
-import { installBeds, bedMarks, wardModeButtons, renderBedView, bedPlanButton, showBooking } from './beds.js';
+import { installCapacity, capacityPanel, bedService, serviceDescription } from './bed-capacity-view.js';
+import { installBeds, bedMarks, wardModeButtons, renderBedView, bedPlanButton, showBooking, isolationWarning } from './beds.js';
+import { bedWait } from './bed-wait.js';
 import { installForms } from './forms.js';
 import { installInfectionOncology, renderInfection, infectionActions, renderOncology, infectionBadge, preventionTasks, guidelineLinks, microbiologyPanel, workItemExtras, renderLabExtras, registerLink, infectionWorklistPatients } from './infection-oncology-view.js';
 import * as medicationChart from './medication-view.js';
@@ -214,9 +219,12 @@ function applyWorkspace(data) {
   records = data.records;
   recordsById = indexRecords(records);
   linkEncounters(records);
+  state.capacity = data.capacity;
   state.wardRecords = data.wardRecords || [];
   state.wardBookings = data.wardBookings || [];
+  state.incomingTransfers = data.incomingTransfers || [];
   state.edOccupancy = data.edOccupancy || [];
+  state.edBeds = data.edBeds || [];
   state.orders = data.orders;
   state.eventUpdates = data.eventUpdates;
   state.staffUpdates = data.staffUpdates;
@@ -239,6 +247,7 @@ function applyWorkspace(data) {
   state.interop = data.interop || null;
   applyOrders(state, data);
   const signedIn = data.currentUser && data.currentUser.id !== state.currentUser?.id;
+  if (signedIn) state.bedService = '';
   if (signedIn || data.currentUser?.hospitalId !== state.currentUser?.hospitalId) {
     state.lastChartPatientId = null;
     state.hospitalId = data.currentUser.hospitalId;
@@ -299,7 +308,7 @@ function applyWorkspace(data) {
   state.assignments = data.assignments || [];
   state.backendReady = true;
 }
-const defaultWard = user => wardById(user.preferences?.defaultWardId)?.id ?? user.wardId;
+const defaultWard = user => user.wardCover?.wardId ?? wardById(user.preferences?.defaultWardId)?.id ?? user.wardId;
 function openDefaultWard() {
   selectWard(defaultWard(state.currentUser));
   state.wardMode = state.currentUser.preferences?.wardMode || 'map';
@@ -367,6 +376,8 @@ async function saveChange(path, body, message, { method = 'POST', errorId, after
     if (generation === dialogGeneration) {
       if (keepDialog) {
         for (const [element, disabled] of controls) element.disabled = disabled;
+        // Saved values are no longer unsaved entries.
+        if (currentDialog) currentDialog.initial = formValues();
       } else closeDialog();
       if (afterSave) afterSave(response);
     }
@@ -396,6 +407,7 @@ async function saveChange(path, body, message, { method = 'POST', errorId, after
     if (!notice) { notice = document.createElement('div'); notice.className = 'dialog-error'; notice.setAttribute('role', 'alert'); dialog.querySelector('.dialog-body').append(notice); }
     notice.textContent = t(errorMessage);
     notice.hidden = false;
+    delete notice.dataset.validation;
     notice.scrollIntoView({ block: 'center' });
     // Orders and prescriptions name who saved the newer version and show it beside the user's unsaved values.
     const newer = error.data?.changedBy !== undefined && error.data.current;
@@ -429,7 +441,7 @@ installAi({ root, dialog, state, record, openDialog, api, stamp, notify, render 
 bindRadiology({ root, dialog, state, record, records: () => records, openDialog, saveChange, showStaffItem, dismissFeedback, icon, stamp, h, r, num, timeField, readInputTime, render: () => render(), reportCard: report => reportCard(report), patientIdentity, studyScheduling: { studiesOf, bookOf, prerequisites, checkFieldValues, checkStudyTime, studyTimeFields, prerequisiteFields, readPrerequisites, readStudyTime, readStudyMachine } });
 // A chart outside the user's care arrives without its ward and bed: show no place rather than "Awaiting bed allocation".
 const locationText = patient => patient.location.setting === 'Inpatient' && patient.location.ward
-  ? `${recordText(patient.location.ward)} · ${patient.location.bed ? t('Bed {number}', { number: patient.location.bed }) : t('Awaiting bed allocation')}${patient.location.away ? ' · ' + t('Temporarily in {place}', { place: recordText(patient.location.away.place) }) + (patient.location.away.since ? ' ' + time(patient.location.away.since) : '') : ''}`
+  ? `${serviceDescription(recordsById.get(patient.id)) || ''} · ${recordText(patient.location.ward)} · ${patient.location.bed ? t('Bed {number}', { number: patient.location.bed }) : t('Awaiting bed allocation')}${patient.location.away ? ' · ' + t('Temporarily in {place}', { place: recordText(patient.location.away.place) }) + (patient.location.away.since ? ' ' + time(patient.location.away.since) : '') : ''}`
   : patient.location.setting === 'Emergency' ? recordText(`Emergency department · ${bayLabel(patient.location.bay)}`)
   : patient.location.clinic ? `${recordText(patient.location.clinic)} · ${recordText(patient.location.room)}` : '—';
 const observationsFor = (testId, encounterId) => encounterRows(record().observations, encounterId).filter(item => item.testId === testId).sort((a, b) => new Date(a.time) - new Date(b.time));
@@ -492,7 +504,7 @@ function updateDocumentLanguage() {
   document.querySelector('meta[name="description"]').content = t('EHIS (Estonian Health Information System): a local EHR prototype for exploring and comparing synthetic patient records.');
 }
 // Compact identity: "58 F · personal code", with the full age and sex on hover and for screen readers.
-const ageSexCode = patient => `<abbr title="${ageLabel(patient) ? h(ageLabel(patient)) + ' ·' : `${patient.age} ${h(t("years ·"))}`} ${r(patient.sex)}">${ageLabel(patient) ? h(ageLabel(patient)) : patient.age} ${h(t(patient.sex === 'Female' ? 'F' : 'M'))}</abbr> · <span class="patient-id" title="${h(t(codeLabel(patient)))}">${h(fieldAccessLevel(state.currentUser, 'personalCode') === 'none' ? t('Restricted') : patient.personalCode)}</span>`;
+const ageSexCode = patient => { const age = ageLabel(patient, recordsById.get(patient.id)?.specialties?.find(item => item.kind === 'newborn')?.birth?.birthTime); return `<abbr title="${age ? h(age) + ' ·' : `${patient.age} ${h(t("years ·"))}`} ${r(patient.sex)}">${age ? h(age) : patient.age} ${h(t(patient.sex === 'Female' ? 'F' : 'M'))}</abbr> · <span class="patient-id" title="${h(t(codeLabel(patient)))}">${h(fieldAccessLevel(state.currentUser, 'personalCode') === 'none' ? t('Restricted') : patient.personalCode)}</span>`; }
 // A foreign patient's record code is the identity document number: label it with the document type.
 const codeLabel = patient => patient.identityDocument && patient.personalCode === patient.identityDocument.number ? patient.identityDocument.type : 'Personal identification code';
 const mobileSidebar = () => matchMedia('(max-width:780px)').matches;
@@ -649,6 +661,7 @@ function render() {
   const oldGrid = root.querySelector('.consult-grid');
   const gridPosition = oldGrid && [oldGrid.dataset.month,oldGrid.scrollLeft,oldGrid.scrollTop];
   const worklistExpanded = root.querySelector('.clinical-worklist > details')?.open;
+  const expandedQueue = root.querySelector('.bed-queue details[open]')?.dataset.queueWard;
   const worklistScroll = [...root.querySelectorAll('.clinical-worklist .table-scroll')].map(table => table.scrollLeft);
   // Keep the patient identity in the authorized chart header, out of browser history.
   const documentationVisible = state.role === 'clinician' && state.module === 'care' && state.careView === 'documentation';
@@ -661,6 +674,7 @@ function render() {
       ${patientVisible ? careNavigation() + '</div>' : ''}
       ${patientVisible ? mobilisationCaution(criticalBanner(labContext()) + deteriorationBanner(record())) + dueTasksBanner() : ''}
       ${patientVisible && state.careView !== 'exchange' ? outsideNotice(record(), api, root) : ''}
+      ${!patientVisible && state.module === 'care' && ['patients', 'tasks', 'worklist'].includes(state.careView) ? '' : urgentWorkBanner()}
       ${feedbackHtml()}
       <div id="workspace">${renderWorkspace()}</div>
     </main></div>`;
@@ -694,6 +708,8 @@ function render() {
   }
   const remainingWork = root.querySelector('.clinical-worklist > details');
   if (remainingWork && worklistExpanded) remainingWork.open = true;
+  const queue = root.querySelector('.bed-queue details');
+  if (queue && expandedQueue === queue.dataset.queueWard) queue.open = true;
   root.querySelectorAll('.clinical-worklist .table-scroll').forEach((table, i) => { table.scrollLeft = worklistScroll[i] || 0; });
   const eventFilters = root.querySelector('.event-filters');
   if (eventFilters) eventFilters.scrollLeft = eventFilterScroll;
@@ -729,12 +745,12 @@ function overviewBlock() {
     return `<button class="chart-key-result ${flag}" data-source="${h(latest.id)}" title="${h(`${recordText(test.label)} · ${num(latest.value)} ${test.unit} · ${stamp(latest.time)}`)}"><span>${r(test.shortLabel)}</span><strong>${num(latest.value)}${flag ? ` <small>${h(t(flag === 'high' ? 'High' : 'Low'))}</small>` : ''}</strong>${previous ? `<small>${h(t('Previous: {value}', { value: num(previous.value) }))}</small>` : ''}${nowMs() - Date.parse(latest.time) > 24 * 3600000 ? `<small class="muted">${stamp(latest.time)}</small>` : ''}</button>`; // SIM12 1E2: an old value is not read as today's
   }).join('')}</div>${summary.ecg ? `<p class="chart-key-ecg small"><button class="source-link" data-care-event="${h(summary.ecg.id)}">${h(t('12-lead ECG'))}</button> ${r(summary.ecg.detail)} · ${stamp(summary.ecg.doneAt || summary.ecg.time)}</p>` : ''}</div>` : '';
   return keyResults + `<div>` + aiSummaryBlock() + sectionHeader('Allergies') + `<div class="panel-body">${allergies.length ? `<ul class="chart-allergy-list">${allergies.map(entry => `<li><button class="source-link" data-action="manage-allergies">${h(entry.allergen)}</button>${isSevereAllergy(entry) ? ` <span class="badge red">${h(t('Severe'))}</span>` : ''}</li>`).join('')}</ul>` : `<button class="source-link" data-action="manage-allergies">${h(t('No active allergies recorded'))}</button>`}</div></div>`
-    + `<div>` + sectionHeader('Active medicines') + `<div class="chart-medicines">${medicines.map(item => { const key = `medicine-${item.id}`; return `<details class="chart-medication" data-chart-detail="${h(key)}" ${chartDetailOpen(key) ? 'open' : ''}><summary><strong>${r(item.name)} ${item.infusion ? h(rateText(item, item.infusion.rate)) : r(item.dose || '')}</strong>${effectiveStatus(item) === 'Scheduled' ? ` · ${h(t('Starts {time}', { time: stamp(item.start) }))}` : ''}</summary><p class="small"><button class="source-link" data-med="${h(item.id)}">${item.infusion ? r(item.dose || '') + ' · ' : ''}${[item.route, item.frequency].filter(Boolean).map(r).join(' · ')}</button></p></details>`; }).join('') || `<p class="empty">${h(t('No active medicines.'))}</p>`}</div>`
+    + `<div>` + sectionHeader('Active medicines') + `<div class="chart-medicines">${medicines.map(item => { const key = `medicine-${item.id}`; return `<details class="chart-medication" data-chart-detail="${h(key)}" ${chartDetailOpen(key) ? 'open' : ''}><summary><strong>${r(item.name)} ${item.infusion ? h(rateText(item, item.infusion.rate)) : r(item.dose || '')}</strong>${effectiveStatus(item) === 'Scheduled' ? ` · ${h(t('Starts {time}', { time: stamp(item.start) }))}` : ''}${chartMedicineState(item)}</summary><p class="small"><button class="source-link" data-med="${h(item.id)}">${item.infusion ? r(item.dose || '') + ' · ' : ''}${[item.route, item.frequency].filter(Boolean).map(r).join(' · ')}</button></p></details>`; }).join('') || `<p class="empty">${h(t('No active medicines.'))}</p>`}</div>`
     // SIM12 1N10: open blood product orders and running transfusions, one click from the summary.
     + (blood.length ? sectionHeader('Blood products') + `<div class="chart-medicines">${blood.map(order => `<p class="small"><button class="source-link" data-mc-blood="${h(order.id)}">${h(t(order.product))} × ${order.units}</button> · ${h(t(order.status))}${order.unitsIssued.filter(unit => ['Issued', 'Transfusing'].includes(unit.status)).map(unit => ` · ${h(unit.number)} ${h(t(unit.status))}`).join('')}</p>`).join('')}</div>` : '')
     // The home list too: before admission reconciliation (e.g. in the emergency department) it is what the patient takes.
     // SIM13 0E5: the home list can be started from here too, where nurses look for it during admission.
-    + (home.length || homeRecorder() ? sectionHeader('Home medications', homeRecorder() ? addButton('Add', 'data-action="new-home-med"') : '') + `<div class="chart-medicines">${home.map(item => `<p class="small"><button class="source-link" data-home-med="${h(item.id)}">${r(item.name)} ${r(item.dose)}</button> · ${r(item.frequency)}${item.hold ? ' · ' + h(t('Withheld in hospital')) : ''}${item.givenElsewhere ? ' · ' + h(t('Given by a care provider, not at home')) : ''}</p>`).join('')}</div>` : '') + '</div>';
+    + (home.length || homeRecorder() ? sectionHeader('Home medications', homeRecorder() ? addButton('Add home medicine', 'data-action="new-home-med"') : '') + `<div class="chart-medicines">${home.map(item => `<p class="small"><button class="source-link" data-home-med="${h(item.id)}">${r(item.name)} ${r(item.dose)}</button> · ${r(item.frequency)}${item.hold ? ' · ' + h(t('Withheld in hospital')) : ''}${item.givenElsewhere ? ' · ' + h(t('Given by a care provider, not at home')) : ''}</p>`).join('')}</div>` : '') + '</div>';
 }
 function heading(title, subtitle, controls = '') {
   const namedByTab = state.role === 'clinician' && (['lab', 'imaging'].includes(state.module) || (state.module === 'care' && ['chart', 'documentation', 'medications', 'icu'].includes(state.careView)));
@@ -758,6 +774,8 @@ function renderWorkspace() {
   if (state.careView === 'ward') return ward();
   if (['tasks', 'worklist'].includes(state.careView)) {
     if (workingRoleFor(state.currentUser) !== 'nurse') return workTasks();
+    // SIM14 3K11: a nurse without assigned patients starts on her own unit's tasks, not on every inpatient.
+    if (!state.taskScope && records.length && state.currentUser.wardId && !patientIdsOf(state.currentUser.id, careContext()).length) setTaskScope('ward');
     const scope = state.taskScope || (patientIdsOf(state.currentUser.id, careContext()).length ? 'mine' : 'all');
     const tasks = scopedTasks().filter(task => !task.routedConsultation);
     return heading('Tasks', '', taskScopeControls(scope, true) + handoverButton())
@@ -780,7 +798,7 @@ function renderWorkspace() {
     const view = activeMedicationView();
     const controls = `<div class="segmented" aria-label="${h(t('Medication view'))}">${[['list', 'List'], ['day', 'Day'], ['week', 'Week']].map(([id, label]) => `<button data-med-view="${id}" aria-pressed="${view === id}">${h(t(label))}</button>`).join('')}</div><div class="row wrap medication-actions">${medicationImportButton('hospital')}${medicationChart.authorizationButton()}${medicationChart.verbalOrderButton()}${prescriber() ? addButton('New prescription', 'data-action="new-prescription"') : ''}</div>`;
     const missed = state.role === 'clinician' ? medicationChart.missedDosesButton({ ...record(), medications: encounterRows(record().medications, state.encounterId) }) : '';
-    return heading('Medications') + `<div class="stack medication-workspace">${medicationChart.authorizationList()}${missed ? `<div class="row">${missed}</div>` : ''}${view === 'list' ? medications(controls) : medicationSchedule(view, controls) + medicationChart.medicationPanels(true)}${guidelineLinks()}</div>`;
+    return heading('Medications') + `<div class="stack medication-workspace">${medicationChart.authorizationList()}${changeNotices()}${missed ? `<div class="row">${missed}</div>` : ''}${view === 'list' ? medications(controls) : medicationSchedule(view, controls) + medicationChart.medicationPanels(true)}${guidelineLinks()}</div>`;
   }
   if (state.careView === 'exchange') return renderExchange();
   if (state.careView === 'documentation') return documentation();
@@ -801,7 +819,8 @@ function careEvents() {
     const item = staff.find(item => item.patientId === state.patientId && ((event.orderId && item.orderId === event.orderId) || item.sourceEventId === event.id));
     if (!item) return event;
     const status = item.status === 'Released' ? 'Done' : item.status === 'Cancelled' ? 'Cancelled' : ['Awaiting collection', 'Scheduled'].includes(item.status) ? 'Ordered' : 'Result pending';
-    return { ...event, status, workflowStatus: item.status };
+    // SIM14 4N12: a collected sample sits at its collection time, not the time it was ordered.
+    return { ...event, status, workflowStatus: item.status, ...(item.collectedAt ? { time: item.collectedAt } : {}) };
   }), state.labResults);
 }
 const readableDocumentTypes = () => documentationTypes.filter(type => documentAccessLevel(state.currentUser, type.id) !== 'none');
@@ -862,7 +881,7 @@ function renderDocumentList() {
 }
 
 // Observation events carry their values, so the line is formatted in the reader's language; other events keep their detail.
-const eventText = event => event.values ? [model.news2(event.values) ? `NEWS2 ${model.news2(event.values).score}` : '', model.vitalSummary(event.values), event.by].filter(Boolean).join(' · ') : event.detail;
+const eventText = event => event.values ? [model.warningText(event.values, recordsById.get(event.patientId)?.patient, event.time), model.vitalSummary(event.values), event.by].filter(Boolean).join(' · ') : event.detail;
 function eventSummary(event, note) {
   if (note) {
     const preview = note.status !== 'Voided' && documentAccessLevel(state.currentUser, note.kind) !== 'none' ? plainText(documentBody(note)).replace(/\s+/g, ' ').slice(0, 160) : '';
@@ -950,7 +969,8 @@ function chartEncounter(item) {
   return `<button class="encounter-item" data-encounter="${h(item.id)}" aria-label="${h(t('View'))} ${r(item.label)}" aria-pressed="${state.encounterId === item.id}" title="${r(item.reason || item.location || '')}"><span class="encounter-heading"><strong>${r(item.label)}</strong>${encounterBadge(item)}${item.status === 'Active' || item.status === 'Scheduled' ? `<span>${r(item.status)}</span>` : ''}</span><span class="encounter-dates">${date(item.start, { year: 'numeric' })}${item.status === 'Active' ? ' / ' + t('ongoing') : item.status === 'Scheduled' ? ' / ' + time(item.start) : date(item.start) === date(item.end) ? '' : ' / ' + date(item.end)} / ${r(item.type || 'Encounter')}</span></button>`;
 }
 function chartSidebar(all, active, earlier, encounters, visitFilters, filterCount) {
-  const history = chartDisclosure('visit-history', 'Visit history', `${visitFilters}<div class="encounter-list visit-history-list">${encounters.map(chartEncounter).join('') || `<p class="empty">${h(t('No visits match these filters.'))}</p>`}</div>${priorCasesBlock()}`, !active.length || earlier.some(item => item.id === state.encounterId), filterCount ? `${encounters.length}/${earlier.length}` : earlier.length);
+  // SIM14 0A11: without earlier visits there is nothing to filter, so no "no visits match" beside the current visit.
+  const history = chartDisclosure('visit-history', 'Visit history', `${earlier.length ? `${visitFilters}<div class="encounter-list visit-history-list">${encounters.map(chartEncounter).join('') || `<p class="empty">${h(t('No visits match these filters.'))}</p>`}</div>` : ''}${priorCasesBlock()}`, !active.length || earlier.some(item => item.id === state.encounterId), filterCount ? `${encounters.length}/${earlier.length}` : earlier.length);
   // Visits, then the selected visit's discharge summary, then its occasional discharge work collapsed, ending with the stay actions. The clinical summary heads the events.
   const stayActions = encounterActions('discharge') + actionMenu(encounterActions('stay-more'));
   // SIM13 5C6: the patient's booked future appointments, so a follow-up booked elsewhere is seen from the chart.
@@ -1006,6 +1026,7 @@ const labGroups = [...Object.entries(model.labGroupLabels).filter(([id]) => !['p
 function sharedReference(items) {
   if (!items.length) return null;
   const range = referenceOf(items[0]);
+  if (!range.length || items.some(item => item.perinatal?.exchange)) return null;
   return items.every(item => {
     const [low, high] = referenceOf(item);
     return low === range[0] && high === range[1];
@@ -1115,7 +1136,7 @@ function labResults() {
     if (!item) return column.pending && column.tests.includes(id) ? `<td class="lab-pending${dayStart(index)}" title="${h(t('Pending'))}">…</td>` : `<td class="${dayStart(index)}"></td>`;
     if (test.qualitative) return `<td class="lab-value${dayStart(index)}"><button data-text-result="${h(item.resultId)}">${h(test.elhr ? item.value : t(item.value))}</button></td>`;
     const flag = flagOf(item), mark = labCellMark(id, item);
-    return `<td class="lab-value ${flag}${mark.css}${dayStart(index)}"><button data-source="${h(item.id)}" title="${h(t('Reference interval'))} ${referenceOf(item).map(num).join('–')} ${h(test.unit)}" aria-label="${h(`${recordText(test.shortLabel)} ${num(item.value)} ${test.unit}${flag ? ', ' + t(flag === 'high' ? 'High' : 'Low') : ''}${mark.label}, ${stamp(item.time)}`)}">${num(item.value)}${flag ? `<b aria-hidden="true">${flag === 'high' ? '↑' : '↓'}</b>` : ''}${mark.html}</button></td>`;
+    return `<td class="lab-value ${flag}${mark.css}${dayStart(index)}"><button data-source="${h(item.id)}" title="${h(t('Reference interval'))} ${item.perinatal ? h(labRangeText(item.perinatal, num)) : referenceOf(item).map(num).join('–')} ${h(test.unit)}" aria-label="${h(`${recordText(test.shortLabel)} ${item.censored || ''}${num(item.value)}${test.unit ? ' ' + test.unit : ''}${flag ? ', ' + t(flag === 'high' ? 'High' : 'Low') : ''}${mark.label}, ${stamp(item.time)}`)}">${h(item.censored || '')}${num(item.value)}${flag ? `<b aria-hidden="true">${flag === 'high' ? '↑' : '↓'}</b>` : ''}${mark.html}</button></td>`;
   };
   const row = id => {
     if (model.tests[id].qualitative) return `<tr><th scope="row" class="lab-sticky lab-name" title="${r(model.tests[id].label)}">${r(model.tests[id].shortLabel)}</th><td class="lab-sticky lab-trend-cell"></td>${cols.map((column, index) => cell(id, column, index)).join('')}</tr>`;
@@ -1153,6 +1174,23 @@ function ordersPanel() {
 }
 
 const prescriber = () => state.role === 'clinician' && canPrescribe(state.currentUser);
+// SIM14 1E2: the chart summary says when a listed medicine was not started or not given, so it is not read as running.
+function chartMedicineState(item) {
+  if (effectiveStatus(item) === 'Scheduled') return '';
+  const flag = item.infusion && !model.isSingleBag(item) ? (model.infusionState(record(), item).running ? null : [infusionStatus(item), 'amber']) : medicationChart.doseFlag(item);
+  return flag ? ` <span class="badge ${flag[1]}">${h(flag[0])}</span>` : '';
+}
+// SIM14 4K1: the nurse sees this patient's prescription changes (a new rate, a stop, a changed interval) on the medication chart
+// until she acknowledges them; the Tasks page lists them for all her patients.
+function changeNotices() {
+  const notices = state.patientCase?.notices, me = state.currentUser, now = nowMs();
+  if (state.role !== 'clinician' || !canAdminister(me) || canPrescribe(me) || notices?.enabled === false) return '';
+  const since = Math.max(notices?.seenAt ? Date.parse(notices.seenAt) : now - 86400000, Date.parse(notices?.patients?.[state.patientId]) || -Infinity);
+  const items = (record().events || []).filter(event => event.type === 'medication' && event.status !== 'Cancelled' && event.medicationId && /^(Prescribed|Changed|Paused|Stopped):/.test(event.label) && Date.parse(event.time) > since && Date.parse(event.time) <= now).toSorted((a, b) => Date.parse(b.time) - Date.parse(a.time));
+  if (!items.length) return '';
+  const line = event => { const medication = record().medications.find(item => item.id === event.medicationId); return `${r(event.label)} · ${medication ? h(medicationLine(medication)) : ''}${event.label.startsWith('Stopped:') || event.label.startsWith('Paused:') ? ' · ' + h(event.detail || '') : ''} · ${stamp(event.time)}`; };
+  return `<div class="mc-note mc-changes" role="status"><strong>${h(t('Prescription changes to acknowledge'))}</strong><ul class="mc-list">${items.map(event => `<li class="small">${line(event)}</li>`).join('')}</ul><button class="secondary-button" data-pc-seen="${h(state.patientId)}">${h(t('Acknowledge'))}</button></div>`;
+}
 const homeRecorder = () => state.role === 'clinician' && canRecordHomeMedication(state.currentUser);
 // Source rows hold catalogue text that recordText translates; saved rows hold what a user typed.
 // Typed entries are shown as typed; seeded and prescription-centre texts are translated.
@@ -1178,7 +1216,7 @@ function medications(controls) {
     return `<button class="med-row${item.status === 'Taking' && !model.homeCourseEnded(item) ? '' : ' past'}" data-home-med="${h(item.id)}"><span class="med-icon">${icon('pill')}</span><div><h3>${r(item.name)} <span class="muted">${r(item.dose)}</span></h3><p>${r(item.route)} · ${r(item.frequency)}${h(medicationChart.homeDetailText(item))}${item.indication ? ' · ' + entryText(item, item.indication) : ''} · ${h(t(item.source))}${item.status === 'Stopped' && item.end ? ' · ' + h(t('Ended {time}', { time: stamp(item.end) })) : ''}${item.status === 'Taking' && item.hold ? ' · ' + h(t('Withheld: {reason}', { reason: item.hold.reason })) : ''}</p>${medicationChart.homeFlags(item)}</div><span class="badge ${css}">${h(t(label))}</span></button>`;
   };
   const panel = (title, items, render, { css = '', actions = '', count = items.length } = {}) => `<section class="panel medication-panel${css}"><div class="panel-header"><h2>${h(t(title))}<span class="badge neutral">${count}</span></h2>${actions}</div>${items.map(render).join('')}</section>`;
-  const homeActions = `${medicationImportButton('home')}${medicationChart.homeActions()}${homeRecorder() ? addButton('Add', 'data-action="new-home-med"') : ''}`;
+  const homeActions = `${medicationImportButton('home')}${medicationChart.homeActions()}${homeRecorder() ? addButton('Add home medicine', 'data-action="new-home-med"') : ''}`;
   const homePanel = panel('Home medications', homeList, homeRow, { count: homeList.filter(item => item.status === 'Taking' && !model.homeCourseEnded(item)).length, actions: homeActions ? `<div class="row wrap medication-actions">${homeActions}</div>` : '' });
   const hospitalPanels = panel('Active medications', current, (item, index, list) => medicationChart.groupLabel(item, list[index - 1]) + row(item, false), { actions: controls });
   const pastPanel = past.length ? panel('Past medications', past, item => row(item, true), { css: ' med-history' }) : '';
@@ -1190,7 +1228,8 @@ const rateText = (item, rate) => `${number(rate)} ${t(item.infusion.unit)}`;
 // Free-text additives are the prescriber's own words and stay untranslated.
 const additiveText = entry => entry.id === model.otherAdditive ? entry.name : `${recordText(entry.name)} ${recordText(entry.amount)}${entry.mmol ? ` (${number(entry.mmol)} mmol)` : ''}`;
 const infusionText = item => item.infusion.unit === 'mL/h'
-  ? `${model.isSingleBag(item) ? recordText(item.frequency) + ' · ' + t('{volume} at {rate} over {minutes} min', { volume: recordText(item.dose), rate: rateText(item, item.infusion.rate), minutes: Math.round(parseFloat(item.dose.replace(/,/g, '')) / item.infusion.rate * 60) }) : rateText(item, item.infusion.rate)}${item.infusion.additives.map(entry => ` + ${additiveText(entry)}`).join('')}`
+  ? `${model.isSingleBag(item) ? recordText(item.frequency) + ' · ' + t('{volume} at {rate} over {minutes} min', { volume: recordText(item.dose), rate: rateText(item, item.infusion.rate), minutes: Math.round(parseFloat(item.dose.replace(/,/g, '')) / item.infusion.rate * 60) }) : rateText(item, item.infusion.rate)}${item.infusion.mlPerKgDay ? ` (${t('{rate} mL/kg/day × {weight} kg', { rate: number(item.infusion.mlPerKgDay), weight: number(item.infusion.weightKg) })})` : ''}${item.infusion.additives.map(entry => ` + ${additiveText(entry)}`).join('')}`
+  : item.infusion.min === item.infusion.max ? t('{rate}, fixed rate', { rate: rateText(item, item.infusion.rate) })
   : t('{rate}, titrate {min}–{max} to {target}', { rate: rateText(item, item.infusion.rate), min: number(item.infusion.min), max: number(item.infusion.max), target: item.infusion.target });
 // A single bag is finished once it has run empty.
 const bagFinished = (item, run) => Boolean(run.finishedAt);
@@ -1204,8 +1243,10 @@ function infusionStatus(item, source = record()) {
   if (!run.running) return run.last ? t('Stopped {time}', { time: time(run.last.time) }) : item.status === 'Paused' ? t('Not started') : t(Date.parse(item.start) > Date.parse(model.getDemoNow()) ? 'Starts {time}' : 'Not started · due {time}', { time: stamp(item.start) });
   const adjust = item.status === 'Active' ? model.pumpAdjustment(source, item) : null;
   // SIM13 2N1/2N6: an ended order whose pump still runs says so until the nurse records the stop.
-  return `${t('Running {rate}', { rate: rateText(item, run.rate) })}${item.infusion.unit === 'mL/h' ? '' : ` = ${number(run.mlPerHour)} ${t('mL/h')}`}${run.emptyAt ? ' · ' + t('empty {time}', { time: time(run.emptyAt) }) : ''}${adjust !== null ? ' · ' + t('The prescription changed. Set the pump to {rate}.', { rate: rateText(item, adjust) }) : ''}${model.isCurrentMedication(item) ? '' : ' · ' + t('Prescription ended: stop the infusion')}`;
+  return `${t('Running {rate}', { rate: rateText(item, run.rate) })}${item.infusion.unit === 'mL/h' ? '' : ` = ${number(run.mlPerHour)} ${t('mL/h')}`}${run.emptyAt ? ' · ' + (Date.parse(run.emptyAt) < nowMs() ? t('bag empty since {time}: record a new bag or the stop', { time: stamp(run.emptyAt) }) : t('empty {time}', { time: time(run.emptyAt) })) : ''}${adjust !== null ? ' · ' + t('The prescription changed. Set the pump to {rate}.', { rate: rateText(item, adjust) }) : ''}${model.isCurrentMedication(item) ? '' : ' · ' + t('Prescription ended: stop the infusion')}`;
 }
+const roundDose = ({ medication, dose }) => ['Active', 'Scheduled'].includes(medication.status) && openDoseStatuses.includes(dose.status)
+  && !dose.prn && !medication.correctionScale && !drugInfo(medication.drugId)?.batch;
 // Day/week administration grid. Doses open a dialog to mark them given, skipped or moved.
 const doseClass = { Given: 'given', Skipped: 'skipped', 'Not recorded': 'missed', Rescheduled: 'moved', Planned: 'planned', Held: 'held' };
 const openDoseStatuses = ['Not recorded', 'Planned', 'Rescheduled'];
@@ -1260,8 +1301,8 @@ function showDose(medicationId, doseId) {
     return;
   }
   const given = dose.record?.action === 'given', now = Date.parse(model.getDemoNow());
-  const actions = given ? [['planned', 'Remove administration']] : [['given', 'Given'], ['skipped', 'Skipped'], ['rescheduled', 'Move to another time'], ...(dose.record ? [['planned', 'Reset to planned']] : [])];
-  openDialog(`${medication.name} · ${time(doseDisplayTime(dose))}`, `<form id="dose-form" class="note-form" data-dose="${h(dose.id)}" data-dose-med="${h(medication.id)}">${patientIdentity()}<dl class="source-details"><dt>${h(t('Dose'))}</dt><dd>${h(medicationLine(medication))}</dd>${dose.plannedAt ? `<dt>${h(t('Planned'))}</dt><dd>${stamp(dose.plannedAt)}</dd>` : ''}<dt>${h(t('Status'))}</dt><dd>${h(t(dose.status))}${dose.record?.time && dose.record.action !== 'skipped' ? ' · ' + stamp(dose.record.time) : ''}${dose.record?.endTime ? ' – ' + stamp(dose.record.endTime) : ''}${dose.record?.quantity ? ' · ' + h(t('Amount given')) + ' ' + number(dose.record.quantity) + ' mg' : ''}${dose.record?.units ? ' · ' + h(t('{units} IU at glucose {glucose} mmol/L', { units: dose.record.units, glucose: number(dose.record.glucose) })) : ''}${dose.record?.site ? ' · ' + h(t(dose.record.site)) : ''}${dose.record ? `<br><span class="muted">${h(dose.record.by)}${dose.record.recordedBy ? ' · ' + h(t('recorded by {name}', { name: dose.record.recordedBy })) : ''}${dose.record.reason ? ' · ' + h(dose.record.reason) : ''}</span>` : ''}</dd></dl>${medicationChart.nurseNote(medication)}${given ? '' : stockWarning(record(), medication.drugId)}<label class="field">${h(t('Action'))}<span class="select-wrap"><select id="dose-action" aria-label="${h(t('Action'))}">${actions.map(([value, label]) => `<option value="${value}">${h(t(label))}</option>`).join('')}</select></span></label>${timeField('dose-time', 'Time', Math.min(Date.parse(doseDisplayTime(dose)), now))}${medicationChart.doseReasons()}<p id="dose-skip-note" class="small muted" hidden>${h(t('A skipped dose gives the prescriber a task to review the medication, e.g. to change the route.'))}</p><label class="field">${h(t('Reason details'))}<textarea id="dose-reason" aria-label="${h(t('Reason details'))}" rows="2" maxlength="200"></textarea></label>${dose.record?.prn ? medicationChart.effectFields(dose.record) : ''}${medicationChart.doseExtras(medication)}${errorBox('dose-error')}</form>`, footer('dose-form', 'Save'), 'Medication administration');
+  const actions = given ? [['planned', 'Remove administration']] : medication.status === 'Expired' ? [['given', 'Given']] : [['given', 'Given'], ['skipped', 'Skipped'], ['rescheduled', 'Move to another time'], ...(dose.record ? [['planned', 'Reset to planned']] : [])];
+  openDialog(`${medication.name} · ${time(doseDisplayTime(dose))}`, `<form id="dose-form" class="note-form" data-dose="${h(dose.id)}" data-dose-med="${h(medication.id)}">${patientIdentity()}<dl class="source-details"><dt>${h(t('Dose'))}</dt><dd>${h(medicationLine(medication))}</dd>${dose.plannedAt ? `<dt>${h(t('Planned'))}</dt><dd>${stamp(dose.plannedAt)}</dd>` : ''}<dt>${h(t('Status'))}</dt><dd>${h(t(dose.status))}${dose.record?.time && dose.record.action !== 'skipped' ? ' · ' + stamp(dose.record.time) : ''}${dose.record?.endTime ? ' – ' + stamp(dose.record.endTime) : ''}${dose.record?.quantity ? ' · ' + h(t('Amount given')) + ' ' + number(dose.record.quantity) + ' mg' : ''}${dose.record?.units ? ' · ' + h(t('{units} IU at glucose {glucose} mmol/L', { units: dose.record.units, glucose: number(dose.record.glucose) })) : ''}${dose.record?.site ? ' · ' + h(t(dose.record.site)) : ''}${dose.record ? `<br><span class="muted">${h(dose.record.by)}${dose.record.recordedBy ? ' · ' + h(t('recorded by {name}', { name: dose.record.recordedBy })) : ''}${dose.record.batch ? ' · ' + h(t('Batch {batch}', { batch: dose.record.batch })) : ''}${dose.record.recordedAt && dose.record.time && Date.parse(dose.record.recordedAt) - Date.parse(dose.record.time) > 3600000 ? ' · ' + h(t('Late entry {time}', { time: stamp(dose.record.recordedAt) })) : ''}${dose.record.reason ? ' · ' + h(dose.record.reason) : ''}</span>` : ''}</dd></dl>${medicationChart.nurseNote(medication)}${given ? '' : stockWarning(record(), medication.drugId)}<label class="field">${h(t('Action'))}<span class="select-wrap"><select id="dose-action" aria-label="${h(t('Action'))}">${actions.map(([value, label]) => `<option value="${value}">${h(t(label))}</option>`).join('')}</select></span></label>${timeField('dose-time', 'Time', Math.min(Date.parse(doseDisplayTime(dose)), now))}${medicationChart.doseReasons()}<p id="dose-skip-note" class="small muted" hidden>${h(t('A skipped dose gives the prescriber a task to review the medication, e.g. to change the route.'))}</p><label class="field">${h(t(medication.status === 'Expired' ? 'Reason for the late entry' : 'Reason details'))}<textarea id="dose-reason" aria-label="${h(t('Reason details'))}" rows="2" maxlength="200"></textarea></label>${dose.record?.prn ? medicationChart.effectFields(dose.record) : ''}${medicationChart.doseExtras(medication)}${errorBox('dose-error')}</form>`, footer('dose-form', 'Save'), 'Medication administration');
   syncDoseForm();
 }
 // The time applies to given and moved doses; the default suits the selected action.
@@ -1271,8 +1312,8 @@ function syncDoseForm() {
   // SIM13 4N1: skipping is how the nurse asks the prescriber to review, e.g. for a route change.
   dialog.querySelector('#dose-skip-note').hidden = action !== 'skipped';
   const now = Date.parse(model.getDemoNow()), effective = Date.parse(dose.effectiveAt);
-  // A move defaults to an hour earlier (not before now); a given dose to now, at most 12 hours after its due time.
-  dialog.querySelector('#dose-time').value = formatInputTime(action === 'rescheduled' ? Math.max(effective - 3600000, now) : Math.min(now, effective + 12 * 3600000));
+  // A move defaults to an hour earlier (not before now); a given dose to its planned time, or now for a dose given early (SIM14 4P4).
+  dialog.querySelector('#dose-time').value = formatInputTime(action === 'rescheduled' ? Math.max(effective - 3600000, now) : Math.min(now, effective));
 }
 function saveDose() {
   const form = dialog.querySelector('#dose-form'), action = dialog.querySelector('#dose-action').value, notice = dialog.querySelector('#dose-error');
@@ -1317,13 +1358,22 @@ function ward() {
   const title = () => inpatientHeading(state.wardId, getWardBeds(state.wardId, state.wardRecords || [], state.bedStatuses));
   if (state.wardMode === 'all') return title() + `<section class="panel"><div class="panel-header"><h2>${h(t("All patients"))}</h2><button class="text-button" data-ward="map">${h(t("Ward layout"))}</button></div><div class="table-scroll"><table><thead><tr><th>${h(t("Patient"))}</th><th>${h(t("Location"))}</th><th>${h(t("Record"))}</th></tr></thead><tbody>` + (state.wardRecords || []).map(item => `<tr><td>${item.wardRestricted || item.restricted ? h(t('Occupied')) : `<button class="source-link" data-patient="${h(item.patient.id)}" aria-label="${h(t('Open {patient} chart', { patient: item.patient.name }))}">${h(item.patient.name)}</button>`}</td><td>${r(item.patient.location.setting)} / ${h(locationText(item.patient))}</td><td>${item.wardRestricted || item.restricted ? '–' : h(item.patient.id)}</td></tr>`).join('') + '</tbody></table></div></section>';
   if (['overview', 'calendar'].includes(state.wardMode)) return title() + renderBedView(state.wardMode);
-  return renderWardWorkspace({ records: state.wardRecords || [], patientId: state.patientId, departmentId: state.departmentId, wardId: state.wardId, mode: state.wardMode, h, bedStatuses: state.bedStatuses, user: state.currentUser, decorate: bedMarks, extraModes: wardModeButtons(state.wardMode) + flowButton(), canOpen: canUseWorkspace(state.currentUser, 'clinician'), edit: Boolean(state.planEdit) });
+  const incoming = (state.incomingTransfers || []).filter(item => item.wardId === state.wardId)
+    .map(item => `<span class="badge amber">${h(t('Incoming transfer'))} · ${stamp(item.at)}${item.name ? ' · ' + h(item.name) : ''}</span>`);
+  for (const booking of state.wardBookings || []) {
+    if (booking.expectedAt && booking.ward === wardById(state.wardId)?.label && booking.status === 'Booked' && booking.to > model.today()) {
+      incoming.push(`<span class="badge amber">${h(t('Expected newborn'))} · ${stamp(booking.expectedAt)} · ${h(t('Bed {number}', { number: booking.bed }))}${booking.anonymous ? '' : ' · ' + h(booking.patientName)}</span>`);
+    }
+  }
+  const now = model.getDemoNow();
+  const waitInfo = id => bedWait(recordsById.get(id), state.bedPlans, isolationWarning(id), now);
+  return (incoming.length ? `<div class="row wrap">${incoming.join('')}</div>` : '') + renderWardWorkspace({ records: state.wardRecords || [], patientId: state.patientId, departmentId: state.departmentId, wardId: state.wardId, mode: state.wardMode, h, bedStatuses: state.bedStatuses, user: state.currentUser, decorate: bedMarks, service: bedService, waitInfo, capacity: capacityPanel(state.wardId), extraModes: wardModeButtons(state.wardMode) + flowButton(), canOpen: canUseWorkspace(state.currentUser, 'clinician'), edit: Boolean(state.planEdit) });
 }
 
 
 function setTaskScope(scope) {
   state.taskScope = scope;
-  resetTaskFilters(scope === 'ward' ? wardById(state.currentUser.wardId)?.label : '');
+  resetTaskFilters(scope === 'ward' ? wardById(state.currentUser.wardCover?.wardId || state.currentUser.wardId)?.label : '');
 }
 function taskScopeControls(scope, nursing = false) {
   const choices = nursing ? [...taskScopes, ['all', 'All inpatients']] : taskScopes;
@@ -1354,7 +1404,7 @@ function showClinicalWork(id) {
   if (!openChart(item.patientId, null, false, item.encounterId)) return;
   if (action.kind === 'note') return showNote(action.sourceId);
   // SIM13 1S1: the reply goes back to the sender about the same patient.
-  if (action.kind === 'message') { const message = state.teamwork.messages.find(row => row.id === action.sourceId); return openDialog('Message from a colleague', `${patientIdentity()}<p class="small muted">${h(item.detail)} · ${stamp(item.startedAt)}</p><p class="epi-text">${h(message?.text || '')}</p>${errorBox()}`, `<button class="secondary-button" data-tw-message-new="${h(message?.senderId || '')}" data-tw-reply-patient="${h(item.patientId)}">${h(t('Reply'))}</button><button class="primary-button" data-tw-message-read="${h(action.sourceId)}">${h(t('Mark read'))}</button>`, 'Teamwork'); }
+  if (action.kind === 'message') return openTeamMessage(state.teamwork.messages.find(row => row.id === action.sourceId));
   if (action.kind === 'result') return handleLabClick({ dataset: { acknowledge: `${action.sourceType}|${action.sourceId}` } }, labContext());
   if (action.kind === 'referral') return handleReferralClick({ dataset: { referral: action.sourceId } }, referralContext());
   if (action.kind === 'pending-result') { if (action.orderId) return showOrderDetail('laboratory', action.orderId); if (action.eventId) return showCareEvent(action.eventId); return; }
@@ -1363,8 +1413,11 @@ function showClinicalWork(id) {
   if (action.kind === 'dose') return showDose(action.medicationId, action.sourceId);
   if (action.kind === 'arrival') return action.bookingId ? showBooking(action.bookingId) : showAppointment(action.sourceId);
   if (action.kind === 'task') {
-    const task = state.tasks.find(task => task.id === action.sourceId && task.assignedTo === state.currentUser.id && task.status === 'open');
+    const task = state.tasks.find(task => task.id === action.sourceId && (task.assignedTo === state.currentUser.id || escalatedTo(task, state.currentUser)) && task.status === 'open');
     if (!task) return;
+    if (task.assignedTo !== state.currentUser.id) {
+      return openDialog(task.label, `${patientIdentity()}${richText(task.body || '')}<p>${h(t('Owner'))} · ${h(item.owner)} · ${stamp(task.dueAt)}</p>`, '', 'Care tasks');
+    }
     // A pharmacist recommendation is answered from its task; answering closes the task.
     const intervention = task.id.match(/^TASK-(INT-\d+)/)?.[1];
     // SIM12 4I3/4I9: a consultation asked as a task is answered with a consultation note; completing the task tells the requester.
@@ -1372,11 +1425,26 @@ function showClinicalWork(id) {
     const complete = task.kind === 'score' ? '' : effectTaskButton(task) || (intervention ? `<button class="secondary-button" data-mc-response="${h(intervention)}">${h(t('Respond'))}</button>` : '') + `<button class="primary-button" data-task-complete="${h(task.id)}">${h(t('Complete task'))}</button>`;
     // SIM12 4I11: an alert-organism task opens the register entry for its culture.
     const register = task.id.startsWith('TASK-ALERT-') ? registerLink(task.resultId) : '';
-    return openDialog(task.label, `${patientIdentity()}<div data-clinical-task="${h(task.id)}">${richText(task.body || '')}${register ? `<div class="row wrap">${register}</div>` : ''}<p class="small muted">${h(t('Owner'))}: ${h(item.owner)}${task.assignedBy ? ` · ${h(t('Requested by {name}', { name: task.assignedBy }))}` : ''}${task.dueAt ? ` · ${h(t('Due'))}: ${stamp(task.dueAt)}` : ''}</p><div class="row wrap">${taskControls(task)}</div></div>`, (consultable ? `<button class="secondary-button" data-task-consult="${h(task.id)}">${h(t('Write consultation note'))}</button>` : '') + complete, 'Care tasks');
+    return openDialog(task.label, `${patientIdentity()}<div data-clinical-task="${h(task.id)}">${richText(task.body || '')}${register ? `<div class="row wrap">${register}</div>` : ''}<p class="small muted">${h(t('Owner'))}: ${h(item.owner)}${task.assignedBy ? ` · ${h(t('Requested by {name}', { name: task.assignedBy }))}` : ''}${task.dueAt ? ` · ${h(t('Due'))}: ${stamp(task.dueAt)}` : ''}</p>${taskNeedsOutcome(task) ? taskOutcomeField() : ''}<div class="row wrap">${taskControls(task)}</div></div>`, (consultable ? `<button class="secondary-button" data-task-consult="${h(task.id)}">${h(t('Write consultation note'))}</button>` : '') + complete, 'Care tasks');
   }
 }
 // An open effect-evaluation task opens its as-needed dose, where the evaluation is written; saving it completes the task.
 const effectTaskButton = task => { const doseId = task.status === 'open' && task.id.startsWith('TASK-EFFECT-') ? task.id.slice('TASK-EFFECT-'.length) : null; return doseId ? `<button class="primary-button" data-dose="${h(doseId)}" data-dose-med="${h(doseId.split('@prn@')[0])}" data-dose-patient="${h(task.patientId)}">${h(t('Evaluate effect'))}</button>` : ''; };
+// SIM14 5N9: a high-priority request is completed with what was found and done; the requester sees it in the task.
+const taskOutcomeField = () => `<label class="field">${h(t('Outcome'))}<textarea id="task-outcome" rows="2" maxlength="300" required placeholder="${h(t('What was assessed and done'))}"></textarea></label>${errorBox()}`;
+function showTaskOutcome(task) {
+  const patient = records.find(item => item.patient.id === task.patientId)?.patient;
+  openDialog(task.label, `<div data-clinical-task="${h(task.id)}"><p class="small muted">${h(patient?.name || '')}${task.assignedBy ? ` · ${h(t('Requested by {name}', { name: task.assignedBy }))}` : ''}${task.dueAt ? ` · ${h(t('Due'))}: ${stamp(task.dueAt)}` : ''}</p>${richText(recordText(task.body || ''))}${taskOutcomeField()}</div>`, `<button class="primary-button" data-task-complete="${h(task.id)}">${h(t('Complete task'))}</button>`, 'Care tasks');
+  dialog.querySelector('#task-outcome').focus();
+}
+// SIM14 2O3, 3N2: an unread urgent message or an overdue high-priority task stays in view wherever its recipient works.
+function urgentWorkBanner() {
+  const me = state.currentUser?.id, now = Date.parse(model.getDemoNow());
+  const overdue = task => (task.assignedTo === me || escalatedTo(task, state.currentUser)) && task.status === 'open' && task.priority === 'High' && Date.parse(task.dueAt) < now;
+  if (state.role !== 'clinician' || !me || (!(state.teamwork?.messages || []).some(row => (row.recipientId === me || escalatedTo(row, state.currentUser)) && row.urgent && !row.readAt) && !state.tasks.some(overdue))) return '';
+  const items = clinicalWorkItems(clinicalWorkContext()).filter(item => item.critical && (item.kind === 'message' || item.kind === 'task' && Date.parse(item.dueAt) < now));
+  return items.length ? `<div class="feedback warning critical-banner" role="status"><span><strong>${h(t('Urgent work waiting'))}</strong></span>${items.map(item => `<button class="secondary-button" data-clinical-work="${h(item.id)}">${h(item.patientName)} · ${item.kind === 'message' ? h(t('Urgent message from {name}', { name: item.detail || '' })) : r(item.label)} · ${item.kind === 'task' ? `${h(t('Overdue'))}: ${stamp(item.dueAt)}` : h(workWaitingText(item.startedAt))}</button>`).join('')}</div>` : '';
+}
 // SIM13 4D4/5W1: a dated doctor's task set by a colleague or oneself (e.g. "start apixaban if Saturday's CT is clear") shows in the
 // chart from its day until done, for whoever opens the chart (the weekend doctor too).
 function dueTasksBanner() {
@@ -1391,30 +1459,30 @@ function assignedTasksPanel(assigned) {
     const patient = records.find(item => item.patient.id === task.patientId)?.patient;
     const own = task.assignedTo === state.currentUser.id;
     const assignee = state.demoUsers.find(person => person.id === task.assignedTo)?.name || t('Unassigned');
-    return `<article class="work-task ${task.status !== 'open' ? 'completed' : ''}"><div>${own ? taskControls(task) : ''}<strong>${r(task.label)}</strong><p><button class="source-link" data-patient="${h(task.patientId)}">${h(patient?.name)}</button> · ${r(patient?.location.ward || patient?.location.clinic)} · ${stamp(task.dueAt)}${task.later ? ` · ${h(t('{count} later occurrences', { count: task.later }))}` : ''}</p><div class="small muted">${richText(task.referralId ? task.body : recordText(task.body))}</div></div><div class="work-task-actions">${!own ? `<span class="muted small">${h(assignee)}</span>` : task.referralId ? referralTaskActions(task, referralContext()) : `<button class="text-button" data-history="${h(task.id)}" data-history-type="task" data-history-patient="${h(task.patientId)}">${h(t('Revision history'))}</button>${effectTaskButton(task) || (task.kind === 'score' || task.status === 'Cancelled' ? '' : `<button class="secondary-button" data-task-${task.status === 'open' ? 'complete' : 'reopen'}="${h(task.id)}">${h(t(task.status === 'open' ? 'Complete task' : 'Reopen task'))}</button>`)}`}</div></article>`;
+    return `<article class="work-task ${task.status !== 'open' ? 'completed' : ''}"><div>${own ? taskControls(task) : ''}<strong>${r(task.label)}</strong><p><button class="source-link" data-patient="${h(task.patientId)}">${h(patient?.name)}</button> · ${r(patient?.location.ward || patient?.location.clinic)} · ${stamp(task.dueAt)}${task.later ? ` · ${h(t('{count} later occurrences', { count: task.later }))}` : ''}</p><div class="small muted">${richText(task.referralId ? task.body : recordText(task.body))}</div>${task.outcome ? `<p class="small">${h(t('Outcome'))}: ${h(recordText(task.outcome))}</p>` : ''}</div><div class="work-task-actions">${!own ? `<span class="muted small">${h(assignee)}</span>` : task.referralId ? referralTaskActions(task, referralContext()) : `<button class="text-button" data-history="${h(task.id)}" data-history-type="task" data-history-patient="${h(task.patientId)}">${h(t('Revision history'))}</button>${effectTaskButton(task) || (task.kind === 'score' || task.status === 'Cancelled' ? '' : `<button class="secondary-button" data-task-${task.status === 'open' ? 'complete' : 'reopen'}="${h(task.id)}">${h(t(task.status === 'open' ? 'Complete task' : 'Reopen task'))}</button>`)}`}</div></article>`;
   }).join('') || `<p class="empty">${h(t('No open work items.'))}</p>`}</div></section>`;
 }
-async function updateTask(id, action) {
+async function updateTask(id, action, outcome) {
   const task = state.tasks.find(item => item.id === id);
   if (!task || saving) return;
   saving = true;
-  try { applyWorkspace(await api(`tasks/${encodeURIComponent(id)}/${action}`, { expectedVersion: task.version })); feedback(action === 'complete' ? 'Task completed.' : 'Task reopened.'); }
+  try { applyWorkspace(await api(`tasks/${encodeURIComponent(id)}/${action}`, { expectedVersion: task.version, ...(outcome ? { outcome } : {}) })); feedback(action === 'complete' ? 'Task completed.' : 'Task reopened.'); }
   catch (error) {
     if (error.status === 409) { try { applyWorkspace(await api('workspace')); } catch {} }
     feedback(error.message, true);
   } finally { saving = false; render(); }
 }
 
-const careContext = () => ({ teams: state.teams, assignments: state.assignments, outpatient: state.outpatient, tasks: state.tasks, teamwork: state.teamwork, imagingOrders: state.imagingOrders, staffUpdates: state.staffUpdates, orders: state.orders, referrals: state.referrals });
+const careContext = () => ({ teams: state.teams, assignments: state.assignments, outpatient: state.outpatient, orIcu: state.orIcu, tasks: state.tasks, teamwork: state.teamwork, imagingOrders: state.imagingOrders, staffUpdates: state.staffUpdates, orders: state.orders, referrals: state.referrals });
 const referralContext = () => ({ state, records: () => records, render, record, h, t, r, stamp, icon, openDialog, saveChange, patientIdentity, showNoteComposer, dialog });
-const labContext = () => ({ ...state, records, item: pendingStaffItem, dialog, openDialog, saveChange, timeField, readInputTime, patientIdentity, h, num, stamp, imagingSources: imagingSources(), showStaffItem });
-const staffRole = person => t(({ doctor: 'Doctor', nurse: 'Nurse', resident: 'Resident', student: 'Student', physiotherapist: 'Physiotherapist', laboratory: 'Laboratory staff', radiologist: 'Radiologist', pharmacist: 'Pharmacist' })[person.role] || person.role);
+const labContext = () => ({ ...state, records, item: pendingStaffItem, dialog, openDialog, saveChange, timeField, readInputTime, patientIdentity, h, num, stamp, imagingSources: imagingSources(), showStaffItem, dismissFeedback });
+const staffRole = person => (person.roles || [person.role]).map(id => roleLabel(id, state.roles)).join(', ');
 const staffList = people => people.map(person => h(person.name)).join('<br>') || `<span class="muted">${h(t("Unassigned"))}</span>`;
 // Treatment limitation marker for lists and task cards (decision details are in the chart header).
 // Another record with the same name: a warning to check the birth date and personal code.
 const namesakeBadge = patient => records.some(item => item.patient.id !== patient.id && item.patient.name.toLowerCase() === patient.name.toLowerCase()) ? ` <span class="badge amber">${h(t('Same name as another patient: check the birth date and code'))}${patient.dob ? ' · ' + h(t('Born {date}', { date: date(patient.dob + 'T12:00:00Z', { year: 'numeric' }) })) : ''}</span>` : '';
 const limitsBadge = patient => limitsLabel(patient) ? ` <span class="badge red" title="${h(t('Treatment limitations'))}">${h([limitsLabel(patient), limitsDecision(patient)].filter(Boolean).join(' · '))}</span>` : '';
-const patientColumnChoices = [['location', 'Location'], ['doctor', 'Doctor'], ['nurse', 'Nurse'], ['teams', 'Teams'], ['diagnosis', 'Primary diagnosis'], ['news', 'NEWS2'], ['tasks', 'Open tasks'], ['tests', 'Completed tests']];
+const patientColumnChoices = [['location', 'Location'], ['doctor', 'Doctor'], ['nurse', 'Nurse'], ['teams', 'Teams'], ['diagnosis', 'Primary diagnosis'], ['news', 'NEWS2 / PEWS'], ['tasks', 'Open tasks'], ['tests', 'Completed tests']];
 // View preferences live in the user's profile on the server, so they follow the user to another computer.
 const preferences = () => state.currentUser?.preferences || {};
 async function savePreferences(patch) {
@@ -1534,7 +1602,10 @@ function myPatients() {
   const target = staff.find(person => person.id === targetId);
   // Chosen once the workspace has loaded; until then the list behaves as My patients.
   if (!state.patientScope && records.length) state.patientScope = defaultPatientScope(records, state.currentUser, careContext());
-  const options = { scope: state.patientScope, status: state.patientStatus, staffId: state.patientScope === 'colleague' ? targetId : me, user: state.currentUser, wardId: state.currentUser?.wardId };
+  // SIM14 3F1: My unit follows the unit chosen in the sidebar where the user works there; elsewhere the list says it stays on their own unit.
+  const chosenWard = state.wardId !== state.currentUser?.wardId ? wardById(state.wardId) : null, wardShown = chosenWard && !canReadWard(state.currentUser, chosenWard.id) ? state.currentUser?.wardId : state.wardId || state.currentUser?.wardId;
+  const options = { scope: state.patientScope, status: state.patientStatus, staffId: state.patientScope === 'colleague' ? targetId : me, user: state.currentUser, wardId: wardShown };
+  const unitNote = state.patientScope === 'ward' && chosenWard && wardShown !== chosenWard.id ? `<p class="small panel-body" role="status">${h(t('You are not a member of {ward}, so My unit lists your own unit. Opening a chart there asks for a reason.', { ward: recordText(chosenWard.label) }))}</p>` : '';
   const remote = state.patientScope === 'all' && state.patientStatus === 'all' && state.patientSearch.trim() && records.length > pageSize;
   if (!remote) { clearTimeout(searchTimer); patientPage = null; }
   else if (patientPage?.query !== state.patientSearch.trim() || patientPage.session !== privacy.id) searchPage();
@@ -1563,13 +1634,15 @@ function myPatients() {
     }
     const team = careTeamFor(patient.id, careContext());
     const teamNames = assignmentFor(patient.id, state.assignments).teamIds.map(id => state.teams.find(item => item.id === id)?.name).filter(Boolean);
-    const latestNews = (current.vitals || []).filter(row => row.status !== 'Entered in error' && model.news2(row.values)).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
+    const latestNews = (current.vitals || []).filter(row => row.status !== 'Entered in error' && model.earlyWarningScore(row.values, patient, row.time)).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
     const diagnosis = (current.diagnoses || []).find(row => row.kind === 'Main' && row.status !== 'Entered in error' && row.encounterId === (activeEncounter(current)?.id || 'current'));
-    const cells = { location: `${r(patient.location.setting)}<p class="muted small">${h(locationText(patient))}</p>`, doctor: staffList(team.filter(person => person.role === 'doctor')), nurse: staffList(team.filter(person => person.role === 'nurse')), teams: teamNames.map(name => r(name)).join('<br>') || '–', diagnosis: diagnosis ? h(diagnosis.code) : '–', news: latestNews ? newsBadge(latestNews.values) : '–', tasks: current.restricted ? '–' : state.tasks.filter(task => task.patientId === patient.id && task.status === 'open').length, tests: current.restricted ? '–' : (current.events || []).filter(event => ['laboratory', 'imaging'].includes(event.type) && event.status === 'Done').length };
-    return `<tr><td><button class="source-link" data-patient="${h(patient.id)}" aria-label="${h(t('Open {patient} chart', { patient: patient.name }))}">${h(patient.name)}</button>${newBadge(state.unseen?.patients, patient.id)}${limitsBadge(patient)}<p class="muted small">${h(patient.id)}${patient.dob ? ` · ${date(patient.dob + 'T12:00:00Z', { year: 'numeric' })}` : ''}${patient.personalCode && patient.personalCode !== patient.id ? ` · ${h(patient.personalCode)}` : ''}</p></td>${patientColumnChoices.filter(([id]) => columns.includes(id)).map(([id]) => `<td>${cells[id]}</td>`).join('')}${manage ? `<td><button class="text-button" data-assign-care="${h(patient.id)}" aria-label="${h(t('Change care team for {patient}', { patient: patient.name }))}">${icon('edit')}${h(t("Change"))}</button></td>` : ''}</tr>`;
+    // SIM14 3I7, 1M3: the stay's responsible doctor counts as assigned; a chart without access withholds its location and team rather than showing them as unassigned.
+    const responsible = staff.find(person => person.id === activeEncounter(current)?.responsibleUserId), doctors = [...new Set([responsible, ...team.filter(person => person.role === 'doctor')].filter(Boolean))];
+    const cells = { location: current.restricted ? `<span class="muted small">${h(t('Access required'))}</span>` : `${r(patient.location.setting)}<p class="muted small">${h(locationText(patient))}</p>`, doctor: current.restricted ? '–' : staffList(doctors), nurse: current.restricted ? '–' : staffList(team.filter(person => person.role === 'nurse')), teams: teamNames.map(name => r(name)).join('<br>') || '–', diagnosis: diagnosis ? h(diagnosis.code) : '–', news: latestNews ? newsBadge(latestNews.values, patient, latestNews.time) : '–', tasks: current.restricted ? '–' : state.tasks.filter(task => task.patientId === patient.id && task.status === 'open').length, tests: current.restricted ? '–' : (current.events || []).filter(event => ['laboratory', 'imaging'].includes(event.type) && event.status === 'Done').length };
+    return `<tr><td><button class="source-link" data-patient="${h(patient.id)}" aria-label="${h(t('Open {patient} chart', { patient: patient.name }))}">${h(patient.name)}</button>${newBadge(state.unseen?.patients, patient.id)}${limitsBadge(patient)}<p class="muted small">${h(patient.id)}${patient.dob ? ` · ${date(patient.dob + 'T12:00:00Z', { year: 'numeric' })}` : ''}${patient.personalCode && patient.personalCode !== patient.id ? ` · ${h(patient.personalCode)}` : ''}</p></td>${patientColumnChoices.filter(([id]) => columns.includes(id)).map(([id]) => `<td>${cells[id]}</td>`).join('')}${manage ? `<td>${current.restricted ? '' : `<button class="text-button" data-assign-care="${h(patient.id)}" aria-label="${h(t('Change care team for {patient}', { patient: patient.name }))}">${icon('edit')}${h(t("Change"))}</button>`}</td>` : ''}</tr>`;
   }).join('');
   const statusFilter = `<label class="field"><span class="sr-only">${h(t('Care status'))}</span><span class="select-wrap"><select id="patient-status" aria-label="${h(t('Care status'))}">${[['all', 'All statuses'], ['current', 'Current care'], ['discharged', 'Discharged'], ['unfinished', 'Epikriis unfinished']].map(([id, label]) => `<option value="${id}" ${state.patientStatus === id ? 'selected' : ''}>${h(t(label))}</option>`).join('')}</select></span></label>`;
-  const patients = `<section class="panel"><div class="patient-list-toolbar">${patientSearchField('patient-search', state.patientSearch)}<label class="field"><span class="sr-only">${h(t('Patient list scope'))}</span><span class="select-wrap"><select id="patient-scope" aria-label="${h(t('Patient list scope'))}">${[['mine','My patients'],['ward','My unit'],['previous','Previously treated'],['team','My teams'],['all','All patients'],...(viewable.length > 1 ? [['colleague',"Colleague\u2019s patients"]] : [])].map(([id,label]) => `<option value="${id}" ${state.patientScope === id ? 'selected' : ''}>${h(t(label))}</option>`).join('')}</select></span></label>${statusFilter}${picker}${discharged ? '' : columnSettings}<span class="muted small" role="status">${patientPage?.pending ? '…' : patientPage?.error ? h(patientPage.error) : matches.length + ' ' + h(t(discharged ? 'stays' : 'patients'))}</span>${paging}${elsewhere ? `<span class="small">${h(t('{count} more match under All patients.', { count: elsewhere }))} <button class="text-button" data-action="all-patients">${h(t('Show all patients'))}</button></span>` : ''}${browsingAll ? `<span class="small muted">${h(t('Patients of other units appear when you search by name or personal code; opening their chart asks for a reason.'))}</span>` : ''}</div>${discharged ? `<p class="small muted panel-body">${h(t(state.patientStatus === 'unfinished' ? 'Discharged stays without a signed epikriis. My patients includes former care assignments.' : 'Open a patient to view this discharged stay. My patients includes former care assignments.'))}</p>` : ''}${rows ? `<div class="table-scroll"><table><thead><tr><th>${h(t("Patient"))}</th>${discharged ? `<th>${h(t('Hospital stay'))}</th><th>${h(t('Discharge summary'))}</th>` : patientColumnChoices.filter(([id]) => columns.includes(id)).map(([, label]) => `<th>${h(t(label))}</th>`).join('')}${manage ? `<th>${h(t("Action"))}</th>` : ''}</tr></thead><tbody>${rows}</tbody></table></div>` : `<p class="empty">${h(t('No patients match these filters.'))}</p>`}</section>`;
+  const patients = `<section class="panel"><div class="patient-list-toolbar">${patientSearchField('patient-search', state.patientSearch)}<label class="field"><span class="sr-only">${h(t('Patient list scope'))}</span><span class="select-wrap"><select id="patient-scope" aria-label="${h(t('Patient list scope'))}">${[['mine','My patients'],['ward','My unit'],['previous','Previously treated'],['team','My teams'],['all','All patients'],...(viewable.length > 1 ? [['colleague',"Colleague\u2019s patients"]] : [])].map(([id,label]) => `<option value="${id}" ${state.patientScope === id ? 'selected' : ''}>${h(t(label))}</option>`).join('')}</select></span></label>${statusFilter}${picker}${discharged ? '' : columnSettings}<span class="muted small" role="status">${patientPage?.pending ? '…' : patientPage?.error ? h(patientPage.error) : matches.length + ' ' + h(t(discharged ? 'stays' : 'patients'))}</span>${paging}${elsewhere && rows ? `<span class="small">${h(t('{count} more match under All patients.', { count: elsewhere }))} <button class="text-button" data-action="all-patients">${h(t('Show all patients'))}</button></span>` : ''}${browsingAll ? `<span class="small muted">${h(t('Patients of other units appear when you search by name or personal code; opening their chart asks for a reason.'))}</span>` : ''}</div>${unitNote}${discharged ? `<p class="small muted panel-body">${h(t(state.patientStatus === 'unfinished' ? 'Discharged stays without a signed epikriis. My patients includes former care assignments.' : 'Open a patient to view this discharged stay. My patients includes former care assignments.'))}</p>` : ''}${rows ? `<div class="table-scroll"><table><thead><tr><th>${h(t("Patient"))}</th>${discharged ? `<th>${h(t('Hospital stay'))}</th><th>${h(t('Discharge summary'))}</th>` : patientColumnChoices.filter(([id]) => columns.includes(id)).map(([, label]) => `<th>${h(t(label))}</th>`).join('')}${manage ? `<th>${h(t("Action"))}</th>` : ''}</tr></thead><tbody>${rows}</tbody></table></div>` : elsewhere ? `<div class="empty">${h(t('None in this list. {count} more match under All patients.', { count: elsewhere }))} <button class="secondary-button" data-action="all-patients">${h(t('Show all patients'))}</button></div>` : `<p class="empty">${h(t('No patients match these filters.'))}</p>`}</section>`;
   const teams = `<section class="panel"><div class="panel-header"><div><h2>${h(t("Care teams"))}</h2><p>${h(t("Changing a team changes it for every patient it cares for."))}</p></div>${manage ? addButton('New team', 'data-edit-team=""') : ''}</div><div class="table-scroll"><table><thead><tr><th>${h(t("Team"))}</th><th>${h(t("Members"))}</th><th>${h(t("Patients"))}</th>${manage ? `<th>${h(t("Action"))}</th>` : ''}</tr></thead><tbody>${state.teams.map(team => `<tr><td>${r(team.name)}</td><td>${team.memberIds.map(id => staff.find(person => person.id === id)).filter(Boolean).map(person => `${h(person.name)} <span class="muted small">· ${h(staffRole(person))}</span>`).join('<br>')}</td><td>${state.assignments.filter(item => item.teamIds.includes(team.id)).length}</td>${manage ? `<td><button class="text-button" data-edit-team="${h(team.id)}" aria-label="${h(t('Edit {team}', { team: team.name }))}">${icon('edit')}${h(t("Edit"))}</button></td>` : ''}</tr>`).join('')}</tbody></table></div></section>`;
   return heading('Patients', '', patientActions()) + `<div class="stack">${workingRoleFor(state.currentUser) !== 'nurse' ? renderClinicalWorklist(clinicalWorkContext()) : ''}${patients}${accessHint}<details class="care-team-settings"><summary>${h(t('Care teams'))}</summary>${teams}</details></div>`;
 }
@@ -1618,11 +1691,9 @@ function suspendDialog() {
       pendingDraft, pendingSeries, pendingGroups, pendingEditOrderId, pendingEditOrderVersion } });
   pendingNote = null;
 }
-function backDialog(cancelled = false) {
-  if (saving || !dialogParents.length || warnUnsavedNote()) return;
+function backDialog() {
+  if (saving || !dialogParents.length || warnUnsaved(false)) return;
   if (currentDialog.context !== dialogContext()) return closeDialog(true);
-  if (!cancelled && currentDialog.changed && !dialog.querySelector('#note-form') &&
-      !window.confirm(t('Discard changes to this form and go back?'))) return;
   if (pendingNote) noteDrafts.delete(noteDraftKey(pendingNote));
   const parent = dialogParents.pop();
   dialogGeneration++;
@@ -1639,16 +1710,25 @@ function backDialog(cancelled = false) {
     dialog.querySelector('.dialog-back, .close-button').focus({ preventScroll: true });
   }
 }
-dialog.addEventListener('input', event => {
-  if (currentDialog && event.isTrusted && !event.target.matches('input[type="search"]')) currentDialog.changed = true;
+// Picker selections dispatch a change on the backing field, even when the search text itself is transient.
+for (const type of ['input', 'change']) dialog.addEventListener(type, event => {
+  if (!currentDialog || event.target.matches('input[type="search"]')) return;
+  if (event.isTrusted || type === 'change' && event.target.form) {
+    currentDialog.changed = true;
+    delete currentDialog.discardWarned;
+  }
 }, true);
+// SIM14 2O13: the dialog's form values, compared with those at opening (after the caller's own prefills) before discarding entries.
+const formValues = (card = dialog) => JSON.stringify([...card.querySelectorAll('form :is(input, select, textarea):not([type="search"]), .dialog-body textarea:not([readonly]), .dialog-body input:not([type="search"]):not([readonly]):not([type="hidden"])')]
+  .map(input => ['checkbox', 'radio'].includes(input.type) ? input.checked : input.multiple ? [...input.selectedOptions].map(option => option.value) : input.value));
 // No caption unless the caller names one ("Source record" is only for chart source records).
 // A stable view key identifies redraws (filters, inline edits and loading states).
 function openDialog(title, body, footer = '', eyebrow = '', view = null) {
   const context = dialogContext();
   if (!dialog.open || currentDialog?.context !== context) dialogParents.length = 0;
   else if (!view || view !== currentDialog.view) suspendDialog();
-  currentDialog = { context, view };
+  const card = currentDialog = { context, view };
+  queueMicrotask(() => { if (currentDialog === card) card.initial = formValues(); });
   dialogGeneration++;
   dialog.dataset.chartPatient = chartPatientId() || '';
   // A message from an earlier action is stale once another dialog opens; one from the save that reopened this dialog stays.
@@ -1935,11 +2015,18 @@ async function applyUnit() {
   if (!form.reportValidity()) return;
   const hospitalId = form.querySelector('#unit-hospital').value;
   const wardId = form.querySelector('#unit-ward').value;
-  if (hospitalId !== state.hospitalId) {
+  const user = state.currentUser;
+  const cover = canCoverWard(user) && !canReadWard({ ...user, wardCover: null }, wardId) ? wardId : null;
+  const changeCover = cover !== (user.wardCover?.wardId || null);
+  if (changeCover && cover && !window.confirm(t('Cover {ward} until {time}? Access to this ward is logged.', {
+    ward: recordText(wardById(cover).label), time: stamp(new Date(nowMs() + 12 * 3600000).toISOString()),
+  }))) return;
+  if (changeCover || hospitalId !== state.hospitalId) {
     const apply = dialog.querySelector('[data-action="apply-unit"]');
     apply.disabled = true;
     try {
-      const data = await api('workspace', undefined, 'GET', { 'X-EHR-Hospital': hospitalId });
+      const data = changeCover ? await api('session/cover', { wardId: cover }, 'POST', { 'X-EHR-Hospital': hospitalId })
+        : await api('workspace', undefined, 'GET', { 'X-EHR-Hospital': hospitalId });
       if (!form.isConnected || !privacy.accept(data.session)) return;
       state.hospitalId = hospitalId;
       state.lastChartPatientId = null;
@@ -1954,6 +2041,7 @@ async function applyUnit() {
     }
   }
   selectWard(wardId);
+  if (state.taskScope === 'ward') resetTaskFilters(wardById(wardId)?.label);
   closeDialog(); render(); root.querySelector('[data-action=choose-unit]')?.focus();
 }
 
@@ -1980,6 +2068,9 @@ function showStaffItem(id, patientId) {
   content += `<label class="field">${h(t("Workflow status"))}<span class="select-wrap"><select id="staff-status" aria-label="${h(t("Workflow status"))}" ${readOnly ? 'disabled' : ''}>${(readOnly ? [item.status] : statuses).map(status => `<option value="${h(status)}" ${item.status === status ? 'selected' : ''}>${r(status)}</option>`).join('')}</select></span></label>${readOnly ? '' : timeField('staff-at', state.role === 'radiology' ? 'Time of the chosen status (change if not now)' : 'Actual time (collected, received or performed)', model.getDemoNow())}${readOnly ? '' : `${state.role === 'laboratory' && !item.collectedAt ? `<label class="field">${h(t('Collected by (name of who drew the sample)'))}<input id="staff-collected-by" maxlength="120" autocomplete="off"/></label>` : ''}<label class="field">${h(t('Late-entry reason (needed for a time more than 24 hours back)'))}<input id="staff-late-reason" maxlength="200" autocomplete="off" value="${h(item.history?.findLast(step => step.lateReason)?.lateReason || '')}"/></label><p class="small muted">${h(t('Allowed: not in the future, not before the previous step; up to 24 hours back, or up to 30 days back with a late-entry reason.'))}</p>`}${errorBox('staff-error')}`;
   openDialog(item.label, content, `${state.role === 'radiology' ? `<button class="secondary-button" data-patient="${h(item.patientId)}">${h(t('Open chart'))}</button>` : ''}<button class="secondary-button" data-history="${h(item.id)}" data-history-patient="${h(item.patientId)}">${h(t("Revision history"))}</button>${!readOnly ? `<button class="primary-button" data-action="save-staff">${h(t("Save workflow status"))}</button>` : ''}`, t('{department} staff', { department: moduleName() }));
   pendingStaffItem = item;
+  // SIM14 1L6: the patient's other samples at the same step are collected or received with this one; those planned within the hour start ticked.
+  const sameDraw = state.role === 'laboratory' && ['Awaiting collection', 'Collected'].includes(item.status) ? getStaffItems({ role: 'laboratory', records: [source], orders: state.orders, staffUpdates: state.staffUpdates }).filter(other => other.id !== item.id && other.status === item.status && other.labRoute !== 'external' && !isPointOfCare(other, { orders: state.orders, records })) : [];
+  if (sameDraw.length) dialog.querySelector('#staff-error')?.insertAdjacentHTML('beforebegin', `<fieldset class="choice-list"><legend>${h(t('Same draw: also record this step for'))}</legend>${sameDraw.map(other => `<label class="check-row"><input type="checkbox" data-same-draw="${h(other.id)}" ${Math.abs(Date.parse(other.time) - Date.parse(item.time)) <= 3600000 ? 'checked' : ''}/>${r(other.label)} · ${stamp(other.time)}</label>`).join('')}</fieldset>`);
   if (item.labRoute === 'external' && ['Awaiting collection', 'Collected'].includes(item.status)) {
     const workflow = dialog.querySelector('#staff-status');
     workflow.closest('label').insertAdjacentHTML('afterend',
@@ -1999,14 +2090,15 @@ function saveStaffItem() {
   try { at = ['Collected', 'Specimen received', 'In progress', 'Performed'].includes(status) ? readInputTime('#staff-at', { useServerNow: true }) : ''; } catch (error) { const notice = dialog.querySelector('#staff-error'); notice.textContent = error.message; notice.hidden = false; return; }
   const collectedBy = ['Collected', 'Specimen received'].includes(status) && dialog.querySelector('#staff-collected-by')?.value.trim(), lateReason = at && dialog.querySelector('#staff-late-reason')?.value.trim();
   const performingLabId = status === 'Specimen received' && dialog.querySelector('#staff-partner-lab')?.value;
-  saveChange('staff', { id: item.id, patientId: item.patientId, role: state.role, status, ...(performingLabId ? { performingLabId } : {}), ...(status === 'Cancelled' && reason ? { reason } : {}), ...(at ? { at } : {}), ...(collectedBy ? { collectedBy } : {}), ...(lateReason ? { lateReason } : {}) }, 'Workflow status saved.', { errorId: 'staff-error', afterSave() { showStaffItem(item.id, item.patientId); dialog.scrollTop = scroll; } });
+  const sameDraw = ['Collected', 'Specimen received'].includes(status) ? [...dialog.querySelectorAll('[data-same-draw]:checked')].map(input => input.dataset.sameDraw) : [];
+  saveChange('staff', { id: item.id, patientId: item.patientId, role: state.role, status, ...(performingLabId ? { performingLabId } : {}), ...(sameDraw.length ? { sameDraw } : {}), ...(status === 'Cancelled' && reason ? { reason } : {}), ...(at ? { at } : {}), ...(collectedBy ? { collectedBy } : {}), ...(lateReason ? { lateReason } : {}) }, 'Workflow status saved.', { errorId: 'staff-error', afterSave() { showStaffItem(item.id, item.patientId); dialog.scrollTop = scroll; } });
 }
 function showSource(id) {
   const item = record().observations.find(item => item.id === id);
   if (!item) return;
   const test = model.tests[item.testId];
   const encounter = record().encounters.find(encounter => encounter.id === item.encounterId);
-  openDialog(test.label, `${patientIdentity()}<dl class="source-details"><dt>${h(t("Result"))}</dt><dd><strong>${num(item.value)} ${h(test.unit)}</strong></dd><dt>${h(t("Reference"))}</dt><dd>${referenceOf(item).map(num).join('–')} ${h(test.unit)} ${state.labById.get(item.resultId)?.references?.[item.testId] ? '' : h(t('· demo interval'))}</dd><dt>${h(t("Collected"))}</dt><dd>${date(item.time, { year: 'numeric' })} / ${time(item.time)}</dd><dt>${h(t("Encounter"))}</dt><dd>${r(encounter?.label || item.encounterId)}</dd><dt>${h(t("Source"))}</dt><dd>${h(t(item.source || (item.resultId ? 'Laboratory result entry' : "Synthetic laboratory record")))}</dd><dt>${h(t("Record ID"))}</dt><dd class="source-record-id">${h(item.id)}</dd></dl>`, undefined, 'Source record');
+  openDialog(test.label, `${patientIdentity()}<dl class="source-details"><dt>${h(t("Result"))}</dt><dd><strong>${h(item.censored || '')}${num(item.value)} ${h(test.unit)}</strong></dd><dt>${h(t("Reference"))}</dt><dd>${item.perinatal ? h(labRangeText(item.perinatal, num)) : referenceOf(item).map(num).join('–')} ${h(test.unit)} ${state.labById.get(item.resultId)?.references?.[item.testId] ? '' : h(t('· demo interval'))}</dd><dt>${h(t("Collected"))}</dt><dd>${date(item.time, { year: 'numeric' })} / ${time(item.time)}</dd><dt>${h(t("Encounter"))}</dt><dd>${r(encounter?.label || item.encounterId)}</dd><dt>${h(t("Source"))}</dt><dd>${h(t(item.source || (item.resultId ? 'Laboratory result entry' : "Synthetic laboratory record")))}</dd><dt>${h(t("Record ID"))}</dt><dd class="source-record-id">${h(item.id)}</dd></dl>`, undefined, 'Source record');
   if (item.resultId) dialog.querySelector('.dialog-body').insertAdjacentHTML('beforeend', resultDetail(state.labById.get(item.resultId), labContext()));
 }
 
@@ -2340,7 +2432,7 @@ function administration() {
 function adminStaff() {
   const query = admin.search.trim().toLocaleLowerCase(localeTag());
   const accessMatches = user => !admin.access || (admin.access === 'admin' ? user.admin : admin.access === 'head' ? Boolean(user.headOf) : !user.hasPassword);
-  const matches = state.demoUsers.filter(user => (!query || user.name.toLocaleLowerCase(localeTag()).includes(query) || user.id.includes(query)) && (!admin.role || user.role === admin.role) && accessMatches(user));
+  const matches = state.demoUsers.filter(user => (!query || user.name.toLocaleLowerCase(localeTag()).includes(query) || user.id.includes(query)) && (!admin.role || [user.role, ...(user.roles || [])].includes(admin.role)) && accessMatches(user));
   const pages = Math.max(1, Math.ceil(matches.length / adminPageSize));
   admin.page = Math.min(admin.page, pages - 1);
   const first = admin.page * adminPageSize, shown = matches.slice(first, first + adminPageSize);
@@ -2348,12 +2440,18 @@ function adminStaff() {
     <label class="field">${h(t('Search'))}<input id="admin-user-search" type="search" value="${h(admin.search)}" placeholder="${h(t('Name or staff ID'))}"/></label>
     <label class="field">${h(t('Role'))}<span class="select-wrap"><select id="admin-user-role">${selectOptions([['', t('All roles')], ...staffRoles.map(role => [role, staffRole({ role })])], admin.role)}</select></span></label>
     <label class="field">${h(t('Access'))}<span class="select-wrap"><select id="admin-user-access">${selectOptions([['', t('Anyone')], ['admin', t('Administrators')], ['head', t('Department heads')], ['nopassword', t('No password set')]], admin.access)}</select></span></label></div>`;
-  const table = shown.length ? `<div class="table-scroll"><table><thead><tr><th>${h(t('Name'))}</th><th>${h(t('Role and access'))}</th><th>${h(t('Hospital'))}</th><th>${h(t('Password'))}</th></tr></thead><tbody>${shown.map(user => `<tr><td><button class="admin-user" data-admin-user="${h(user.id)}">${avatar(user)}<strong>${h(user.name)}</strong></button></td><td>${h(accessText(user))}</td><td>${h(hospitalLabel(user.hospitalId))} · ${h(wardLabel(user.wardId))}</td><td>${h(t(user.hasPassword ? 'Set' : 'Not set'))}</td></tr>`).join('')}</tbody></table></div>`
+  const table = shown.length ? `<div class="table-scroll"><table><thead><tr><th>${h(t('Name'))}</th><th>${h(t('Role and access'))}</th><th>${h(t('Hospital'))}</th><th>${h(t('Password'))}</th></tr></thead><tbody>${shown.map(user => `<tr><td><button class="admin-user" data-admin-user="${h(user.id)}">${avatar(user)}<strong>${h(user.name)}</strong></button></td><td>${h(accessText(user))}</td><td>${h(hospitalLabel(user.hospitalId))} · ${h(assignedWardLabel(user))}</td><td>${h(t(user.hasPassword ? 'Set' : 'Not set'))}</td></tr>`).join('')}</tbody></table></div>`
     : `<p class="empty">${h(t('No staff match these filters.'))}</p>`;
   const pager = `<div class="patient-list-note spread wrap"><span>${h(t('{from}–{to} of {count}', { from: matches.length ? first + 1 : 0, to: first + shown.length, count: matches.length }))}</span><div class="row"><button class="secondary-button" data-admin-page="-1" ${admin.page ? '' : 'disabled'}>${h(t('Previous'))}</button><button class="secondary-button" data-admin-page="1" ${admin.page < pages - 1 ? '' : 'disabled'}>${h(t('Next'))}</button></div></div>`;
   return section('Staff', filters + table + pager, 'Open a person to change their role and access.');
 }
 const standingHeadOf = person => Object.hasOwn(person,'standingHeadOf') ? person.standingHeadOf : person.headOf;
+function assignedWardLabel(user) {
+  if (!medicalAccount(user) || user.wardAssigned) return wardLabel(user.wardId);
+  const units = state.admin?.config?.orgUnits || [];
+  return units.filter(unit => unit.type === 'Department' && isDepartmentDoctor(user, unit.id))
+    .map(unit => recordText(unit.label)).join(', ') || t('None');
+}
 function adminUser(user) {
   const head = departments.find(department => department.id === standingHeadOf(user));
   const roles = user.roles || [user.role], rights = Object.keys(permissionDefinitions).map(key => [key, rightLabel(key)]);
@@ -2365,7 +2463,7 @@ function adminUser(user) {
     + editableRow('access:disabled', 'Account disabled', t(user.disabled ? 'Yes' : 'No'), selectEditor('Account disabled', [['true', t('Yes')], ['false', t('No')]], String(Boolean(user.disabled))))
     + editableRow('access:admin', 'Administrator', t(user.admin ? 'Yes' : 'No'), selectEditor('Administrator', [['true', t('Yes')], ['false', t('No')]], String(user.admin)))
     + editableRow('access:headOf', 'Department head', head ? recordText(head.label) : t('None'), selectEditor('Department head', [['', t('None')], ...departments.map(department => [department.id, recordText(department.label)])], standingHeadOf(user) || ''), 'Changes the status of free beds in the department.')
-    + editableRow('access:wardId', 'Assigned ward', wardLabel(user.wardId), selectEditor('Assigned ward', departments.flatMap(department => department.wards.map(ward => [ward.id, recordText(ward.label)])), user.wardId), 'Doctors, residents and nurses read all patients of its department without giving a reason; other staff those of the ward.');
+    + editableRow('access:wardId', 'Assigned ward', assignedWardLabel(user), selectEditor('Assigned ward', [...(medicalAccount(user) ? [['', t('Organisation structure')]] : []), ...departments.flatMap(department => department.wards.map(ward => [ward.id, recordText(ward.label)]))], medicalAccount(user) && !user.wardAssigned ? '' : user.wardId), 'For doctors and residents this ward’s department overrides the staff list in Organisation structure. Other staff have access on their ward.');
   // Where the shared password exists an own password can be cleared back to it; elsewhere administrators issue one-time passwords.
   const shared = demoSignInEnvironments.includes(state.environment);
   const passwordAction = shared ? user.hasPassword && state.environment !== 'demo' && 'Reset to the demo password' : 'Issue a one-time password';
@@ -2454,7 +2552,7 @@ async function saveAdminField(form) {
     const user = state.demoUsers.find(item => item.id === admin.userId);
     body = { roles: user.roles || [user.role], admin: user.admin === true, headOf: standingHeadOf(user) || null, grants: user.grants || [], revokes: user.revokes || [], idleMinutes: user.idleMinutes ?? null };
     const selected = [...form.querySelector('#admin-field-value').selectedOptions || []].map(option => option.value);
-    body[key] = ['admin', 'disabled'].includes(key) ? raw === 'true' : key === 'headOf' ? raw || null : ['roles', 'grants', 'revokes'].includes(key) ? selected : key === 'idleMinutes' ? (raw ? Number(raw) : null) : key === 'personalCode' ? raw.trim() || null : raw;
+    body[key] = ['admin', 'disabled'].includes(key) ? raw === 'true' : ['headOf', 'wardId'].includes(key) ? raw || null : ['roles', 'grants', 'revokes'].includes(key) ? selected : key === 'idleMinutes' ? (raw ? Number(raw) : null) : key === 'personalCode' ? raw.trim() || null : raw;
     path = 'admin/users/' + encodeURIComponent(user.id); message = 'Access saved.';
   }
   const controls = [...form.elements];
@@ -2502,6 +2600,11 @@ function adminLogEntry(entry) {
   if (entry.entityType === 'role') return [t('Role {role} saved', { role: t(entry.after.label) }), [entry.after.basedOn ? roleLabel(entry.after.basedOn, state.roles) : t('No clinical work area'), entry.after.permissions.map(rightLabel).join(', ')].join(' · ')];
   const bed = findBed(entry.entityId);
   const planWard = wardLabel(entry.patientId.replace('ward:', ''));
+  if (entry.action === 'bed.allocation') return [t('Bed allocation'), planWard + ' · ' + (entry.after.automatic ? t('Restore default allocation') : entry.after.rows.map(row => recordText(state.capacity.services.find(unit => unit.id === row.departmentId)?.label || row.departmentId) + ' ' + (row.general + row.intensive)).join(', '))];
+  if (entry.action === 'ed.bedAdded' || entry.action === 'ed.bedRemoved') {
+    const temporary = entry.after || entry.before;
+    return [t(entry.after ? 'Temporary bed added' : 'Temporary bed removed'), recordText(bayLabel(temporary.id, [temporary]))];
+  }
   if (entry.action === 'ward.rooms') return [t('Ward plan changed'), t('{ward}: rooms {before} → {after}', { ward: planWard, before: entry.before.rooms.length, after: entry.after.rooms.length })];
   if (entry.action === 'bed.added') return [t('Bed added to the plan'), `${planWard}: ${recordText('Bed ' + entry.after.number)} (${entry.after.x}, ${entry.after.y})`];
   if (entry.action === 'bed.removed') return [t('Bed removed from the plan'), `${planWard}: ${recordText('Bed ' + entry.before.number)}`];
@@ -2600,7 +2703,7 @@ function showProfile(draft = null) {
       <div class="profile-photo"><span id="profile-avatar">${avatar({ ...user, avatar: profileAvatar })}</span><div class="stack"><strong>${h(user.name)}</strong>
         <div class="row wrap"><label class="secondary-button file-button">${h(t('Change photo'))}<input type="file" id="profile-file" accept="image/png,image/jpeg,image/webp"/></label><button type="button" class="text-button" data-action="remove-avatar" ${profileAvatar ? '' : 'hidden'}>${h(t('Remove photo'))}</button></div>
       </div></div>
-      <div class="profile-access"><span class="small muted">${h(t('Role and access'))}</span><strong>${h(accessText(user))} · ${h(wardLabel(user.wardId))}</strong><span class="small muted">${h(t('Assigned by an administrator.'))}</span></div>
+      <div class="profile-access"><span class="small muted">${h(t('Role and access'))}</span><strong>${h(accessText(user))} · ${h(assignedWardLabel(user))}</strong><span class="small muted">${h(t('Assigned by an administrator.'))}</span></div>
       ${field('Language', select('profile-language', 'Language', LANGUAGES.map(item => [item.code, h(item.label)]), getLanguage()))}
     </div>
     <div class="field-grid">
@@ -2748,11 +2851,13 @@ function saveNote(status = 'Signed') {
   if (!note.id && note.referralId) body.referralId = note.referralId;
   if (note.copiedFrom) Object.assign(body, { copiedFrom: note.copiedFrom, copyReviewed: dialog.querySelector('#note-copy-reviewed')?.checked === true });
   // X12: a note far outside its encounter's time is saved only on a second, deliberate click.
-  const encounter = !note.id && record().encounters.find(item => item.id === body.encounterId), noteTime = body.eventTime || model.getDemoNow(), check = `${body.encounterId}|${noteTime}`;
-  if (outsideEncounter(encounter, noteTime) && form.dataset.outsideConfirmed !== check) {
+  const encounter = !note.id && record().encounters.find(item => item.id === body.encounterId);
+  // Confirm the selected time or clock setting, not the changing milliseconds of the live clock.
+  const check = `${body.encounterId}|${body.eventTime || state.clock?.version}|${status}`;
+  if (outsideEncounter(encounter, body.eventTime || model.getDemoNow()) && form.dataset.outsideConfirmed !== check) {
     form.dataset.outsideConfirmed = check;
-    const notice = dialog.querySelector('#note-error');
-    notice.textContent = t('The note time is outside this encounter ({start} – {end}). Choose the right encounter or note time, or save again to keep it here as a late entry.', { start: stamp(encounter.start), end: encounter.end ? stamp(encounter.end) : '…' });
+    const end = noteEncounterEnd(encounter);
+    notice.textContent = t('The note time is outside this encounter ({start} – {end}). Choose the right encounter or note time, or save again to keep it here as a late entry.', { start: stamp(encounter.start), end: end ? stamp(end) : '…' });
     notice.hidden = false;
     return;
   }
@@ -2790,26 +2895,26 @@ async function showNoteHistory(noteId, kind = 'note', patientId = state.patientI
 const doseTimesText = item => (model.scheduledTimes(item) ? ' · ' + h(`${item.frequency === 'Once weekly' && !item.weekdays ? date(item.start, { weekday: 'long', day: undefined, month: undefined }) + ' ' : ''}${model.scheduledTimes(item).join(', ')}`) : '') + medicationChart.prescriptionExtras(item).map(text => ' · ' + h(text)).join('');
 // An intermittent IV infusion time and an as-needed dose cap.
 const doseLimitText = item => `${item.infuseOverMinutes ? ' · ' + h(t('over {minutes} min', { minutes: item.infuseOverMinutes })) : ''}${item.maximumDoses ? ' · ' + h(t('at most {count} doses in 24 h', { count: item.maximumDoses })) : ''}`;
-const medicationLine = item => `${recordText(item.name)} ${recordText(item.dose)} · ${recordText(item.route)} · ${item.infusion ? infusionText(item) : recordText(item.frequency)}${model.scheduledTimes(item) ? ' · ' + model.scheduledTimes(item).join(', ') : ''}${item.infuseOverMinutes ? ' · ' + t('over {minutes} min', { minutes: item.infuseOverMinutes }) : ''}${item.maximumDoses ? ' · ' + t('at most {count} doses in 24 h', { count: item.maximumDoses }) : ''}${medicationChart.prescriptionExtras(item).map(text => ' · ' + text).join('')}`;
+const medicationLine = item => `${recordText(item.name)} ${item.dosePerKg ? medicationChart.perKgText(item) : recordText(item.dose)}${medicationChart.releaseText(item) ? ' · ' + medicationChart.releaseText(item) : ''} · ${recordText(item.route)} · ${item.infusion ? infusionText(item) : recordText(item.frequency)}${model.scheduledTimes(item) ? ' · ' + model.scheduledTimes(item).join(', ') : ''}${item.infuseOverMinutes ? ' · ' + t('over {minutes} min', { minutes: item.infuseOverMinutes }) : ''}${item.maximumDoses ? ' · ' + t('at most {count} doses in 24 h', { count: item.maximumDoses }) : ''}${medicationChart.prescriptionExtras(item).map(text => ' · ' + text).join('')}`;
 const importLabel = item => item.importedFrom && recordText(item.importedFrom.source === 'home' ? 'Home medication list' : item.importedFrom.source === 'current' ? 'Current hospital prescriptions' : record().encounters.find(stay => stay.id === item.importedFrom.source)?.label || item.importedFrom.source);
 const infusionEntryLabel = (entry, medication) => entry.action === 'started' ? t('Started {rate}', { rate: rateText(medication, entry.rate) }) : entry.action === 'rate' ? t('Rate {rate}', { rate: rateText(medication, entry.rate) }) : t(entry.action === 'bag' ? (medication.infusion.unit === 'mL/h' ? 'New bag' : 'New syringe') : entry.action === 'checked' ? 'Checked: rate, volume and site' : 'Stopped');
 function showMedication(id) {
   const item = record().medications.find(item => item.id === id);
   if (!item) return;
   const canChange = prescriber() && model.isCurrentMedication(item) && !!item.drugId;
-  const pump = state.role === 'clinician' && canAdminister(state.currentUser) && item.infusion && (item.status === 'Active' || model.infusionState(record(), item).running);
+  const pump = state.role === 'clinician' && canAdminister(state.currentUser) && item.infusion && (['Active', 'Stopped'].includes(item.status) || model.infusionState(record(), item).running);
   // Saved rows carry patientId; source rows hold catalog text that recordText can translate.
   const text = value => item.patientId ? h(value) : r(value);
   const linked = otherId => { const other = record().medications.find(entry => entry.id === otherId); return other ? `<button class="source-link" data-med="${h(other.id)}">${h(medicationLine(other))}</button>` : h(otherId); };
   const visit = record().encounters.find(stay => stay.id === item.encounterId);
   const rows = [
-    ['Dose', `${r(item.dose)}${item.form ? ' · ' + r(item.form) : ''} · ${r(item.route)}${item.infuseOverMinutes ? ' · ' + h(t('over {minutes} min', { minutes: item.infuseOverMinutes })) : ''}`, 'dose'],
+    ['Dose', `${item.dosePerKg ? h(medicationChart.perKgText(item)) : r(item.dose)}${item.form ? ' · ' + r(item.form) : ''} · ${r(item.route)}${item.infuseOverMinutes ? ' · ' + h(t('over {minutes} min', { minutes: item.infuseOverMinutes })) : ''}`, 'dose'],
     ['Encounter', visit ? `${r(visit.label)} · ${r(visit.location || visit.type)} · ${date(visit.start, { year: 'numeric' })}` : h(t('Not linked to a visit'))],
     // A fluid's rate changes in place; a titrated infusion's dose range and target change with the whole prescription.
     item.infusion ? ['Infusion', h(infusionText(item)), item.infusion.unit === 'mL/h' ? 'rate' : null] : ['Frequency', `${r(item.frequency)}${doseTimesText(item)}`, 'frequency'],
     item.infusion && (model.isCurrentMedication(item) || model.infusionState(record(), item).running) ? ['Pump', h(infusionStatus(item))] : null,
     item.importedFrom ? ['Imported from', h(importLabel(item))] : null,
-    item.maxDailyMg && model.prescribedDailyMg(item) !== null ? ['Daily maximum', h(t('Up to {daily} a day · limit {limit}', { daily: model.formatMg(model.prescribedDailyMg(item)), limit: model.formatMg(item.maxDailyMg) }))] : null,
+    item.maxDailyMg && model.prescribedDailyMg(item) !== null ? ['Daily maximum', h(model.longIntervalHours[item.frequency] ? t('{dose} per dose, one dose every {hours} hours · daily limit {limit}', { dose: recordText(model.formatMg(model.prescribedDailyMg(item))), hours: model.longIntervalHours[item.frequency], limit: recordText(model.formatMg(item.maxDailyMg)) }) : t('Up to {daily} a day · limit {limit}', { daily: recordText(model.formatMg(model.prescribedDailyMg(item))), limit: recordText(model.formatMg(item.maxDailyMg)) }))] : null,
     model.prnIntervalHours(item) ? ['As needed', h(`${t('At least {hours} hours between doses.', { hours: model.prnIntervalHours(item) })}${item.maximumDoses ? ' ' + t('At most {count} doses in 24 hours.', { count: item.maximumDoses }) : ''}`)] : null,
     ['Status', r(medicationStatus(item))],
     [item.status === 'Scheduled' ? 'Starts' : 'Started', stamp(item.start), item.status === 'Scheduled' ? 'start' : null],
@@ -2829,7 +2934,7 @@ function showMedication(id) {
   // Paused prescriptions are resumed before changing, so a change never silently ends a pause.
   const canEdit = canChange && item.status !== 'Paused';
   const cell = (value, field) => (canEdit && field) || (field === 'stopReason' && prescriber()) ? `<button class="inline-edit" data-edit-med-field="${field}" aria-label="${h(field === 'stopReason' ? t('Correct the stop reason') : t('Change {field}', { field: t(({ dose: 'Dose', frequency: 'Frequency', rate: 'Infusion', start: 'Starts', indication: 'Indication' })[field]) }))}">${value}${icon('edit')}</button>` : value;
-  openDialog(item.name, `<dl class="source-details" data-med-detail="${h(item.id)}">${rows.map(([label, value, field]) => `<dt>${h(t(label))}</dt><dd data-field-cell="${field || ''}">${cell(value, field)}</dd>`).join('')}</dl>${canChange ? `<div id="rx-action" hidden><label class="field">${h(t("Reason"))}<textarea id="rx-stop-reason" rows="2" aria-label="${h(t("Reason"))}" maxlength="200"></textarea></label>${item.status === 'Paused' ? '' : timeField('rx-resume-at', 'Resume at (optional)', null, 'Resume at')}</div>${errorBox('rx-stop-error')}` : ''}`, `${item.patientId ? `<button class="secondary-button" data-history="${h(item.id)}" data-history-type="medication">${h(t("Revision history"))}</button>` : ''}${pump ? `<button class="secondary-button" data-infusion="${h(item.id)}">${h(t('Infusion entries'))}</button>` : ''}${canChange ? `<button class="secondary-button" ${item.status === 'Paused' ? `data-resume-med="${h(item.id)}">${h(t("Resume"))}` : `data-pause-med="${h(item.id)}">${h(t("Pause"))}`}</button>` : ''}${medicationChart.prescriptionActions(item)}${canChange && item.end && Date.parse(item.end) > nowMs() ? `<button class="secondary-button" data-follow-on="${h(item.id)}">${h(t('Follow-on order'))}</button>` : ''}${canChange ? `<button class="secondary-button" data-stop-med="${h(item.id)}">${h(t("Stop prescription"))}</button><button class="primary-button" data-change-med="${h(item.id)}">${icon('edit')}${h(t("Change prescription"))}</button>` : ''}`, 'Medication record', 'medication:' + id);
+  openDialog(item.name, `<dl class="source-details" data-med-detail="${h(item.id)}">${rows.map(([label, value, field]) => `<dt>${h(t(label))}</dt><dd data-field-cell="${field || ''}">${cell(value, field)}</dd>`).join('')}</dl>${canChange ? `<div id="rx-action" hidden><label class="field">${h(t("Reason"))}<textarea id="rx-stop-reason" rows="2" aria-label="${h(t("Reason"))}" maxlength="200"></textarea></label>${item.status === 'Paused' ? '' : timeField('rx-resume-at', 'Resume at (optional)', null, 'Resume at')}${pump && model.infusionState(record(), item).running ? `<div id="rx-pump" class="field-grid"><label class="check-row"><input type="checkbox" id="rx-pump-stopped"/> ${h(t('I stopped the pump too'))}</label>${timeField('rx-pump-time', 'Pump stopped at', model.getDemoNow())}</div>` : ''}</div>${errorBox('rx-stop-error')}` : ''}`, `${item.patientId ? `<button class="secondary-button" data-history="${h(item.id)}" data-history-type="medication">${h(t("Revision history"))}</button>` : ''}${pump ? `<button class="secondary-button" data-infusion="${h(item.id)}">${h(t('Infusion entries'))}</button>` : ''}${canChange ? `<button class="secondary-button" ${item.status === 'Paused' ? `data-resume-med="${h(item.id)}">${h(t("Resume"))}` : `data-pause-med="${h(item.id)}">${h(t("Pause"))}`}</button>` : ''}${medicationChart.prescriptionActions(item)}${canChange && item.end && Date.parse(item.end) > nowMs() ? `<button class="secondary-button" data-follow-on="${h(item.id)}">${h(t('Follow-on order'))}</button>` : ''}${canChange ? `<button class="secondary-button" data-stop-med="${h(item.id)}">${h(t("Stop prescription"))}</button><button class="primary-button" data-change-med="${h(item.id)}">${icon('edit')}${h(t("Change prescription"))}</button>` : ''}`, 'Medication record', 'medication:' + id);
 }
 // Pause and stop ask for their reason only once chosen; the second press confirms. Returns true when confirming.
 // In-place change of one prescription detail. Saving replaces the prescription (as Change prescription does) and reopens the new one.
@@ -2877,6 +2982,7 @@ function saveMedicationField(field) {
     const value = id => dialog.querySelector('#' + id).value;
     const body = {
       patientId: state.patientId, drugId: item.drugId, route: item.route, dose: item.dose, frequency: item.frequency, indication: item.indication,
+      ...(item.dosePerKg && field !== 'dose' ? { dosePerKg: item.dosePerKg } : {}),
       ...(model.scheduledTimes(item) ? { times: model.scheduledTimes(item) } : {}),
       ...(item.infusion ? { infusion: model.infusionInput(item.infusion) } : {}),
       ...(item.status === 'Scheduled' ? { startAt: item.start } : {}),
@@ -2907,8 +3013,9 @@ function revealMedicationAction(mode, button) {
   if (!panel.hidden && panel.dataset.mode === mode) return true;
   panel.hidden = false;
   panel.dataset.mode = mode;
-  const resume = dialog.querySelector('#rx-resume-at-field');
+  const resume = dialog.querySelector('#rx-resume-at-field'), pump = dialog.querySelector('#rx-pump');
   if (resume) resume.hidden = mode !== 'pause';
+  if (pump) pump.hidden = mode !== 'stop';
   dialog.querySelector('#rx-stop-error').hidden = true;
   for (const other of dialog.querySelectorAll('[data-pause-med], [data-stop-med]')) {
     other.textContent = t(other.dataset.pauseMed ? 'Pause' : 'Stop prescription');
@@ -2946,8 +3053,8 @@ function savePrnDose() {
   } catch (error) { notice.textContent = t(error.message); notice.hidden = false; }
 }
 // Observation values with abnormal ones flagged; blood pressure is shown as one systolic/diastolic value.
-const newsBadge = values => { const news = model.news2(values); return news ? `<span class="badge ${newsClass(news)}" title="${h(t(news.response))}">NEWS2 ${news.score}</span>` : ''; };
-const vitalsLine = values => [...model.vitalSigns.filter(sign => sign.id !== 'diastolic' && values[sign.id] !== undefined).map(sign => `<span class="${model.vitalAbnormal(sign.id, values[sign.id]) ? 'vital-flag' : ''}">${h(t(sign.short))} ${h(sign.id === 'systolic' ? `${values.systolic}/${values.diastolic}` : num(values[sign.id]))}${h(sign.unit === '%' ? '%' : ' ' + sign.unit)}</span>`),
+const newsBadge = (values, patient, at) => { const news = model.earlyWarningScore(values, patient, at); return news ? `<span class="badge ${newsClass(news)}" title="${h(t(news.response))}">${news.name} ${news.score}</span>` : ''; };
+const vitalsLine = (values, patient) => [...model.vitalSigns.filter(sign => sign.id !== 'diastolic' && values[sign.id] !== undefined).map(sign => `<span class="${model.vitalAbnormal(sign.id, values[sign.id], patient) ? 'vital-flag' : ''}">${h(t(sign.short))} ${h(sign.id === 'systolic' ? `${values.systolic}/${values.diastolic}` : num(values[sign.id]))}${h(sign.unit === '%' ? '%' : ' ' + sign.unit)}</span>`),
   ...(model.oxygenText(values) ? [`<span class="${values.oxygen ? 'vital-flag' : ''}">${h(model.oxygenText(values))}</span>`] : []),
   ...(values.consciousness && values.consciousness !== 'A' ? [`<span class="vital-flag">${h(t(model.consciousnessLevels.find(([code]) => code === values.consciousness)[1]))}</span>`] : []),
   ...(values.rhythm && values.rhythm !== 'regular' ? [`<span class="vital-flag">${h(t(model.heartRhythms.find(([code]) => code === values.rhythm)?.[1] || values.rhythm))}</span>`] : [])].join(' · ');
@@ -2976,7 +3083,7 @@ function nursingTasks() {
     const observations = model.observationRounds(item, today), specimens = specimenTasks(item);
     const openObservations = observations.filter(round => !round.set), openSpecimens = specimens.filter(work => work.status === 'Awaiting collection');
     const latest = (item.vitals || []).filter(set => set.status !== 'Entered in error' && model.hasVitalSigns(set.values)).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
-    const latestNews = latest && model.news2(latest.values);
+    const latestNews = latest && model.earlyWarningScore(latest.values, item.patient, latest.time);
     // Infusions need a start, a bag or syringe before it runs empty, or a stop once the prescription has ended.
     const infusions = item.medications.filter(medication => medication.infusion).map(medication => {
       // SIM12 5N2: an Active prescription past its end date is ended too, so a still-running pump asks for its stop.
@@ -2991,31 +3098,48 @@ function nursingTasks() {
     const overdue = [...pendingAll.map(({ dose }) => dose.effectiveAt), ...openObservations.map(round => round.at), ...openSpecimens.map(work => work.time), ...openInfusions.map(entry => entry.due)].filter(at => (typeof at === 'number' ? at : Date.parse(at)) < now).length;
     const taskState = (done, at) => done ? ['given', 'Done'] : Date.parse(at) < now ? ['missed', 'Overdue'] : ['planned', 'Due'];
     const infusionSection = infusions.length ? `<div class="task-section"><h3>${h(t('Infusions'))}</h3><ul>${infusions.map(({ medication, label, due }) => `<li><button class="dose-chip ${({ Running: 'given', Finished: 'given', Stopped: 'skipped', 'Start when needed': 'planned' })[label] || 'missed'}" data-infusion="${h(medication.id)}" data-dose-patient="${h(patientId)}" aria-label="${h(t('{medicine}: {status}', { medicine: recordText(medication.name), status: t(label) }))}">${h(t(label))}</button><span><strong>${r(medication.name)} ${r(medication.dose)}</strong> · ${h(infusionText(medication))}<br><span class="small muted">${h(infusionStatus(medication, item))}${due !== null && due < now && label === 'Start infusion' ? ` · <strong class="mc-bad">${h(t('Overdue since {time}', { time: time(due) }))}</strong>` : ''}</span></span></li>`).join('')}</ul></div>` : '';
-    const observationSection = observations.length || latest ? `<div class="task-section"><h3>${h(t('Observations'))}</h3><div class="task-chips">${observations.map(round => { const [css, label] = taskState(round.set, round.at), news = round.set && model.news2(round.set.values); return `<button class="dose-chip ${news && news.risk !== 'Low' ? 'missed' : css}" data-vitals="${h(round.at)}" data-dose-patient="${h(patientId)}" aria-label="${h(t('Observations {time}: {status}', { time: time(round.at), status: t(label) }))}">${time(round.at)} · ${news ? 'NEWS2 ' + news.score : h(t(label))}</button>`; }).join('')}<button class="dose-chip record" data-vitals="now" data-dose-patient="${h(patientId)}">+ ${h(t('Record observations'))}</button></div>${latest ? `<p class="small muted">${h(t('Latest {time}:', { time: time(latest.time) }))} ${newsBadge(latest.values)} ${vitalsLine(latest.values)}</p>${latestNews && latestNews.risk !== 'Low' ? `<p class="small news-response" role="note">${h(t(latestNews.response))}</p>` : ''}` : ''}</div>` : '';
+    const observationSection = observations.length || latest ? `<div class="task-section"><h3>${h(t('Observations'))}</h3><div class="task-chips">${observations.map(round => { const [css, label] = taskState(round.set, round.at), news = round.set && model.earlyWarningScore(round.set.values, item.patient, round.set.time); return `<button class="dose-chip ${news && newsClass(news) !== 'teal' ? 'missed' : css}" data-vitals="${h(round.at)}" data-dose-patient="${h(patientId)}" aria-label="${h(t('Observations {time}: {status}', { time: time(round.at), status: t(label) }))}">${time(round.at)} · ${news ? news.name + ' ' + news.score : h(t(label))}</button>`; }).join('')}<button class="dose-chip record" data-vitals="now" data-dose-patient="${h(patientId)}">+ ${h(t('Record observations'))}</button></div>${latest ? `<p class="small muted">${h(t('Latest {time}:', { time: time(latest.time) }))} ${newsBadge(latest.values, item.patient, latest.time)} ${vitalsLine(latest.values, item.patient)}</p>${latestNews && newsClass(latestNews) !== 'teal' ? `<p class="small news-response" role="note">${h(t(latestNews.response))}</p>` : ''}` : ''}</div>` : '';
     const specimenSection = specimens.length ? `<div class="task-section"><h3>${h(t('Specimens'))}</h3><ul>${specimens.map(work => { const [css, label] = taskState(work.status === 'Collected', work.time); return `<li><button class="dose-chip ${css}" data-collect="${h(work.id)}" data-dose-patient="${h(patientId)}" aria-label="${h(t('{label} {time}: {status}', { label: recordText(work.label), time: time(work.time), status: t(work.status === 'Collected' ? 'Collected' : label) }))}">${h(t(work.status === 'Collected' ? 'Collected' : label))}</button><span><strong title="${h(recordText(work.label))}">${specimenTitle(work)}</strong>${work.priority === 'Urgent' ? ` <span class="badge amber">${h(t('Urgent'))}${work.urgentTests?.length ? ': ' + h(work.urgentTests.map(test => recordText(test)).join(', ')) : ''}</span>` : ''}${isPointOfCare(work, state) ? ` <span class="badge neutral">${h(t('Bedside test'))}</span>` : ''}${work.repeatOf && work.status === 'Awaiting collection' ? ` <span class="badge red">${h(t('Rejected: collect again'))}</span> <span class="small">${r(work.repeatReason)} · ${h(t('Repeat of {id}', { id: work.repeatOf }))}</span>` : ''} · ${r(work.specimen)} · ${time(work.time)}</span></li>`; }).join('')}</ul></div>` : '';
     const prn = schedule.filter(({ medication }) => medication.status === 'Active' && model.prnIntervalHours(medication));
     const round = ([at, entries]) => {
-      const pending = entries.filter(({ dose }) => openDoseStatuses.includes(dose.status)), late = pending.length && Date.parse(at) < now;
-      return `<div class="task-round${pending.length ? '' : ' done'}${late ? ' overdue' : ''}"><div class="task-time"><time>${time(at)}</time><span>${h(t(late ? 'Overdue' : pending.length ? 'Due' : 'Done'))}</span></div><ul>${entries.map(({ dose, medication }) => `<li><button class="dose-chip ${doseClass[dose.status]}" data-dose="${h(dose.id)}" data-dose-med="${h(medication.id)}" data-dose-patient="${h(patientId)}" aria-label="${h(t('{medicine} {time}: {status}', { medicine: recordText(medication.name), time: time(doseDisplayTime(dose)), status: t(dose.status) }))}">${h(t(dose.status))}</button><span><strong>${r(medication.name)} ${r(dose.prescribedDose || medication.dose)}</strong> · ${r(medication.route)}${medicationChart.nurseNote(medication)}</span></li>`).join('')}</ul>${pending.length ? `<button class="primary-button" data-give-slot="${h(at)}" data-dose-patient="${h(patientId)}">${h(t('Give all ({count})', { count: pending.length }))}</button>` : ''}</div>`;
+      const pending = entries.filter(({ dose }) => openDoseStatuses.includes(dose.status)), batch = pending.filter(roundDose), late = pending.length && Date.parse(at) < now;
+      return `<div class="task-round${pending.length ? '' : ' done'}${late ? ' overdue' : ''}"><div class="task-time"><time>${time(at)}</time><span>${h(t(late ? 'Overdue' : pending.length ? 'Due' : 'Done'))}</span></div><ul>${entries.map(({ dose, medication }) => `<li><button class="dose-chip ${doseClass[dose.status]}" data-dose="${h(dose.id)}" data-dose-med="${h(medication.id)}" data-dose-patient="${h(patientId)}" aria-label="${h(t('{medicine} {time}: {status}', { medicine: recordText(medication.name), time: time(doseDisplayTime(dose)), status: t(dose.status) }))}">${h(t(dose.status))}${dose.status === 'Given' && dose.record?.time ? ' ' + time(dose.record.time) : ''}</button><span><strong>${r(medication.name)} ${r(dose.prescribedDose || medication.dose)}</strong> · ${r(medication.route)}${medicationChart.nurseNote(medication)}</span></li>`).join('')}</ul>${batch.length ? `<button class="primary-button" data-give-slot="${h(at)}" data-dose-patient="${h(patientId)}">${h(t('Give all ({count})', { count: batch.length }))}</button>` : ''}</div>`;
     };
     const lastGiven = doses => doses.at(-1) ? ' · ' + t('last {time}', { time: time(doses.at(-1).effectiveAt) }) : '';
-    return `<section class="panel task-patient"><div class="panel-header"><div><h2><button class="source-link" data-patient="${h(patientId)}">${h(item.patient.name)}</button> ${limitsBadge(item.patient)}</h2><p>${h(locationText(item.patient))} · ${h(t('Allergies'))}: ${realAllergies(item.patient).map(r).join(', ') || h(t('No active allergies recorded'))}</p></div><div class="row">${latest ? newsBadge(latest.values) : ''}${model.overdueObservations(item) ? `<span class="badge red">${h(t('Observations overdue'))}</span>` : ''}${medicationChart.missedDosesButton(item)}${overdue ? `<span class="badge amber">${h(t('{count} overdue', { count: overdue }))}</span>` : ''}<span class="badge neutral">${h(t('{count} open', { count: openCount }))}</span></div></div><h3 class="task-heading">${h(t('Medications'))}</h3>${rounds.map(round).join('') || `<p class="empty">${h(t('No planned doses today.'))}</p>`}${prn.length ? `<div class="task-prn"><span>${h(t('As needed'))}</span>${prn.map(({ medication, doses }) => `<button class="dose-chip record" data-prn-med="${h(medication.id)}" data-dose-patient="${h(patientId)}">+ ${r(medication.name)} ${r(medication.dose)}${h(lastGiven(doses))}</button>`).join('')}</div>` : ''}${infusionSection}${medicationChart.nurseBloodSection(item)}${observationSection}${specimenSection}${nurseServiceSection(patientId)}${nursingTaskSection(item)}</section>`;
+    return `<section class="panel task-patient"><div class="panel-header"><div><h2><button class="source-link" data-patient="${h(patientId)}">${h(item.patient.name)}</button> ${limitsBadge(item.patient)}</h2><p>${h(locationText(item.patient))} · ${h(t('Allergies'))}: ${realAllergies(item.patient).map(r).join(', ') || h(t('No active allergies recorded'))}</p></div><div class="row">${latest ? newsBadge(latest.values, item.patient, latest.time) : ''}${model.overdueObservations(item) ? `<span class="badge red">${h(t('Observations overdue'))}</span>` : ''}${medicationChart.missedDosesButton(item)}${overdue ? `<span class="badge amber">${h(t('{count} overdue', { count: overdue }))}</span>` : ''}<span class="badge neutral">${h(t('{count} open', { count: openCount }))}</span></div></div><h3 class="task-heading">${h(t('Medications'))}</h3>${rounds.map(round).join('') || `<p class="empty">${h(t('No planned doses today.'))}</p>`}${prn.length ? `<div class="task-prn"><span>${h(t('As needed'))}</span>${prn.map(({ medication, doses }) => `<button class="dose-chip record" data-prn-med="${h(medication.id)}" data-dose-patient="${h(patientId)}">+ ${r(medication.name)} ${r(medication.dose)}${h(lastGiven(doses))}</button>`).join('')}</div>` : ''}${infusionSection}${medicationChart.nurseBloodSection(item)}${observationSection}${specimenSection}${nurseServiceSection(patientId)}${nursingTaskSection(item)}</section>`;
   });
   return `<div class="stack">${sections.join('') || `<section class="panel"><p class="empty">${h(t('No inpatients in this list.'))}</p></section>`}</div>`;
 }
-// Points per NEWS2 parameter, shown next to each recorded value.
-const points = (values, key) => { const value = model.news2(values)?.parts[key]; return value ? ` <span class="vital-flag">(+${value})</span>` : ''; };
-const newsSummary = values => { const news = model.news2(values); return news ? `<div class="news-summary"><span class="badge ${newsClass(news)}">NEWS2 ${news.score}</span><div><strong>${h(t(news.risk))}</strong><br><span class="small">${h(t(news.response))}</span></div></div>` : `<p class="small muted">${h(t('NEWS2 is not calculated. Missing: {list}.', { list: newsMissing(values).map(label => t(label)).join(', ') }))}</p>`; };
-const newsMissing = values => [['respiratoryRate', 'Respiratory rate'], ['spo2', 'Oxygen saturation'], ['oxygen', 'Air or oxygen'], ['systolic', 'Systolic blood pressure'], ['heartRate', 'Heart rate'], ['consciousness', 'Consciousness'], ['temperature', 'Temperature']].filter(([key]) => values[key] === undefined || values[key] === '').map(([, label]) => label);
+// Points per early warning parameter, shown next to each recorded value.
+const points = (values, key, patient, at) => { const value = model.earlyWarningScore(values, patient, at)?.parts[key]; return value ? ` <span class="vital-flag">(+${value})</span>` : ''; };
+const newsSummary = (values, patient, form = false, at) => {
+  const news = model.earlyWarningScore(values, patient, at), child = !model.newsApplies(patient, at);
+  const neonatal = child && model.isNewborn(patient) ? `<p class="small muted">${h(t('Teaching score only. Bedside PEWS was not validated for neonatal intensive care.'))}</p>` : '';
+  return neonatal + (news ? `<div class="news-summary"><span class="badge ${newsClass(news)}">${news.name} ${news.score}</span><div><strong>${h(t(news.risk))}</strong><br><span class="small">${h(t(news.response))}</span></div></div>` : `<p class="small ${form ? 'feedback warning' : 'muted'}">${h(t(child ? 'Bedside PEWS is not calculated. Missing: {list}.' : 'NEWS2 is not calculated. Missing: {list}.', { list: newsMissing(values, child).map(label => t(label)).join(', ') }))}</p>`);
+};
+const newsMissing = (values, child) => [['respiratoryRate', 'Respiratory rate'], ['spo2', 'Oxygen saturation'], ['oxygen', 'Air or oxygen'], ['systolic', 'Systolic blood pressure'], ['heartRate', 'Heart rate'],
+  ...(child ? [['capillaryRefill', 'Capillary refill (s)'], ['respiratoryEffort', 'Respiratory effort'], ...(values.oxygen && !values.fio2 ? [['oxygenFlow', 'Oxygen flow or FiO₂']] : [])]
+    : [['consciousness', 'Consciousness'], ['temperature', 'Temperature']])].filter(([key]) => values[key] === undefined || values[key] === '').map(([, label]) => label);
 const editableVitalSigns = () => vitalSignsFor().filter(sign => sign.id !== 'weight' || fieldAccessLevel(state.currentUser, 'weightKg') === 'write');
 const vitalsFormValues = () => {
   const oxygen = dialog.querySelector('#vital-oxygen').value, consciousness = dialog.querySelector('#vital-consciousness').value, rhythm = dialog.querySelector('#vital-rhythm').value, bpSource = dialog.querySelector('#vital-bp-source').value;
   const device = dialog.querySelector('#vital-oxygen-device').value, flow = dialog.querySelector('#vital-oxygen-flow').value.trim();
   // A chosen device answers the NEWS2 air/oxygen question when it is left open.
   return { ...Object.fromEntries(editableVitalSigns().map(sign => [sign.id, dialog.querySelector('#vital-' + sign.id)?.value ?? '']).filter(([, value]) => value.trim() !== '').map(([id, value]) => [id, decimal(value)])),
-    ...(oxygen ? { oxygen: oxygen === 'oxygen' } : device ? { oxygen: device !== 'none' } : {}), ...(device ? { oxygenDevice: device } : {}), ...(flow ? { oxygenFlow: decimal(flow) } : {}), ...(consciousness ? { consciousness } : {}), ...(rhythm ? { rhythm } : {}), ...(bpSource ? { bpSource } : {}) };
+    ...(oxygen ? { oxygen: oxygen === 'oxygen' } : device ? { oxygen: device !== 'none' } : {}), ...(device ? { oxygenDevice: device } : {}), ...(flow ? { oxygenFlow: decimal(flow) } : {}), ...(consciousness ? { consciousness } : {}), ...(rhythm ? { rhythm } : {}), ...(bpSource ? { bpSource } : {}),
+    ...Object.fromEntries(['capillaryRefill', 'fio2'].flatMap(key => {
+      const input = dialog.querySelector('#vital-' + key)?.value.trim();
+      return input ? [[key, decimal(input)]] : [];
+    })),
+    ...(dialog.querySelector('#vital-respiratoryEffort')?.value ? { respiratoryEffort: dialog.querySelector('#vital-respiratoryEffort').value } : {}),
+    ...(dialog.querySelector('#vital-reflexes')?.value ? { reflexes: dialog.querySelector('#vital-reflexes').value } : {}), ...(dialog.querySelector('#vital-clonusBeats')?.value.trim() ? { clonusBeats: decimal(dialog.querySelector('#vital-clonusBeats').value) } : {}) };
 };
-function updateNewsPreview() { dialog.querySelector('#vitals-news').innerHTML = newsSummary(Object.fromEntries(Object.entries(vitalsFormValues()).filter(([, value]) => !Number.isNaN(value)))); }
+function updateNewsPreview() { dialog.querySelector('#vitals-news').innerHTML = newsSummary(Object.fromEntries(Object.entries(vitalsFormValues()).filter(([, value]) => !Number.isNaN(value))), recordsById.get(dialog.querySelector('#vitals-form').dataset.patient)?.patient, true); }
+function pewsReadings(set, patient) {
+  const values = set.values;
+  return [['capillaryRefill', 'Capillary refill (s)'], ['respiratoryEffort', 'Respiratory effort'], ['fio2', 'FiO₂ (%)']].filter(([key]) => values[key] !== undefined)
+    .map(([key, label]) => `<dt>${h(t(label))}</dt><dd>${h(key === 'respiratoryEffort' ? t(model.respiratoryEfforts.find(([id]) => id === values[key])?.[1] || values[key]) : num(values[key]))}${points(values, key, patient, set.time)}</dd>`).join('');
+}
 function showVitals(at, { patientId = state.patientId, setId, entryTime = model.getDemoNow(), unscheduled = false, encounterId } = {}) {
   const patientRecord = recordsById.get(patientId);
   if (state.role !== 'clinician' || !patientRecord || patientRecord.restricted) return;
@@ -3027,7 +3151,7 @@ function showVitals(at, { patientId = state.patientId, setId, entryTime = model.
   if (setId && !set) return;
   if (set) {
     const next = new Date(Date.parse(set.time) + 300000).toISOString(), nextAllowed = Date.parse(next) <= nowMs() && Date.parse(next) >= nowMs() - 12 * 3600000;
-    openDialog(t('Observations · {time}', { time: time(set.time) }), `${patientIdentity(patientRecord.patient)}${newsSummary(set.values)}<dl class="source-details"><dt>${h(t('Taken'))}</dt><dd>${stamp(set.time)} · ${h(set.by)}</dd><dt>${h(t('Source'))}</dt><dd>${r(set.source || 'Nursing observation round')}</dd>${vitalSignsFor().filter(sign => set.values[sign.id] !== undefined).map(sign => `<dt>${h(t(sign.label))}</dt><dd class="${sign.normal && (set.values[sign.id] < sign.normal[0] || set.values[sign.id] > sign.normal[1]) ? 'vital-flag' : ''}">${h(num(set.values[sign.id]))} ${h(sign.unit)}${points(set.values, sign.id)}</dd>`).join('')}${set.values.oxygen !== undefined ? `<dt>${h(t('Air or oxygen'))}</dt><dd>${h(t(set.values.oxygen ? 'Supplemental oxygen' : 'Air'))}${points(set.values, 'oxygen')}</dd>` : ''}${set.values.oxygenDevice ? `<dt>${h(t('Oxygen therapy'))}</dt><dd>${h(model.oxygenText(set.values))}</dd>` : ''}${set.values.consciousness ? `<dt>${h(t('Consciousness'))}</dt><dd>${h(t(model.consciousnessLevels.find(([code]) => code === set.values.consciousness)[1]))}${points(set.values, 'consciousness')}</dd>` : ''}${[['rhythm', 'Heart rhythm', model.heartRhythms], ['bpSource', 'Blood pressure measured by', model.bpSources]].filter(([key]) => set.values[key]).map(([key, label, list]) => `<dt>${h(t(label))}</dt><dd>${h(t(list.find(([code]) => code === set.values[key])?.[1] || set.values[key]))}</dd>`).join('')}</dl>`, `${set.id.startsWith('OBS-') ? `<button class="secondary-button" data-history="${h(set.id)}" data-history-type="vitals" data-history-patient="${h(patientId)}">${h(t('Revision history'))}</button>` : ''}${canAdminister(state.currentUser) && nextAllowed ? `<button class="primary-button" data-vitals-at="${h(next)}" data-vitals-patient="${h(patientId)}" data-vitals-encounter="${h(set.encounterId === undefined ? 'current' : set.encounterId)}">${h(t('Next reading (+5 min)'))}</button>` : ''}`, 'Nursing observations');
+    openDialog(t('Observations · {time}', { time: time(set.time) }), `${patientIdentity(patientRecord.patient)}${newsSummary(set.values, patientRecord.patient, false, set.time)}<dl class="source-details"><dt>${h(t('Taken'))}</dt><dd>${stamp(set.time)} · ${h(set.by)}</dd><dt>${h(t('Source'))}</dt><dd>${r(set.source || 'Nursing observation round')}</dd>${model.ageVitalSigns(vitalSignsFor(), patientRecord.patient).filter(sign => set.values[sign.id] !== undefined).map(sign => `<dt>${h(t(sign.label))}</dt><dd class="${sign.normal && (set.values[sign.id] < sign.normal[0] || set.values[sign.id] > sign.normal[1]) ? 'vital-flag' : ''}">${h(num(set.values[sign.id]))} ${h(sign.unit)}${points(set.values, sign.id, patientRecord.patient, set.time)}</dd>`).join('')}${set.values.oxygen !== undefined ? `<dt>${h(t('Air or oxygen'))}</dt><dd>${h(t(set.values.oxygen ? 'Supplemental oxygen' : 'Air'))}${points(set.values, 'oxygen', patientRecord.patient, set.time)}</dd>` : ''}${set.values.oxygenDevice ? `<dt>${h(t('Oxygen therapy'))}</dt><dd>${h(model.oxygenText(set.values))}</dd>` : ''}${set.values.consciousness ? `<dt>${h(t('Consciousness'))}</dt><dd>${h(t(model.consciousnessLevels.find(([code]) => code === set.values.consciousness)[1]))}${points(set.values, 'consciousness', patientRecord.patient, set.time)}</dd>` : ''}${pewsReadings(set, patientRecord.patient)}${set.values.clonusBeats !== undefined ? `<dt>${h(t('Clonus (beats)'))}</dt><dd class="${set.values.clonusBeats ? 'vital-flag' : ''}">${h(num(set.values.clonusBeats))}</dd>` : ''}${[['rhythm', 'Heart rhythm', model.heartRhythms], ['bpSource', 'Blood pressure measured by', model.bpSources], ['reflexes', 'Patellar reflexes', model.reflexGrades]].filter(([key]) => set.values[key]).map(([key, label, list]) => `<dt>${h(t(label))}</dt><dd>${h(t(list.find(([code]) => code === set.values[key])?.[1] || set.values[key]))}</dd>`).join('')}</dl>`, `${set.id.startsWith('OBS-') ? `<button class="secondary-button" data-history="${h(set.id)}" data-history-type="vitals" data-history-patient="${h(patientId)}">${h(t('Revision history'))}</button>` : ''}${canAdminister(state.currentUser) && patientRecord.encounters.some(item => item.status === 'Active') ? `<button class="secondary-button" data-nu-oncall="${h(set.id)}" data-nu-patient="${h(patientId)}">${h(t('Notify doctor'))}</button>` : ''}${canAdminister(state.currentUser) && nextAllowed ? `<button class="primary-button" data-vitals-at="${h(next)}" data-vitals-patient="${h(patientId)}" data-vitals-encounter="${h(set.encounterId === undefined ? 'current' : set.encounterId)}">${h(t('Next reading (+5 min)'))}</button>` : ''}`, 'Nursing observations');
     return;
   }
   // The current round (its window opens an hour before it is due) is offered while open; earlier missed rounds are not.
@@ -3035,9 +3159,12 @@ function showVitals(at, { patientId = state.patientId, setId, entryTime = model.
   const current = round || unscheduled ? null : model.observationRounds(source, model.tallinnDate(model.getDemoNow())).filter(item => Date.parse(item.at) - 3600000 <= Date.parse(model.getDemoNow())).at(-1);
   const roundChoice = current && !current.set ? selectField('vitals-round', 'Observation round', [[current.at, t('Planned round {time}', { time: time(current.at) })], ['', 'Unscheduled observations']]) : '';
   // SIM13 3A2: the previous set shows as placeholders to compare and repeat quickly; oxygen and BP method carry over (a value is never copied).
-  const last = (patientRecord.vitals || []).filter(item => item.status !== 'Entered in error' && model.hasVitalSigns(item.values)).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1)?.values || {};
+  const lastSet = (patientRecord.vitals || []).filter(item => item.status !== 'Entered in error' && model.hasVitalSigns(item.values)).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1), last = lastSet?.values || {};
   const field = sign => `<label class="field">${h(t(sign.label))}${sign.id === 'pain' ? '' : ` (${h(sign.unit)})`}<input type="text" id="vital-${sign.id}" aria-label="${h(t(sign.label))}" inputmode="decimal" autocomplete="off"${last[sign.id] !== undefined ? ` placeholder="${h(num(last[sign.id]))}"` : ''}/></label>`;
-  openDialog(round ? t('Observations · {time}', { time: time(round.at) }) : t('Record observations'), `<form id="vitals-form" class="note-form" data-patient="${h(patientId)}" data-encounter="${h(visitId)}" data-round="${h(round?.at || '')}">${patientIdentity(patientRecord.patient)}${timeField('vitals-time', 'Time taken', entryTime)}${roundChoice}<div class="vitals-grid">${editableVitalSigns().map(field).join('')}${selectField('vital-oxygen', 'Air or oxygen', [['', 'Choose'], ['air', 'Air'], ['oxygen', 'Supplemental oxygen']])}${selectField('vital-oxygen-device', 'Oxygen device', [['', 'Choose'], ...model.oxygenDevices])}<label class="field">${h(t('Oxygen flow'))} (L/min)<input type="text" id="vital-oxygen-flow" aria-label="${h(t('Oxygen flow'))}" inputmode="decimal" autocomplete="off"/></label>${selectField('vital-consciousness', 'Consciousness', [['', 'Choose'], ...model.consciousnessLevels])}${selectField('vital-rhythm', 'Heart rhythm', [['', 'Choose'], ...model.heartRhythms])}${selectField('vital-bp-source', 'Blood pressure measured by', [['', 'Choose'], ...model.bpSources])}</div><div id="vitals-news"></div>${errorBox('vitals-error')}</form>`, footer('vitals-form', 'Save observations'), 'Nursing observations');
+  const childFields = model.newsApplies(patientRecord.patient, entryTime) ? '' : field({ id: 'capillaryRefill', label: 'Capillary refill', unit: 's' })
+    + selectField('vital-respiratoryEffort', 'Respiratory effort', [['', 'Choose'], ...model.respiratoryEfforts])
+    + field({ id: 'fio2', label: 'FiO₂', unit: '%' });
+  openDialog(round ? t('Observations · {time}', { time: time(round.at) }) : t('Record observations'), `<form id="vitals-form" class="note-form" data-patient="${h(patientId)}" data-encounter="${h(visitId)}" data-round="${h(round?.at || '')}">${patientIdentity(patientRecord.patient)}${timeField('vitals-time', 'Time taken', entryTime)}${roundChoice}${lastSet ? `<p class="small muted">${h(t('Grey values are the previous set ({time}) for comparison; they are not saved.', { time: stamp(lastSet.time) }))}</p>` : ''}<div class="vitals-grid">${editableVitalSigns().map(field).join('')}${selectField('vital-oxygen', 'Air or oxygen', [['', 'Choose'], ['air', 'Air'], ['oxygen', 'Supplemental oxygen']])}${selectField('vital-oxygen-device', 'Oxygen device', [['', 'Choose'], ...model.oxygenDevices])}<label class="field">${h(t('Oxygen flow'))} (L/min)<input type="text" id="vital-oxygen-flow" aria-label="${h(t('Oxygen flow'))}" inputmode="decimal" autocomplete="off"/></label>${childFields}${selectField('vital-consciousness', 'Consciousness', [['', 'Choose'], ...model.consciousnessLevels])}${selectField('vital-rhythm', 'Heart rhythm', [['', 'Choose'], ...model.heartRhythms])}${selectField('vital-bp-source', 'Blood pressure measured by', [['', 'Choose'], ...model.bpSources])}${reflexMonitoring(patientRecord) ? `${selectField('vital-reflexes', 'Patellar reflexes', [['', 'Choose'], ...model.reflexGrades])}<label class="field">${h(t('Clonus (beats)'))}<input type="text" id="vital-clonusBeats" aria-label="${h(t('Clonus (beats)'))}" inputmode="numeric" autocomplete="off" placeholder="${h(t('0 = none'))}"/></label>` : ''}</div><div id="vitals-news"></div>${errorBox('vitals-error')}</form>`, footer('vitals-form', 'Save observations'), 'Nursing observations');
   for (const [id, key] of [['vital-oxygen-device', 'oxygenDevice'], ['vital-bp-source', 'bpSource']]) if (last[key] && last[key] !== 'none') dialog.querySelector('#' + id).value = last[key];
   if (last.oxygenDevice && last.oxygenDevice !== 'none' && last.oxygenFlow !== undefined) dialog.querySelector('#vital-oxygen-flow').value = decimalText(last.oxygenFlow);
   updateNewsPreview();
@@ -3069,9 +3196,35 @@ function showCollect(id) {
 function showGiveAll(at) {
   const now = Date.parse(model.getDemoNow());
   const encounterId = ['tasks', 'worklist'].includes(state.careView) ? activeEncounter(record(), 'Inpatient')?.id ?? 'current' : state.encounterId;
-  const entries = model.doseSchedule({ ...record(), medications: encounterRows(record().medications, encounterId) }, model.tallinnDate(model.getDemoNow()), 1).flatMap(({ medication, doses }) => doses.filter(dose => !dose.prn && !medication.correctionScale && dose.effectiveAt === at && openDoseStatuses.includes(dose.status)).map(dose => ({ dose, medication })));
+  const entries = model.doseSchedule({ ...record(), medications: encounterRows(record().medications, encounterId) }, model.tallinnDate(model.getDemoNow()), 1).flatMap(({ medication, doses }) => doses.filter(dose => dose.effectiveAt === at && roundDose({ medication, dose })).map(dose => ({ dose, medication })));
   if (!entries.length || state.role !== 'clinician') return;
-  openDialog(t('Medication round · {time}', { time: time(at) }), `<form id="give-form" class="note-form">${patientIdentity()}<p class="small"><strong>${h(t("Recorded allergies:"))}</strong> ${realAllergies(person()).map(r).join(', ') || h(t('No active allergies recorded'))}</p><fieldset class="give-list"><legend>${h(t('Doses to give'))}</legend>${entries.map(({ dose, medication }) => `<label class="check-row"><input type="checkbox" name="give-dose" value="${h(dose.id)}" data-dose-med="${h(medication.id)}" checked/><span><strong>${r(medication.name)} ${r(dose.prescribedDose || medication.dose)}</strong> · ${r(medication.route)}${medicationChart.nurseNote(medication)}${medication.form ? ' · ' + r(medication.form) : ''}</span></label>${scanField('round-scan-' + dose.id, 'Package barcode', { detail: medication.name, attributes: `data-round-scan="${h(medication.id)}"` })}`).join('')}</fieldset>${medicationChart.administrationFields()}${timeField('give-time', 'Time given', Math.min(Date.parse(at), now))}<details id="give-skip"><summary class="text-button">${h(t('Not given (e.g. nil by mouth)'))}</summary>${medicationChart.doseReasons()}<label class="field">${h(t('Reason details'))}<input id="give-reason" maxlength="200"/></label></details>${errorBox('give-error')}</form>`, footer('give-form', 'Record as given', `<button type="button" class="secondary-button" data-give-skip>${h(t('Record as not given'))}</button>`), 'Medication administration');
+  openDialog(t('Medication round · {time}', { time: time(at) }), `<form id="give-form" class="note-form">${patientIdentity()}<p class="small"><strong>${h(t("Recorded allergies:"))}</strong> ${realAllergies(person()).map(r).join(', ') || h(t('No active allergies recorded'))}</p><fieldset class="give-list"><legend>${h(t('Doses to give'))}</legend>${entries.map(({ dose, medication }) => `<div class="check-row"><input type="checkbox" id="give-${h(dose.id)}" name="give-dose" value="${h(dose.id)}" data-dose-med="${h(medication.id)}" checked/><label for="give-${h(dose.id)}"><strong>${r(medication.name)} ${r(dose.prescribedDose || medication.dose)}</strong> · ${r(medication.route)}${medicationChart.nurseNote(medication)}${medication.form ? ' · ' + r(medication.form) : ''}</label><input type="text" class="give-row-time" inputmode="numeric" maxlength="5" value="${localInputTime(Math.min(Date.parse(at), now)).slice(11)}" aria-label="${h(t('Time given'))}: ${h(recordText(medication.name))}" autocomplete="off"/></div>${scanField('round-scan-' + dose.id, 'Package barcode', { detail: medication.name, attributes: `data-round-scan="${h(medication.id)}"` })}`).join('')}</fieldset>${medicationChart.administrationFields()}${timeField('give-time', 'Time given', Math.min(Date.parse(at), now))}<label class="field" id="give-late-field"${Date.parse(at) < now - 12 * 3600000 ? '' : ' hidden'}>${h(t('Reason for the late entry'))}<input id="give-late-reason" maxlength="200"/></label><details id="give-skip"><summary class="text-button">${h(t('Not given (e.g. nil by mouth)'))}</summary>${medicationChart.doseReasons()}<label class="field">${h(t('Reason details'))}<input id="give-reason" maxlength="200"/></label></details>${errorBox('give-error')}</form>`, footer('give-form', 'Record as given', `<button type="button" class="secondary-button" data-give-skip>${h(t('Record as not given'))}</button>`), 'Medication administration');
+  dialog.querySelector('#give-form').addEventListener('keydown', event => {
+    if (event.key === 'Enter' && event.target.classList.contains('give-row-time')) event.preventDefault();
+  });
+}
+// SIM14 1M11: each dose of a round has its own time (HH:MM on the round's day). It follows the round time until the nurse
+// changes it, so a dose given at another time needs no separate entry.
+function giveRowTimes(checked) {
+  const shared = readInputTime('#give-time');
+  if (!shared) throw new Error('Choose a valid time.');
+  return checked.map(input => {
+    const clock = parseTimeInput(input.closest('.check-row').querySelector('.give-row-time').value);
+    if (clock === null) throw new Error(t('Enter a valid time as HH:MM (24-hour clock).'));
+    return clock && clock !== localInputTime(shared).slice(11) ? model.tallinnTimeToISO(`${localInputTime(shared).slice(0, 11)}${clock}`) : shared;
+  });
+}
+function syncGiveTimes(target) {
+  const rows = [...dialog.querySelectorAll('#give-form .give-row-time')];
+  if (target.classList.contains('give-row-time')) {
+    target.dataset.edited = 'true';
+    // Numeric phone keyboards may lack a colon.
+    if (/^\d{4}$/.test(target.value)) target.value = target.value.slice(0, 2) + ':' + target.value.slice(2);
+  }
+  const clock = target.id === 'give-time' && parseTimeInput(target.value.trim().split(/[ ,T]+/).at(-1));
+  if (clock) for (const row of rows) if (!row.dataset.edited) row.value = clock;
+  // The reason field shows once a selected dose is more than 12 hours back (a late entry).
+  try { dialog.querySelector('#give-late-field').hidden = !giveRowTimes([...dialog.querySelectorAll('input[name="give-dose"]:checked')]).some(at => Date.parse(at) < Date.parse(model.getDemoNow()) - 12 * 3600000); } catch { /* finished typing later */ }
 }
 function saveGiveAll(skip = false) {
   const notice = dialog.querySelector('#give-error'), checked = [...dialog.querySelectorAll('input[name="give-dose"]:checked')];
@@ -3084,9 +3237,10 @@ function saveGiveAll(skip = false) {
       const body = { patientId: state.patientId, action: 'skipped', reason, ...(reasonCode ? { reasonCode } : {}), items: checked.map(input => ({ medicationId: input.dataset.doseMed, doseId: input.value })) };
       return saveChange('doses/batch', body, t('{count} doses recorded as not given.', { count: body.items.length }), { errorId: 'give-error' });
     }
-    const body = { patientId: state.patientId, action: 'given', time: readInputTime('#give-time'), items: checked.map(input => ({ medicationId: input.dataset.doseMed, doseId: input.value, barcode: [...dialog.querySelectorAll('[data-round-scan]')].find(field => field.dataset.roundScan === input.dataset.doseMed)?.value || '' })), ...medicationChart.administrationValues() };
+    const shared = readInputTime('#give-time'), reason = dialog.querySelector('#give-late-reason').value.trim(), times = giveRowTimes(checked);
+    const body = { patientId: state.patientId, action: 'given', time: shared, ...(reason ? { reason } : {}), items: checked.map((input, index) => ({ medicationId: input.dataset.doseMed, doseId: input.value, ...(times[index] !== shared ? { time: times[index] } : {}), barcode: [...dialog.querySelectorAll('[data-round-scan]')].find(field => field.dataset.roundScan === input.dataset.doseMed)?.value || '' })), ...medicationChart.administrationValues() };
     let current = record();
-    for (const item of body.items) { const saved = model.updateDose(current, { ...item, action: 'given', time: body.time }); current = { ...current, doseRecords: [...(current.doseRecords || []), saved] }; }
+    for (const item of body.items) { const saved = model.updateDose(current, { ...item, action: 'given', time: item.time || body.time, reason: body.reason }); current = { ...current, doseRecords: [...(current.doseRecords || []), saved] }; }
     saveChange('doses/batch', body, t('{count} doses recorded as given.', { count: body.items.length }), { errorId: 'give-error' });
   } catch (error) { notice.textContent = t(error.message); notice.hidden = false; }
 }
@@ -3094,42 +3248,53 @@ function stopMedication(id) {
   const reason = dialog.querySelector('#rx-stop-reason')?.value.trim();
   if (!reason) { const notice = dialog.querySelector('#rx-stop-error'); notice.textContent = t('Enter a reason for stopping this prescription.'); notice.hidden = false; return; }
   const item = record().medications.find(entry => entry.id === id), running = item?.infusion && model.infusionState(record(), item).running;
-  saveChange('medications/' + encodeURIComponent(id) + '/stop', { reason }, running ? 'Prescription stopped. The infusion still runs: the nurse has a task to stop it.' : 'Prescription stopped. It remains in the medication record.', { errorId: 'rx-stop-error' });
+  // SIM14 5N10: the doctor who stopped the pump records it with the order, so the infusion does not read "running".
+  let pumpStoppedAt = null;
+  try { pumpStoppedAt = running && dialog.querySelector('#rx-pump-stopped')?.checked ? readInputTime('#rx-pump-time') || null : null; }
+  catch (error) { const notice = dialog.querySelector('#rx-stop-error'); notice.textContent = error.message; notice.hidden = false; return; }
+  saveChange('medications/' + encodeURIComponent(id) + '/stop', { reason, ...(pumpStoppedAt ? { pumpStoppedAt } : {}) }, running && !pumpStoppedAt ? 'Prescription stopped. The infusion still runs: the nurse has a task to stop it.' : 'Prescription stopped. It remains in the medication record.', { errorId: 'rx-stop-error' });
 }
 // Keep a compatible dose or use the new route's default and explain the change.
 function rxKeepDose(drug, product, input) {
   if (model.doseAllowed(product, input.value)) return '';
   const before = input.value;
-  input.value = prescriptionDefaults(drug, product, record()).dose;
+  input.value = doseInputText(prescriptionDefaults(drug, product, record()).dose);
   if (!input.value) return t('Enter a dose for this route.');
-  return before ? t('{dose} is not available for this route, so the dose changed to {next}.', { dose: before, next: input.value }) : '';
+  // SIM14 1O7: on an infusion route the dose field is the bag; the hourly dose is entered below.
+  return !before ? '' : product.infusion?.unit && product.infusion.unit !== 'mL/h' ? t('On this route {next} is the bag or syringe. Enter the dose per hour below.', { next: recordText(input.value) }) : t('{dose} is not available for this route, so the dose changed to {next}.', { dose: before, next: input.value });
 }
 const rxSelect = (id, label, options, selected) => `<label class="field">${r(label)}<span class="select-wrap"><select id="${id}" aria-label="${r(label)}">${options.map(option => `<option value="${h(option)}" ${option === selected ? 'selected' : ''}>${r(option)}</option>`).join('')}</select></span></label>`;
+// SIM14 1O13: a decimal dose is typed and shown with the reader's decimal mark ("0,4 mg"); the model accepts either.
+const doseInputText = value => /^\d+\.\d+ \S+$/.test(value ?? '') ? recordText(value) : value ?? '';
 // Dose and frequency come from the chosen route's product, e.g. IV paracetamol offers only 1 g.
 // The home list has no administration times or infusions.
 const rxHome = () => dialog.querySelector('#rx-form')?.dataset.home === 'true';
 const rxVerbal = () => dialog.querySelector('#rx-form')?.dataset.verbal === 'true';
 const rxFrequencies = (product, home) => product.frequencies.filter(item => !home || !(product.infusion && model.infusionFrequencies.includes(item)));
 function rxFields(drug, route, selected = {}, home = rxHome()) {
-  const product = drug.products.find(item => item.route === route) || drug.products[0];
+  // SIM14 2N7: an infant starts on the newborn route (vitamin K intramuscularly).
+  const product = drug.products.find(item => item.route === route) || (person().age < 1 && drug.products.find(item => item.newborn)) || drug.products[0];
   const defaults = prescriptionDefaults(drug, product, record(), { treatment: selected.dosingIntent === 'treatment' });
   const frequencies = rxFrequencies(product, home);
   const frequency = [selected.frequency, defaults.frequency].find(value => frequencies.includes(value)) || frequencies[0];
   const dose = selected.dose ?? defaults.dose;
-  const times = home ? null : selected.times || (frequency === defaults.frequency ? defaults.times : model.defaultDoseTimes(drug.id, product.route, frequency));
+  // Kept times belong to the kept frequency; a route without it (magnesium IV to a continuous infusion) has none.
+  const times = home ? null : (frequency === selected.frequency && selected.times) || (frequency === defaults.frequency ? defaults.times : model.defaultDoseTimes(drug.id, product.route, frequency));
   const standardScale = drugInfo(drug.id, state.medication?.config)?.correctionScale;
-  return `${drug.id === 'enoxaparin' ? medicationChart.enoxaparinOptions(selected.dosingIntent) : ''}<div class="field-grid">${rxSelect('rx-route', 'Route', drug.products.filter(item => rxFrequencies(item, home).length).map(item => item.route), product.route)}<label class="field">${h(model.acceptsMassDose(product) ? t('Dose (type or choose)') : t('Dose'))}<input id="rx-dose" required autocomplete="off" aria-label="${h(t('Dose'))}" value="${h(dose)}"/></label></div><div class="row wrap" role="group" aria-label="${h(t('Listed doses'))}">${product.doses.map(dose => `<button type="button" class="text-button" data-rx-dose="${h(dose)}">${r(dose)}</button>`).join('')}</div>${product.correctionScale && !home ? `<label class="field">${h(t('Correction scale (glucose from, mmol/L: IU), for the dose “By correction scale”'))}<input id="rx-scale" placeholder="8: 2; 12: 4; 16: 6; 20: 8" autocomplete="off" value="${h((selected.correctionScale || []).map(row => `${row.from}: ${row.units}`).join('; '))}"/></label>${standardScale ? `<button type="button" class="text-button" data-rx-scale="${h(standardScale)}">${h(t('Use the standard scale: {scale}', { scale: standardScale }))}</button>` : ''}` : ''}${product.spo2Targets && !home ? rxSelect('rx-spo2', 'SpO₂ target', product.spo2Targets, selected.spo2Target || product.spo2Targets.at(-1)) : ''}<div class="field-grid">${field('Frequency', medicationChart.frequencySelect('rx-frequency', frequencies, frequency, true))}${rxTimesField(times)}</div><div id="rx-infusion" class="note-form">${rxInfusionFields(product, frequency, selected.infusion)}</div>${!product.infusion && person().weightKg ? `<div class="field-grid"><label class="field">${h(t('Dose calculator (mg/kg)'))}<input ${decimalInput} id="rx-mgkg"/></label><button type="button" class="secondary-button" data-mc="weight-dose">${h(t('Apply weight dose'))}</button><output id="rx-mgkg-result" class="small" for="rx-mgkg"></output></div>` : ''}`;
+  return `${drug.id === 'enoxaparin' ? medicationChart.enoxaparinOptions(selected.dosingIntent) : ''}<div class="field-grid">${rxSelect('rx-route', 'Route', drug.products.filter(item => rxFrequencies(item, home).length).map(item => item.route), product.route)}<label class="field"><span id="rx-dose-label">${h(rxDoseLabel(product, frequency))}</span><input id="rx-dose" required autocomplete="off" aria-label="${h(t('Dose'))}" value="${h(doseInputText(dose))}"/></label></div><div class="row wrap" role="group" aria-label="${h(t('Listed doses'))}">${product.doses.map(dose => `<button type="button" class="text-button" data-rx-dose="${h(dose)}">${r(dose)}</button>`).join('')}</div>${product.correctionScale && !home ? `<label class="field">${h(t('Correction scale (glucose from, mmol/L: IU), for the dose “By correction scale”'))}<input id="rx-scale" placeholder="8: 2; 12: 4; 16: 6; 20: 8" autocomplete="off" value="${h((selected.correctionScale || []).map(row => `${row.from}: ${row.units}`).join('; '))}"/></label>${standardScale ? `<button type="button" class="text-button" data-rx-scale="${h(standardScale)}">${h(t('Use the standard scale: {scale}', { scale: standardScale }))}</button>` : ''}` : ''}${product.spo2Targets && !home ? rxSelect('rx-spo2', 'SpO₂ target', product.spo2Targets, selected.spo2Target || product.spo2Targets.at(-1)) : ''}<div class="field-grid">${field('Frequency', medicationChart.frequencySelect('rx-frequency', frequencies, frequency, true))}${rxTimesField(times)}</div><div id="rx-infusion" class="note-form">${rxInfusionFields(product, frequency, selected.infusion)}</div>${!product.infusion && model.acceptsMassDose(product) && person().weightKg ? `<div class="field-grid"><label class="field">${h(t('Dose calculator (mg/kg)'))}<input ${decimalInput} id="rx-mgkg" value="${h(decimalText(selected.dosePerKg))}"/></label><button type="button" class="secondary-button" data-mc="weight-dose">${h(t('Apply weight dose'))}</button><output id="rx-mgkg-result" class="small" for="rx-mgkg"></output></div>${product.perKg ? `<div class="row wrap" role="group" aria-label="${h(t('Listed doses (mg/kg)'))}">${product.perKg.doses.map(mgkg => `<button type="button" class="text-button" data-mc="weight-dose-pick" data-mgkg="${mgkg}">${h(number(mgkg))} mg/kg</button>`).join('')}</div>` : ''}` : ''}`;
 }
 // Infusions (continuous or a single bag): a fluid's rate and any additives, or a titrated drug's starting dose, range and target.
 function rxInfusionFields(product, frequency, infusion) {
   const spec = product.infusion;
   if (!spec || !model.infusionFrequencies.includes(frequency)) return '';
   const max = frequency === 'Single administration' ? spec.singleMax : spec.max;
-  const numberField = (id, label, value) => `<label class="field">${h(label)}<input ${decimalInput} id="rx-${id}" aria-label="${h(label)}" min="${spec.min}" max="${max}" value="${h(decimalText(value))}"/></label>`;
-  if (spec.unit === 'mL/h') return `<div class="field-grid">${numberField('rate', t('Rate (mL/h)'), infusion?.rate)}${frequency === 'Single administration' ? `<label class="field">${h(t('Run over (minutes)'))}<input type="number" min="5" max="1440" step="1" id="rx-over" aria-label="${h(t('Run over (minutes)'))}"/></label>` : ''}</div><fieldset class="give-list"><legend>${h(t('Additives'))}</legend><div id="rx-additives">${(infusion?.additives || []).map(additiveRow).join('')}</div><button type="button" class="text-button add-additive" data-add-additive>${icon('plus')}${h(t('Add additive'))}</button></fieldset>`;
+  const numberField = (id, label, value, extra = '') => `<label class="field" ${extra}>${h(label)}<input ${decimalInput} id="rx-${id}" aria-label="${h(label)}" min="${spec.min}" max="${max}" value="${h(decimalText(value))}"/></label>`;
+  if (spec.unit === 'mL/h') return `<div class="field-grid">${spec.perKgDay && frequency === 'Continuous' ? `<label class="field">${h(t('Rate (mL/kg/day)'))}<input ${decimalInput} id="rx-mlkgday" aria-label="${h(t('Rate (mL/kg/day)'))}" min="${spec.perKgDay[0]}" max="${spec.perKgDay[1]}" value="${h(decimalText(infusion?.mlPerKgDay))}"/></label>` : ''}${numberField('rate', t('Rate (mL/h)'), infusion?.rate)}${frequency === 'Single administration' ? `<label class="field">${h(t('Run over (minutes)'))}<input type="number" min="5" max="1440" step="1" id="rx-over" aria-label="${h(t('Run over (minutes)'))}"/></label>` : ''}</div><fieldset class="give-list"><legend>${h(t('Additives'))}</legend><div id="rx-additives">${(infusion?.additives || []).map(additiveRow).join('')}</div><button type="button" class="text-button add-additive" data-add-additive>${icon('plus')}${h(t('Add additive'))}</button></fieldset>`;
   // Usual starting values for a vasopressor; the prescriber adjusts them.
   const value = infusion || { rate: spec.initial || 0.05, min: spec.unitsPerMl ? spec.min : 0.02, max: spec.unitsPerMl ? spec.max : 0.5, target: spec.protocol ? t('According to titration protocol') : spec.unitsPerMl ? t('Symptom control') : t('MAP ≥ 65 mmHg') };
-  return `<div class="field-grid three">${numberField('rate', t('Starting dose ({unit})', { unit: spec.unit }), value.rate)}${numberField('min', t('Lowest dose ({unit})', { unit: spec.unit }), value.min)}${numberField('max', t('Highest dose ({unit})', { unit: spec.unit }), value.max)}</div><label class="field">${h(t('Titration target'))}<input id="rx-target" aria-label="${h(t('Titration target'))}" value="${h(value.target)}" maxlength="200"/></label>${frequency === 'Continuous' ? `<label class="check-row"><input type="checkbox" id="rx-when-needed" ${infusion?.whenNeeded ? 'checked' : ''}/> ${h(t('Start only when needed (write when in the instructions for the nurse)'))}</label>` : ''}`;
+  // SIM14 1O1: a fixed rate (magnesium sulfate 1 g/h) hides the range and target; min = max = rate.
+  const range = value.min === value.max ? 'data-rx-range hidden' : 'data-rx-range';
+  return `<div class="field-grid three">${numberField('rate', t('Starting dose ({unit})', { unit: spec.unit }), value.rate)}${numberField('min', t('Lowest dose ({unit})', { unit: spec.unit }), value.min, range)}${numberField('max', t('Highest dose ({unit})', { unit: spec.unit }), value.max, range)}</div><label class="field" ${range}>${h(t('Titration target'))}<input id="rx-target" aria-label="${h(t('Titration target'))}" value="${h(value.target)}" maxlength="200"/></label>${spec.protocol ? '' : `<label class="check-row"><input type="checkbox" id="rx-fixed" ${value.min === value.max ? 'checked' : ''}/> ${h(t('Fixed rate, no titration'))}</label>`}${frequency === 'Continuous' ? `<label class="check-row"><input type="checkbox" id="rx-when-needed" ${infusion?.whenNeeded ? 'checked' : ''}/> ${h(t('Start only when needed (write when in the instructions for the nurse)'))}</label>` : ''}`;
 }
 // One additive per row: a listed additive with its amount, or another medicine written out with its amount.
 function additiveRow(entry = {}) {
@@ -3142,12 +3307,13 @@ function additiveRow(entry = {}) {
 function rxInfusionValue() {
   if (!dialog.querySelector('#rx-rate')) return undefined;
   const number = id => { const value = dialog.querySelector('#rx-' + id).value; return value === '' ? undefined : decimal(value); };
-  if (dialog.querySelector('#rx-target')) return { rate: number('rate'), min: number('min'), max: number('max'), target: dialog.querySelector('#rx-target').value, ...(dialog.querySelector('#rx-when-needed')?.checked ? { whenNeeded: true } : {}) };
+  const fixed = dialog.querySelector('#rx-fixed')?.checked;
+  if (dialog.querySelector('#rx-target')) return { rate: number('rate'), min: number(fixed ? 'rate' : 'min'), max: number(fixed ? 'rate' : 'max'), ...(fixed ? {} : { target: dialog.querySelector('#rx-target').value }), ...(dialog.querySelector('#rx-when-needed')?.checked ? { whenNeeded: true } : {}) };
   const additives = [...dialog.querySelectorAll('[data-additive-row]')].map(row => {
     const id = row.querySelector('[data-additive]').value;
     return !id ? null : id === model.otherAdditive ? { id, name: row.querySelector('[data-additive-text]').value } : { id, amount: row.querySelector('[data-additive-amount]').value };
   }).filter(Boolean);
-  return { rate: number('rate'), additives };
+  return { rate: number('rate'), additives, ...(dialog.querySelector('#rx-mlkgday')?.value ? { mlPerKgDay: number('mlkgday') } : {}) };
 }
 // Administration times, e.g. "08:00, 20:00"; hidden for as-needed and single administrations.
 const rxTimesField = times => `<label class="field" id="rx-times-field" ${times ? '' : 'hidden'}>${h(t('Times'))}<input id="rx-times" aria-label="${h(t('Administration times'))}" value="${h((times || []).join(', '))}" placeholder="08:00, 20:00" autocomplete="off" spellcheck="false"/></label>`;
@@ -3160,8 +3326,11 @@ function frequencyTimes(select, drugId, route, home = false) {
   }
   return home ? null : time ? [time] : model.defaultDoseTimes(drugId, route, select.value);
 }
+// SIM14 2N5: for an infusion the dose field holds the bag or syringe; the rate is entered below.
+const rxDoseLabel = (product, frequency) => t(product.infusion && model.infusionFrequencies.includes(frequency) ? 'Bag or syringe' : model.acceptsMassDose(product) ? 'Dose (type or choose)' : 'Dose');
 function syncRxTimes() {
   const field = dialog.querySelector('#rx-times-field'), drug = model.formulary.find(item => item.id === dialog.querySelector('#rx-drug').value), route = dialog.querySelector('#rx-route').value, select = dialog.querySelector('#rx-frequency'), frequency = select.value;
+  dialog.querySelector('#rx-dose-label').textContent = rxDoseLabel(drug.products.find(item => item.route === route), frequency);
   field.outerHTML = rxTimesField(frequencyTimes(select, drug.id, route, rxHome()));
   dialog.querySelector('#rx-infusion').innerHTML = rxInfusionFields(drug.products.find(item => item.route === route), frequency, rxInfusionValue());
 }
@@ -3172,6 +3341,11 @@ function rxEncounterField(replacing, initial) {
   const requested = replacing ? original : Object.hasOwn(initial, 'encounterId') ? initial.encounterId : state.encounterId;
   const selected = visits.some(item => item.id === requested) ? requested : '';
   return field('Encounter', select('rx-encounter', 'Encounter', [['', h(t('Choose a treatment visit'))], ...visits.map(item => [item.id, `${r(item.label)} · ${r(item.location || item.type)} · ${date(item.start, { year: 'numeric' })} · ${r(item.status)}`])], selected, replacing ? 'disabled' : 'required'));
+}
+// SIM14: the mg/kg dose, while the dose field still holds the dose it gives at the current weight.
+function rxDosePerKg() {
+  const input = dialog.querySelector('#rx-mgkg'), mgkg = input?.value ? decimal(input.value) : null;
+  return mgkg > 0 && person().weightKg && dialog.querySelector('#rx-dose').value === doseInputText(model.perKgDose(mgkg, person().weightKg)) ? mgkg : null;
 }
 function rxValues() {
   const value = id => dialog.querySelector('#rx-' + id).value;
@@ -3192,6 +3366,7 @@ function rxValues() {
     ...medicationChart.prescriptionValues(rxVerbal()),
     ...(dialog.querySelector('#rx-times-field').hidden || dialog.querySelector('#rx-times').readOnly ? {} : { times: value('times').split(/[\s,;]+/).filter(Boolean) }),
     ...(infusion ? { infusion } : {}),
+    ...(rxDosePerKg() ? { dosePerKg: rxDosePerKg() } : {}),
     ...(dialog.querySelector('#rx-spo2') ? { spo2Target: value('spo2') } : {}),
     ...(dialog.querySelector('#rx-scale') && value('dose') === model.correctionDoseText ? { correctionScale: value('scale').split(/\s*[;\n]\s*/).filter(Boolean).map(row => { const [from, units] = row.split(':'); return { from: decimal(from || ''), units: Number(units) }; }) } : {}),
     ...(start && !due ? { startAt: start } : {}),
@@ -3209,7 +3384,7 @@ function showPrescription(drugId, replacing = null, home = false, verbal = false
   // In clinic a prescriber's entry is usually a new prescription; on admission it records what the patient reports.
   const source = replacing?.source || (prescriber() && !['Inpatient', 'Emergency'].includes(person().location.setting) ? 'New prescription' : 'Patient');
   const title = home ? (replacing ? 'Change home medicine' : 'Add home medicine') : verbal ? 'Verbal or telephone order' : replacing ? 'Change prescription' : 'New prescription';
-  openDialog(title, `<form id="rx-form" class="note-form" data-home="${home}" data-verbal="${verbal}" ${replacing ? `data-replacing="${h(replacing.id)}"` : ''}>${home ? '' : rxEncounterField(replacing, initial)}<p class="small"><strong>${h(t("Recorded allergies:"))}</strong> ${realAllergies(person()).map(r).join(', ') || h(t('No active allergies recorded'))} · <strong>${h(t("Weight:"))}</strong> ${person().weightKg ? h(person().weightKg + ' kg') : `<span class="badge amber">${h(t('Not recorded: record it with the observations'))}</span>`}</p>${replacing && !home ? `<p class="small">${h(t('Current: {summary}. Saving ends it and starts the changed prescription; both stay in the record.', { summary: medicationLine(replacing) }))}</p>${replacing.status === 'Paused' ? `<p class="small mc-alert-major" role="note">${h(pauseLabel(replacing))}</p>` : ''}` : ''}<label class="field">${h(t("Medicine"))}<input type="search" id="rx-search" aria-label="${h(t("Medicine"))}" aria-expanded="false" aria-controls="rx-results" placeholder="${h(t('Name, product, active ingredient or ATC code'))}" autocomplete="off" spellcheck="false" value="${drug ? r(drug.name) : ''}" ${replacing ? 'disabled' : ''}/></label><input type="hidden" id="rx-drug" value="${h(drug?.id || '')}"/><div id="rx-results" class="rx-results search-popup" popover="manual" hidden aria-label="${h(t('Matching medicines'))}"></div><div id="rx-fields" class="note-form">${drug ? rxFields(drug, replacing?.route || initial.route, replacing ? { ...replacing, times: home ? null : model.scheduledTimes(replacing) } : initial, home) : ''}</div><label class="field"><span id="rx-indication-label">${h(t('Indication (optional)'))}</span><input id="rx-indication" data-suggestions="rx-indication-list" aria-label="${h(t("Indication"))}" maxlength="200" value="${h(indication)}"/><datalist id="rx-indication-list">${indicationChoices(record()).map(choice => `<option value="${h(choice)}"></option>`).join('')}</datalist></label>${home ? `<label class="field">${h(t('Information from'))}<span class="select-wrap"><select id="rx-source" aria-label="${h(t('Information from'))}">${sources.map(item => `<option value="${h(item)}" ${item === source ? 'selected' : ''}>${h(t(item))}</option>`).join('')}</select></span></label>` : `<div class="field-grid rx-course">${timeField('rx-start', 'Start', initial.startAt || (replacing && !verbal && switchTime(replacing)) || (verbal ? model.getDemoNow() : null))}${timeField('rx-end', 'End (optional)', replacing?.end || null, 'End')}</div>`}${medicationChart.prescriptionFields(replacing, home, verbal, initial)}<div id="rx-override" hidden><label class="field"><span id="rx-override-label"></span><textarea id="rx-override-reason" aria-label="${h(t("Allergy override reason"))}" rows="2" maxlength="200">${h(replacing?.allergyOverride?.reason || '')}</textarea></label></div><p id="rx-daily" class="small muted" hidden></p>${errorBox('rx-error')}</form>`, `${cancel()}${home && !replacing ? `<button type="submit" form="rx-form" class="secondary-button" data-rx-add-another>${h(t('Add and add another'))}</button>` : ''}<button type="submit" form="rx-form" class="primary-button">${h(t(replacing ? "Save change" : home ? 'Add to list' : "Prescribe"))}</button>`, home ? 'Home medication list' : 'Prescription');
+  openDialog(title, `<form id="rx-form" class="note-form" data-home="${home}" data-verbal="${verbal}" ${replacing ? `data-replacing="${h(replacing.id)}"` : ''}>${home ? '' : rxEncounterField(replacing, initial)}<p class="small"><strong>${h(t("Recorded allergies:"))}</strong> ${realAllergies(person()).map(r).join(', ') || h(t('No active allergies recorded'))} · <strong>${h(t("Weight:"))}</strong> ${person().weightKg ? h(number(person().weightKg) + ' kg') : `<span class="badge amber">${h(t('Not recorded: record it with the observations'))}</span>`}</p>${replacing && !home ? `<p class="small">${h(t('Current: {summary}. Saving ends it and starts the changed prescription; both stay in the record.', { summary: medicationLine(replacing) }))}</p>${replacing.status === 'Paused' ? `<p class="small mc-alert-major" role="note">${h(pauseLabel(replacing))}</p>` : ''}` : ''}<label class="field">${h(t("Medicine"))}<input type="search" id="rx-search" aria-label="${h(t("Medicine"))}" aria-expanded="false" aria-controls="rx-results" placeholder="${h(t('Name, product, active ingredient or ATC code'))}" autocomplete="off" spellcheck="false" value="${drug ? r(drug.name) : ''}" ${replacing ? 'disabled' : ''}/></label><input type="hidden" id="rx-drug" value="${h(drug?.id || '')}"/><div id="rx-results" class="rx-results search-popup" popover="manual" hidden aria-label="${h(t('Matching medicines'))}"></div><div id="rx-fields" class="note-form">${drug ? rxFields(drug, replacing?.route || initial.route, replacing ? { ...replacing, times: home ? null : model.scheduledTimes(replacing) } : initial, home) : ''}</div><label class="field"><span id="rx-indication-label">${h(t('Indication (optional)'))}</span><input id="rx-indication" data-suggestions="rx-indication-list" aria-label="${h(t("Indication"))}" maxlength="200" value="${h(indication)}"/><datalist id="rx-indication-list">${indicationChoices(record()).map(choice => `<option value="${h(choice)}"></option>`).join('')}</datalist></label>${home ? `<label class="field">${h(t('Information from'))}<span class="select-wrap"><select id="rx-source" aria-label="${h(t('Information from'))}">${sources.map(item => `<option value="${h(item)}" ${item === source ? 'selected' : ''}>${h(t(item))}</option>`).join('')}</select></span></label>` : `<div class="field-grid rx-course">${timeField('rx-start', 'Start', initial.startAt || (replacing && !verbal && switchTime(replacing)) || (verbal ? model.getDemoNow() : null))}${timeField('rx-end', 'End (optional)', replacing?.end || null, 'End')}</div>`}${medicationChart.prescriptionFields(replacing, home, verbal, initial)}<div id="rx-override" hidden><label class="field"><span id="rx-override-label"></span><textarea id="rx-override-reason" aria-label="${h(t("Allergy override reason"))}" rows="2" maxlength="200">${h(replacing?.allergyOverride?.reason || '')}</textarea></label></div><p id="rx-daily" class="small muted" hidden></p>${errorBox('rx-error')}</form>`, `${cancel()}${home && !replacing ? `<button type="submit" form="rx-form" class="secondary-button" data-rx-add-another>${h(t('Add and add another'))}</button>` : ''}<button type="submit" form="rx-form" class="primary-button">${h(t(replacing ? "Save change" : home ? 'Add to list' : "Prescribe"))}</button>`, home ? 'Home medication list' : 'Prescription');
   if (!home && !verbal) {
     const start = dialog.querySelector('#rx-start');
     start.form.dataset.openedMinute = Math.floor(Date.parse(model.getDemoNow()) / 60000) * 60000;
@@ -3405,7 +3580,10 @@ function showInfusion(id) {
   const today = model.tallinnDate(model.getDemoNow()), run = model.infusionState(record(), medication, model.tallinnTimeToISO(today + 'T00:00'));
   const titrated = medication.infusion.unit !== 'mL/h', active = medication.status === 'Active';
   const single = model.isSingleBag(medication), adjust = model.pumpAdjustment(record(), medication);
-  const actions = !canAdminister(state.currentUser) ? [] : run.running ? [...(active && titrated ? [['rate', 'Change rate']] : active && adjust !== null ? [['rate', 'Pump set to the prescribed rate']] : []), ...(active && !single ? [['bag', titrated ? 'New syringe' : 'New bag']] : []), ...(active ? [['checked', 'Check: rate, volume and site']] : []), ['stopped', 'Stop infusion']] : active && !(single && run.last) ? [['started', 'Start infusion']] : [];
+  const stop = medication.stoppedAt || medication.end;
+  const pastRun = medication.status === 'Stopped' && !run.running && !(single && run.last)
+    && Date.parse(stop) > Math.max(Date.parse(run.last?.time || medication.start), nowMs() - 7 * 86400000);
+  const actions = !canAdminister(state.currentUser) ? [] : run.running ? [...(active && titrated ? [['rate', 'Change rate']] : active && adjust !== null ? [['rate', 'Pump set to the prescribed rate']] : []), ...(active && !single ? [['bag', titrated ? 'New syringe' : 'New bag']] : []), ...(active ? [['checked', 'Check: rate, volume and site']] : []), ['stopped', 'Stop infusion']] : pastRun ? [['started', 'Record past infusion']] : active && !(single && run.last) ? [['started', 'Start infusion']] : [];
   const all = (record().infusionEvents || []).filter(entry => entry.medicationId === id);
   const rows = [
     ['Prescription', h(medicationLine(medication))],
@@ -3413,8 +3591,8 @@ function showInfusion(id) {
     ['Status', h(infusionStatus(medication))],
     ['Given today', h(t('{volume} mL', { volume: run.volume }))],
     !active && run.running ? ['Action needed', h(t('The prescription is {status}. Stop this infusion.', { status: t(medication.status).toLowerCase() }))] : null,  ].filter(Boolean);
-  const log = run.events.length ? `<ol class="infusion-log">${run.events.toReversed().map(entry => `<li><time>${stamp(entry.time)}</time> ${h(infusionEntryLabel(entry, medication))} · ${h(entry.by)}${entry.continued ? ' · ' + h(t('Prescription changed')) : entry.reason ? ' · ' + h(entry.reason) : ''}</li>`).join('')}</ol>` : '';
-  const form = actions.length ? `<form id="infusion-form" class="note-form" data-infusion-med="${h(id)}"><label class="field">${h(t('Action'))}<span class="select-wrap"><select id="infusion-action" aria-label="${h(t('Action'))}">${actions.map(([value, label]) => `<option value="${value}">${h(t(label))}</option>`).join('')}</select></span></label>${titrated ? `<label class="field" id="infusion-rate-field">${h(t('Dose ({unit})', { unit: medication.infusion.unit }))}<input ${decimalInput} id="infusion-rate" aria-label="${h(t('Dose ({unit})', { unit: medication.infusion.unit }))}" min="${medication.infusion.min}" max="${medication.infusion.max}" value="${h(decimalText(run.rate ?? medication.infusion.rate))}"/><span class="small muted" id="infusion-pump"></span></label>` : ''}${timeField('infusion-time', 'Time', model.getDemoNow())}<label class="field">${h(t('Note (optional)'))}<input id="infusion-reason" aria-label="${h(t('Note (optional)'))}" maxlength="200"/></label>${medicationChart.infusionProtocolFields(medication)}${medicationChart.administrationFields(medication, false)}${errorBox('infusion-error')}</form>` : '';
+  const log = run.events.length ? `<ol class="infusion-log">${run.events.toReversed().map(entry => `<li><time>${stamp(entry.time)}</time> ${h(infusionEntryLabel(entry, medication))} · ${h(entry.by)}${entry.lateEntry ? ' · ' + h(t('Late entry {time}', { time: stamp(entry.recordedAt) })) : ''}${entry.continued ? ' · ' + h(t('Prescription changed')) : entry.reason ? ' · ' + h(entry.reason) : ''}</li>`).join('')}</ol>` : '';
+  const form = actions.length ? `<form id="infusion-form" class="note-form" data-infusion-med="${h(id)}"><label class="field">${h(t('Action'))}<span class="select-wrap"><select id="infusion-action" aria-label="${h(t('Action'))}">${actions.map(([value, label]) => `<option value="${value}">${h(t(label))}</option>`).join('')}</select></span></label>${titrated ? `<label class="field" id="infusion-rate-field">${h(t('Dose ({unit})', { unit: medication.infusion.unit }))}<input ${decimalInput} id="infusion-rate" aria-label="${h(t('Dose ({unit})', { unit: medication.infusion.unit }))}" min="${medication.infusion.min}" max="${medication.infusion.max}" value="${h(decimalText(run.rate ?? medication.infusion.rate))}"/><span class="small muted" id="infusion-pump"></span></label>` : ''}${pastRun ? '<div class="field-grid">' + timeField('infusion-time', 'Start time', null) + timeField('infusion-until', 'Pump stopped at', stop) + '</div>' : timeField('infusion-time', 'Time', model.getDemoNow())}<label class="field">${h(t(pastRun ? 'Reason for the late entry' : 'Note (optional)'))}<input id="infusion-reason" ${pastRun ? 'required' : ''} maxlength="200"/></label>${medicationChart.infusionProtocolFields(medication)}${medicationChart.administrationFields(medication, false)}${errorBox('infusion-error')}</form>` : '';
   openDialog(medication.name, `${patientIdentity()}<dl class="source-details">${rows.map(([label, value]) => `<dt>${h(t(label))}</dt><dd>${value}</dd>`).join('')}</dl>${log}${form}`, `${all.length ? `<button class="secondary-button" data-history="${h(all.map(entry => entry.id).join(' '))}" data-history-type="infusion">${h(t('Revision history'))}</button>` : ''}${actions.length ? footer('infusion-form', 'Save') : ''}`, 'Infusion');
   syncInfusionForm();
 }
@@ -3430,9 +3608,9 @@ function saveInfusion() {
   const form = dialog.querySelector('#infusion-form'), notice = dialog.querySelector('#infusion-error'), field = dialog.querySelector('#infusion-rate-field');
   try {
     const action = dialog.querySelector('#infusion-action').value;
-    const body = { ...medicationChart.administrationValues(), ...(dialog.querySelector('#infusion-quantity')?.value ? { quantity: decimal(dialog.querySelector('#infusion-quantity').value) } : {}), ...(dialog.querySelector('#infusion-measured') ? { measuredValue: decimal(dialog.querySelector('#infusion-measured').value) } : {}), patientId: state.patientId, medicationId: form.dataset.infusionMed, action, time: readInputTime('#infusion-time'), reason: dialog.querySelector('#infusion-reason').value, ...(field && !field.hidden ? { rate: decimal(dialog.querySelector('#infusion-rate').value) } : {}) };
+    const body = { ...medicationChart.administrationValues(), ...(dialog.querySelector('#infusion-quantity')?.value ? { quantity: decimal(dialog.querySelector('#infusion-quantity').value) } : {}), ...(dialog.querySelector('#infusion-measured') ? { measuredValue: decimal(dialog.querySelector('#infusion-measured').value) } : {}), patientId: state.patientId, medicationId: form.dataset.infusionMed, action, time: readInputTime('#infusion-time'), ...(dialog.querySelector('#infusion-until') ? { runUntil: readInputTime('#infusion-until') } : {}), reason: dialog.querySelector('#infusion-reason').value, ...(field && !field.hidden ? { rate: decimal(dialog.querySelector('#infusion-rate').value) } : {}) };
     model.updateInfusion(record(), body);
-    saveChange('infusions', body, t({ started: 'Infusion started.', rate: 'Infusion rate changed.', bag: 'Bag or syringe change recorded.', checked: 'Infusion check recorded.', stopped: 'Infusion stopped.' }[action]), { errorId: 'infusion-error' });
+    saveChange('infusions', body, body.runUntil ? t('Past infusion recorded.') : t({ started: 'Infusion started.', rate: 'Infusion rate changed.', bag: 'Bag or syringe change recorded.', checked: 'Infusion check recorded.', stopped: 'Infusion stopped.' }[action]), { errorId: 'infusion-error' });
   } catch (error) { notice.textContent = t(error.message); notice.hidden = false; }
 }
 
@@ -3457,19 +3635,20 @@ function showLabOrder(command, editingOrder = null, host = null) {
   orderQuery = ''; orderTab = labFavorites().length ? 'favorites' : 'all';
   pendingEditOrderId = editingOrder?.id || null;
   pendingEditOrderVersion = editingOrder?.version || 1;
-  const timing = command.timing || 'now', priority = command.priority || 'routine', now = nowMs();
+  // SIM14 4N7: one urgency control; per-test cito only under "Urgent for selected tests".
+  const timing = command.timing || 'now', priority = draft?.urgentTestIds?.length ? 'some' : command.priority || 'routine', now = nowMs();
   // A new order goes to an open stay (the chart's by default) or waits unlinked: the server links it when the sample is taken.
   const stays = editingOrder ? null : record().encounters.filter(item => item.status === 'Active');
   const stayChoice = stays ? field('Encounter', select('draft-encounter', 'Encounter', [...stays.map(item => [item.id, r(item.label)]), ['', h(t('No visit yet: link when the sample is taken'))]], stays.some(item => item.id === state.encounterId) ? state.encounterId : '')) : '';
   const research = (record().specialties || []).filter(item => item.kind === 'studyEnrolment' && item.status === 'Enrolled').map(item => clinicalStudy(item.values.studyId)).filter(item => item && ['doctor', 'resident'].includes(state.currentUser.role) && (state.currentUser.admin || item.investigatorId === state.currentUser.id || item.teamIds.includes(state.currentUser.id)));
   const fundingChoice = !editingOrder && research.length ? field('Funding', select('draft-study', 'Funding', [['', h(t('Ordinary clinical care'))], ...research.map(study => [study.id, `${h(study.id)} · ${h(study.sponsor)}`])], '')) : editingOrder?.studyId ? `<p>${h(t('Study sponsor'))}: ${h(editingOrder.studySponsor)} · ${h(editingOrder.studyId)}</p>` : '';
-  const body = `${patientIdentity()}${command.reuse ? orderReuseNotice(command.reuse) : ''}<div class="order-composer"><section class="order-catalog" aria-label="${h(t('Test catalog'))}"><input type="search" id="order-search" class="order-search" placeholder="${h(t('Search tests and panels'))}" aria-label="${h(t('Search tests and panels'))}" autocomplete="off"><div class="order-tabs" id="order-tabs"></div><div class="order-options" id="order-options"></div></section><section class="order-selection"><div class="eyebrow" id="order-count"></div><div class="draft-components" id="draft-components"></div><p class="draft-summary" id="draft-summary"></p><div class="order-favorite"><input id="favorite-name" maxlength="60" placeholder="${h(t('Favourite name'))}" aria-label="${h(t('Favourite name'))}"><button class="secondary-button" data-action="save-favorite">${h(t('Save as favourite'))}</button></div></section></div><div class="field-grid lab-order-fields">${stayChoice}${fundingChoice}<label class="field" id="draft-material-field" hidden>${h(t('Specimen material'))}<span class="select-wrap"><select id="draft-material" data-kind="culture" aria-label="${h(t('Specimen material'))}"><option value="">–</option>${model.cultureMaterials.map(item => `<option value="${h(item)}" ${editingOrder?.material === item ? 'selected' : ''}>${r(item)}</option>`).join('')}</select></span></label><label class="field" id="draft-sets-field" hidden>${h(t('Blood culture sets'))}<input type="number" id="draft-sets" min="1" max="4" step="1" value="${editingOrder?.sets || 2}" aria-label="${h(t('Blood culture sets'))}"></label><label class="field">${h(t("Collection time"))}<span class="select-wrap"><select id="draft-timing" aria-label="${h(t("Collection time"))}"><option value="now" ${timing === 'now' ? 'selected' : ''}>${h(t('Now')) + ' · ' + stamp(model.getDemoNow())}</option><option value="tomorrow" ${timing === 'tomorrow' ? 'selected' : ''}>${h(t('Tomorrow')) + ' · ' + stamp(model.tomorrowMorning())}</option><option value="scheduled" ${timing === 'scheduled' ? 'selected' : ''}>${h(t('Other time…'))}</option></select></span></label>${timeField('draft-time', 'Collection date and time', timing === 'scheduled' ? command.scheduledAt : now + 3600000 - now % 3600000)}<label class="field">${h(t("Priority"))}<span class="select-wrap"><select id="draft-priority" aria-label="${h(t("Priority"))}"><option value="routine" ${priority === 'routine' ? 'selected' : ''}>${h(t("Routine"))}</option><option value="urgent" ${priority === 'urgent' ? 'selected' : ''}>${h(t("Urgent"))}</option></select></span></label>${editingOrder ? '' : `<label class="field">${h(t('Repetition'))}<span class="select-wrap"><select id="draft-repeat" aria-label="${h(t('Repetition'))}"><option value="">${h(t('Once'))}</option>${[...model.repeatIntervals, 'meals'].map(hours => `<option value="${hours}">${h(repeatLabel(hours))}</option>`).join('')}</select></span></label><label class="field" id="draft-count-field">${h(t('Number of collections'))}<input type="number" id="draft-count" min="2" max="28" step="1" value="3" aria-label="${h(t('Number of collections'))}"></label>`}<label class="field lab-indication">${h(t('Indication (optional)'))}<textarea id="draft-indication" aria-label="${h(t('Indication'))}" maxlength="1000" rows="2">${h(command.indication || '')}</textarea></label></div>${errorBox('draft-error')}`;
+  const body = `${patientIdentity()}${command.reuse ? orderReuseNotice(command.reuse) : ''}<div class="order-composer"><section class="order-catalog" aria-label="${h(t('Test catalog'))}"><input type="search" id="order-search" class="order-search" placeholder="${h(t('Search tests and panels'))}" aria-label="${h(t('Search tests and panels'))}" autocomplete="off"><div class="order-tabs" id="order-tabs"></div><div class="order-options" id="order-options"></div></section><section class="order-selection"><div class="eyebrow" id="order-count"></div><div class="draft-components" id="draft-components"></div><p class="draft-summary" id="draft-summary"></p><div class="order-favorite"><input id="favorite-name" maxlength="60" placeholder="${h(t('Favourite name'))}" aria-label="${h(t('Favourite name'))}"><button class="secondary-button" data-action="save-favorite">${h(t('Save as favourite'))}</button></div></section></div><div class="field-grid lab-order-fields">${stayChoice}${fundingChoice}<label class="field" id="draft-material-field" hidden>${h(t('Specimen material'))}<span class="select-wrap"><select id="draft-material" data-kind="culture" aria-label="${h(t('Specimen material'))}"><option value="">–</option>${model.cultureMaterials.map(item => `<option value="${h(item)}" ${editingOrder?.material === item ? 'selected' : ''}>${r(item)}</option>`).join('')}</select></span></label><label class="field" id="draft-sets-field" hidden>${h(t('Blood culture sets'))}<input type="number" id="draft-sets" min="1" max="4" step="1" value="${editingOrder?.sets || 2}" aria-label="${h(t('Blood culture sets'))}"></label><label class="field">${h(t("Collection time"))}<span class="select-wrap"><select id="draft-timing" aria-label="${h(t("Collection time"))}"><option value="now" ${timing === 'now' ? 'selected' : ''}>${h(t('Now')) + ' · ' + stamp(model.getDemoNow())}</option><option value="tomorrow" ${timing === 'tomorrow' ? 'selected' : ''}>${h(t('Tomorrow')) + ' · ' + stamp(model.tomorrowMorning())}</option><option value="scheduled" ${timing === 'scheduled' ? 'selected' : ''}>${h(t('Other time…'))}</option></select></span></label>${timeField('draft-time', 'Collection date and time', timing === 'scheduled' ? command.scheduledAt : now + 3600000 - now % 3600000)}<label class="field">${h(t("Priority"))}<span class="select-wrap"><select id="draft-priority" aria-label="${h(t("Priority"))}"><option value="routine" ${priority === 'routine' ? 'selected' : ''}>${h(t("Routine"))}</option><option value="urgent" ${priority === 'urgent' ? 'selected' : ''}>${h(t("Urgent"))}</option><option value="some" ${priority === 'some' ? 'selected' : ''}>${h(t('Urgent for selected tests'))}</option></select></span></label>${editingOrder ? '' : `<label class="field">${h(t('Repetition'))}<span class="select-wrap"><select id="draft-repeat" aria-label="${h(t('Repetition'))}"><option value="">${h(t('Once'))}</option>${[...model.repeatIntervals, 'meals'].map(hours => `<option value="${hours}">${h(repeatLabel(hours))}</option>`).join('')}</select></span></label><label class="field" id="draft-count-field">${h(t('Number of collections'))}<input type="number" id="draft-count" min="2" max="28" step="1" value="3" aria-label="${h(t('Number of collections'))}"></label>`}<label class="field lab-indication">${h(t('Indication (optional)'))}<textarea id="draft-indication" aria-label="${h(t('Indication'))}" maxlength="1000" rows="2">${h(command.indication || '')}</textarea></label></div>${errorBox('draft-error')}`;
   const actions = `${cancel()}<button class="primary-button" data-action="confirm-order">${h(t("Confirm order"))}</button>`;
   if (host) {
     host.innerHTML = `<div class="lab-workspace">${body}</div><div class="dialog-footer">${actions}</div>`;
     dialog.querySelector('.order-find').append(host.querySelector('#order-search'));
     const selection = host.querySelector('.order-selection');
-    selection.append(host.querySelector('.lab-order-fields'), host.querySelector('.order-favorite'), host.querySelector('.disclaimer'));
+    selection.append(host.querySelector('.lab-order-fields'), host.querySelector('.order-favorite'));
     const reuse = host.querySelector('[data-order-reuse]');
     if (reuse) selection.prepend(reuse);
     if (!host.closest('.lab-only')) host.querySelector('#order-options').insertAdjacentHTML('afterend',
@@ -3527,7 +3706,7 @@ function renderOrderCatalog(panel) {
       if (row.height && row.top < bounds.bottom + 96 && row.bottom > bounds.top) button.click();
     }
   }
-  function pageTests(container, params) {
+  function pageTests(container, params, firstPage = () => {}) {
     const more = document.createElement('div');
     more.className = 'order-more';
     more.setAttribute('role', 'status');
@@ -3535,7 +3714,7 @@ function renderOrderCatalog(panel) {
     let page = 0, loaded = 0;
     function load() {
       more.textContent = t('Loading…');
-      queueSearch(container, { ...params, page }, ({ rows, details, total, local = [] }) => {
+      queueSearch(container, { ...params, page }, ({ rows, details, total, local = [], prices = {} }) => {
         const options = [];
         for (const id of local) {
           if (!shown.has(id) && !rows.includes(id)) { shown.add(id); options.push(testOption(id)); }
@@ -3553,6 +3732,12 @@ function renderOrderCatalog(panel) {
         loaded += rows.length;
         page++;
         more.insertAdjacentHTML('beforebegin', options.join(''));
+        // The billed price stays out of sight in the row's tooltip (SIM14 decision 2).
+        for (const control of container.querySelectorAll('[data-order-test], [data-panel-id]')) {
+          const price = prices[control.dataset.orderTest || 'panel:' + control.dataset.panelId];
+          if (price != null) control.parentElement.title = t('Price: {price}', { price: money(price) });
+        }
+        if (page === 1) firstPage();
         if (rows.length && loaded < total) {
           more.innerHTML = `<button type="button" class="text-button" data-next-lab-page>${h(t('Load more tests'))}</button>`;
           more.firstElementChild.onclick = load;
@@ -3601,7 +3786,10 @@ function renderOrderCatalog(panel) {
         group.addEventListener('toggle', () => {
           const content = group.lastElementChild;
           if (group.open && !content.childElementCount) {
-            pageTests(content, { kind: 'lab-browse', system, filter: group.dataset.orderGroup, labRoute });
+            // SIM14 3N6: a group opened at the bottom of the list (Microbiology) scrolls up to show its tests, not just its heading.
+            pageTests(content, { kind: 'lab-browse', system, filter: group.dataset.orderGroup, labRoute }, () => {
+              if (group.open && !picker.value) panel.scrollTop += group.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+            });
           }
           loadVisiblePages();
         });
@@ -3646,13 +3834,12 @@ function renderOrder(refreshCatalog = false) {
   if (stayField && !stayField.dataset.touched && timing === 'scheduled') { try { if (Date.parse(readInputTime('#draft-time')) > nowMs() + 2 * 86400000) stayField.value = ''; } catch { /* the time error shows below */ } }
   try {
     // SIM12 1D13: cultures and other own-sample tests chosen together become one order each.
-    pendingGroups = model.splitOrderCommand({ ...((culture || gas) && material ? { material } : {}), ...(bloodCulture ? { sets: Number(dialog.querySelector('#draft-sets').value) } : {}), testIds: orderSelection, timing, indication: dialog.querySelector('#draft-indication').value, ...(timing === 'scheduled' ? { scheduledAt: readInputTime('#draft-time') } : {}), priority: dialog.querySelector('#draft-priority').value, urgentTestIds: orderCito.filter(id => orderSelection.includes(id)), ...(every ? { repeat: { every, count: Number(dialog.querySelector('#draft-count').value) } } : {}) }).map(group => model.draftOrderSeries(group, state.patientId));
+    pendingGroups = model.splitOrderCommand({ ...((culture || gas) && material ? { material } : {}), ...(bloodCulture ? { sets: Number(dialog.querySelector('#draft-sets').value) } : {}), testIds: orderSelection, timing, indication: dialog.querySelector('#draft-indication').value, ...(timing === 'scheduled' ? { scheduledAt: readInputTime('#draft-time') } : {}), priority: dialog.querySelector('#draft-priority').value === 'urgent' ? 'urgent' : 'routine', urgentTestIds: dialog.querySelector('#draft-priority').value === 'some' ? orderCito.filter(id => orderSelection.includes(id)) : [], ...(every ? { repeat: { every, count: Number(dialog.querySelector('#draft-count').value) } } : {}) }).map(group => model.draftOrderSeries(group, state.patientId));
     pendingSeries = pendingGroups[0]; pendingDraft = pendingSeries[0];
   } catch (error) { pendingDraft = null; pendingSeries = []; pendingGroups = []; problem = error.message; }
   dialog.querySelector('#draft-external').hidden = !orderSelection.some(id => model.labRouteFor(id) === 'external');
   dialog.querySelector('#order-count').textContent = t('Selected tests ({count})', { count: model.testGroups(orderSelection).length });
-  // Cito per test: only offered while the order as a whole is routine.
-  const perTest = dialog.querySelector('#draft-priority').value === 'routine';
+  const perTest = dialog.querySelector('#draft-priority').value === 'some';
   dialog.querySelector('#draft-components').innerHTML = model.testGroups(orderSelection).map(({ ids, shortLabel: short, label }) => {
     const cito = ids.every(id => orderCito.includes(id));
     const urgency = perTest ? `<label class="order-urgency" title="${h(t('Cito (urgent) for this test'))}"><input type="checkbox" data-cito-test="${ids.join(' ')}" aria-label="${h(t('Mark {test} as urgent', { test: recordText(label) }))}" ${cito ? 'checked' : ''}>${h(t('CITO'))}</label>` : '';
@@ -3871,7 +4058,7 @@ root.addEventListener('submit', event => {
   if (event.target.id === 'admin-field-form') { event.preventDefault(); saveAdminField(event.target); return; }
 });
 
-root.addEventListener('change', event => {
+root.addEventListener('change', async event => {
   if (event.target.id === 'staff-lab-route') { state.staffLabRoute = event.target.value; render(); return; }
   if (['audit-user', 'patients-of'].includes(event.target.id) && !event.target.value && root.querySelector(`#${event.target.id}-search`)?.value.trim()) return;
   if (handleCalendarNavigation(event, 'medication-calendar', next => { state.medDate = next.date; render(); })) return;
@@ -3892,7 +4079,23 @@ root.addEventListener('change', event => {
   if (event.target.id === 'patient-status') state.patientStatus = event.target.value;
   if (event.target.id === 'patients-of') state.patientsOf = event.target.value;
   if (event.target.id === 'ward-filter') {
-    selectWard(event.target.value);
+    const wardId = event.target.value;
+    const cover = state.currentUser.wardCover;
+    // Browsing another board can end a shift. Only the confirmed sidebar action starts one.
+    if (cover && wardId !== cover.wardId) {
+      try {
+        const data = await api('session/cover', { wardId: null }, 'POST');
+        if (!privacy.accept(data.session)) return;
+        state.lastChartPatientId = null;
+        applyWorkspace(data);
+      } catch (error) {
+        feedback(t(error.message), true);
+        render();
+        return;
+      }
+    }
+    selectWard(wardId);
+    if (state.taskScope === 'ward') resetTaskFilters(wardById(wardId)?.label);
     render();
     return;
   }
@@ -3934,11 +4137,18 @@ function handleClick(event) {
   }
   if (target.dataset.clinicalWork) { showClinicalWork(target.dataset.clinicalWork); return; }
   if (allocationClick(target, referralContext()) || handleReferralClick(target, referralContext())) return;
-  if (target.dataset.taskComplete) { if (dialog.querySelector('[data-clinical-task]')) closeDialog(); updateTask(target.dataset.taskComplete, 'complete'); return; }
+  if (target.dataset.taskComplete) {
+    const task = state.tasks.find(item => item.id === target.dataset.taskComplete), outcome = dialog.open ? dialog.querySelector('#task-outcome') : null;
+    if (taskNeedsOutcome(task) && !outcome) return showTaskOutcome(task);
+    if (outcome && !outcome.value.trim()) { showError('Record the outcome of this high-priority task.'); outcome.focus(); return; }
+    if (dialog.querySelector('[data-clinical-task]')) closeDialog();
+    updateTask(target.dataset.taskComplete, 'complete', outcome?.value.trim());
+    return;
+  }
   if (target.dataset.taskReopen) { updateTask(target.dataset.taskReopen, 'reopen'); return; }
   if (target.dataset.scheduleMode) { state.scheduleMode = target.dataset.scheduleMode; render(); return; }
   if (target.dataset.rxPick) { pickRxDrug(target.dataset.rxPick); return; }
-  if (target.dataset.rxDose) { const input = dialog.querySelector('#rx-dose'); input.value = target.dataset.rxDose; input.dispatchEvent(new Event('change', { bubbles: true })); return; }
+  if (target.dataset.rxDose) { const input = dialog.querySelector('#rx-dose'); input.value = doseInputText(target.dataset.rxDose); input.dispatchEvent(new Event('change', { bubbles: true })); return; }
   // X31: the organisation's standard correction scale in one click; the prescriber may still adjust it.
   if (target.dataset.rxScale) { dialog.querySelector('#rx-scale').value = target.dataset.rxScale; const input = dialog.querySelector('#rx-dose'); input.value = model.correctionDoseText; input.dispatchEvent(new Event('change', { bubbles: true })); return; }
   if (target.dataset.addAdditive !== undefined) { dialog.querySelector('#rx-additives').insertAdjacentHTML('beforeend', additiveRow()); dialog.querySelector('#rx-additives [data-additive-row]:last-child [data-additive]').focus(); return; }
@@ -4005,7 +4215,7 @@ function handleClick(event) {
   if (target.dataset.noteHistory || target.dataset.noteReview) { showNoteHistory(target.dataset.noteHistory || target.dataset.noteReview); return; }
   if (target.dataset.history) { showNoteHistory(target.dataset.history, target.dataset.historyType || 'event', target.dataset.historyPatient || state.patientId); return; }
   if (target.dataset.editDetail) { if (target.dataset.editDetail === 'allergies') showAllergies(); else showPatientDetails(target.dataset.editDetail); return; }
-  if (target.dataset.allergiesCancel !== undefined) { if (dialogParents.length) backDialog(true); else closeDialog(); return; }
+  if (target.dataset.allergiesCancel !== undefined) { if (dialogParents.length) backDialog(); else closeDialog(); return; }
   if (target.dataset.detailCancel) { showPatientDetails(null, target.dataset.detailCancel); return; }
   if (target.dataset.addRow) {
     const list = dialog.querySelector(`[data-list="${target.dataset.addRow}"]`);
@@ -4133,7 +4343,7 @@ function handleClick(event) {
   if (target.dataset.confirmCollect) { let at; try { at = readInputTime('#collect-at'); if (!at) throw new Error(t('Enter when the sample was taken.')); actualTime(at); } catch (error) { const notice = dialog.querySelector('#collect-error'); notice.textContent = t(error.message); notice.hidden = false; return; } const site = dialog.querySelector('#collect-site')?.value.trim(), wristband = dialog.querySelector('#collect-wristband')?.value.trim(); saveChange('staff', { id: target.dataset.confirmCollect, patientId: state.patientId, role: 'laboratory', status: 'Collected', ...(at ? { at } : {}), ...(site ? { site } : {}), ...(wristband ? { wristband } : {}) }, t('Specimen marked collected.'), { errorId: 'collect-error' }); return; }
   if (target.dataset.pauseMed) { if (revealMedicationAction('pause', target)) pauseMedication(target.dataset.pauseMed); return; }
   if (target.dataset.resumeMed) { saveChange('medications/' + encodeURIComponent(target.dataset.resumeMed) + '/resume', {}, t('Prescription resumed.'), { errorId: 'rx-stop-error' }); return; }
-  if (target.dataset.dose && target.closest('#workspace')) { showDose(target.dataset.doseMed, target.dataset.dose); return; }
+  if (target.dataset.dose && (target.closest('#workspace') || target.hasAttribute('data-late-dose'))) { showDose(target.dataset.doseMed, target.dataset.dose); return; }
   if (target.dataset.stopMed) { if (revealMedicationAction('stop', target)) stopMedication(target.dataset.stopMed); return; }
   if (target.dataset.changeMed) {
     const item = record().medications.find(entry => entry.id === target.dataset.changeMed);
@@ -4223,8 +4433,8 @@ function handleClick(event) {
     }
     case 'dialog-back': backDialog(); break;
     case 'close-dialog':
-      if (dialogParents.length && target.closest('.dialog-footer') && !dialog.querySelector('[data-submission-held]')) backDialog(true);
-      else if (!warnUnsavedNote()) closeDialog();
+      if (dialogParents.length && target.closest('.dialog-footer') && !dialog.querySelector('[data-submission-held]')) backDialog();
+      else if (!warnUnsaved()) closeDialog();
       break;
     case 'confirm-order': confirmOrder(); break;
     case 'save-favorite': saveFavorite(); break;
@@ -4249,7 +4459,7 @@ dialog.addEventListener('click', event => {
   pressedDialogBackdrop = false;
   const noteEdit = event.target.closest('[data-favourite-note-edit]');
   if (noteEdit) { const input = noteEdit.parentElement.querySelector('[data-favourite-note]'); noteEdit.parentElement.querySelector('.favourite-note-text')?.remove(); input.hidden = false; input.focus(); }
-  if (dismiss && !saving && !warnUnsavedNote()) closeDialog();
+  if (dismiss && !saving && !warnUnsaved()) closeDialog();
 });
 dialog.addEventListener('click', handleClick);
 dialog.addEventListener('submit', event => {
@@ -4337,6 +4547,7 @@ dialog.addEventListener('change', event => {
   }
   if (event.target.id === 'infusion-action') syncInfusionForm();
   if (event.target.id === 'rx-frequency') syncRxTimes();
+  if (event.target.id === 'rx-fixed') for (const item of dialog.querySelectorAll('[data-rx-range]')) item.hidden = event.target.checked;
   if (event.target.name === 'rx-weekday' && event.target.checked && dialog.querySelector('#rx-frequency').value === 'Once weekly') {
     for (const day of dialog.querySelectorAll('[name="rx-weekday"]')) day.checked = day === event.target;
   }
@@ -4346,8 +4557,29 @@ dialog.addEventListener('change', event => {
   if (event.target.id === 'profile-file' && event.target.files[0]) loadAvatar(event.target.files[0]);
   if (event.target.id === 'detail-ward') dialog.querySelector('#detail-bed').innerHTML = bedOptions(event.target.value, person().location.bed);
 });
+// SIM14 2O18: the browser's validation bubble is easy to miss (an open picker covers the field below it): a blocked submit names the field in the dialog too.
+dialog.addEventListener('click', event => {
+  const button = event.target.closest?.('button'), form = button?.type === 'submit' && !button.formNoValidate ? button.form : null;
+  if (!form || form.noValidate) return;
+  setTimeout(() => {
+    const invalid = !event.defaultPrevented && form.isConnected && [...form.elements].find(item => item.willValidate && !item.validity.valid);
+    if (!invalid) return;
+    const name = invalid.getAttribute('aria-label') || invalid.labels?.[0]?.firstChild?.textContent.trim();
+    let notice = form.querySelector('.dialog-error');
+    if (!notice) { notice = document.createElement('div'); notice.className = 'dialog-error'; notice.setAttribute('role', 'alert'); form.append(notice); }
+    notice.textContent = `${name ? name + ': ' : ''}${invalid.validity.valueMissing ? t('Fill in this field.') : invalid.validationMessage}`;
+    notice.hidden = false;
+  });
+}, true);
 dialog.addEventListener('invalid', event => {
-  if (event.target.validity.valueMissing) event.target.setCustomValidity(t('Fill in this field.'));
+  if (!event.target.validity.valueMissing) return;
+  event.target.setCustomValidity(t('Fill in this field.'));
+  // SIM14 2L3: the browser's bubble is easy to miss, so the form's error box also names the first empty field.
+  const form = event.target.form, box = form?.querySelector('.dialog-error');
+  if (box && form.querySelector('input:invalid, select:invalid, textarea:invalid') === event.target) {
+    box.textContent = [event.target.getAttribute('aria-label') || event.target.labels?.[0]?.firstChild?.textContent?.trim(), t('Fill in this field.')].filter(Boolean).join(': ');
+    box.hidden = false;
+  }
 }, true);
 dialog.addEventListener('input', event => {
   if (!event.target.matches('input[data-calendar-date],input[data-clock-time]')) event.target.setCustomValidity?.('');
@@ -4355,7 +4587,10 @@ dialog.addEventListener('input', event => {
   if (event.target.closest('#note-form')) delete event.target.closest('#note-form').dataset.discardWarned;
   // A bag run over N minutes sets its rate.
   if (event.target.id === 'rx-over' && Number(event.target.value) > 0) dialog.querySelector('#rx-rate').value = decimalText(Math.round(parseFloat(dialog.querySelector('#rx-dose').value.replace(/,/g, '')) / Number(event.target.value) * 60));
-  if (['rx-override-reason', 'rx-times', 'rx-rate', 'rx-min', 'rx-max', 'rx-target', 'rx-over', 'rx-scale', 'rx-hold-below'].includes(event.target.id)) checkPrescription();
+  // SIM14: mL/kg/day sets the pump rate from the current weight; a typed rate replaces it.
+  if (event.target.id === 'rx-mlkgday' && person().weightKg) dialog.querySelector('#rx-rate').value = decimalText(Math.round(decimal(event.target.value) * person().weightKg / 24 * 10) / 10);
+  if (event.target.id === 'rx-rate' && dialog.querySelector('#rx-mlkgday')) dialog.querySelector('#rx-mlkgday').value = '';
+  if (['rx-override-reason', 'rx-times', 'rx-rate', 'rx-mlkgday', 'rx-min', 'rx-max', 'rx-target', 'rx-over', 'rx-scale', 'rx-hold-below'].includes(event.target.id)) checkPrescription();
   if (event.target.id === 'rx-search') searchRxDrug(true);
   labResultInput(event.target);
   // Checked while typing, so the summary is current before Prescribe is pressed and the button does not move under the pointer.
@@ -4363,6 +4598,7 @@ dialog.addEventListener('input', event => {
   if (event.target.id === 'order-search') { orderQuery = event.target.value; renderOrder(true); }
   if (event.target.id === 'infusion-rate') syncInfusionForm();
   if (event.target.form?.id === 'vitals-form') updateNewsPreview();
+  if (event.target.form?.id === 'give-form') syncGiveTimes(event.target);
 });
 
 function unsavedNote(form) {
@@ -4391,12 +4627,24 @@ addEventListener('beforeunload', event => {
   event.preventDefault();
   event.returnValue = true;
 });
-// Every dismissal warns before discarding a changed entry, including the close and Cancel buttons.
-function warnUnsavedNote() {
-  const form = dialog.querySelector('#note-form'), box = form?.querySelector('#note-error');
-  const change = unsavedNote(form);
-  if (!change || form.dataset.discardWarned) return false;
-  form.dataset.discardWarned = 'true';
+// Every dismissal (close and Cancel buttons, Escape, the back arrow, an outside click) warns once before discarding a changed entry.
+// SIM14 2O13: any dialog form, not only notes; the next dismissal discards.
+function warnUnsaved(closeAll = true) {
+  if (!currentDialog) return false;
+  const form = dialog.querySelector('#note-form');
+  const changed = (card, content) => card?.changed && card.initial !== undefined && formValues(content) !== card.initial;
+  const parentChanged = closeAll && dialogParents.some(parent => changed(parent.card, parent.content));
+  const change = (form ? unsavedNote(form) : changed(currentDialog, dialog) && 'changes') || (parentChanged && 'changes');
+  if (!change || (form ? form.dataset.discardWarned : currentDialog.discardWarned)) return false;
+  if (form) form.dataset.discardWarned = 'true';
+  else currentDialog.discardWarned = true;
+  let box = form ? form.querySelector('#note-error') : dialog.querySelector('form .dialog-error') || dialog.querySelector('.dialog-body .dialog-error');
+  if (!form && box?.parentElement?.closest('[hidden]')) box = dialog.querySelector('#discard-error');
+  if (!box) {
+    dialog.querySelector('.dialog-body').insertAdjacentHTML('beforeend', errorBox('discard-error'));
+    box = dialog.querySelector('#discard-error');
+  }
+  if (!form) box.dataset.validation = '';
   if (box) {
     box.textContent = t(change === 'changes' ? 'This entry has unsaved changes. Close again to discard them, or save it.' : 'This entry has unsaved text. Close again to discard it, or save it.');
     box.hidden = false;
@@ -4406,9 +4654,11 @@ function warnUnsavedNote() {
 }
 dialog.addEventListener('cancel', event => {
   if (saving) return event.preventDefault();
-  if (warnUnsavedNote()) event.preventDefault();
+  if (warnUnsaved()) event.preventDefault();
 });
 dialog.addEventListener('close', () => { if (!dialog.open) clearDialog(); });
+// SIM14 2An5: a form check message goes once the user changes a field (capture: before a handler can show a new one).
+for (const type of ['input', 'change']) dialog.addEventListener(type, () => { for (const box of dialog.querySelectorAll('.dialog-error[data-validation]')) { box.hidden = true; delete box.dataset.validation; } }, true);
 root.addEventListener('keydown', event => {
   const source = event.target.closest('[data-source]');
   if (source && source.tagName.toLowerCase() !== 'button' && ['Enter', ' '].includes(event.key)) { event.preventDefault(); showSource(source.dataset.source); }
@@ -4482,14 +4732,15 @@ installPatientCase({ scopedTasks, patientIdentity, chartPatientId, root, dialog,
 installSpecialties({ root, dialog, state, records: () => records, record, h, r, icon, date, time, stamp, heading, openDialog, closeDialog, render, saveChange, timeField, readInputTime, patientIdentity, api });
 installAdminView({ root, dialog, state, records: () => records, record, h, r, icon, stamp, openDialog, saveChange, render, timeField, readInputTime, patientIdentity });
 installBillingView({ root, dialog, state, records: () => records, record, h, r, icon, stamp, openDialog, saveChange, render, patientIdentity });
-installInterop({ root, dialog, closeDialog, state, record, records: () => records, h, r, icon, stamp, num, heading, openDialog, saveChange, api, fetchExport, applyWorkspace, render, feedback, patientIdentity });
+installInterop({ root, dialog, closeDialog, state, record, records: () => records, h, r, icon, stamp, num, heading, openDialog, saveChange, api, fetchExport, applyWorkspace, render, feedback, patientIdentity, timeField, readInputTime });
 const ordersContext = { showPrescription, quickChange, root, dialog, state, records: () => records, record, h, r, icon, date, time, num, stamp, openDialog, saveChange, render, timeField, readInputTime, patientIdentity, ageSexCode, showOrder, showLabOrder, addLabTests, openChart, showStaffItem, api, applyWorkspace, feedback };
 installOrders(ordersContext);
 installStudyScheduling(ordersContext);
 installBeds(ordersContext);
+installCapacity(ordersContext);
 installForms(ordersContext);
 installInfectionOncology({ root, dialog, state, records: () => records, h, r, num, icon, date, stamp, openDialog, saveChange, render, timeField, readInputTime, showStaffItem, patientIdentity, chartPatientId, showPatientMedications });
-medicationChart.installMedicationChart({ root, dialog, state, record, records: () => records, h, r, num: number, icon, date, time, stamp, openDialog, closeDialog, saveChange, render, timeField, readInputTime, patientIdentity, showPrescription, api });
+medicationChart.installMedicationChart({ root, dialog, state, record, records: () => records, h, r, num: number, icon, date, time, stamp, openDialog, closeDialog, backDialog, saveChange, render, timeField, readInputTime, patientIdentity, showPrescription, api });
 function clearStaffDrafts() { state.recentChartIds = []; noteDrafts.clear(); chat.clear(); }
 privacy = staffSession({ root, dialog, state, api, clearNoteDrafts: clearStaffDrafts, closeDialog, restore: restoreWorkspace,
   chart: () => !record()?.restricted && chartPatientId() || null });

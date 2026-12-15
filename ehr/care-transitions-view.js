@@ -1,7 +1,7 @@
 import { dischargeDelayReasons } from './patient-case.js';
 import { t, recordText } from './i18n.js';
 import { getDemoNow, isCurrentMedication } from './model.js';
-import { departments, canReadWard } from './wards.js';
+import { departments, canReadWard, canReadWardPatient } from './wards.js';
 import { consultationFieldInputs, readConsultationFields, openReferrals, referralLabel } from './referrals.js';
 import { staffPicker } from './staff-search.js';
 import { h, r, field, select, searchableSelect, input, footer, errorBox, value, decimal, decimalInput, sectionHeader, richText, actionMenu } from './views.js';
@@ -64,7 +64,12 @@ function showFlow(unit = app.state.flowUnit || '') {
   const flow = data().flow, inpatient = departments.filter(department => !department.emergency);
   const department = inpatient.find(item => unit === `department:${item.id}`), wards = department ? department.wards.map(ward => ward.label) : [unit];
   const wardOf = item => item.ward || recordOf(item.patientId)?.patient.location.ward;
-  const shown = item => canReadWard(app.state.currentUser, departments.flatMap(department => department.wards).find(ward => ward.label === wardOf(item))?.id) && (!unit || !wardOf(item) || wards.includes(wardOf(item)));
+  const shown = item => {
+    if (unit && wardOf(item) && !wards.includes(wardOf(item))) return false;
+    if (item.ward) return canReadWard(app.state.currentUser, departments.flatMap(department => department.wards).find(ward => ward.label === item.ward)?.id);
+    const record = recordOf(item.patientId);
+    return record && canReadWardPatient(app.state.currentUser, record);
+  };
   const units = [['', h(t('Whole hospital'))], ...inpatient.flatMap(item => [[`department:${item.id}`, r(item.label)], ...item.wards.map(ward => [ward.label, `– ${r(ward.label)}`])])];
   const lists = Object.fromEntries(['today', 'tomorrow', 'barriers', 'awaitingAdmissions', 'scheduled'].map(key => [key, (flow[key] || []).filter(shown)]));
   app.openDialog('Patient flow', field('Ward or department', searchableSelect('flow-unit', 'Ward or department', units, unit)) + ['today', 'tomorrow', 'barriers', 'scheduled', 'awaitingAdmissions'].map(key => `<h3>${h(t(({ today: 'Discharges today', tomorrow: 'Discharges tomorrow', barriers: 'Discharge barriers', scheduled: 'Scheduled admissions', awaitingAdmissions: 'Awaiting admission' })[key]))} (${lists[key].length})</h3>${lists[key].map(item => `<p><button class="source-link" data-patient="${h(item.patientId)}">${h(recordOf(item.patientId)?.patient.name || item.patientId)}</button> · ${item.delayReason ? h(t(item.delayReason)) + ': ' : ''}${h(item.reason || '')}${item.plannedDischarge ? ' · ' + app.stamp(item.plannedDischarge) : ''}${item.excessDays !== undefined ? ' · ' + h(t('Delay days: {days}', { days: app.num(item.excessDays) })) : ''}${item.from ? ` · ${r(item.ward)} · ${h(t('Bed {bed}', { bed: item.bed }))} · ${app.date(item.from)}` : ''}</p>`).join('')}`).join(''), `<button class="secondary-button" data-care-print>${h(t('Print'))}</button>`, undefined, showFlow);

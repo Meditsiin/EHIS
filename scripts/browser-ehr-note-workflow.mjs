@@ -322,6 +322,26 @@ await withEhrBrowser(async ({ browser, url }) => {
   assert.equal(savedDocument.status(), 200, await savedDocument.text());
   const documentData = await savedDocument.json();
   assert.ok(documentData.records.find(record => record.patient.id === 'DEMO-2048').dischargeDocuments.some(doc => doc.status === 'Draft' && doc.medications.some(row => /Amlodipine/.test(row.name) && row.holdReason === 'Pending attending review')));
+
+  // The live clock advances between the warning and a deliberate second save.
+  const clock = await (await doctor.request.get(url + '/api/ehr/clock')).json();
+  const live = await doctor.request.put(url + '/api/ehr/admin/clock', { data: { mode: 'live', expectedVersion: clock.version } });
+  assert.equal(live.status(), 200);
+  await doctor.reload();
+  await chart(doctor);
+  await doctor.locator('[data-action="new-document"]').first().click();
+  const encounterId = (await live.json()).clock.now.startsWith('2026-09') ? 'visit-july' : 'previous';
+  await doctor.locator('#note-encounter').selectOption(encounterId);
+  const text = 'Late documentation of a previous encounter.';
+  await doctor.locator('.rich-text-editor:has(#note-body) .rich-text-surface').fill(text);
+  const sign = doctor.locator('[data-note-save-final]');
+  await sign.click();
+  assert.match(await doctor.locator('#note-error').innerText(), /outside this encounter/);
+  const late = await change(doctor, sign);
+  const entry = late.record.notes.find(note => note.body === text);
+  assert.equal(entry.encounterId, encounterId);
+  assert.equal(entry.status, 'Signed');
+  assert.equal(entry.eventTime, undefined, 'Confirming the warning retains server time');
   assert.deepEqual(errors, []);
   console.log('PASS EN/ET event summaries and full inline records, additional workflow actions without duplicate Close, visible clickable close X after long-note scrolling on desktop/mobile, note dismissal, unsaved and pending-save guards, drafts, countersignatures, nursing handover drafts and discharge field refresh/undo browser workflows');
 });

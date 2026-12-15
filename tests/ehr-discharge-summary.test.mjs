@@ -31,6 +31,9 @@ test('the draft is compiled from diagnoses, events, abnormal results and home me
     assert.ok(!candidates.labs.some(row => row.testId === 'sodium' && chosen.labIds.includes(row.id)), 'Tests that stayed normal start unticked');
     assert.ok(candidates.imaging.some(row => row.title === 'Abdominal ultrasound' && /Cholelithiasis/.test(row.impression)), 'Imaging reports are rows');
     assert.doesNotMatch(sections.course, /Abdominal ultrasound/, 'The course no longer repeats imaging');
+    // SIM14 5Pt5: a transfer reads as the ward it went to, without the bed (the patient reads the summary too).
+    const moved = { ...record, events: [...record.events, { id: 'transfer-x', encounterId: 'current', time: record.encounters.find(item => item.id === 'current').start, type: 'encounter', label: 'Transferred', status: 'Done', wardTo: 'ICU', detail: 'ICU · Bed 1' }] };
+    assert.match(draftSections(caseItems(moved, 'current')).course, /Transferred to ICU(?! · Bed)/);
     assert.match(draftSections(caseItems(record, 'current', 'autopsy'), 'autopsy').clinical, /Abdominal ultrasound: Cholelithiasis/, 'The autopsy referral still does');
     assert.match(medicationRows(record, 'current', 'epicrisis').map(medicationLine).join('\n'), /Amlodipine 5 mg · Oral · Once daily/);
     assert.ok(!Object.hasOwn(sections, 'medications'), 'The medicines are the list itself, not text to edit');

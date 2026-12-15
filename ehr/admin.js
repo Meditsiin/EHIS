@@ -49,7 +49,7 @@ export const adminCatalogues = {
     field('required', 'Required data', { list: true, optional: true }), field('linked', 'Linked materials and medicines', { list: true, optional: true }),
   ] },
   resources: { label: 'Rooms, devices, beds and materials', fields: [name, field('kind', 'Type', { options: resourceKinds }), field('unit', 'Unit', { ref: 'orgUnits' }), optionalNumber('stock', 'In stock', [0, 100000]), optionalNumber('minimum', 'Minimum stock', [0, 100000])] },
-  orgUnits: { label: 'Organisation structure', fields: [name, field('type', 'Type', { options: unitTypes }), field('parent', 'Part of', { ref: 'orgUnits', optional: true }), field('staff', 'Staff', { staff: true, optional: true }), field('level', 'Hospital level', { options: hospitalLevels, optional: true })] },
+  orgUnits: { label: 'Organisation structure', fields: [name, field('type', 'Type', { options: unitTypes }), field('parent', 'Part of', { ref: 'orgUnits', optional: true }), field('staff', 'Staff', { staff: true, optional: true }), field('extraHomes', 'Additional home departments', { list: true, optional: true }), field('level', 'Hospital level', { options: hospitalLevels, optional: true })] },
   templates: { label: 'Document templates', validity: true, fields: [name, field('documentType', 'Document type', { options: documentTypeOptions }), field('body', 'Template text', { multiline: true })] },
   fields: { label: 'User-defined data fields', fields: [
     name, field('form', 'Form'), field('type', 'Type', { options: fieldTypes }), field('options', 'Options', { list: true, optional: true }),
@@ -80,9 +80,16 @@ const units = [
   ['intensive-care', 'Anaesthesia and intensive care', 'Department', 'central', 'demo-liis'], ['icu', 'ICU', 'Ward', 'intensive-care', ''], ['recovery', 'Recovery', 'Ward', 'intensive-care', ''],
   // After intensive care, so the ward list keeps its order: departments with wards come in catalogue order.
   ['palliative-care', 'Palliative and hospice care', 'Department', 'central', ''], ['hospice', 'Hospice', 'Ward', 'palliative-care', ''],
+  // SIM14: the women's clinic (centre) with obstetrics and neonatology.
+  ['womens-centre', 'Women’s clinic', 'Centre', 'central', ''], ['obstetrics', 'Obstetrics', 'Department', 'womens-centre', 'demo-helenorg'],
+  ['delivery', 'Delivery unit', 'Ward', 'obstetrics', 'demo-maret; demo-epp'], ['postnatal', 'Postnatal ward', 'Ward', 'obstetrics', 'demo-tiina'],
+  ['clinic-obstetrics', 'Antenatal clinic', 'Clinic', 'obstetrics', 'demo-epp; demo-helenorg'],
+  ['neonatology', 'Neonatology', 'Department', 'womens-centre', 'demo-marko'], ['nicu', 'NICU', 'Ward', 'neonatology', 'demo-kertu'],
+  ['rheumatology', 'Rheumatology', 'Department', 'internal-centre', ''], ['nephrology', 'Nephrology', 'Department', 'internal-centre', ''],
+  ['renal', 'Nephrology ward', 'Ward', 'nephrology', 'demo-renal-nurse'],
   ['diagnostics', 'Diagnostics centre', 'Centre', 'central', 'demo-anneli; demo-indrek'], ['rehabilitation', 'Rehabilitation', 'Department', 'central', 'demo-katrin'],
 ];
-const clinicUnit = { 'Internal medicine': 'clinic-medicine', Cardiology: 'clinic-cardiology', Gastroenterology: 'clinic-gastro', Dialysis: 'clinic-dialysis', Nephrology: 'clinic-dialysis', Oncology: 'clinic-oncology', Orthopaedics: 'clinic-surgery', 'General surgery': 'clinic-surgery' };
+const clinicUnit = { 'Internal medicine': 'clinic-medicine', Cardiology: 'clinic-cardiology', Gastroenterology: 'clinic-gastro', Dialysis: 'clinic-dialysis', Nephrology: 'clinic-dialysis', Oncology: 'clinic-oncology', Orthopaedics: 'clinic-surgery', 'General surgery': 'clinic-surgery', Obstetrics: 'clinic-obstetrics', Neonatology: 'neonatology' };
 const service = (id, label, kind, source, codes, price, more = {}) => ({ id, label, kind, source, codes, price, studyPrice: '', minutes: '', resource: '', required: '', linked: '', validFrom: '', validTo: '', ...more });
 export const seedAdminConfig = {
   diagnosisCodes: demoIcd10.map(item => ({ id: 'icd-' + item.code.replace('.', '-'), label: item.name, code: item.code, et: item.et, release: 'Demo subset 2026', validFrom: '', validTo: '' })),
@@ -122,7 +129,7 @@ export const seedAdminConfig = {
     { id: 'res-cannula', label: 'IV cannula 20G', kind: 'Material', unit: '4b', stock: 35, minimum: 50 },
     { id: 'res-catheter', label: 'Urinary catheter 14 Ch', kind: 'Material', unit: '3a', stock: 18, minimum: 10 },
   ],
-  orgUnits: units.map(([id, label, type, parent, staff, level = '']) => ({ id, label, type, parent, staff, level })),
+  orgUnits: units.map(([id, label, type, parent, staff, level = '']) => ({ id, label, type, parent, staff, level, extraHomes: id === '4b' ? 'rheumatology' : '' })),
   templates: [
     { id: 'tpl-anamnesis', label: 'Admission anamnesis', documentType: 'clinical', body: 'Complaints:\n\nHistory of present illness:\n\nPast medical history:\n\nMedicines:\n\nAllergies:\n\nStatus:\n\nPlan:', validFrom: '', validTo: '' },
     { id: 'tpl-daily', label: 'Daily progress note', documentType: 'clinical', body: 'Subjective:\n\nObjective:\n\nAssessment:\n\nPlan:', validFrom: '', validTo: '' },
@@ -218,6 +225,12 @@ export function checkItems(key, items, { config = {}, people = [] } = {}) {
     // Wards are where patients lie and beds stand (ehr/wards.js), so each one belongs to a department.
     const unit = id => result.find(entry => entry.id === id);
     result.forEach((entry, index) => { if (entry.type === 'Ward' && unit(entry.parent)?.type !== 'Department') fail(400, `Entry ${index + 1} is a ward, so it must be part of a department.`); });
+    for (const entry of result.filter(item => item.extraHomes)) {
+      const homes = listOf(entry.extraHomes);
+      if (entry.type !== 'Ward' || entry.id === 'ed' || !homes.length || new Set(homes).size !== homes.length ||
+          homes.some(id => id === entry.parent || id === 'emergency' || unit(id)?.type !== 'Department'))
+        fail(400, 'Choose distinct additional home departments for an inpatient ward.');
+    }
     for (const fixed of fixedUnits) if (unit(fixed.id)?.type !== fixed.type || (fixed.label && unit(fixed.id).label !== fixed.label)) fail(400, `Keep the unit ${fixed.label || 'Emergency medicine'} with its type and name: other modules use it.`);
   }
   return result;

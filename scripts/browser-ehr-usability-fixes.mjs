@@ -106,7 +106,7 @@ try {
   }
   await nurse.locator('.care-nav [data-care="flowsheet"]').click();
   const latestNews = nurse.locator('.fs-lane[data-nu-row="news2"] .fs-last');
-  assert.match(await latestNews.innerText(), /2\s*10:25/);
+  assert.match(await latestNews.innerText(), /2\s*4 Dec · 10:25/);
   await nurse.setViewportSize({ width: 390, height: 844 });
   assert.ok(await latestNews.evaluate(element => { const box = element.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && element.scrollWidth <= element.clientWidth; }), 'Latest observations fit a phone without scrolling the chart');
   // Display-only fixture: add a dated DNR decision to the isolated workspace response.
@@ -148,7 +148,7 @@ try {
       if (width > 780) {
         const height = (await header.locator('.header-patient').boundingBox()).height;
         assert.ok(height <= 68, `patient header is ${height}px at ${width} in ${view}`);
-        assert.doesNotMatch(await header.locator('.pc-header-strip').innerText(), /Tervisekassa|Plaaniline haigusjuht/);
+        assert.doesNotMatch(await header.locator('.pc-header-strip').innerText(), /Tervisekassa|Plaaniline ravijuht/);
         await header.locator('[popovertarget="pc-pop-context"]').click();
         await header.locator('#pc-pop-context:popover-open').waitFor();
         assert.match(await header.locator('#pc-pop-context').innerText(), /Tervisekassa/);

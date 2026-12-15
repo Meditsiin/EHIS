@@ -493,6 +493,7 @@ await task(106, async step => {
   response = await action(lab, 'crossmatch', { unitNumber: 'EE26-0001-1', group: 'A+', expiry: '2026-12-20', result: 'Compatible' });
   step('electronic compatibility check refuses an ABO-incompatible unit with a warning', response.status === 409 && response.data.code === 'blood_mismatch', err(response));
   for (const [unitNumber, group] of [['EE26-0001-1', 'O+'], ['EE26-0001-2', 'O-']]) response = await action(lab, 'crossmatch', { unitNumber, group, expiry: '2026-12-20', result: 'Compatible' });
+  response = await action(lab, 'issue', { unitNumbers: ['EE26-0001-1', 'EE26-0001-2'], time: at('09:50'), receivedById: 'demo-jaana' });
   step('two compatible units are issued by the Blood Centre (demo crossmatch)', order.status === 'Ready', `${order.status}: ${order.unitsIssued.map(unit => `${unit.number} ${unit.group}`).join(', ')}`);
   response = await action(jaana, 'check', { unitNumber: 'EE26-0001-1', wristband: leo, secondCheckerId: 'demo-piret' });
   step('bedside check refuses the wrong patient’s wristband', response.status === 409, err(response));

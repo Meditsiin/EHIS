@@ -51,9 +51,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await doctor.locator('[data-choice-value="ncsp-JEA10"]').click();
     assert.ok(await doctor.locator('#or-indication').isVisible());
     assert.ok(await doctor.locator('#or-diagnosis-search').isEnabled());
-    assert.ok(!await doctor.locator('#or-urgency').isVisible());
-    await doctor.locator('#or-priority').selectOption('Emergency');
-    assert.ok(await doctor.locator('#or-urgency').isVisible());
+    await doctor.locator('#or-priority').selectOption('Emergency|Immediate');
     if (process.env.EHR_PREVIEW) await doctor.locator('dialog[open]').screenshot({ path: '.local-preview/procedure-' + language + '-operation.png' });
     await doctor.locator('#or-service-search').fill(language === 'en' ? 'gastroscopy' : 'gastroskoopia');
     await doctor.locator('[data-choice-value="service:services-gastroscopy"]').click();

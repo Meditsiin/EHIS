@@ -78,9 +78,10 @@ export function patientResources(record, { attachments = [], labResults = [] } =
       code: { coding: [{ system: 'urn:demo:ehis:lab', code: item.testId, display: test.label },
         ...(loinc ? [{ system: 'http://loinc.org', code: loinc }] : [])], text: test.label }, effectiveDateTime: iso(item.time),
       ...(item.external && item.source ? { performer: [{ display: item.source }] } : {}),
-      ...(test.qualitative ? { valueString: item.value } : { valueQuantity: labQuantity(item.value, test.unit) }),
+      // A censored result ("<1") keeps its sign as the FHIR comparator and flags only on its own side.
+      ...(test.qualitative ? { valueString: item.value } : { valueQuantity: { ...labQuantity(item.value, test.unit), ...(item.censored ? { comparator: item.censored } : {}) } }),
       referenceRange: low !== undefined ? [{ low: labQuantity(low, test.unit), high: labQuantity(high, test.unit) }] : undefined,
-      interpretation: low !== undefined && (item.value < low || item.value > high) ? [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation', code: item.value < low ? 'L' : 'H' }] }] : undefined });
+      interpretation: low !== undefined && ((item.value < low && item.censored !== '>') || (item.value > high && item.censored !== '<')) ? [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/v3-ObservationInterpretation', code: item.value < low ? 'L' : 'H' }] }] : undefined });
   }
   for (const set of record.vitals || []) {
     for (const [field, value] of Object.entries(set.values || {})) {

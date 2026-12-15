@@ -4,7 +4,7 @@ import { tests, panels, orderTestIds, getDemoNow, tallinnDate, addDays, bloodTyp
 import { t, recordText } from './i18n.js';
 import { allows } from './permissions.js';
 import { patientPicker } from './patient-search.js';
-import { careTeamFor, canPrescribe } from './care-teams.js';
+import { careTeamFor, canPrescribe, staff } from './care-teams.js';
 import { departments } from './wards.js';
 import { readScan } from './barcode.js';
 import { draftMicro, microTest, materials, growthQuantities, gramFindings, cdiffTests, cdiffResults, organisms, antibiotics, interpret, interpretations, analysers, alertsFor, agentLabel, agentShort, referenceFor, seedConfig as labSeedConfig } from './infection-oncology.js';
@@ -14,7 +14,12 @@ import { activeEncounter, ageOn, encounterRows } from './adt.js';
 // Demo critical limits [low, high] (null: none), not clinical guidance.
 // SIM12 1L2: also neutropenia, severe thrombocytopenia, lactate and blood gas pH, and the blood gas potassium and glucose.
 export const criticalLimits = { potassium: [2.8, 6.2], gask: [2.8, 6.2], sodium: [120, 160], glucose: [2.5, 25], gasglucose: [2.5, 25], pocglucose: [2.5, 25], hb: [70, null], troponin: [null, 52], inr: [null, 4.5], neut: [0.5, null], plt: [20, null], wbc: [1, 50], lactate: [null, 4], ph: [7.2, 7.6] };
-export function criticalFlag(testId, value) {
+const referenceOf = (id, row) => row?.references?.[id] || row?.perinatal;
+const signOf = (id, row) => typeof row?.censored === 'string' ? row.censored : row?.censored?.[id];
+const exceeds = (value, limit, sign) => sign !== '<' && (value > limit || (sign === '>' && value === limit));
+export function criticalFlag(testId, value, row) {
+  const exchange = referenceOf(testId, row)?.exchange;
+  if (exchange) return exceeds(value, exchange, signOf(testId, row)) ? 'high' : '';
   const [low = null, high = null] = criticalLimits[testId] || [];
   return low !== null && value < low ? 'low' : high !== null && value > high ? 'high' : '';
 }
@@ -36,8 +41,13 @@ export function qualitativeObservations(labResults, patientId) {
 // Group and screen: the ABO/RhD group and the antibody screen are chosen, not measured.
 export const isGroupScreen = id => tests[id]?.groupScreen === true;
 export const bloodGroups = bloodTypes.filter(item => item !== 'Unknown'), antibodyScreens = ['Negative', 'Positive'];
+// SIM14 4L3: the cord blood test reports a direct antiglobulin test (DAT) beside the group instead of an antibody screen.
+const screenKey = testIds => testIds.some(id => tests[id]?.dat) ? 'dat' : 'antibodyScreen';
+const screenLabel = { antibodyScreen: 'Antibody screen', dat: 'Direct antiglobulin test (DAT)' };
 // Analysers report the haematocrit as a fraction (L/L); 0.28 is stored as 28 %.
 export const enteredValue = (id, value) => id === 'hct' && value > 0 && value < 1 ? Math.round(value * 1000) / 10 : value;
+// A typed result: "12,5", "<1" or "> 2000" gives [sign or '', number]; unreadable text gives NaN.
+export const typedNumber = text => { const match = /^([<>]?)\s*([-+]?(\d+\.?\d*|\.\d+))$/.exec(String(text).trim().replace(',', '.')); return match ? [match[1], Number(match[2])] : ['', NaN]; };
 // The actual time of a workflow step (collected, received, performed): not in the future, at most 24 hours back, not before `earliest`.
 // LW1: a late entry (e.g. an outpatient sample received days later) may go up to 30 days back with a reason, which the caller audits.
 export const lateEntryDays = 30;
@@ -73,7 +83,7 @@ export function egfrFrom(creatinine, patient) {
   const ratio = creatinine / 88.4 / (female ? 0.7 : 0.9);
   return Math.round(142 * Math.min(ratio, 1) ** (female ? -0.241 : -0.302) * Math.max(ratio, 1) ** -1.2 * 0.9938 ** age * (female ? 1.012 : 1));
 }
-// Validates entered values, or a pathology report; `complete` (release, amendment) needs every test or section.
+// Validates entered values, or a pathology report; `complete` (release, amendment) needs every report section or choice.
 // `patient` (optional) lets a blank eGFR be calculated from the creatinine of the same sample.
 export function draftResult(testIds, input, complete = false, patient = null) {
   if (testIds.some(id => tests[id]?.qualitative)) {
@@ -81,7 +91,7 @@ export function draftResult(testIds, input, complete = false, patient = null) {
     const elhr = tests[testIds[0]]?.elhr;
     const valid = value => elhr ? typeof value === 'string' && value.trim() && value.length <= 2000 : antibodyResults.includes(value);
     if ((elhr && testIds.length !== 1) || !testIds.every(id => tests[id]?.qualitative) || !entries || typeof entries !== 'object' || Array.isArray(entries)
-      || ['values', 'notDone', 'report', 'snomedCodes', 'micro', 'groupScreen', 'analyserId'].some(key => input[key] !== undefined)
+      || ['values', 'notDone', 'censored', 'report', 'snomedCodes', 'micro', 'groupScreen', 'analyserId'].some(key => input[key] !== undefined)
       || Object.entries(entries).some(([id, value]) => !testIds.includes(id) || !valid(value))
       || (complete && testIds.some(id => !Object.hasOwn(entries, id)))) throw new Error(elhr ? 'Enter a result for the ordered test.' : 'Choose a valid result for each ordered antibody test.');
     if (!Object.keys(entries).length) throw new Error('Enter at least one result.');
@@ -91,10 +101,10 @@ export function draftResult(testIds, input, complete = false, patient = null) {
   // R9: a culture carries organisms and susceptibility instead of values or a report.
   if (testIds.some(microTest)) return draftMicro(input, complete);
   if (testIds.some(isGroupScreen)) {
-    const entry = input?.groupScreen, { bloodGroup, antibodyScreen } = entry || {};
-    if (!entry || typeof entry !== 'object' || Array.isArray(entry) || input.values !== undefined || input.report !== undefined || Object.keys(entry).some(key => !['bloodGroup', 'antibodyScreen'].includes(key))
-      || (bloodGroup !== undefined && !bloodGroups.includes(bloodGroup)) || (antibodyScreen !== undefined && !antibodyScreens.includes(antibodyScreen)) || (!bloodGroup && !antibodyScreen) || (complete && (!bloodGroup || !antibodyScreen))) throw new Error('Enter the blood group and the antibody screen.');
-    return { groupScreen: { ...(bloodGroup ? { bloodGroup } : {}), ...(antibodyScreen ? { antibodyScreen } : {}) } };
+    const key = screenKey(testIds), entry = input?.groupScreen, { bloodGroup } = entry || {}, screen = entry?.[key];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry) || input.values !== undefined || input.report !== undefined || Object.keys(entry).some(item => !['bloodGroup', key].includes(item))
+      || (bloodGroup !== undefined && !bloodGroups.includes(bloodGroup)) || (screen !== undefined && !antibodyScreens.includes(screen)) || (!bloodGroup && !screen) || (complete && (!bloodGroup || !screen))) throw new Error(key === 'dat' ? 'Enter the blood group and the DAT.' : 'Enter the blood group and the antibody screen.');
+    return { groupScreen: { ...(bloodGroup ? { bloodGroup } : {}), ...(screen ? { [key]: screen } : {}) } };
   }
   if (testIds.some(isReportTest)) {
     const report = input?.report;
@@ -117,19 +127,21 @@ export function draftResult(testIds, input, complete = false, patient = null) {
     if (egfr !== null) values = { ...values, egfr };
   }
   if (!testIds.length || !values || typeof values !== 'object' || Array.isArray(values) || input.report !== undefined || Object.keys(values).some(id => !testIds.includes(id))) throw new Error('Enter results only for the ordered tests.');
-  // Analytes marked not done are released without a value; every other analyte needs one.
+  // Analytes marked not done are released without a value. SIM14 1L2: other blank analytes of a panel are simply not reported.
   const notDone = input.notDone ?? [];
   if (!Array.isArray(notDone) || notDone.some(id => !testIds.includes(id) || values[id] !== undefined) || new Set(notDone).size !== notDone.length) throw new Error('Mark only ordered tests without a value as not done.');
+  // SIM14 3L1: a value outside the measuring range ("<1") keeps its sign; the limit is the stored value, so flags and trends use it.
+  const censored = input.censored ?? {};
+  if (!censored || typeof censored !== 'object' || Array.isArray(censored) || Object.entries(censored).some(([id, sign]) => !['<', '>'].includes(sign) || typeof values[id] !== 'number')) throw new Error('Use < or > only before an entered number.');
   const result = {};
   for (const id of testIds) {
     const value = enteredValue(id, values[id]);
-    if (notDone.includes(id)) continue;
-    if (value === undefined || value === null) { if (complete) throw new Error('Enter every result before release, or tick Mark empty analytes as not done.'); continue; }
+    if (notDone.includes(id) || value === undefined || value === null) continue;
     if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) >= 1e6 || (value < 0 && tests[id].reference[0] >= 0)) throw new Error(`Enter a valid number for ${tests[id].shortLabel}.`);
     result[id] = value;
   }
   if (!Object.keys(result).length) throw new Error('Enter at least one result.');
-  return { values: result, ...(notDone.length ? { notDone } : {}) };
+  return { values: result, ...(notDone.length ? { notDone } : {}), ...(Object.keys(censored).length ? { censored } : {}) };
 }
 
 // Doctors and residents on the patient's care team acknowledge released results.
@@ -166,24 +178,28 @@ export const criticalImagingRecipients = (row, context) => {
   const requester = orderOf(row, context)?.requesterId || (context.people || []).find(person => person.name === row.requester)?.id;
   return [...new Set([requester, record && activeEncounter(record)?.responsibleUserId].filter(Boolean))];
 };
+// SIM14 4L1: the doctors a laboratory message about a result reaches: the orderer and the doctor responsible for the current stay.
+export const resultDoctors = (row, context) => criticalImagingRecipients(row, { ...context, people: staff }).filter(id => canPrescribe(staff.find(person => person.id === id)));
 // One acknowledgement per source version: an amendment asks for a new one. Sources: { sourceType, sourceId, version }.
 export const isAcknowledged = (source, acknowledgements = []) => acknowledgements.some(item => item.sourceType === source.sourceType && item.sourceId === source.sourceId && item.sourceVersion === source.version);
-const criticalValues = row => Object.entries(row?.values || {}).filter(([id, value]) => criticalFlag(id, value));
+const criticalValues = row => Object.entries(row?.values || {}).filter(([id, value]) => criticalFlag(id, value, row));
 // Results the laboratory phones through: critical values, values outside the stored reference range or a positive antibody screen.
 export function resultReference(id, row) {
-  const ref = row?.references?.[id];
+  const ref = referenceOf(id, row);
+  if (ref?.needsGestation) return [];
   return ref ? [ref.low, ref.high] : tests[id]?.reference || [];
 }
 export function resultFlag(id, value, row) {
-  const [low, high] = resultReference(id, row);
-  return value > high ? 'high' : value < low ? 'low' : '';
+  const [low, high] = resultReference(id, row), sign = signOf(id, row);
+  // "<10" against an upper limit of 5 may still be normal, so a censored value flags only on its own side.
+  return exceeds(value, high, sign) ? 'high' : sign !== '>' && (value < low || (sign === '<' && value <= low)) ? 'low' : '';
 }
 const outside = (row, id, value) => Boolean(resultFlag(id, value, row));
-export const notifiable = row => criticalValues(row).length > 0 || row?.critical === true || row?.groupScreen?.antibodyScreen === 'Positive' || Object.entries(row?.values || {}).some(([id, value]) => outside(row, id, value));
+export const notifiable = row => criticalValues(row).length > 0 || row?.critical === true || row?.groupScreen?.antibodyScreen === 'Positive' || row?.groupScreen?.dat === 'Positive' || Object.entries(row?.values || {}).some(([id, value]) => outside(row, id, value));
 // SIM12 1L3/3L3: a phone call keeps what was read out: the critical (else abnormal) values, or the culture finding.
 export function phonedContent(row) {
   const critical = criticalValues(row), values = Object.fromEntries(critical.length ? critical : Object.entries(row?.values || {}).filter(([id, value]) => outside(row, id, value)));
-  const micro = row?.micro, finding = micro ? [micro.material, micro.positiveSets && `${micro.positiveSets}`, micro.gram, ...micro.organisms.map(entry => organisms.find(item => item.id === entry.organismId)?.label), ...micro.organisms.flatMap(entry => alertsFor(entry).map(agentShort))].filter(Boolean).join(' · ') : row?.groupScreen?.antibodyScreen === 'Positive' ? 'Antibody screen positive' : '';
+  const micro = row?.micro, finding = micro ? [micro.material, micro.positiveSets && `${micro.positiveSets}`, micro.gram, ...micro.organisms.map(entry => organisms.find(item => item.id === entry.organismId)?.label), ...micro.organisms.flatMap(entry => alertsFor(entry).map(agentShort))].filter(Boolean).join(' · ') : row?.groupScreen?.antibodyScreen === 'Positive' ? 'Antibody screen positive' : row?.groupScreen?.dat === 'Positive' ? 'DAT positive' : '';
   return { ...(Object.keys(values).length ? { values } : {}), ...(finding ? { finding } : {}) };
 }
 const labSources = labResults => labResults.filter(row => releasedStatuses.includes(row.status)).map(row => ({ sourceType: 'lab', sourceId: row.id, patientId: row.patientId, version: row.version, row, critical: isCritical(row) }));
@@ -233,9 +249,25 @@ export function sampleColumns(observations) {
 
 // Browser rendering; ctx is the app state plus its helpers (h, num, stamp, dialog, openDialog, saveChange, item).
 const r = (ctx, value) => ctx.h(recordText(value));
+export function labRangeText(ref, num) {
+  if (ref.needsGestation) return recordText(ref.basis);
+  if (ref.exchange) {
+    const text = t('Phototherapy >{high}, exchange transfusion >{exchange} ({weeks} weeks, {hours} h)', {
+      high: num(ref.high), exchange: num(ref.exchange), weeks: ref.weeks, hours: num(ref.hours),
+    });
+    return ref.estimated ? text + ' · ' + t('Age estimated from date of birth') : text;
+  }
+  return [ref.low, ref.high].map(num).join('–') + (ref.trimester ? ' · ' + recordText(ref.basis) : '');
+}
+const thresholdMessage = (id, value, row) => {
+  if (!referenceOf(id, row)?.exchange || resultFlag(id, value, row) !== 'high') return '';
+  return criticalFlag(id, value, row) ? t('Above the exchange transfusion threshold') : t('Above the phototherapy threshold');
+};
 const valueText = (ctx, id, value, badge = true, row = null) => {
   const test = tests[id], flag = { high: '↑', low: '↓' }[resultFlag(id, value, row)];
-  return `${ctx.num(value)} ${ctx.h(test.unit)}${flag ? ` ${flag}` : ''}${badge && criticalFlag(id, value) ? ` <span class="badge news-high">${ctx.h(t('Critical'))}</span>` : ''}`;
+  const message = thresholdMessage(id, value, row);
+  // SIM14 2N9: a unitless value (INR) has no trailing space before a following comma.
+  return `${ctx.h(row?.censored?.[id] || '')}${ctx.num(value)}${test.unit ? ` ${ctx.h(test.unit)}` : ''}${flag ? ` ${flag}` : ''}${badge && criticalFlag(id, value, row) ? ` <span class="badge news-high">${ctx.h(t('Critical'))}</span>` : ''}${message ? ' · ' + ctx.h(message) : ''}`;
 };
 // LR3/ID3: an antibiotic reported against an organism that the patient is allergic to (by name or class).
 const antibioticAllergyTerms = {
@@ -260,12 +292,20 @@ export function microText(ctx, micro, patient = null) {
     return `<div class="report-block"><div class="eyebrow"><em>${name(organisms)(entry.organismId)}</em>${entry.quantity ? ` · ${r(ctx, entry.quantity)}` : ''}${alerts}</div>${rows ? `<div class="table-scroll"><table class="antibiogram"><thead><tr><th>${h(t('Antibiotic'))}</th><th>${h(t('MIC (mg/L)'))}</th><th>${h(t('Interpretation'))}</th></tr></thead><tbody>${rows}</tbody></table></div>` : ''}</div>`;
   }).join('');
 }
-const referenceText = (ctx, entry) => entry.references ? `<p class="small muted">${ctx.h(t('Reference ranges by method'))}: ${Object.entries(entry.references).map(([id, ref]) => `${r(ctx, tests[id].shortLabel)} ${ctx.num(ref.low)}–${ctx.num(ref.high)} (${r(ctx, ref.basis)})`).join(', ')} · ${r(ctx, Object.values(entry.references)[0].analyser)} · ${r(ctx, Object.values(entry.references)[0].method)}</p>` : '';
+const referenceText = (ctx, entry) => {
+  if (!entry.references) return '';
+  const ranges = Object.entries(entry.references).map(([id, ref]) => {
+    const basis = ref.exchange || ref.trimester || ref.needsGestation ? '' : ` (${r(ctx, ref.basis)})`;
+    return `${r(ctx, tests[id].shortLabel)} ${ctx.h(labRangeText(ref, ctx.num))}${basis}`;
+  });
+  const { analyser, method } = Object.values(entry.references)[0];
+  return `<p class="small muted">${ctx.h(t('Reference ranges by method'))}: ${[ranges.join(', '), analyser && r(ctx, analyser), method && r(ctx, method)].filter(Boolean).join(' · ')}</p>`;
+};
 const contentText = (ctx, entry) => entry.custom
   ? `<div class="report-block"><strong>${h(entry.custom.name)}</strong><p>${h(entry.custom.value)} ${h(entry.custom.unit || '')}</p>${entry.custom.reference ? `<p class="small muted">${h(t('Reference interval'))} · ${h(entry.custom.reference)}</p>` : ''}</div>`
   : entry.qualitative
   ? `<div class="event-results">${Object.entries(entry.qualitative).map(([id, value]) => `<span class="result-chip"><span>${r(ctx, tests[id].shortLabel)}</span><strong>${ctx.h(tests[id].elhr ? value : t(value))}</strong></span>`).join('')}</div>`
-  : entry.groupScreen ? `<div class="event-results">${[['Blood group', entry.groupScreen.bloodGroup], ['Antibody screen', entry.groupScreen.antibodyScreen]].filter(([, value]) => value).map(([label, value]) => `<span class="result-chip"><span>${ctx.h(t(label))}</span><strong>${value === 'Positive' ? `<span class="badge news-high">${ctx.h(t('Positive'))}</span>` : ctx.h(t(value))}</strong></span>`).join('')}</div>`
+  : entry.groupScreen ? `<div class="event-results">${[['Blood group', entry.groupScreen.bloodGroup], ['Antibody screen', entry.groupScreen.antibodyScreen], [screenLabel.dat, entry.groupScreen.dat]].filter(([, value]) => value).map(([label, value]) => `<span class="result-chip"><span>${ctx.h(t(label))}</span><strong>${value === 'Positive' ? `<span class="badge news-high">${ctx.h(t('Positive'))}</span>` : ctx.h(t(value))}</strong></span>`).join('')}</div>`
   : entry.micro ? microText(ctx, entry.micro, (ctx.records || []).find(record => record.patient.id === entry.patientId)?.patient) : entry.report
   ? (entry.surgicalSpecimen ? `<p class="small"><strong>${ctx.h(t('Surgical specimens'))}</strong>: ${surgicalSpecimenText(entry.surgicalSpecimen)}</p>` : '') + pathologyFields.filter(([id]) => entry.report[id]).map(([id, label]) => `<div class="report-block"><div class="eyebrow">${ctx.h(t(label))}</div>${richText(entry.report[id])}</div>`).join('') + `<p class="small">${ctx.h(t('Stains'))}: ${ctx.h((entry.stains || []).join(', '))}</p>${entry.snomedCodes?.length ? `<p class="small">SNOMED CT: ${entry.snomedCodes.map(ctx.h).join(', ')}</p>` : ''}`
   : `<div class="event-results">${Object.entries(entry.values).map(([id, value]) => `<span class="result-chip"><span>${r(ctx, tests[id].shortLabel)}</span><strong>${valueText(ctx, id, value, true, entry)}</strong></span>`).join('')}</div>${referenceText(ctx, entry)}`;
@@ -284,15 +324,18 @@ export function resultDetail(row, ctx, { acknowledge = true } = {}) {
   return `<div class="lab-result-detail stack"><p class="small"><span class="badge ${row.status === 'Amended' ? 'amber' : 'teal'}">${h(t(row.status))}</span> ${h(t(row.external && !row.orderId ? 'Entered by {name}' : 'Released by {name}', { name: row.releasedBy }))} · ${stamp(row.releasedAt)}</p>${sampleSource(ctx, row)}${row.notDone?.length ? `<p class="small muted">${h(t('Not done'))}: ${row.notDone.map(id => h(recordText(tests[id]?.shortLabel || id))).join(', ')}</p>` : ''}${row.pointOfCare ? `<p class="small"><span class="badge neutral">${h(t('Point of care'))}</span> ${h(t('Measured at the bedside by {name}, wristband checked', { name: row.pointOfCare.by }))}</p>` : ''}${contentText(ctx, row)}${row.report ? `<button class="secondary-button" data-pathology-slides="${h(row.id)}">${h(t('View slides (demo)'))}</button>` : ''}${criticalNotification(ctx, row)}${amendments}<p class="small muted">${ack ? `${h(t('Acknowledged by {name}', { name: ack.userName }))} · ${stamp(ack.at)}` : h(t('Not yet acknowledged'))}</p>${ack?.comment ? richText(ack.comment) : ''}${acknowledge ? acknowledgeButton(ctx, 'lab', row) : ''}</div>`;
 }
 
+// SIM14 4L1: the laboratory messages the ordering and responsible doctors about any result that needs action (a trough above target, advice on anti-D).
+const doctorMessages = (ctx, row) => (row.doctorMessages || []).map(item => `<p class="small"><span class="badge teal">${ctx.h(t('Messaged'))}</span> ${ctx.h(item.recipients.join(', '))} · ${ctx.stamp(item.at)} · ${ctx.h(item.by)}${item.urgent ? ` · ${ctx.h(t('Urgent'))}` : ''}</p><p class="small">${ctx.h(item.text)}</p>`).join('');
+const messageButton = (ctx, row) => ctx.currentUser?.role === 'laboratory' ? `<button class="secondary-button" data-lab-message="${ctx.h(row.id)}">${ctx.h(t('Message the responsible doctor'))}</button>` : '';
 const criticalNotification = (ctx, row) => {
-  if (!notifiable(row)) return '';
+  if (!notifiable(row)) return row.doctorMessages?.length || ctx.currentUser?.role === 'laboratory' ? `<section class="stack">${doctorMessages(ctx, row)}<div class="row wrap">${messageButton(ctx, row)}</div></section>` : '';
   // LX2/LX6: the first person to phone is the orderer or responsible clinician; the escalation doctor comes after the delay.
   // SIM13 2W4: the same owner as the banner and the work list (the escalation doctor once due).
   const owner = resultOwner(row, ctx), lab = ctx.currentUser?.role === 'laboratory';
   // SIM12 0L2: only critical results (and a positive antibody screen) must be phoned; an abnormal value shows its calls, if any.
   const critical = Boolean(criticalValues(row).length || row.critical || row.groupScreen?.antibodyScreen === 'Positive');
-  if (!critical && !lab && !(row.phoneCalls || []).length) return '';
-  return `<section class="stack"><strong>${ctx.h(t(criticalValues(row).length || row.critical ? 'Critical result notification' : 'Abnormal result notification'))}</strong>${critical ? '' : `<p class="small muted">${ctx.h(t('No phone call is required for a non-critical result.'))}</p>`}${(row.phoneCalls || []).map(call => `<p class="small"><span class="badge teal">${ctx.h(t('Phoned'))}</span> ${ctx.h(call.recipient)} · ${ctx.stamp(call.at)} · ${ctx.h(call.by)} · ${ctx.h(t(call.readBack ? 'Read-back confirmed' : 'Read-back not confirmed'))}${call.values || call.finding ? ` · ${[...Object.entries(call.values || {}).map(([id, value]) => `${r(ctx, tests[id]?.shortLabel || id)} ${valueText(ctx, id, value, false, row)}`), ...(call.finding ? [call.finding.split(' · ').map(part => r(ctx, part)).join(' · ')] : [])].join(', ')}` : ''}</p>`).join('')}${owner && critical ? `<p class="small">${ctx.h(t('Responsible: {name}', { name: owner }))}</p>` : ''}${(row.phoneCalls || []).length || !critical ? '' : `<p class="small muted">${ctx.h(t(isAcknowledged({ sourceType: 'lab', sourceId: row.id, version: row.version }, ctx.acknowledgements) ? 'No phone call recorded; a doctor has acknowledged the result' : 'Not yet phoned'))}</p>`}${row.escalation ? `<p class="small">${ctx.h(t(escalationDue(row) ? 'Escalated to {name}' : 'Escalates to {name} unless a doctor acknowledges it first', { name: row.escalation.userName }))} · ${ctx.stamp(row.escalation.dueAt)}</p>` : ''}${ctx.currentUser?.role === 'laboratory' ? `<button class="secondary-button" data-lab-call="${ctx.h(row.id)}">${ctx.h(t((row.phoneCalls || []).length ? 'Record another phone call' : 'Record phone notification'))}</button>` : ''}</section>`;
+  if (!critical && !lab && !(row.phoneCalls || []).length && !row.doctorMessages?.length) return '';
+  return `<section class="stack"><strong>${ctx.h(t(criticalValues(row).length || row.critical ? 'Critical result notification' : 'Abnormal result notification'))}</strong>${critical ? '' : `<p class="small muted">${ctx.h(t('No phone call is required for a non-critical result.'))}</p>`}${(row.phoneCalls || []).map(call => `<p class="small"><span class="badge teal">${ctx.h(t('Phoned'))}</span> ${ctx.h(call.recipient)} · ${ctx.stamp(call.at)} · ${ctx.h(call.by)} · ${ctx.h(t(call.readBack ? 'Read-back confirmed' : 'Read-back not confirmed'))}${call.values || call.finding ? ` · ${[...Object.entries(call.values || {}).map(([id, value]) => `${r(ctx, tests[id]?.shortLabel || id)} ${valueText(ctx, id, value, false, row)}`), ...(call.finding ? [call.finding.split(' · ').map(part => r(ctx, part)).join(' · ')] : [])].join(', ')}` : ''}</p>`).join('')}${owner && critical ? `<p class="small">${ctx.h(t('Responsible: {name}', { name: owner }))}</p>` : ''}${(row.phoneCalls || []).length || !critical ? '' : `<p class="small muted">${ctx.h(t(isAcknowledged({ sourceType: 'lab', sourceId: row.id, version: row.version }, ctx.acknowledgements) ? 'No phone call recorded; a doctor has acknowledged the result' : 'Not yet phoned'))}</p>`}${row.escalation ? `<p class="small">${ctx.h(t(escalationDue(row) ? 'Escalated to {name}' : 'Escalates to {name} unless a doctor acknowledges it first', { name: row.escalation.userName }))} · ${ctx.stamp(row.escalation.dueAt)}</p>` : ''}${doctorMessages(ctx, row)}${lab ? `<div class="row wrap"><button class="secondary-button" data-lab-call="${ctx.h(row.id)}">${ctx.h(t((row.phoneCalls || []).length ? 'Record another phone call' : 'Record phone notification'))}</button>${messageButton(ctx, row)}</div>` : ''}</section>`;
 };
 
 // R9: the analyser (method and laboratory) decides which reference range is stored with the result.
@@ -315,9 +358,19 @@ function microEntry(ctx, micro, specimen = '') {
 
 // Entry form in the laboratory work item: values or report sections, then release; released results are amended with a reason.
 // The range the release will apply (analyser, sex, and age at collection as the server takes it), so a value reads the same before and after release.
-export const entryReference = (ctx, item, analyserId, id) => referenceFor(id, analyserId, (ctx.records || []).find(record => record.patient.id === item.patientId)?.patient, (ctx.infectionOncology?.config || labSeedConfig).referenceRanges || [], item.collectedAt || item.time || undefined);
+export const entryReference = (ctx, item, analyserId, id) => {
+  const record = ctx.records?.find(record => record.patient.id === item.patientId);
+  return referenceFor(id, analyserId, record?.patient, (ctx.infectionOncology?.config || labSeedConfig).referenceRanges || [], item.collectedAt || item.time || undefined, record?.specialties);
+};
 // The flag a typed value gets against the range the form shows, so High, Low and Critical are visible before release.
-const entryFlag = (id, value, ref) => { const entered = enteredValue(id, value), critical = Number.isFinite(entered) ? criticalFlag(id, entered) : ''; return !Number.isFinite(entered) ? '' : critical ? `${t('Critical')} ${critical === 'low' ? '↓' : '↑'}` : entered > ref.high ? `${t('High')} ↑` : entered < ref.low ? `${t('Low')} ↓` : ''; };
+const entryFlag = (id, value, ref, sign) => {
+  const entered = enteredValue(id, value);
+  if (!Number.isFinite(entered) || ref.needsGestation) return '';
+  const row = { references: { [id]: ref }, censored: { [id]: sign } };
+  const critical = criticalFlag(id, entered, row), message = thresholdMessage(id, entered, row);
+  if (critical) return `${t('Critical')} ${critical === 'low' ? '↓' : '↑'}${message ? ' · ' + message : ''}`;
+  return message || { high: `${t('High')} ↑`, low: `${t('Low')} ↓` }[resultFlag(id, entered, row)] || '';
+};
 export function labResultInput(target) {
   // F121: another analyser changes the range the release stores, so the shown range and flags follow the choice.
   if (target.id === 'result-analyser') {
@@ -348,7 +401,8 @@ export function labResultInput(target) {
   // SIM12 0L6: a blank eGFR shows the value the release will calculate from the typed creatinine (same formula as the server).
   const egfr = target.dataset.resultTest === 'creatinine' && target.closest('section')?.querySelector('[data-result-test="egfr"]');
   if (egfr) { const number = Number(target.value.trim().replace(',', '.')), value = target.value.trim() ? egfrFrom(number, JSON.parse(egfr.dataset.egfrPatient || '{}')) : null; egfr.placeholder = value === null ? '' : t('Calculated: {value}', { value }); }
-  const text = target.value.trim().replace(',', '.'), flag = entryFlag(target.dataset.resultTest, /^[-+]?(\d+\.?\d*|\.\d+)$/.test(text) ? Number(text) : NaN, { low: Number(target.dataset.refLow), high: Number(target.dataset.refHigh) });
+  const [sign, value] = typedNumber(target.value);
+  const flag = entryFlag(target.dataset.resultTest, value, { low: Number(target.dataset.refLow), high: Number(target.dataset.refHigh), exchange: Number(target.dataset.exchange), needsGestation: target.dataset.refHigh === 'null' }, sign);
   const output = target.parentElement.querySelector('[data-result-flag]');
   if (output) { output.textContent = flag; output.classList.toggle('critical', flag.startsWith(t('Critical'))); }
 }
@@ -373,10 +427,10 @@ export function resultEntry(item, ctx) {
   const fields = tests[testIds[0]]?.elhr
     ? `<label class="field">${r(ctx, tests[testIds[0]].label)}<small>${h(t('Enter the result with units and reference interval if applicable.'))}</small><textarea id="result-elhr" rows="4" maxlength="2000">${h(row?.qualitative?.[testIds[0]] || '')}</textarea></label>`
     : qualitative ? `<div class="field-grid">${testIds.map(id => choice('result-antibody-' + id, tests[id].label, antibodyResults, row?.qualitative?.[id])).join('')}</div>`
-    : groupScreen ? `<div class="field-grid">${choice('result-blood-group', 'Blood group', bloodGroups, row?.groupScreen?.bloodGroup)}${choice('result-antibody-screen', 'Antibody screen', antibodyScreens, row?.groupScreen?.antibodyScreen)}</div>`
+    : groupScreen ? `<div class="field-grid">${choice('result-blood-group', 'Blood group', bloodGroups, row?.groupScreen?.bloodGroup)}${choice('result-antibody-screen', screenLabel[screenKey(testIds)], antibodyScreens, row?.groupScreen?.[screenKey(testIds)])}</div>`
     : micro ? microEntry(ctx, row?.micro, item.specimen) : report
     ? pathologyFields.map(([id, label]) => `<label class="field">${h(t(label))}<textarea data-rich-text data-result-report="${id}" rows="3" maxlength="4000">${h(row?.report?.[id] || '')}</textarea></label>`).join('') + pathologyCodes(ctx, row)
-    : `${analyserField(ctx, testIds, row)}<div class="result-entry">${testIds.map(id => { const test = tests[id], value = row?.values?.[id], ref = entryReference(ctx, item, row?.analyserId || defaultAnalyser(testIds), id), refs = Object.fromEntries(analysers.map(analyser => { const other = entryReference(ctx, item, analyser.id, id); return [analyser.id, [other.low, other.high, [other.low, other.high].map(num).join('–')]]; })); return `<label class="field">${r(ctx, test.shortLabel)}<small class="muted">${h(test.unit)}${test.unit ? ' · ' : ''}<span data-result-range>${[ref.low, ref.high].map(num).join('–')}</span>${id === 'hct' ? ` · ${h(t('0.28 L/L is saved as 28 %'))}` : ''}</small><input data-result-test="${id}"${id === 'egfr' ? ` data-egfr-patient="${h(JSON.stringify((({ dob, age, sex }) => ({ dob, age, sex }))((ctx.records || []).find(record => record.patient.id === item.patientId)?.patient || {})))}"` : ''} data-ref-low="${ref.low}" data-ref-high="${ref.high}" data-refs="${h(JSON.stringify(refs))}" inputmode="decimal" autocomplete="off" value="${value === undefined ? '' : h(num(value))}" aria-label="${h(recordText(test.label))}"/><small class="result-flag" data-result-flag="${id}" aria-live="polite">${h(entryFlag(id, value, ref))}</small></label>`; }).join('')}</div>${testIds.includes('egfr') ? `<p class="small muted">${h(t('eGFR is calculated from creatinine when left blank.'))}</p>` : ''}<label class="check-row"><input type="checkbox" id="result-not-done" ${row?.notDone?.length ? 'checked' : ''}/>${h(t('Mark empty analytes as not done'))}</label>`;
+    : `${analyserField(ctx, testIds, row)}<div class="result-entry">${testIds.map(id => { const test = tests[id], value = row?.values?.[id], ref = entryReference(ctx, item, row?.analyserId || defaultAnalyser(testIds), id), refs = Object.fromEntries(analysers.map(analyser => { const other = entryReference(ctx, item, analyser.id, id); return [analyser.id, [other.low, other.high, labRangeText(other, num)]]; })); return `<label class="field">${r(ctx, test.shortLabel)}<small class="muted">${h(test.unit)}${test.unit ? ' · ' : ''}<span data-result-range>${h(labRangeText(ref, num))}</span>${id === 'hct' ? ` · ${h(t('0.28 L/L is saved as 28 %'))}` : ''}</small><input data-result-test="${id}"${id === 'egfr' ? ` data-egfr-patient="${h(JSON.stringify((({ dob, age, sex }) => ({ dob, age, sex }))((ctx.records || []).find(record => record.patient.id === item.patientId)?.patient || {})))}"` : ''} data-ref-low="${ref.low}"${ref.exchange ? ` data-exchange="${ref.exchange}"` : ''} data-ref-high="${ref.high}" data-refs="${h(JSON.stringify(refs))}" inputmode="decimal" autocomplete="off" value="${value === undefined ? '' : h((row.censored?.[id] || '') + num(value))}" aria-label="${h(recordText(test.label))}"/><small class="result-flag" data-result-flag="${id}" aria-live="polite">${h(entryFlag(id, value, ref, row?.censored?.[id]))}</small></label>`; }).join('')}</div>${testIds.includes('egfr') ? `<p class="small muted">${h(t('eGFR is calculated from creatinine when left blank.'))}</p>` : ''}<label class="check-row"><input type="checkbox" id="result-not-done" ${row?.notDone?.length ? 'checked' : ''}/>${h(t('Mark empty analytes as not done'))}</label>`;
   const actions = released
     ? `<label class="field">${h(t(row.micro?.preliminary ? 'Amendment reason (optional for the final report)' : 'Amendment reason'))}<input id="result-reason" maxlength="200"/></label><div class="row wrap"><button class="${row.micro?.preliminary ? 'primary' : 'secondary'}-button" data-lab-result="amend">${icon('edit')}${h(t(row.micro?.preliminary ? 'Release final report' : 'Amend result'))}</button></div>`
     : `<div class="row wrap"><button class="secondary-button" data-lab-result="save">${h(t('Save results'))}</button><button class="primary-button" data-lab-result="release">${h(t(report ? 'Sign and release' : 'Release results'))}</button></div>`;
@@ -392,7 +446,7 @@ function readResult(dialog, testIds) {
     return { qualitative: Object.fromEntries(testIds.map(id => [id, dialog.querySelector('#result-antibody-' + id).value]).filter(([, value]) => value)) };
   }
   const number = text => /^[-+]?(\d+\.?\d*|\.\d+)$/.test(text.trim().replace(',', '.')) ? Number(text.trim().replace(',', '.')) : NaN;
-  if (testIds.some(isGroupScreen)) return { groupScreen: Object.fromEntries([['bloodGroup', '#result-blood-group'], ['antibodyScreen', '#result-antibody-screen']].map(([key, selector]) => [key, dialog.querySelector(selector).value]).filter(([, value]) => value)) };
+  if (testIds.some(isGroupScreen)) return { groupScreen: Object.fromEntries([['bloodGroup', '#result-blood-group'], [screenKey(testIds), '#result-antibody-screen']].map(([key, selector]) => [key, dialog.querySelector(selector).value]).filter(([, value]) => value)) };
   if (testIds.some(microTest)) {
     const found = [0, 1].map(index => {
       const organismId = dialog.querySelector(`[data-micro-organism="${index}"]`)?.value;
@@ -405,13 +459,13 @@ function readResult(dialog, testIds) {
     return { micro: { material: dialog.querySelector('#micro-material').value, growth, organisms: growth === false ? [] : found, comment: dialog.querySelector('#micro-comment').value, ...(dialog.querySelector('#micro-gram')?.value ? { gram: dialog.querySelector('#micro-gram').value } : {}), ...(dialog.querySelector('#micro-sets')?.value && growth ? { positiveSets: dialog.querySelector('#micro-sets').value } : {}), ...(dialog.querySelector('#micro-ttp')?.value.trim() ? { timeToPositivity: number(dialog.querySelector('#micro-ttp').value) } : {}), ...(Object.keys(cdiff).length ? { cdiff } : {}) } };
   }
   if (testIds.some(isReportTest)) return { report: Object.fromEntries([...dialog.querySelectorAll('[data-result-report]')].map(field => [field.dataset.resultReport, field.value])), snomedCodes: [...(dialog.querySelector('#result-snomed')?.selectedOptions || [])].map(option => option.value) };
-  const values = {}, notDone = [];
+  const values = {}, notDone = [], censored = {};
   for (const field of dialog.querySelectorAll('[data-result-test]')) {
-    const value = field.value.trim().replace(',', '.');
-    if (value) values[field.dataset.resultTest] = /^[-+]?(\d+\.?\d*|\.\d+)$/.test(value) ? Number(value) : NaN;
-    else if (!(field.dataset.resultTest === 'egfr' && values.creatinine !== undefined)) notDone.push(field.dataset.resultTest);
+    const id = field.dataset.resultTest, [sign, value] = typedNumber(field.value);
+    if (field.value.trim()) { values[id] = value; if (sign) censored[id] = sign; }
+    else if (!(id === 'egfr' && values.creatinine !== undefined)) notDone.push(id);
   }
-  return { values, ...(dialog.querySelector('#result-not-done')?.checked && notDone.length ? { notDone } : {}) };
+  return { values, ...(dialog.querySelector('#result-not-done')?.checked && notDone.length ? { notDone } : {}), ...(Object.keys(censored).length ? { censored } : {}) };
 }
 
 // Red banner on the chart for each released critical result not yet acknowledged.
@@ -431,7 +485,8 @@ export function acknowledgementTasks(ctx, patientId = null) {
     const patient = ctx.records.find(record => record.patient.id === row.patientId)?.patient;
     // A result can be both critical and an AKI warning; show both.
     const flags = sourceType === 'lab' ? [(criticalValues(row).length || row.critical) && 'Critical', row.aki && 'Acute kidney injury'] : [critical && 'Critical'];
-    const badges = `${flags.filter(Boolean).map(flag => ` <span class="badge news-high">${h(t(flag))}</span>`).join('')}${row.status === 'Amended' ? ` <span class="badge amber">${h(t('Amended'))}</span>` : ''}`;
+    // SIM14 1L1: an abnormal, non-critical result stands out from normal ones in the doctor's list too.
+    const badges = `${flags.filter(Boolean).map(flag => ` <span class="badge news-high">${h(t(flag))}</span>`).join('')}${sourceType === 'lab' && !critical && notifiable(row) ? ` <span class="badge amber">${h(t('Abnormal'))}</span>` : ''}${row.status === 'Amended' ? ` <span class="badge amber">${h(t('Amended'))}</span>` : ''}`;
     return `<article class="work-task"><div><strong>${row.custom ? h(row.custom.name) : r(ctx, row.label)}</strong>${badges}${escalationDue(row) ? ` <span class="badge news-high">${h(t('Escalated to {name}', { name: row.escalation.userName }))}</span>` : ''}<p><button class="source-link" data-patient="${h(row.patientId)}">${h(patient?.name)}</button> · ${h(t('Released by {name}', { name: row.releasedBy }))} · ${stamp(row.releasedAt)}</p></div><div class="work-task-actions">${acknowledgeButton(ctx, sourceType, row)}</div></article>`;
   }).join('')}</div></section>`;
 }
@@ -448,7 +503,7 @@ const customFields = [
 ];
 const validPlainText = (value, limit) => typeof value === 'string' && value.length <= limit && !/[\u0000-\u001f\u007f]/.test(value);
 
-export function draftExternalResult({ lab, time, values, micro, custom }, now = getDemoNow()) {
+export function draftExternalResult({ lab, time, values, micro, custom, censored }, now = getDemoNow()) {
   if (!validPlainText(lab, 120) || !lab.trim()) throw new Error('Enter the laboratory name.');
   const at = typeof time === 'string' ? Date.parse(time) : NaN;
   if (!Number.isFinite(at) || at > Date.parse(now) + 60000 || at < Date.parse(now) - 365 * 86400000) throw new Error('Enter the sample time: not in the future and within the last year.');
@@ -466,7 +521,7 @@ export function draftExternalResult({ lab, time, values, micro, custom }, now = 
   const ids = values && typeof values === 'object' && !Array.isArray(values) ? Object.keys(values) : [];
   if (!ids.length) throw new Error('Enter at least one result.');
   if (!ids.every(externalNumericTest)) throw new Error('Enter results only for tests of the catalogue.');
-  return { ...source, ...draftResult(ids, { values }, true) };
+  return { ...source, ...draftResult(ids, { values, censored }, true) };
 }
 
 function externalEntry(ctx, target) {
@@ -542,8 +597,28 @@ export function handleLabClick(target, ctx) {
       // SIM13 0L1: the actual time typed in the work item is the analysis time when results start processing.
       else if (item.status === 'Specimen received') { const at = ctx.readInputTime?.('#staff-at', { useServerNow: true }), lateReason = dialog.querySelector('#staff-late-reason')?.value.trim(); Object.assign(body, at ? { at } : {}, at && lateReason ? { lateReason } : {}); }
       // SIM12 0L4/4L4: the work item stays open after every step, showing the saved or released result; a preliminary culture's final report says so.
-      ctx.saveChange(`lab-results/${encodeURIComponent(item.id)}/${action}`, body, action === 'amend' && row?.micro?.preliminary ? 'Final report released.' : { save: 'Results saved.', release: 'Results released.', amend: 'Result amended.' }[action], { errorId: 'lab-result-error', ...(ctx.showStaffItem ? { afterSave: () => ctx.showStaffItem(item.id, item.patientId) } : {}) });
-    } catch (error) { const notice = dialog.querySelector('#lab-result-error'); notice.textContent = t(error.message); notice.hidden = false; notice.scrollIntoView?.({ block: 'center' }); }
+      // SIM14 1L3/1L4: the reopened work item says what was saved under its buttons, including that saving started the analysis.
+      const message = action === 'amend' && row?.micro?.preliminary ? 'Final report released.' : action === 'save' && item.status === 'Specimen received' ? 'Results saved. The analysis is now in progress.' : { save: 'Results saved.', release: 'Results released.', amend: 'Result amended.' }[action];
+      dialog.querySelector('[data-lab-saved]')?.remove();
+      ctx.saveChange(`lab-results/${encodeURIComponent(item.id)}/${action}`, body, message, { errorId: 'lab-result-error', ...(ctx.showStaffItem ? { afterSave: () => { ctx.showStaffItem(item.id, item.patientId); dialog.querySelector('#lab-result-error')?.insertAdjacentHTML('beforebegin', `<p class="feedback" role="status" data-lab-saved>${h(t(message))}</p>`); } } : {}) });
+    } catch (error) {
+      // SIM14 4L8: a blocked step must not leave the previous step's success message standing.
+      dialog.querySelector('[data-lab-saved]')?.remove(); ctx.dismissFeedback?.();
+      const notice = dialog.querySelector('#lab-result-error'); notice.textContent = t(error.message); notice.hidden = false; notice.scrollIntoView?.({ block: 'center' });
+    }
+    return true;
+  }
+  if (target.dataset.labMessage) {
+    const row = ctx.labResults.find(result => result.id === target.dataset.labMessage);
+    if (!row) return true;
+    keptEntry = entryFields(dialog).map(field => [field.dataset.resultTest || field.id, field.type === 'checkbox' ? field.checked : field.value]);
+    const names = resultDoctors(row, ctx).map(id => staff.find(person => person.id === id)?.name).filter(Boolean);
+    const values = Object.entries(phonedContent(row).values || {}).map(([id, value]) => `${recordText(tests[id].shortLabel)} ${row.censored?.[id] || ''}${ctx.num(value)}${tests[id].unit ? ' ' + tests[id].unit : ''} ${{ high: '↑', low: '↓' }[resultFlag(id, value, row)] || ''}`.trim());
+    ctx.openDialog('Message the responsible doctor', `${ctx.patientIdentity(ctx.records.find(record => record.patient.id === row.patientId)?.patient)}<p>${h(recordText(row.label))}</p><p class="small">${h(t('Recipients'))}: ${h(names.join(', ') || '–')}</p><label class="field">${h(t('Message'))}<textarea id="lab-message-text" rows="4" maxlength="2000" required>${h(values.join(', '))}</textarea></label><label class="check-row"><input type="checkbox" id="lab-message-urgent"/>${h(t('Urgent: shown first in their My work overview'))}</label>${errorBox('lab-message-error')}`, `${cancel()}<button class="primary-button" data-lab-message-send="${h(row.id)}">${h(t('Send'))}</button>`);
+    return true;
+  }
+  if (target.dataset.labMessageSend) {
+    ctx.saveChange(`lab-results/${encodeURIComponent(target.dataset.labMessageSend)}/message`, { text: dialog.querySelector('#lab-message-text').value, urgent: dialog.querySelector('#lab-message-urgent').checked }, 'Message sent.', { errorId: 'lab-message-error', ...(ctx.item && ctx.showStaffItem ? { afterSave: () => { ctx.showStaffItem(ctx.item.id, ctx.item.patientId); restoreEntry(dialog); } } : {}) });
     return true;
   }
   if (target.dataset.acknowledge) {
@@ -569,4 +644,4 @@ export function handleLabClick(target, ctx) {
 }
 
 // Result table cell mark: critical values and amended results.
-export const labCellMark = (id, item) => ({ css: criticalFlag(id, item.value) ? ' critical' : '', label: `${criticalFlag(id, item.value) ? ', ' + t('Critical') : ''}${item.status === 'Amended' ? ', ' + t('Amended') : ''}`, html: `${item.status === 'Amended' ? `<i aria-hidden="true" title="${t('Amended')}">*</i>` : ''}${item.external ? ` <small title="${h(item.source)}">${t('External')}</small>` : ''}` });
+export const labCellMark = (id, item) => ({ css: criticalFlag(id, item.value, item) ? ' critical' : '', label: `${criticalFlag(id, item.value, item) ? ', ' + t('Critical') : ''}${item.status === 'Amended' ? ', ' + t('Amended') : ''}`, html: `${item.status === 'Amended' ? `<i aria-hidden="true" title="${t('Amended')}">*</i>` : ''}${item.external ? ` <small title="${h(item.source)}">${t('External')}</small>` : ''}` });

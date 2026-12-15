@@ -506,7 +506,7 @@ test('the unified catalogue lists every order type, searchable in both languages
   const entries = orderCatalogue(defaultOrderConfig, [{ id: 'lap-chole', label: 'Laparoscopic cholecystectomy', category: 'Operation' }]);
   for (const type of ['laboratory', 'imaging', 'consultation', 'consilium', 'surgery', 'service']) assert.ok(entries.some(entry => entry.type === type), type);
   const section = name => entries.filter(item => orderSection(item) === name);
-  assert.equal(section('consultations').filter(item => item.open.target?.startsWith('specialty:')).length, 13);
+  assert.equal(section('consultations').filter(item => item.open.target?.startsWith('specialty:')).length, 15, 'SIM14 adds obstetrics and neonatology');
   assert.ok(section('consultations').some(item => item.open.target === 'colleague'));
   assert.ok(section('consultations').some(item => item.label === 'Wound nurse consultation'));
   assert.ok(section('endoscopy').some(item => item.label === 'Gastroscopy'));
@@ -910,6 +910,27 @@ test('monitoring occurrences record their measurement and finish; future occurre
     response = await nurse(`/service-orders/${urine.id}/measurement`, 'POST', { expectedVersion: 1, value: 450 });
     assert.equal(response.status, 200);
     assert.ok(response.data.nursing.entries.some(entry => entry.kind === 'fluid' && entry.route === 'Urine' && entry.volume === 450));
+  } finally { await app.close(); }
+});
+
+test('short monitoring intervals are limited to authorised urine orders', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana');
+    const request = (as, everyHours, serviceId = 'services-urine-monitor') => as('/service-orders', 'POST', {
+      patientId: maya, encounterId: 'current', serviceId, priority: 'Routine',
+      plannedAt: '2026-12-04T10:30:00+02:00', repeat: { count: 3, everyHours },
+    });
+    assert.equal((await request(nurse, 1)).status, 403);
+    assert.equal((await request(doctor, 1, 'services-weight-monitor')).status, 400);
+    assert.equal((await request(doctor, 0.5)).status, 400);
+    for (const hours of [1, 2, 4, 6]) {
+      const { status, data } = await request(doctor, hours);
+      assert.equal(status, 200);
+      const orders = data.serviceOrders.filter(row => row.repeat?.everyHours === hours);
+      assert.equal(orders.length, 3);
+      assert.equal(Date.parse(orders[2].plannedAt) - Date.parse(orders[0].plannedAt), 2 * hours * 3600000);
+    }
   } finally { await app.close(); }
 });
 

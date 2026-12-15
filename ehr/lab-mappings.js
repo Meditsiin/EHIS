@@ -2,8 +2,8 @@ import { immunologyCodes } from './immunology.js';
 
 // Ordering aliases only. They do not assign a method-specific LOINC to historical results.
 export const orderCodes = {
-  alt: '1743-4', ast: '30239-8', albumin: '61151-7', ldh: '14804-9',
-  fibrinogen: '48664-7', inr: 'ELHR-178', groupscreen: 'ELHR-3548', vancomycin: '20578-1', pocglucose: '14743-9',
+  alt: '1743-4', ast: '30239-8', albumin: '61151-7', ldh: '14804-9', urate: '3084-1', upcr: '2890-2',
+  fibrinogen: '48664-7', inr: 'ELHR-178', groupscreen: 'ELHR-3548', cordgroup: 'ELHR-170', vancomycin: '20578-1', pocglucose: '14743-9',
 };
 export const labLoinc = {
   ...immunologyCodes,

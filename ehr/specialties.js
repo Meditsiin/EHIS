@@ -8,6 +8,7 @@ import { parsePersonalCode } from './adt.js';
 import { recordText } from './i18n.js';
 import { searchRows } from './reference-search.js';
 import { releasedStatuses } from './lab-results.js';
+import { gestation } from './perinatal.js';
 import { rrtPlans, dialysisMethods, accessTypes, accessTechniques, accessChanges, accessComplications, peritonitisEpisodes, followingEpisodes, peritonitisOutcomes, plannedFollowUp, nephrologyVisitWithin, predialysisCandidate, followUpState, krtEvents, krtPaused } from './nephrology.js';
 
 // Messages carry their values in English; ehr/i18n.js translates them through the matching {placeholder} template.
@@ -101,7 +102,15 @@ export const programmes = [
 ];
 
 const f = (key, label, type, extra = {}) => ({ key, label, type, ...extra });
+const feedingPlan = f('feedingPlan', 'Infant feeding plan', 'select', { options: ['Breastfeeding', 'Expressing for the neonatal unit', 'Formula', 'Mixed'] });
+export const ctgLabels = { Normal: 'Normal CTG', Suspicious: 'Suspicious CTG', Pathological: 'Pathological CTG' };
+// SIM14 1M1: a CTG is an entry of the open labour record, else of the pregnancy record; its baseline is the fetal heart rate field.
+// SIM14 2N8: the trace's duration, from the entry time (its start).
+const ctgFields = [f('ctgMinutes', 'CTG duration (min)', 'number', { min: 10, max: 240, integer: true, ctg: true }), f('ctgVariability', 'Variability', 'select', { options: ['<5 bpm', '5–25 bpm', '>25 bpm'], ctg: true }), f('ctgAccelerations', 'Accelerations', 'select', { options: ['Yes', 'No'], ctg: true }),
+  f('ctgDecelerations', 'Decelerations', 'select', { options: ['None', 'Early', 'Variable', 'Late', 'Prolonged'], ctg: true }), f('ctgCategory', 'CTG category (FIGO)', 'select', { options: ['Normal', 'Suspicious', 'Pathological'], labels: ctgLabels, ctg: true })];
 const yesNo = ['Yes', 'No'];
+const hearingResults = ['Pass', 'Refer (repeat the test)'];
+export const caesareanCategories = { 1: 'Category 1: immediate threat to the life of the woman or fetus', 2: 'Category 2: maternal or fetal compromise, not immediately life-threatening', 3: 'Category 3: no compromise, early birth needed', 4: 'Category 4: at a time to suit the woman and the team' };
 const bloodGroups = ['O', 'A', 'B', 'AB'];
 const serology = ['Negative', 'Positive', 'Pending'];
 export const organs = ['Kidneys', 'Liver', 'Heart', 'Lungs', 'Pancreas', 'Corneas', 'Tissues'];
@@ -144,22 +153,38 @@ export const kinds = {
   pregnancy: { group: 'obstetrics', title: 'Pregnancy record', writers: 'clinical', status: 'Active', transitions: { Active: ['Closed'] }, sex: 'Female', fields: [
     f('lmp', 'First day of last menstrual period', 'date', { required: true }), f('gravida', 'Gravida', 'number', { min: 1, max: 20, required: true }), f('para', 'Para', 'number', { min: 0, max: 20, required: true }),
     f('bloodGroup', 'Blood group', 'select', { options: bloodGroups }), f('rhesus', 'Rhesus', 'select', { options: ['Positive', 'Negative'] }), f('risks', 'Risk factors', 'area'), f('birthplace', 'Planned place of birth', 'text'),
-  ], entries: [f('time', 'Time', 'datetime', { required: true }), f('systolic', 'Systolic BP (mmHg)', 'number', { min: 50, max: 250 }), f('diastolic', 'Diastolic BP (mmHg)', 'number', { min: 30, max: 150 }), f('weightKg', 'Weight (kg)', 'number', { min: 30, max: 250 }), f('fundusCm', 'Symphysis–fundus height (cm)', 'number', { min: 5, max: 50 }), f('fetalHeart', 'Fetal heart rate (/min)', 'number', { min: 50, max: 220 }), f('note', 'Note', 'text')],
+  ], entries: [f('time', 'Time', 'datetime', { required: true }), f('systolic', 'Systolic BP (mmHg)', 'number', { min: 50, max: 250 }), f('diastolic', 'Diastolic BP (mmHg)', 'number', { min: 30, max: 150 }), f('weightKg', 'Weight (kg)', 'number', { min: 30, max: 250 }), f('fundusCm', 'Symphysis–fundus height (cm)', 'number', { min: 5, max: 50 }), f('fetalHeart', 'Fetal heart rate (/min)', 'number', { min: 50, max: 220 }), f('contractions', 'Contractions per 10 min', 'number', { min: 0, max: 10, ctg: true }), ...ctgFields,
+    // SIM14 0A3: the pre-eclampsia screen at an antenatal visit.
+    f('urineProtein', 'Urine protein (dipstick)', 'select', { options: ['Negative', 'Trace', '1+', '2+', '3+', '4+'] }), f('symptoms', 'Symptoms', 'multi', { options: ['Headache', 'Visual disturbance', 'Oedema', 'Epigastric pain'] }), f('note', 'Note', 'text')],
     messages: [['pregnancyRegistration', 'Pregnancy registration', 'Health Insurance Fund']] },
   labour: { group: 'obstetrics', title: 'Labour record (partogram)', writers: 'clinical', status: 'Active', transitions: { Active: ['Completed'] }, sex: 'Female', fields: [
     f('onset', 'Onset of labour', 'select', { options: ['Spontaneous', 'Induced', 'Elective caesarean, no labour'], required: true }), f('start', 'Start of active labour', 'datetime', { required: true }),
     f('membranes', 'Membranes', 'select', { options: ['Intact', 'Ruptured, clear liquor', 'Ruptured, meconium-stained'] }), f('note', 'Note', 'area'),
-  ], entries: [f('time', 'Time', 'datetime', { required: true }), f('dilatation', 'Cervical dilatation (cm)', 'number', { min: 0, max: 10, required: true }), f('fetalHeart', 'Fetal heart rate (/min)', 'number', { min: 50, max: 220 }), f('contractions', 'Contractions per 10 min', 'number', { min: 0, max: 10 }), f('pulse', 'Maternal pulse (/min)', 'number', { min: 30, max: 220 }), f('systolic', 'Systolic BP (mmHg)', 'number', { min: 50, max: 250 }), f('descent', 'Descent (fifths palpable)', 'select', { options: ['5/5', '4/5', '3/5', '2/5', '1/5', '0/5'] })] },
+  ], entries: [f('time', 'Time', 'datetime', { required: true }), f('dilatation', 'Cervical dilatation (cm)', 'number', { min: 0, max: 10 }), f('fetalHeart', 'Fetal heart rate (/min)', 'number', { min: 50, max: 220 }), f('contractions', 'Contractions per 10 min', 'number', { min: 0, max: 10 }), f('pulse', 'Maternal pulse (/min)', 'number', { min: 30, max: 220 }), f('systolic', 'Systolic BP (mmHg)', 'number', { min: 50, max: 250 }), f('descent', 'Descent (fifths palpable)', 'select', { options: ['5/5', '4/5', '3/5', '2/5', '1/5', '0/5'] }), ...ctgFields, f('note', 'Note', 'text')] },
   birth: { group: 'obstetrics', title: 'Birth record', writers: 'clinical', status: 'Draft', sign: 'Sign', sex: 'Female', fields: [
     f('birthTime', 'Time of birth', 'datetime', { required: true }), f('fullDilatation', 'Full dilatation', 'datetime'), f('placentaTime', 'Placenta delivered', 'datetime'),
     f('mode', 'Mode of delivery', 'select', { options: ['Spontaneous vaginal', 'Vacuum extraction', 'Forceps', 'Elective caesarean section', 'Emergency caesarean section'], required: true }),
+    // SIM14 2M4: urgency category (RCOG/NICE); asked for a caesarean only.
+    f('caesareanCategory', 'Caesarean category', 'select', { options: ['1', '2', '3', '4'], labels: caesareanCategories }),
+    // SIM14 2M3: a midwife signs alone; the obstetrician who attended is named, without a countersignature.
+    f('obstetricianId', 'Obstetrician present', 'select', { source: 'doctors' }),
     f('bloodLossMl', 'Blood loss (mL)', 'number', { min: 0, max: 10000, required: true }), f('perineum', 'Perineum', 'select', { options: ['Intact', 'First-degree tear', 'Second-degree tear', 'Third-degree tear', 'Fourth-degree tear', 'Episiotomy', 'Not applicable (caesarean)'] }),
     f('babySex', 'Sex of the newborn', 'select', { options: ['Female', 'Male'], required: true }), f('weightG', 'Birth weight (g)', 'number', { min: 300, max: 6500, required: true }), f('lengthCm', 'Length (cm)', 'number', { min: 20, max: 65, required: true }), f('headCm', 'Head circumference (cm)', 'number', { min: 15, max: 45 }),
-    f('apgar1', 'Apgar at 1 min', 'number', { min: 0, max: 10, integer: true, required: true }), f('apgar5', 'Apgar at 5 min', 'number', { min: 0, max: 10, integer: true, required: true }), f('apgar10', 'Apgar at 10 min', 'number', { min: 0, max: 10, integer: true }), f('note', 'Note', 'area'),
+    feedingPlan, f('apgar1', 'Apgar at 1 min', 'number', { min: 0, max: 10, integer: true, required: true }), f('apgar5', 'Apgar at 5 min', 'number', { min: 0, max: 10, integer: true, required: true }), f('apgar10', 'Apgar at 10 min', 'number', { min: 0, max: 10, integer: true }), f('note', 'Note', 'area'),
   ], messages: [['birthCard', 'Birth card', 'Medical birth registry'], ['birthSummary', 'Birth discharge summary', 'Health information system (demo)']] },
+  // SIM14 3I5/4P5/3P1: postnatal and post-caesarean checks and breast-milk expression, one entry per check (expressed milk is not fluid output).
+  postnatal: { group: 'obstetrics', title: 'Postnatal checks', writers: 'clinical', status: 'Active', transitions: { Active: ['Closed'] }, sex: 'Female', fields: [
+    feedingPlan, f('note', 'Plan', 'area'),
+  ], entries: [f('time', 'Time', 'datetime', { required: true }), f('uterineTone', 'Uterine tone', 'select', { options: ['Firm (contracted)', 'Soft (boggy)'] }), f('fundus', 'Fundal height', 'select', { options: ['Below the umbilicus', 'At the umbilicus', 'Above the umbilicus'] }),
+    f('lochia', 'Lochia', 'select', { options: ['Normal', 'Heavy', 'With clots', 'Offensive'] }), f('wound', 'Wound or perineum', 'select', { options: ['Clean and dry', 'Redness', 'Swelling or tenderness', 'Discharge or pus', 'Bleeding'] }),
+    f('expressedMl', 'Breast milk expressed (mL)', 'number', { min: 0, max: 500 }), f('milkToNicu', 'Expressed milk sent to the neonatal unit', 'check'), f('note', 'Note', 'text')] },
   newborn: { group: 'obstetrics', title: 'Newborn record', writers: 'clinical', status: 'Active', transitions: { Active: ['Closed'] }, fields: [
-    f('feeding', 'Feeding', 'select', { options: ['Breastfeeding', 'Formula', 'Mixed'], required: true }), f('hearing', 'Hearing screening done', 'check'), f('metabolic', 'Metabolic screening sample taken', 'check'),
-    f('vitaminK', 'Vitamin K given', 'check'), f('bcg', 'BCG vaccine given', 'check'), f('hepatitisB', 'Hepatitis B vaccine given', 'check'), f('note', 'Note', 'area'),
+    f('gestationalWeeks', 'Gestational age at birth (completed weeks)', 'number', { min: 20, max: 44, integer: true }),
+    f('feeding', 'Feeding', 'select', { options: ['Breastfeeding', 'Formula', 'Mixed'], required: true }),
+    // SIM14 5K2: newborn screening. Vaccinations are recorded and sent to the immunisation register (IMU), not ticked here.
+    f('hearingRight', 'Hearing screening (OAE), right ear', 'select', { options: hearingResults }), f('hearingLeft', 'Hearing screening (OAE), left ear', 'select', { options: hearingResults }),
+    f('metabolicSample', 'Metabolic screening (heel-prick sample)', 'select', { options: ['Sample taken', 'Sample sent to the screening laboratory'] }), f('metabolicAt', 'Heel-prick sample taken at', 'datetime'),
+    f('vitaminK', 'Vitamin K given', 'check'), f('note', 'Note', 'area'),
   ], entries: [f('time', 'Time', 'datetime', { required: true }), f('weightG', 'Weight (g)', 'number', { min: 300, max: 9000 }), f('temperature', 'Temperature (°C)', 'number', { min: 30, max: 42 }), f('jaundice', 'Jaundice', 'select', { options: ['None', 'Mild', 'Moderate', 'Severe'] }), f('note', 'Note', 'text')] },
   // Nephrology: one open record per patient keeps the replacement therapy plan and its milestones (revision history keeps changes).
   kidneyReplacement: { group: 'nephrology', title: 'Kidney replacement therapy', writers: 'doctor', entryWriters: 'clinical', status: 'Active', transitions: { Active: ['Closed'] }, fields: [
@@ -284,7 +309,7 @@ export const groups = [['nutrition', 'Nutrition'], ['obstetrics', 'Obstetrics'],
 // Nurses add timed entries (pauses, hourly CRRT balance) to some doctor-owned records.
 export const canAddEntry = (kind, user) => canWrite(kind, user) || (kinds[kind]?.entryWriters === 'clinical' && ['doctor', 'resident', 'nurse'].includes(user?.role));
 // One open record of these kinds per patient: a new one is refused while another is open, so the form edits the open one instead.
-export const singleOpenKinds = ['pregnancy', 'involuntary', 'labour', 'kidneyReplacement', 'transplantFollowUp'];
+export const singleOpenKinds = ['pregnancy', 'involuntary', 'labour', 'postnatal', 'kidneyReplacement', 'transplantFollowUp'];
 export const canWrite = (kind, user) => (kinds[kind]?.writers === 'doctor' ? ['doctor', 'resident'] : kinds[kind]?.writers === 'rehabilitation' ? ['doctor', 'resident', 'physiotherapist'] : ['doctor', 'resident', 'nurse']).includes(user?.role);
 
 const rehabRoles = ['doctor', 'resident', 'physiotherapist'];
@@ -402,6 +427,8 @@ export function checkValues(kind, input, context = {}) {
   if (kind === 'pregnancy' && (values.lmp > tallinnDate(context.now || getDemoNow()) || values.lmp < addDays(tallinnDate(context.now || getDemoNow()), -310))) fail(400, 'The last menstrual period must be within the last 44 weeks.');
   if (kind === 'pregnancy' && values.para >= values.gravida) fail(400, 'Para must be lower than gravida during a pregnancy.');
   if (kind === 'birth' && (!later(values.birthTime, values.fullDilatation) || !later(values.placentaTime, values.birthTime))) fail(400, 'Record the stages of labour in order.');
+  if (kind === 'birth' && values.mode === 'Emergency caesarean section' && !values.caesareanCategory) fail(400, 'Choose the caesarean category.');
+  if (kind === 'birth' && !values.mode.endsWith('caesarean section')) values.caesareanCategory = null;
   if (kind === 'dialysisSession' && values.postWeight !== null && values.postWeight > values.preWeight + 2) fail(400, 'The weight after dialysis is unexpectedly high. Check the weights.');
   if (kind === 'dialysisSession' && [['preSystolic', 'preDiastolic'], ['postSystolic', 'postDiastolic']].some(([high, low]) => (values[high] === null) !== (values[low] === null) || values[high] !== null && values[high] <= values[low])) fail(400, 'Enter both blood pressure values, the systolic higher than the diastolic.');
   if (kind === 'brainDeath') {
@@ -483,10 +510,16 @@ export function kitchenList(records, { date = tallinnDate(getDemoNow()), meal = 
 
 // Pregnancy dating from the last menstrual period (Naegele): due date and weeks+days on a date.
 export const dueDate = lmp => addDays(lmp, 280);
-export function gestation(lmp, on = tallinnDate(getDemoNow())) {
-  const days = Math.round((Date.parse(on + 'T12:00:00Z') - Date.parse(lmp + 'T12:00:00Z')) / day);
-  return { weeks: Math.floor(days / 7), days: days % 7 };
+export { gestation };
+// Rules across the fields of one entry. A CTG needs its baseline and category; a labour entry without a CTG needs the dilatation.
+export function checkEntry(kind, entry) {
+  const ctg = kinds[kind].entries.some(field => field.ctg && entry[field.key] != null);
+  if (ctg && (entry.fetalHeart == null || !entry.ctgCategory)) fail(400, 'Record the baseline fetal heart rate and the CTG category.');
+  if (kind === 'labour' && !ctg && entry.dilatation == null) fail(400, 'Complete “{field}”.', { field: 'Cervical dilatation (cm)' });
+  return entry;
 }
+// The open record a CTG is stored with: labour while it runs, else the pregnancy record.
+export const ctgRecord = record => ['labour', 'pregnancy'].map(kind => (record?.specialties || []).find(item => item.kind === kind && item.status === 'Active')).find(Boolean) || null;
 // Partogram alert: dilatation in active labour (from 4 cm) slower than 1 cm per hour.
 export function partogramAlerts(entries) {
   const active = entries.filter(item => item.dilatation >= 4).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time));
@@ -573,16 +606,34 @@ export function screeningDue(record, on = tallinnDate(getDemoNow())) {
 
 // Badges for the chart header.
 const tallinnClock = instant => { const value = tallinnMinute(instant); return `${value.slice(8, 10)}.${value.slice(5, 7)} ${value.slice(11)}`; };
-export function specialtyBadges(record, now = getDemoNow()) {
+// SIM14 0A2, 4O1: after the birth of an RhD-negative mother's baby whose group is RhD positive or not yet known (cord blood result,
+// else the baby's recorded group), anti-D is due within 72 hours until a dose is recorded on her chart.
+export function antiDDue(record, { records = [], labResults = [] } = {}) {
+  const items = record.specialties || [], pregnancy = items.findLast(item => item.kind === 'pregnancy' && item.status !== 'Entered in error');
+  if (pregnancy?.values.rhesus !== 'Negative' && !/-$/.test(record.patient.bloodType || '')) return null;
+  const birth = items.findLast(item => item.kind === 'birth' && item.status !== 'Entered in error' && item.values?.birthTime);
+  if (!birth) return null;
+  const baby = records.find(item => item.patient.id === birth.newbornId);
+  const babyGroup = labResults.filter(row => baby && row.patientId === baby.patient.id && row.groupScreen?.bloodGroup && ['Released', 'Amended'].includes(row.status)).at(-1)?.groupScreen.bloodGroup || baby?.patient.bloodType;
+  if (/-$/.test(babyGroup || '')) return null;
+  const antiD = new Set((record.medications || []).filter(item => item.drugId === 'anti-d').map(item => item.id));
+  if ((record.doseRecords || []).some(dose => dose.action === 'given' && antiD.has(dose.medicationId) && Date.parse(dose.time) >= Date.parse(birth.values.birthTime))) return null;
+  return { birthId: birth.id, dueAt: new Date(Date.parse(birth.values.birthTime) + 72 * 3600000).toISOString(), babyGroup: babyGroup && babyGroup !== 'Unknown' ? babyGroup : null };
+}
+export function specialtyBadges(record, now = getDemoNow(), context = {}) {
   const active = (record.specialties || []).filter(item => !['Withdrawn', 'Completed', 'Closed', 'Ended', 'Stopped', 'Not proceeding', 'Recovery completed'].includes(item.status));
   const badges = [];
+  // SIM14 4O17: the pregnancy ends with its birth record.
+  const born = (record.specialties || []).some(item => item.kind === 'birth' && item.status !== 'Entered in error' && item.values?.birthTime);
+  const antiD = antiDDue(record, context);
+  if (antiD) badges.push({ text: 'RhD negative · anti-D due by {time}', params: { time: tallinnClock(antiD.dueAt) }, tone: 'red', id: antiD.birthId });
   for (const item of active) {
     if (item.kind === 'safetyPlan') badges.push({ text: 'Safety plan active', tone: 'teal', id: item.id });
     if (item.kind === 'restraint') badges.push({ text: 'Enhanced observation', tone: 'amber', id: item.id });
     if (item.kind === 'observation') badges.push({ text: 'Observation: {level}', params: { level: item.values.observationLevel }, tone: 'amber', id: item.id });
     if (item.kind === 'studyEnrolment') badges.push({ text: 'Clinical study: {study}', params: { study: item.values.studyId }, tone: 'teal', id: item.id });
     if (item.kind === 'involuntary') { const state = involuntaryState(item, now); badges.push(state.expired ? { text: 'Involuntary treatment: time limit passed', tone: 'red', id: item.id } : { text: 'Involuntary treatment: {hours} h left', params: { hours: Math.floor(state.hoursLeft) }, tone: 'amber', id: item.id }); }
-    if (item.kind === 'pregnancy') { const age = gestation(item.values.lmp, tallinnDate(now)); badges.push({ text: 'Pregnancy {weeks}+{days} weeks', params: age, tone: 'teal', id: item.id }); }
+    if (item.kind === 'pregnancy' && !born) { const age = gestation(item.values.lmp, tallinnDate(now)); badges.push({ text: item.values.rhesus === 'Negative' ? 'Pregnancy {weeks}+{days} weeks · RhD negative' : 'Pregnancy {weeks}+{days} weeks', params: age, tone: 'teal', id: item.id }); }
     if (item.kind === 'dietOrder' && item.values.restrictions.includes('nbm')) badges.push({ text: 'Nil by mouth', tone: 'amber', id: item.id });
     // SIM13 3N1: an active stroke pathway is a time-critical flag for everyone who opens the chart.
     if (item.kind === 'stroke' && item.status === 'Active') badges.push({ text: 'Stroke pathway · onset {time}', params: { time: tallinnClock(item.values.onset) }, tone: 'red', id: item.id });

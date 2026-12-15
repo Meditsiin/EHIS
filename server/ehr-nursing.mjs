@@ -1,9 +1,11 @@
 // R6 nursing process and chart: assessment, care plan, interventions, evaluation, inserted devices, fluid entries and
 // the flowsheet configuration. Hooked into server/ehr-api.mjs; the rules live in ehr/nursing.js.
+import { allows } from '../ehr/permissions.js';
+import { getDemoNow } from '../ehr/model.js';
 import { isAdmin, staff } from '../ehr/care-teams.js';
 import { activeEncounter, encounterRows } from '../ehr/adt.js';
 import {
-  canNurse, seedNursingEntries, seedNursingConfig, configuredVitalSigns, checkAssessment, checkProblem, checkPerformed, checkEvaluation,
+  canNurse, urinePlan, seedNursingEntries, seedNursingConfig, configuredVitalSigns, checkAssessment, checkProblem, checkPerformed, checkEvaluation,
   checkDevice, checkDeviceCheck, checkRemoval, checkFluid, checkEscalation, checkDismissal, checkNursingConfig, diagnosisById, interventionById, deviceType,
   canPlanCare, checkMedicalResponse, checkDiet, canRegisterDevice, checkDeviceCorrection, checkAcknowledgement, checkEducation,
 } from '../ehr/nursing.js';
@@ -42,10 +44,11 @@ export function createNursing(db, { fail, fields, change, currentTime, nextId, r
         if (item.kind === 'intervention') record.events.push({ ...base, id: `nursing-${item.id}`, time: item.time, label: `Nursing intervention · ${interventionById(item.interventionId).label}`, detail: [item.note, item.by].filter(Boolean).join(' · ') });
         if (item.kind === 'escalation') record.events.push({ ...base, id: `nursing-${item.id}`, time: item.calledAt, label: 'Deterioration escalated', detail: [item.called, item.response, item.by].filter(Boolean).join(' · ') });
         if (item.kind === 'escalation') (item.responses || []).forEach((response, index) => record.events.push({ ...base, id: `nursing-${item.id}-response-${index + 1}`, time: response.time, label: 'Medical review after escalation', detail: [response.reviewer, response.plan, response.by].join(' · ') }));
+        if (item.kind === 'urineMonitoring') record.events.push({ ...base, id: `nursing-${item.id}`, time: item.time, label: item.enabled ? 'Hourly urine monitoring started' : 'Hourly urine monitoring stopped', detail: item.by });
         if (item.kind === 'diet') record.events.push({ ...base, id: `nursing-${item.id}`, time: item.recordedAt, label: `Diet · ${item.diet}`, detail: [item.fluidLimitMl ? `≤ ${item.fluidLimitMl} mL/24 h` : null, item.note, item.by].filter(Boolean).join(' · ') });
-        if (item.kind === 'alertAck') record.events.push({ ...base, id: `nursing-${item.id}`, time: item.time, label: item.alert === 'sepsis' ? 'Sepsis alert acknowledged' : 'NEWS2 alert acknowledged', detail: [item.comment, item.by].filter(Boolean).join(' · ') });
+        if (item.kind === 'alertAck') record.events.push({ ...base, id: `nursing-${item.id}`, time: item.time, label: item.alert === 'sepsis' ? 'Sepsis alert acknowledged' : item.scoreName === 'Bedside PEWS' ? 'Bedside PEWS alert acknowledged' : 'NEWS2 alert acknowledged', detail: [item.comment, item.by].filter(Boolean).join(' · ') });
         if (item.kind === 'education') record.events.push({ ...base, id: `nursing-${item.id}`, time: item.time, label: `Patient education · ${item.topic}`, detail: [item.recipient, item.teachBack, item.by].join(' · ') });
-        if (item.kind === 'alertDismissal') record.events.push({ ...base, id: `nursing-${item.id}`, time: item.time, label: item.alert === 'sepsis' ? 'Sepsis alert dismissed' : 'NEWS2 alert dismissed', detail: [item.reason, item.by].join(' · ') });
+        if (item.kind === 'alertDismissal') record.events.push({ ...base, id: `nursing-${item.id}`, time: item.time, label: item.alert === 'sepsis' ? 'Sepsis alert dismissed' : item.scoreName === 'Bedside PEWS' ? 'Bedside PEWS alert dismissed' : 'NEWS2 alert dismissed', detail: [item.reason, item.by].join(' · ') });
         if (item.kind === 'device') {
           record.events.push({ ...base, id: `nursing-${item.id}`, time: item.insertedAt, label: `Device inserted · ${deviceType(item.typeId).label}`, detail: [item.site, item.size, item.by].filter(Boolean).join(' · ') });
           if (item.removedAt) record.events.push({ ...base, id: `nursing-${item.id}-removed`, time: item.removedAt, label: `Device removed · ${deviceType(item.typeId).label}`, detail: item.removalReason });
@@ -86,7 +89,7 @@ export function createNursing(db, { fail, fields, change, currentTime, nextId, r
     // Physiotherapists reach only the care plan routes, where the diagnosis decides (canPlanCare).
     if (!canNurse(user) && !(user?.role === 'physiotherapist' && /^\/nursing\/(patients\/[^/]+\/(problems|interventions)|entries\/[^/]+\/plan)$/.test(route)) && !(canRegisterDevice(user) && /^\/nursing\/patients\/[^/]+\/devices$/.test(route))) fail(403, 'Only nurses, doctors and residents document nursing care.');
     const newId = () => `NUR-${String(nextId('nursing')).padStart(6, '0')}`;
-    let match = route.match(/^\/nursing\/patients\/([^/]+)\/(assessment|problems|interventions|devices|fluids|escalation|dismissal|diet|acknowledge|education)$/);
+    let match = route.match(/^\/nursing\/patients\/([^/]+)\/(assessment|problems|interventions|devices|fluids|urine-monitoring|escalation|dismissal|diet|acknowledge|education)$/);
     if (match) {
       const record = patientOf(snapshot, match[1]), kind = match[2];
       const base = { id: newId(), patientId: record.patient.id, encounterId: encounterOf(record, body.encounterId), by: user.name, recordedAt: time };
@@ -104,9 +107,10 @@ export function createNursing(db, { fail, fields, change, currentTime, nextId, r
         entry = { ...base, kind: 'intervention', ...checkPerformed(body, problem, time), encounterId: problem.encounterId === undefined ? 'current' : problem.encounterId, status: 'Recorded' };
       }
       if (kind === 'devices') {
-        fields(body, ['encounterId', 'typeId', 'site', 'size', 'insertedAt', 'checklist', 'checkHours', 'changeHours', 'insertedElsewhere', 'insertedTimeUnknown', 'replacesId', 'lengthCm', 'ph']);
+        fields(body, ['encounterId', 'typeId', 'site', 'size', 'insertedAt', 'checklist', 'checkHours', 'changeHours', 'insertedElsewhere', 'insertedTimeUnknown', 'replacesId', 'lengthCm', 'ph', 'removedAt', 'removalReason']);
         if (record.patient.location.setting === 'Outpatient' && !deviceType(body.typeId)?.longTerm) fail(409, 'At an outpatient visit register only long-term devices: implanted port, tunnelled or peritoneal dialysis catheter, portable infusion pump.');
-        entry = { ...base, kind: 'device', ward: record.patient.location.ward || record.patient.location.setting, ...checkDevice(body, time), checks: [], removedAt: null, removalReason: null, status: 'In place', version: 1 };
+        entry = { ...base, kind: 'device', ward: record.patient.location.ward || record.patient.location.setting, checks: [], removedAt: null, removalReason: null, status: 'In place', version: 1, ...checkDevice(body, time) };
+        if (entry.removedAt) entry.removedBy = user.name;
         // A replaced device (same site, e.g. a temporary catheter exchanged for a tunnelled one) is removed at the new insertion time.
         if (body.replacesId !== undefined && body.replacesId !== null && body.replacesId !== '') {
           const old = entries.find(item => item.id === body.replacesId && item.kind === 'device' && item.patientId === record.patient.id && !item.removedAt && item.status !== 'Entered in error');
@@ -132,10 +136,21 @@ export function createNursing(db, { fail, fields, change, currentTime, nextId, r
         })];
       }
       if (kind === 'education') { fields(body, ['encounterId', 'topic', 'recipient', 'teachBack', 'time', 'note']); entry = { ...base, kind: 'education', ...checkEducation(body, time), status: 'Recorded' }; }
+      if (kind === 'urine-monitoring') {
+        fields(body, ['encounterId', 'enabled']);
+        if (!allows(user, 'recordVitals') || user.supervised) fail(403, 'Only nurses, doctors and residents document nursing care.');
+        if (typeof body.enabled !== 'boolean') fail(400, 'Choose whether to monitor urine output hourly.');
+        if (activeEncounter(record, 'Inpatient')?.id !== base.encounterId) fail(409, 'Hourly urine monitoring requires a current inpatient stay.');
+        if (Boolean(urinePlan(record, entries)) === body.enabled) fail(409, 'Hourly urine monitoring has already changed. Refresh the chart.');
+        // Fluid readings have minute precision. The audit timestamp may include a sequence offset.
+        entry = { ...base, kind: 'urineMonitoring', enabled: body.enabled, time: new Date(Math.floor(Date.parse(getDemoNow()) / 60000) * 60000).toISOString(), status: 'Recorded' };
+      }
       if (kind === 'escalation') {
         fields(body, ['vitalsId', 'called', 'calledAt', 'response', 'actions', 'frequency']);
         const escalation = checkEscalation(body, time);
-        const vitals = record.vitals.find(item => item.id === escalation.vitalsId && item.status !== 'Entered in error');
+        const vitals = record.vitals.find(item => item.id === escalation.vitalsId && item.status !== 'Entered in error')
+          || entries.find(item => item.id === escalation.vitalsId && item.patientId === base.patientId && item.kind === 'fluid'
+            && ['Urine', 'Catheter urine', 'Not passed urine'].includes(item.route) && item.status !== 'Entered in error');
         if (!vitals) fail(404, 'The observation set was not found.');
         entry = { ...base, kind: 'escalation', ...escalation, encounterId: vitals.encounterId === undefined ? 'current' : vitals.encounterId, time: escalation.calledAt, status: 'Recorded' };
         // SIM12 2N3: a doctor called by name gets a work item to review the patient; the recorded medical response closes it.

@@ -57,7 +57,7 @@ export function createPatientCase(db, { fail, fields, text, change, currentTime,
     payload(user) {
       const { overview, scores } = config(), seen = configRow(`seen:${user?.id}`);
       if (!isAdmin(user)) delete scores.drafts;
-      return { patientCase: { overview, scores, notices: { seenAt: seen?.seenAt || null, enabled: seen?.enabled !== false } } };
+      return { patientCase: { overview, scores, notices: { seenAt: seen?.seenAt || null, enabled: seen?.enabled !== false, patients: seen?.patients || {} } } };
     },
     mutate(method, route, body, role, user, snapshot) {
       if (method === 'POST' && route === '/tasks') {
@@ -296,10 +296,12 @@ export function createPatientCase(db, { fail, fields, text, change, currentTime,
       }
       if (route === '/prescription-notices' && ['POST', 'PUT'].includes(method)) {
         roleRequired(role, 'clinician');
-        fields(body, method === 'PUT' ? ['enabled'] : []);
+        fields(body, method === 'PUT' ? ['enabled'] : ['patientId']);
         if (method === 'PUT' && typeof body.enabled !== 'boolean') fail(400, 'Choose on or off.');
+        // SIM14 4K1: the changes of one patient are marked seen from that patient's medication chart.
+        if (body.patientId !== undefined && !snapshot.records.some(item => item.patient.id === body.patientId)) fail(400, 'Choose a known demo patient.');
         const before = configRow(`seen:${user.id}`) || { seenAt: null, enabled: true };
-        const after = method === 'PUT' ? { ...before, enabled: body.enabled } : { ...before, seenAt: currentTime() };
+        const after = method === 'PUT' ? { ...before, enabled: body.enabled } : body.patientId ? { ...before, patients: { ...before.patients, [body.patientId]: currentTime() } } : { ...before, seenAt: currentTime() };
         writeConfig.run(`seen:${user.id}`, JSON.stringify(after));
         return change(method === 'PUT' ? 'notices.configured' : 'notices.seen', 'notices', user.id, 'admin', before, after);
       }
@@ -322,9 +324,9 @@ export function createPatientCase(db, { fail, fields, text, change, currentTime,
         if (!Array.isArray(body.items) || !body.items.length || body.items.length > 50) fail(400, 'Choose 1 to 50 work items.');
         if (new Set(body.items.map(item => item?.id)).size !== body.items.length) fail(400, 'Each work item can be chosen once.');
         return body.items.map(item => {
-          fields(item, ['id', 'expectedVersion']);
+          fields(item, ['id', 'expectedVersion', 'outcome']);
           if (typeof item.id !== 'string' || !/^[\w-]{1,80}$/.test(item.id)) fail(400, 'Choose a known work item.');
-          return post(`/tasks/${item.id}/complete`, { expectedVersion: item.expectedVersion }, user);
+          return post(`/tasks/${item.id}/complete`, { expectedVersion: item.expectedVersion, ...(item.outcome !== undefined ? { outcome: item.outcome } : {}) }, user);
         });
       }
       return null;

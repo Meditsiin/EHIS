@@ -2,9 +2,36 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { flowsheetColumns, flowsheetWindow, flowsheetOffset, flowsheetTrend, rowPoints, medicationRows } from '../ehr/nursing.js';
 import { flowsheetPanel } from '../ehr/flowsheet-view.js';
+import { doseSchedule, getDemoNow, patientRecords, setDemoNow, updateDose } from '../ehr/model.js';
 
 const at = time => `2026-12-04T${time}:00+02:00`;
 const iso = time => new Date(time).toISOString();
+
+test('Tallinn midnight never creates administrations in the chart or flowsheet', t => {
+  const previous = getDemoNow();
+  t.after(() => setDemoNow(previous));
+  const from = '2026-12-14T00:00:00+02:00', to = '2026-12-15T00:00:00+02:00';
+  const record = structuredClone(patientRecords.find(row => row.patient.id === 'DEMO-2048'));
+  const slot = 'med-amlodipine@2026-12-14T08:00';
+  const check = expected => {
+    const doses = doseSchedule(record, '2026-12-14', 1).flatMap(row => row.doses);
+    const marks = medicationRows({ record }, from, to).flatMap(row => row.marks);
+    assert.equal(doses.find(d => d.id === slot).status, expected);
+    assert.equal(marks.find(m => m.doseId === slot).status, expected);
+    assert.equal(marks.find(m => m.medicationId === 'med-omeprazole').status, 'Not recorded');
+    assert.equal(marks.find(m => m.medicationId === 'med-enoxaparin').status, 'Not recorded');
+  };
+  setDemoNow('2026-12-14T23:59:59+02:00');
+  check('Not recorded');
+  setDemoNow(to);
+  check('Not recorded');
+  const entry = updateDose(record, { medicationId: 'med-amlodipine', doseId: slot, action: 'given',
+    time: '2026-12-14T08:05:00+02:00', reason: 'Late entry for the morning round' });
+  record.doseRecords.push(entry);
+  check('Given');
+  setDemoNow('2026-12-22T09:00:00+02:00');
+  check('Given');
+});
 
 test('ICU flowsheet preserves hourly observations and every five-minute reading in an acute burst', () => {
   const times = ['00:00', '02:00', '04:00', '06:00', '08:00', '08:05', '08:10', '08:15', '08:20', '09:00', '10:00'];
@@ -218,7 +245,8 @@ test('stored laboratory intervals apply per result and pending samples leave the
   const html = renderRow({ row: { id: 'lab:crp', label: 'CRP' }, points }, { labById });
   assert.equal(html.match(/flowsheet-dot flagged/g)?.length, 1);
   assert.doesNotMatch(html, /nursing-band/);
-  assert.match(html, /40<\/strong><small>10:10<\/small><\/span><small class="fs-waiting">Result pending · 10:20/);
+  assert.ok(html.includes(`40</strong><small>${at('10:10')}</small></span><small class="fs-waiting">Result pending · ${at('10:20')}</small>`),
+    'Both the latest result and the pending sample show a full timestamp on the same day');
 });
 
 test('an early administration counts once, with its source amount, even when its slot disappears', () => {

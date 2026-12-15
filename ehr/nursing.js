@@ -2,10 +2,10 @@ import { mayCompileNote } from './note-access.js';
 // R6 nursing process and chart: needs assessment, a demo nursing-diagnosis catalogue written for this demo (not NANDA-I),
 // care plan, interventions and evaluation; inserted devices with dwell times and reminders; fluid balance; the flowsheet
 // (configurable rows, limits and timeline) and compiled handover and nursing discharge summaries. Shared by the browser and the API.
-import { getDemoNow, tallinnDate, tallinnTimeToISO, addDays, infusionState, vitalSigns, vitalSummary, news2, hasVitalSigns, tests as labTests, doseSchedule, getCareEvents, observationIntervals, oxygenText } from './model.js';
+import { formulary, getDemoNow, tallinnDate, tallinnTimeToISO, addDays, infusionState, activeEncounter, latestMeasuredWeight, ageMonths, vitalSigns, vitalSummary, earlyWarningScore, newsApplies, hasVitalSigns, ageVitalSigns, isNewborn, tests as labTests, doseSchedule, getCareEvents, observationIntervals, oxygenText, reflexGrades } from './model.js';
 import { plainText as unformatText } from './rich-text.js';
 import { treatmentLimits } from './patient-case.js';
-import { respiratoryTimeline, respiratoryText } from './specialties.js';
+import { respiratoryTimeline, respiratoryText, kinds as specialtyKinds, ctgLabels as specialtyLabels } from './specialties.js';
 
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const hour = 3600000, day = 24 * hour;
@@ -17,7 +17,8 @@ const plainText = (value, label, maximum = 200, optional = true) => {
 // A time in the past, at most `back` hours ago.
 function pastTime(value, now, back = 24) {
   const at = typeof value === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? Date.parse(value) : NaN;
-  if (!Number.isFinite(at) || at > Date.parse(now) + 60000 || at < Date.parse(now) - back * hour) fail(400, back > 24 ? `Choose a time within the last ${back / 24} days.` : 'Choose a time within the last 24 hours.');
+  if (at > Date.parse(now) + 60000) fail(400, 'The time cannot be in the future.');
+  if (!Number.isFinite(at) || at < Date.parse(now) - back * hour) fail(400, back > 24 ? `Choose a time within the last ${back / 24} days.` : 'Choose a time within the last 24 hours.');
   return new Date(at).toISOString();
 }
 const live = item => item.status !== 'Entered in error';
@@ -71,6 +72,11 @@ export const nursingInterventions = [
   { id: 'cbg', label: 'Capillary blood glucose', everyHours: 4, specialty: 'General nursing', outcome: 'glucose-in-range' },
   { id: 'avoid-medicines', label: 'Medicines to avoid (named in the goal, e.g. sedatives): check before each dose', everyHours: 24, specialty: 'General nursing', outcome: 'no-avoided-medicine' },
   { id: 'physio-exercise', label: 'Exercise and transfer training (physiotherapist)', everyHours: 24, specialty: 'General nursing', outcome: 'mobility-kept' },
+  // SIM14 4N10/4N11: phototherapy orders as planned nursing care; the interval is the check interval (temperature every 2 hours).
+  { id: 'phototherapy-single', label: 'Phototherapy, single lights, continuous: eye protection on, lights and skin checked', everyHours: 3, specialty: 'General nursing', outcome: 'bilirubin-falling' },
+  { id: 'phototherapy-double', label: 'Phototherapy, double lights, continuous: eye protection on, lights and skin checked', everyHours: 3, specialty: 'General nursing', outcome: 'bilirubin-falling' },
+  { id: 'phototherapy-intermittent', label: 'Phototherapy, intermittent: lights off only for feeds and care, eye protection on under the lights', everyHours: 3, specialty: 'General nursing', outcome: 'bilirubin-falling' },
+  { id: 'temperature-check', label: 'Check and record temperature', everyHours: 2, specialty: 'General nursing', outcome: 'temperature-normal' },
 ];
 export const nursingOutcomes = [
   { id: 'skin-intact', label: 'Skin stays intact' }, { id: 'wound-healing', label: 'Wound shows signs of healing' }, { id: 'mobility-kept', label: 'Moves as before admission' },
@@ -79,6 +85,7 @@ export const nursingOutcomes = [
   { id: 'breathing-eased', label: 'Breathes comfortably' }, { id: 'oriented', label: 'Oriented to time and place' }, { id: 'self-care-met', label: 'Personal care needs met' },
   { id: 'sleep-improved', label: 'Sleeps through most of the night' }, { id: 'anxiety-reduced', label: 'Feels calmer and informed' },
   { id: 'neuro-stable', label: 'No neurological deterioration' }, { id: 'glucose-in-range', label: 'Blood glucose in the target range' }, { id: 'no-avoided-medicine', label: 'No medicine to avoid is given' },
+  { id: 'bilirubin-falling', label: 'Bilirubin falls below the treatment line' }, { id: 'temperature-normal', label: 'Temperature stays in the normal range' },
 ];
 // Demo nursing diagnoses: the assessment answers that suggest each one and the interventions it suggests.
 export const nursingDiagnoses = [
@@ -101,10 +108,11 @@ export const nursingDiagnoses = [
   { id: 'ND-NEURO', label: 'Risk of neurological deterioration (after a fall or head injury)', when: {}, interventions: ['neuro-obs', 'fall-check'] },
   { id: 'ND-GLU', label: 'Risk of unstable blood glucose', when: {}, interventions: ['cbg'] },
   { id: 'ND-AVOID', label: 'Medicines to avoid (e.g. sedatives in delirium or after a fall)', when: {}, interventions: ['avoid-medicines'] },
+  { id: 'ND-JAUNDICE', label: 'Neonatal jaundice needing phototherapy', when: {}, interventions: ['phototherapy-single', 'temperature-check'] },
 ];
 export const evaluationRatings = ['Achieved', 'Partly achieved', 'Not achieved'];
 export const nursingSpecialties = [...new Set(nursingInterventions.map(item => item.specialty))];
-export const intervalChoices = [1, 2, 4, 6, 8, 12, 24];
+export const intervalChoices = [1, 2, 3, 4, 6, 8, 12, 24];
 
 // Free text (`text:<label>`, 1–120 plain characters) stands in when the catalogue has no match.
 const freeText = (id, list) => { if (typeof id !== 'string' || !id.startsWith('text:')) return list.find(item => item.id === id); const label = id.slice(5).trim(); return label && label.length <= 120 && !/[\u0000-\u001f\u007f]/.test(label) ? { id: `text:${label}`, label } : undefined; };
@@ -169,14 +177,42 @@ export function deviceStatus(device, now = getDemoNow()) {
 }
 
 // ---- Fluid balance ----
-export const fluidRoutes = { in: ['Oral', 'Enteral', 'Intravenous fluid', 'Blood product', 'Peritoneal dialysis fill'], out: ['Urine', 'Catheter urine', 'Stool', 'Drain', 'Vomit', 'Gastric aspirate', 'Peritoneal dialysis drain', 'Ultrafiltration (CRRT or haemodialysis)', 'Other loss', 'Bladder scan (residual)', 'Not passed urine'] };
+// SIM14 2M2/4K2: blood loss is its own output; breast milk (fed or expressed milk given to an infant) its own intake.
+export const fluidRoutes = { in: ['Oral', 'Breast milk', 'Enteral', 'Intravenous fluid', 'Blood product', 'Peritoneal dialysis fill'], out: ['Urine', 'Catheter urine', 'Blood loss', 'Stool', 'Drain', 'Vomit', 'Gastric aspirate', 'Peritoneal dialysis drain', 'Ultrafiltration (CRRT or haemodialysis)', 'Other loss', 'Bladder scan (residual)', 'Not passed urine'] };
 // Findings recorded with the output that are not losses: a bladder scan volume stays in the bladder; "not passed urine" has no volume.
 export const notOutput = ['Bladder scan (residual)', 'Not passed urine'];
-// Intake, output and net in mL between two instants: recorded entries plus continuous-infusion volumes.
+// Use the administration as the source for milk water. A matching manual entry (same patient, minute,
+// route and whole feed volume) describes the same feed. Pair one-to-one without changing either record.
+function addFeeds(record, rows, inRange) {
+  const feeds = new Map();
+  for (const order of record.medications || []) {
+    if (!live(order) || !['breast-milk', 'infant-formula'].includes(order.drugId)) continue;
+    const product = formulary.find(drug => drug.id === order.drugId)?.products.find(item => item.route === order.route);
+    if (product?.fluidPercent) feeds.set(order.id, { order, percent: product.fluidPercent });
+  }
+  if (!feeds.size) return;
+  const minute = time => Math.floor(Date.parse(time) / 60000);
+  const given = [];
+  for (const dose of record.doseRecords || []) {
+    if (dose.action !== 'given' || !live(dose) || !feeds.has(dose.medicationId) || !inRange(dose.time)) continue;
+    const { order, percent } = feeds.get(dose.medicationId);
+    const volume = Number.parseFloat(dose.prescribedDose || order.dose);
+    if (!(volume > 0)) continue;
+    const route = order.drugId === 'breast-milk' ? 'Breast milk' : 'Enteral';
+    const match = rows.findIndex(item => item.direction === 'in' && item.volume === volume && minute(item.time) === minute(dose.time)
+      && (item.route === route || item.route === (order.route === 'Oral' ? 'Oral' : 'Enteral')));
+    if (match >= 0) rows.splice(match, 1);
+    given.push({ direction: 'in', route, volume: volume * percent / 100 });
+  }
+  rows.push(...given);
+}
+// Intake, output and net in mL between two instants: recorded entries, milk water and continuous infusions.
 // shortcut: intravenous bolus doses are not counted; add their volumes when the prescription carries one.
 export function fluidBalance(record, entries, from, to, includeEnd = false) {
   const start = Date.parse(from), end = Date.parse(to);
-  const rows = entries.filter(item => item.kind === 'fluid' && item.patientId === record.patient.id && live(item) && !notOutput.includes(item.route) && Date.parse(item.time) >= start && (Date.parse(item.time) < end || (includeEnd && Date.parse(item.time) === end)));
+  const inRange = time => Date.parse(time) >= start && (Date.parse(time) < end || (includeEnd && Date.parse(time) === end));
+  const rows = entries.filter(item => item.kind === 'fluid' && item.patientId === record.patient.id && live(item) && !notOutput.includes(item.route) && inRange(item.time));
+  addFeeds(record, rows, inRange);
   const byRoute = {};
   for (const item of rows) byRoute[item.route] = (byRoute[item.route] || 0) + item.volume;
   const infusion = (record.medications || []).filter(item => item.infusion).reduce((sum, medication) => sum + infusionState(record, medication, from, to).volume, 0);
@@ -298,9 +334,16 @@ export function checkDevice(input, now = getDemoNow()) {
   const site = plainText(input.site, 'Site', 80, false), size = plainText(input.size, 'Size', 40);
   if ([input.insertedElsewhere, input.insertedTimeUnknown].some(flag => flag !== undefined && typeof flag !== 'boolean')) fail(400, 'The request contains an unsupported field.');
   const elsewhere = input.insertedElsewhere === true, insertedAt = pastTime(input.insertedAt, now, (elsewhere ? 365 : 30) * 24);
+  // SIM14 4P2: a device first found at its removal (e.g. a catheter from theatre that nobody registered) is registered already removed.
+  let removal = {};
+  if (input.removedAt !== undefined && input.removedAt !== null && input.removedAt !== '') {
+    removal = { removedAt: pastTime(input.removedAt, now, (elsewhere ? 365 : 30) * 24), removalReason: input.removalReason, status: 'Removed' };
+    if (Date.parse(removal.removedAt) < Date.parse(insertedAt)) fail(400, 'The time is before the device was inserted.');
+    if (!removalReasons.includes(input.removalReason)) fail(400, 'Choose why the device was removed.');
+  }
   // A step is done (true) or not applicable ('na', recorded), e.g. no cannula steps for an emergency catheter.
   // For a device inserted elsewhere an unticked step (false) is recorded as not documented.
-  if (!Array.isArray(input.checklist) || input.checklist.length !== type.checklist.length || input.checklist.some(item => item !== true && item !== 'na' && !(elsewhere && item === false))) fail(400, 'Tick every step of the safety checklist or mark it not applicable.');
+  if (!Array.isArray(input.checklist) || input.checklist.length !== type.checklist.length || input.checklist.some(item => item !== true && item !== 'na' && !((elsewhere || removal.removedAt) && item === false))) fail(400, 'Tick every step of the safety checklist or mark it not applicable.');
   const notApplicable = type.checklist.filter((_, index) => input.checklist[index] === 'na'), notDocumented = type.checklist.filter((_, index) => input.checklist[index] === false);
   // The check interval is a nursing order for this device; the catalogue gives the default.
   if (!intervalChoices.includes(input.checkHours)) fail(400, 'Choose how often the site is checked.');
@@ -314,7 +357,7 @@ export function checkDevice(input, now = getDemoNow()) {
     if (type.id !== 'ngt' || typeof input[key] !== 'number' || !Number.isFinite(input[key]) || input[key] < min || input[key] > max) fail(400, 'Enter the tube length from 10 to 150 cm and the aspirate pH from 1 to 14.');
     tube[key] = input[key];
   }
-  return { typeId: type.id, site, size, insertedAt, ...tube, checklist: type.checklist, ...(notApplicable.length ? { checklistNotApplicable: notApplicable } : {}), ...(elsewhere ? { insertedElsewhere: true } : {}), ...(input.insertedTimeUnknown ? { insertedTimeUnknown: true } : {}), ...(notDocumented.length ? { checklistNotDocumented: notDocumented } : {}), checkHours: input.checkHours, changeHours };
+  return { typeId: type.id, site, size, insertedAt, ...tube, checklist: type.checklist, ...(notApplicable.length ? { checklistNotApplicable: notApplicable } : {}), ...(elsewhere ? { insertedElsewhere: true } : {}), ...(input.insertedTimeUnknown ? { insertedTimeUnknown: true } : {}), ...(notDocumented.length ? { checklistNotDocumented: notDocumented } : {}), checkHours: input.checkHours, changeHours, ...removal };
 }
 // Correcting the type, site or size of a registered device; the earlier values are kept on the entry.
 export function checkDeviceCorrection(input, device, now = getDemoNow()) {
@@ -367,7 +410,7 @@ export function checkEscalation(input, now = getDemoNow()) {
 export function checkAcknowledgement(input, record) {
   if (!['news2', 'sepsis'].includes(input?.alert)) fail(400, 'Choose the alert to acknowledge.');
   if (!record.vitals.some(set => set.id === input.vitalsId)) fail(404, 'The observation set was not found.');
-  return { vitalsId: input.vitalsId, alert: input.alert, comment: plainText(input.comment, 'Comment', 500) };
+  return { vitalsId: input.vitalsId, alert: input.alert, ...(input.alert === 'news2' && !newsApplies(record.patient, record.vitals.find(set => set.id === input.vitalsId).time) && { scoreName: 'Bedside PEWS' }), comment: plainText(input.comment, 'Comment', 500) };
 }
 // Patient education with teach-back: what was taught, to whom, and how well it was explained back.
 export const educationRecipients = ['Patient', 'Family member or carer', 'Patient and family'];
@@ -381,7 +424,7 @@ export function checkEducation(input, now = getDemoNow()) {
 export function checkDismissal(input, record) {
   if (!['news2', 'sepsis'].includes(input?.alert)) fail(400, 'Choose the alert to dismiss.');
   if (!record.vitals.some(set => set.id === input.vitalsId)) fail(404, 'The observation set was not found.');
-  return { vitalsId: input.vitalsId, alert: input.alert, reason: plainText(input.reason, 'Reason', 500, false) };
+  return { vitalsId: input.vitalsId, alert: input.alert, ...(input.alert === 'news2' && !newsApplies(record.patient, record.vitals.find(set => set.id === input.vitalsId).time) && { scoreName: 'Bedside PEWS' }), reason: plainText(input.reason, 'Reason', 500, false) };
 }
 // The medical response to an escalation: when the patient was reviewed, by whom, and the plan.
 export function checkMedicalResponse(input, escalation, now = getDemoNow()) {
@@ -426,6 +469,66 @@ export const flowsheetRows = [
   { id: 'interventions', label: 'Nursing interventions', group: 'Treatment' },
   { id: 'respiratory', label: 'Respiratory support', group: 'Treatment' },
 ];
+// SIM14: rows shown with the observations of a patient with a pregnancy or labour record (and reflexes also on magnesium sulfate).
+export const obstetricRows = [
+  { id: 'fetalHeart', label: 'Fetal heart rate', group: 'Observations' }, { id: 'ctg', label: 'CTG', group: 'Observations' },
+  { id: 'reflexes', label: 'Patellar reflexes', group: 'Observations' }, { id: 'clonusBeats', label: 'Clonus (beats)', group: 'Observations' },
+];
+const obstetricEntries = record => (record.specialties || []).filter(item => ['pregnancy', 'labour'].includes(item.kind) && live(item))
+  .flatMap(item => (item.entries || []).map(entry => ({ ...entry, source: specialtyKinds[item.kind].title })));
+export const obstetricChart = record => (record.specialties || []).some(item => ['pregnancy', 'labour'].includes(item.kind) && live(item));
+// Hourly urine monitoring is scoped to the current stay. A plan ends at discharge.
+export function urinePlan(record, entries) {
+  const stay = record.encounters && activeEncounter(record, 'Inpatient');
+  if (!stay) return null;
+  const plan = entries.findLast(item => item.patientId === record.patient.id && item.kind === 'urineMonitoring' && item.encounterId === stay.id && live(item));
+  return plan?.enabled ? plan : null;
+}
+export const suggestUrineMonitoring = record => (record.diagnoses || []).some(item => live(item) && item.status !== 'Resolved' && /^O1[45]/.test(item.code))
+  || (record.medications || []).some(item => item.infusion && item.drugId === 'magnesium-sulfate' && infusionState(record, item).running);
+
+// MSF Paediatric Care 2024, ch. 8 (https://medicalguidelines.msf.org/sites/default/files/2024-10/MSF_Paediatric%20care_2024.pdf).
+// Two consecutive low hours and the 30 mL/h fallback are SIM14 demo alert settings, not diagnostic criteria.
+export function urineThreshold(record, at = getDemoNow()) {
+  const kg = latestMeasuredWeight(record, at)?.values.weight ?? record.patient.weightKg;
+  const months = ageMonths(record.patient, at);
+  return kg > 0 ? kg * (months !== null && months < 12 ? 1 : 0.5) : 30;
+}
+
+// Measure full elapsed hours from activation (including across Tallinn clock changes).
+// A reading on the hour closes that hour. An explicit zero differs from missing data.
+export function urineHours(record, entries, from, until = getDemoNow()) {
+  const plan = urinePlan(record, entries);
+  if (!plan) return [];
+  const start = Date.parse(plan.time), first = Math.max(1, Math.ceil((Date.parse(from) - start) / hour));
+  const last = Math.floor((Date.parse(until) - start) / hour), rows = [];
+  if (last < first) return rows;
+  const readings = Map.groupBy(entries.filter(item => item.kind === 'fluid' && item.patientId === plan.patientId && live(item)
+    && (item.encounterId ?? 'current') === plan.encounterId && item.direction === 'out' && ['Urine', 'Catheter urine', 'Not passed urine'].includes(item.route)
+    && Date.parse(item.time) >= start).toSorted(byTime('time')), item => Math.max(1, Math.ceil((Date.parse(item.time) - start) / hour)));
+  let previousLow = false;
+  for (let n = Math.max(1, first - 1); n <= last; n++) {
+    const group = readings.get(n), time = new Date(start + n * hour).toISOString(), threshold = urineThreshold(record, time);
+    const volume = group?.reduce((sum, item) => sum + item.volume, 0), low = volume !== undefined && volume < threshold;
+    const warning = !group ? 'Missing urine entry' : low && previousLow ? 'Low urine output for two hours' : '';
+    if (n >= first) rows.push({ time, threshold, volume, warning, id: group?.at(-1).id });
+    previousLow = low;
+  }
+  return rows;
+}
+// SIM14 2O2/3K2: findings to report to a doctor at once, from the latest reading of the last 24 hours: severe hypertension (from 160/110)
+// with a pregnancy record, and a newborn's capillary glucose below 2.6 mmol/L. Each stays until an escalation is recorded for its set.
+export function doctorAlerts(record, entries = [], now = getDemoNow()) {
+  const sets = (record.vitals || []).filter(item => live(item) && Date.parse(item.time) <= Date.parse(now) && Date.parse(now) - Date.parse(item.time) <= day).toSorted(byTime('time'));
+  const latest = key => sets.findLast(item => typeof item.values[key] === 'number');
+  const bp = obstetricChart(record) && latest('systolic'), glucose = isNewborn(record.patient) && latest('capillaryGlucose');
+  const urine = urineHours(record, entries, new Date(Date.parse(now) - hour).toISOString(), now).at(-1);
+  return [urine?.id && urine.warning && { set: urine, label: urine.warning, key: 'urine' },
+    bp && (bp.values.systolic >= 160 || bp.values.diastolic >= 110) && { set: bp, label: 'Severe hypertension in pregnancy', key: 'systolic' },
+    glucose && glucose.values.capillaryGlucose < 2.6 && { set: glucose, label: 'Low blood glucose in a newborn', key: 'capillaryGlucose' }]
+    .filter(item => item && !entries.some(entry => entry.kind === 'escalation' && entry.vitalsId === item.set.id && live(entry)));
+}
+export const reflexMonitoring = record => obstetricChart(record) || (record.medications || []).some(item => item.status === 'Active' && (item.drugId === 'magnesium-sulfate' || /^magnesium sulfate/i.test(item.name || '')));
 export const limitFields = ['min', 'max', 'normalLow', 'normalHigh', 'decimals'];
 export const seedNursingConfig = {
   rows: ['news2', 'heartRate', 'bp', 'respiratoryRate', 'spo2', 'oxygen', 'temperature', 'pain', 'weight', 'capillaryGlucose', 'intake', 'output', 'net', 'lab:hb', 'lab:wbc', 'lab:crp', 'lab:lactate', 'lab:sodium', 'lab:potassium', 'lab:creatinine', 'medications', 'interventions', 'respiratory'],
@@ -445,7 +548,7 @@ export function checkNursingConfig(input) {
     const limit = input.limits[sign.id];
     if (!limit) { limits[sign.id] = seedNursingConfig.limits[sign.id]; continue; }
     const number = value => typeof value === 'number' && Number.isFinite(value);
-    if (Object.keys(limit).some(key => !limitFields.includes(key)) || !number(limit.min) || !number(limit.max) || limit.min >= limit.max || ![0, 1, 2].includes(limit.decimals)
+    if (Object.keys(limit).some(key => !limitFields.includes(key)) || !number(limit.min) || !number(limit.max) || limit.min >= limit.max || ![0, 1, 2, 3].includes(limit.decimals)
       || [limit.normalLow, limit.normalHigh].some(value => value !== null && (!number(value) || value < limit.min || value > limit.max)) || (limit.normalLow === null) !== (limit.normalHigh === null) || (limit.normalLow !== null && limit.normalLow > limit.normalHigh)) fail(400, `Check the limits of “${sign.label}”.`);
     limits[sign.id] = { min: limit.min, max: limit.max, normalLow: limit.normalLow, normalHigh: limit.normalHigh, decimals: limit.decimals };
   }
@@ -465,12 +568,18 @@ export function observationTargetsValue(value) {
   const targets = Object.fromEntries(targetSigns.filter(sign => value[sign.id]).map(sign => [sign.id, [...value[sign.id]]]));
   return Object.keys(targets).length ? targets : null;
 }
-export const targetVitalSigns = (config, targets) => configuredVitalSigns(config).map(sign => targets?.[sign.id] ? { ...sign, normal: targets[sign.id], target: true } : sign);
+// SIM14 3K3/2O2: ranges for the patient's age; with a pregnancy record, blood pressure from 140/90 is flagged. A doctor's target wins.
+export const targetVitalSigns = (config, targets, patient = null, obstetric = false) => ageVitalSigns(configuredVitalSigns(config), patient).map(sign => targets?.[sign.id] ? { ...sign, normal: targets[sign.id], target: true }
+  : obstetric && sign.id === 'systolic' ? { ...sign, normal: [sign.normal?.[0] ?? 90, 139] } : obstetric && sign.id === 'diastolic' ? { ...sign, normal: [40, 89] } : sign);
 // Time-stamped values of one flowsheet row between two instants. Observation rows include anaesthesia and recovery samples.
 const sampleKeys = { heartRate: 'hr', systolic: 'sbp', diastolic: 'dbp', spo2: 'spo2', respiratoryRate: 'rr', temperature: 'temp' };
 // Prepare the observation rounds once for all vital-sign traces.
+// SIM14 0O1: blood pressure, pulse and weight from the pregnancy and labour records join them, read-only (no second entry).
+const obstetricValues = { systolic: 'systolic', diastolic: 'diastolic', heartRate: 'pulse', weight: 'weightKg' };
 export function flowsheetObservations({ record, operations = [] }) {
   return [...(record.vitals || []).filter(item => live(item)).map(item => ({ time: item.time, values: item.values, vitalsId: item.id, source: item.source || 'Nursing observation round' })),
+    ...obstetricEntries(record).map(entry => ({ time: entry.time, source: entry.source, values: Object.fromEntries(Object.entries(obstetricValues).filter(([, key]) => typeof entry[key] === 'number').map(([id, key]) => [id, entry[key]])) }))
+      .filter(item => Object.keys(item.values).length),
     ...operations.filter(op => op.patientId === record.patient.id).flatMap(op => (op.anaesthesia?.samples || []).map(sample => ({ time: sample.time, source: sample.phase === 'recovery' ? 'Recovery room' : 'Anaesthesia', values: Object.fromEntries(Object.entries(sampleKeys).filter(([, key]) => typeof sample.values[key] === 'number').map(([id, key]) => [id, sample.values[key]])) })))]
     .sort(byTime('time'));
 }
@@ -480,15 +589,26 @@ export function rowPoints(rowId, source, from, to) {
   const { record, entries = [], samples = [], balances } = source;
   const start = Date.parse(from), end = Date.parse(to);
   const inRange = time => Date.parse(time) >= start && Date.parse(time) < end;
+  if (rowId === 'hourlyUrine') return urineHours(record, entries, from, new Date(Math.min(Date.parse(getDemoNow()), end - 1)).toISOString())
+    .map(({ time, volume, warning }) => ({ time, ...(warning && { warning }), ...(volume === undefined ? { label: 'Missing urine entry', event: true } : { value: volume }) }));
   if (['intake', 'output', 'net'].includes(rowId)) return (balances ?? flowsheetBalances(record, entries, from, to))
-    .map(item => ({ time: item.time, until: item.until, partial: item.partial, value: item[rowId], sum: true }));
+    // SIM14 2N2: an hour with no intake (or no output) stays blank instead of showing 0.
+    .filter(item => rowId === 'net' || item[rowId]).map(item => ({ time: item.time, until: item.until, partial: item.partial, value: item[rowId], sum: true }));
   if (rowId.startsWith('lab:')) return [...(record.observations || []).filter(item => item.testId === rowId.slice(4) && typeof item.value === 'number' && inRange(item.time)).map(item => ({ time: item.time, value: item.value, ...(item.resultId && { resultId: item.resultId }) })),
     ...samples.filter(item => item.testIds.includes(rowId.slice(4)) && inRange(item.time)).map(item => ({ time: item.time, pending: item.status }))].toSorted(byTime('time'));
   if (rowId === 'interventions') return entries.filter(item => item.kind === 'intervention' && live(item) && item.patientId === record.patient.id && inRange(item.time)).map(item => ({ time: item.time, label: interventionById(item.interventionId)?.label, event: true }));
   // `shown`: the table cell shows the setting itself rather than a count.
   if (rowId === 'respiratory') return respiratoryTimeline(record).filter(item => inRange(item.changedAt)).map(item => ({ time: item.changedAt, label: respiratoryText(item), event: true, shown: true }));
+  if (rowId === 'fetalHeart') return obstetricEntries(record).filter(item => typeof item.fetalHeart === 'number' && inRange(item.time)).map(item => ({ time: item.time, value: item.fetalHeart, source: item.source })).toSorted(byTime('time'));
+  // `warning`: the reading stands out like a value outside its range.
+  if (rowId === 'ctg') return obstetricEntries(record).filter(item => item.ctgCategory && inRange(item.time)).map(item => ({ time: item.time, label: specialtyLabels[item.ctgCategory], event: true, source: item.source, ...(item.ctgCategory === 'Pathological' && { warning: 'Needs urgent review' }) })).toSorted(byTime('time'));
   const sets = (source.rounds ?? flowsheetObservations(source)).filter(item => inRange(item.time));
-  if (rowId === 'news2') return sets.map(item => ({ time: item.time, value: news2(item.values)?.score, vitalsId: item.vitalsId, source: item.source })).filter(item => typeof item.value === 'number');
+  if (rowId === 'reflexes') return sets.filter(item => item.values.reflexes).map(item => ({ time: item.time, label: reflexGrades.find(([code]) => code === item.values.reflexes)?.[1] || item.values.reflexes, event: true, vitalsId: item.vitalsId, source: item.source, ...(['absent', 'brisk'].includes(item.values.reflexes) && { warning: item.values.reflexes === 'absent' ? 'Possible magnesium toxicity' : 'Hyperreflexia' }) }));
+  if (rowId === 'clonusBeats') return sets.filter(item => typeof item.values.clonusBeats === 'number').map(item => ({ time: item.time, value: item.values.clonusBeats, vitalsId: item.vitalsId, source: item.source, ...(item.values.clonusBeats > 0 && { warning: 'Clonus present' }) }));
+  if (rowId === 'news2') return sets.flatMap(item => {
+    const score = earlyWarningScore(item.values, record.patient, item.time);
+    return score ? [{ time: item.time, value: score.score, vitalsId: item.vitalsId, source: item.source, ...(score.name === 'Bedside PEWS' && score.risk === 'High' && { warning: score.response }) }] : [];
+  });
   if (rowId === 'bp') return sets.filter(item => typeof item.values.systolic === 'number').map(item => ({ time: item.time, value: item.values.systolic, low: item.values.diastolic, text: `${item.values.systolic}/${item.values.diastolic ?? '–'}`, vitalsId: item.vitalsId, source: item.source }));
   // Oxygen: the flow (0 when stopped or unknown) with the device as text, e.g. "O₂ 2 L/min NC".
   if (rowId === 'oxygen') return sets.filter(item => item.values.oxygenDevice || item.values.oxygen === true).map(item => ({ time: item.time, value: item.values.oxygenFlow ?? 0, text: oxygenText(item.values), vitalsId: item.vitalsId, source: item.source }));
@@ -622,7 +742,7 @@ const removalLines = (device, tasks) => { const task = !device.removedAt && plan
 const rehabLines = record => (record.specialties || []).filter(item => item.kind === 'rehabilitation' && item.status === 'Active').map(item => ({ text: 'Rehabilitation plan: {goals} · {activities}', params: { goals: String(item.values?.goals || '').slice(0, 160), activities: String(item.values?.activities || '').slice(0, 160) } }));
 export function handoverSections(record, { chemo = [], entries = [], orders = [], tasks = [], dayStart = '07:00', since, now = getDemoNow() }) {
   const mine = entries.filter(item => item.patientId === record.patient.id && live(item));
-  const latest = (record.vitals || []).filter(item => live(item) && hasVitalSigns(item.values)).toSorted(byTime('time')).at(-1), score = latest && news2(latest.values);
+  const latest = (record.vitals || []).filter(item => live(item) && hasVitalSigns(item.values)).toSorted(byTime('time')).at(-1), score = latest && earlyWarningScore(latest.values, record.patient, latest.time);
   const dates = [tallinnDate(since), tallinnDate(now)].filter((date, index, all) => all.indexOf(date) === index);
   const doses = doseSchedule(record, dates[0], dates.length).flatMap(({ medication, doses }) => doses.filter(dose => !dose.prn && (Date.parse(dose.effectiveAt) >= Date.parse(since) || (['Not recorded', 'Planned', 'Rescheduled'].includes(dose.status) && Date.parse(dose.effectiveAt) >= Date.parse(now) - day && ['Active', 'Scheduled'].includes(medication.status))) && Date.parse(dose.effectiveAt) <= Date.parse(now) + 4 * hour).map(dose => ({ medication, dose })));
   const ended = medication => !['Active', 'Scheduled', 'Paused'].includes(medication.status) || (medication.end && Date.parse(medication.end) <= Date.parse(now));
@@ -642,7 +762,7 @@ export function handoverSections(record, { chemo = [], entries = [], orders = []
   return [
     { id: 'limits', label: 'Treatment limitations', lines: limits ? [...(limits.dnr ? ['Do not attempt resuscitation'] : []), ...limits.limitations].map(limit => ({ text: '{limit}', params: { limit } })).concat(limits.decidedAt ? [{ text: 'Decided {time} by {name}', params: { time: limits.decidedAt, name: limits.decidedBy } }] : []) : [{ text: 'No treatment limitations recorded.' }] },
     { id: 'doctor', label: 'Doctor notes and order changes', lines: doctor.length ? doctor : [{ text: 'No doctor notes or order changes in this shift.' }] },
-    { id: 'observations', label: 'Observations', lines: latest ? [{ text: 'Latest {time}: {values}', params: { time: latest.time, values: `${score ? `NEWS2 ${score.score} · ` : ''}${vitalSummary(latest.values)}` } }] : [{ text: 'No observations recorded.' }] },
+    { id: 'observations', label: 'Observations', lines: latest ? [{ text: 'Latest {time}: {values}', params: { time: latest.time, values: `${score ? `${score.name} ${score.score} · ` : ''}${vitalSummary(latest.values)}` } }] : [{ text: 'No observations recorded.' }] },
     { id: 'medications', label: 'Medications', lines: doses.length ? doses.map(({ medication, dose }) => ({ text: '{medicine} {dose} at {time}: {status}', params: { medicine: medication.name, dose: dose.prescribedDose || medication.dose, time: dose.effectiveAt, status: dose.status } })) : [{ text: 'No planned doses in this shift.' }] },
     { id: 'infusions', label: 'Infusions', lines: infusions.length || chemo.length ? chemo.map(medicine => ({ text: '{medicine}: chemotherapy infusion running', params: { medicine } })).concat(infusions.map(({ medication, state, ended }) => ended ? { text: '{medicine}: prescription ended; record the stop of the pump', params: { medicine: medication.name } } : { text: '{medicine} running at {rate} mL/h', params: { medicine: medication.name, rate: Math.round(state.mlPerHour * 10) / 10 } })) : [{ text: 'No infusion running.' }] },
     { id: 'fluids', label: 'Fluid balance', lines: [Object.keys(balance.byRoute).length ? { text: 'In {intake} mL · out {output} mL · net {net} mL', params: balance } : { text: 'Not recorded' }] },

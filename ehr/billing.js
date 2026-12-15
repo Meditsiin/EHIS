@@ -46,6 +46,19 @@ export function labBillingItems(order) {
   return order.studyId ? items.map(({ id, label }) => ({ id, label })) : items;
 }
 
+// The price billing would code for one test or panel ordered alone. No estimate when a coder is needed.
+export function labTestPrice(id, config, date) {
+  const testIds = id.startsWith('panel:') ? panels.find(panel => panel.id === id.slice(6))?.testIds : [id];
+  if (!testIds?.length) return null;
+  let total = 0;
+  for (const item of labBillingItems({ testIds })) {
+    const row = codeRow({ origin: 'auto', source: 'lab:' + item.id, tariffKey: item.key, date }, config);
+    if (!row.codes.length) return null;
+    total += row.price;
+  }
+  return round(total);
+}
+
 export function eventTariffKey(event) {
   if (event.type === 'procedure' && event.serviceId) return 'procedure:' + event.serviceId;
   if (event.type !== 'imaging' || !event.studyId) return;

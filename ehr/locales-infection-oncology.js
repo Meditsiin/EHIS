@@ -334,6 +334,7 @@ export default {
   'Analyser': 'Analüsaator',
   'Reference ranges by method': 'Meetodipõhised referentsväärtused',
   'Catalogue default': 'Kataloogi järgi',
+  'Therapeutic target': 'Ravi sihtväärtus',
   'Any': 'Kõik',
   'Cobas c503 · Central laboratory': 'Cobas c503 · Keskuslabor',
   'Sysmex XN · Haematology laboratory': 'Sysmex XN · Hematoloogialabor',

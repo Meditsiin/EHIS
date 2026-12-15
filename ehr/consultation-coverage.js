@@ -21,6 +21,13 @@ export const initialCoverage = [
       source:'all', title:(index ? 'Orthopaedic surgeon' : 'Surgeon') + ' (' + number + ')', phone:String(4201 + index * 10 + i),
       userId:i ? null : 'demo-mart', vacant:!!i }))];
   }),
+  // SIM14: obstetric and neonatal consultation teams; every member receives the requests.
+  ...[['obstetrics','delivery','OBS-CONSULT','Obstetrics consultation','demo-helenorg','Obstetrician on call','4301'],
+    ['neonatology','nicu','NEO-CONSULT','Neonatology consultation','demo-marko','Neonatologist on call','4311']].flatMap(([specialtyId, wardId, teamId, name, userId, title, phone]) => {
+    const unitId = specialtyId;
+    return [{ specialtyId, unitId, wardId, version:1, id:teamId, kind:'consultTeam', name, memberIds:[userId], supervisorId:userId },
+      { ...baseline, unitId, specialtyId, teamId, id:teamId + '-DUTY', source:'all', userId:null, title, phone }];
+  }),
 ];
 export const activeAt = (row, now) => Date.parse(row.start) <= Date.parse(now) && (!row.end || Date.parse(now) < Date.parse(row.end));
 export const eligibleCoordinator = person => !!person && !person.disabled && !person.supervised && ['doctor','nurse'].includes(person.role) && allows(person, 'manageCare');

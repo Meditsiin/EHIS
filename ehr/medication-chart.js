@@ -50,8 +50,10 @@ export const register = {
   colecalciferol: entry('A11CC05', ['colecalciferol'], '10129', ['Oral']),
   cefazolin: entry('J01DB04', ['cefazolin'], '10130', ['IV'], { instructions: 'Surgical prophylaxis: give within 60 minutes before incision.' }),
   clindamycin: entry('J01FF01', ['clindamycin'], '10131', ['Oral', 'IV'], { instructions: 'IV: dilute and infuse over at least 20 minutes.' }),
+  codeine: entry('R05DA04', ['codeine'], '10192', ['Oral'], { highRisk: true, controlled: true, generalInstructions: 'Check respiratory rate and sedation before and after.' }),
   oxycodone: entry('N02AA05', ['oxycodone'], '10132', ['Oral'], { highRisk: true, controlled: true, generalInstructions: 'Check respiratory rate and sedation before and after.' }),
-  'magnesium-sulfate': entry('A12CC02', ['magnesium sulfate'], '10133', ['IV'], { instructions: 'Dilute and infuse 2 g over at least 20 minutes.' }),
+  // SIM14: the magnesium infusion for pre-eclampsia needs hourly toxicity checks.
+  'magnesium-sulfate': entry('A12CC02', ['magnesium sulfate'], '10133', ['IV', 'IV infusion'], { highRisk: true, instructions: 'Infuse a dose of 2 to 4 g over at least 20 minutes. During the infusion check patellar reflexes, respiratory rate and urine output every hour; stop and call the doctor if reflexes are absent, breathing is under 12/min or urine is under 30 mL/h. Keep calcium gluconate at the bedside.' }),
   haloperidol: entry('N05AD01', ['haloperidol'], '10134', ['Oral', 'Subcutaneous'], { instructions: 'Check the QT interval before regular use.' }),
   'potassium-chloride': entry('A12BA01', ['potassium chloride'], '10136', ['Oral'], { instructions: 'Swallow whole with a glass of water, with or after food. Check the latest potassium result.' }),
   'alendronic-acid': entry('M05BA04', ['alendronic acid'], '10137', ['Oral'], { instructions: 'Give on waking with a full glass of plain water, at least 30 minutes before food or other medicines; the patient stays upright for 30 minutes.' }),
@@ -63,13 +65,15 @@ export const register = {
   prednisolone: entry('H02AB06', ['prednisolone'], '10141', ['Oral']),
   // Enteral nutrition has no ATC code; it groups with Other.
   'enteral-feed': entry('', ['enteral nutrition'], '10124', ['Nasogastric'], { instructions: 'Head of bed at 30° or more. Check tube position before starting; flush with 30 mL water every 4 hours.' }),
+  'breast-milk': entry('', ['breast milk'], '10190', ['Nasogastric', 'Oral'], { instructions: 'Nasogastric: check tube position and aspirate before each feed.' }),
+  'infant-formula': entry('', ['infant formula'], '10191', ['Nasogastric', 'Oral'], { instructions: 'Nasogastric: check tube position and aspirate before each feed.' }),
   vancomycin: entry('J01XA01', ['vancomycin'], '10142', ['IV', 'Intraperitoneal', 'Oral'], { generalInstructions: 'Dose by vancomycin levels.', instructions: 'IV: infuse over at least 60 minutes, no faster than 10 mg per minute. Dose by vancomycin levels.' }),
   ceftazidime: entry('J01DD02', ['ceftazidime'], '10143', ['IV', 'Intraperitoneal'], { instructions: 'IV: inject over 3 to 5 minutes or infuse over 15 to 30 minutes.' }),
   clarithromycin: entry('J01FA09', ['clarithromycin'], '10144', ['Oral']),
   warfarin: entry('B01AA03', ['warfarin'], '10145', ['Oral'], { highRisk: true, instructions: 'Give at 18:00. Check the latest INR before giving.' }),
   'insulin-glargine': entry('A10AE04', ['insulin glargine'], '10146', ['Subcutaneous'], { highRisk: true, instructions: 'Check capillary glucose before giving.' }),
   'insulin-aspart': entry('A10AB05', ['insulin aspart'], '10147', ['Subcutaneous'], { highRisk: true, instructions: 'Give with the meal; correction doses by the capillary glucose scale.', correctionScale: '8: 1; 10: 2; 12: 3; 14: 4; 16: 5; 18: 6; 20: 8' }),
-  phytomenadione: entry('B02BA01', ['phytomenadione'], '10148', ['Oral', 'IV'], { instructions: 'IV: give slowly over at least 30 seconds.' }),
+  phytomenadione: entry('B02BA01', ['phytomenadione'], '10148', ['Oral', 'IV', 'Intramuscular'], { instructions: 'IV: give slowly over at least 30 seconds.' }),
   'glucose-20': entry('B05BA03', ['glucose'], '10149', ['IV'], { instructions: 'Recheck capillary glucose 15 minutes after the dose.' }),
   darbepoetin: entry('B03XA02', ['darbepoetin alfa'], '10150', ['Subcutaneous', 'IV']),
   'calcium-acetate': entry('V03AE07', ['calcium acetate'], '10151', ['Oral'], { instructions: 'Give with meals.' }),
@@ -79,7 +83,7 @@ export const register = {
   'physioneal-136': entry('B05DB', ['glucose 13.6 mg/mL (peritoneal dialysis)'], '10154', ['Intraperitoneal'], { instructions: 'Warm the bag to body temperature. Record the fill and drain volumes in Fluid balance (peritoneal dialysis fill and drain) with the appearance in the note; send cloudy effluent for cell count.' }),
   'physioneal-227': entry('B05DB', ['glucose 22.7 mg/mL (peritoneal dialysis)'], '10155', ['Intraperitoneal'], { instructions: 'Warm the bag to body temperature. Record the fill and drain volumes in Fluid balance (peritoneal dialysis fill and drain) with the appearance in the note; send cloudy effluent for cell count.' }),
   extraneal: entry('B05DB', ['icodextrin'], '10156', ['Intraperitoneal'], { instructions: 'Warm the bag to body temperature. Record the fill and drain volumes in Fluid balance (peritoneal dialysis fill and drain) with the appearance in the note; send cloudy effluent for cell count.' }),
-  'glucose-10': entry('B05BA03', ['glucose'], '10160', ['IV'], { instructions: 'Hypoglycaemia: 150 to 200 mL over 15 minutes, then recheck capillary glucose.' }),
+  'glucose-10': entry('B05BA03', ['glucose'], '10160', ['IV'], { instructions: 'Hypoglycaemia: adults 150 to 200 mL over 15 minutes; newborns 2 mL/kg over 5 to 10 minutes. Then recheck capillary glucose.' }),
   ertapenem: entry('J01DH03', ['ertapenem'], '10161', ['IV'], { inStock: false, restricted: true, instructions: 'Reconstitute 1 g in 10 mL and dilute in 50 mL sodium chloride 0.9 %; infuse over 30 minutes.' }),
   sertraline: entry('N06AB06', ['sertraline'], '10162', ['Oral']),
   gliclazide: entry('A10BB09', ['gliclazide'], '10163', ['Oral'], { instructions: 'Give with breakfast. Withhold while fasting; check capillary glucose.' }),
@@ -97,11 +101,53 @@ export const register = {
   cetirizine: entry('R06AE07', ['cetirizine'], '10176', ['Oral']),
   clemastine: entry('R06AA04', ['clemastine'], '10177', ['IV'], { instructions: 'IV: give slowly over 2 to 3 minutes; causes drowsiness.' }),
   methylprednisolone: entry('H02AB04', ['methylprednisolone'], '10178', ['IV'], { instructions: 'IV: give over at least 5 minutes; it raises blood glucose.' }),
+  // SIM14: neonatal and obstetric medicines.
+  ampicillin: entry('J01CA01', ['ampicillin'], '10179', ['IV'], { instructions: 'IV: give slowly over 3 to 5 minutes. Newborns: dose in mg/kg by the current weight.' }),
+  gentamicin: entry('J01GB03', ['gentamicin'], '10180', ['IV'], { highRisk: true, generalInstructions: 'Dose by gentamicin trough levels.', instructions: 'IV: infuse over 30 minutes. Take a trough level before the next dose; extend the interval if it is 2 mg/L or above.' }),
+  labetalol: entry('C07AG01', ['labetalol'], '10181', ['IV'], { instructions: 'IV: give 20 mg over 2 minutes; check blood pressure every 10 minutes and repeat as prescribed.' }),
+  nifedipine: entry('C08CA05', ['nifedipine'], '10182', ['Oral'], { instructions: 'Swallow whole; do not crush or chew. Check blood pressure before giving.' }),
+  betamethasone: entry('H02AB01', ['betamethasone'], '10183', ['Intramuscular'], { instructions: 'Deep intramuscular injection; the second dose 24 hours after the first.' }),
+  oxytocin: entry('H01BB02', ['oxytocin'], '10184', ['IV', 'Intramuscular', 'IV infusion'], { highRisk: true, instructions: 'IV: give 5 IU slowly over 1 to 2 minutes. Check uterine tone and blood loss.' }),
+  carbetocin: entry('H01BB03', ['carbetocin'], '10185', ['IV'], { inStock: false, instructions: 'IV: give slowly over 1 minute, once only.' }),
+  'tranexamic-acid': entry('B02AA02', ['tranexamic acid'], '10186', ['IV'], { instructions: 'IV: give slowly over 10 minutes (1 mL per minute).' }),
+  'anti-d': entry('J06BB01', ['anti-D immunoglobulin'], '10187', ['Intramuscular'], { batch: true, instructions: 'Give within 72 hours of birth or a sensitising event. Record the batch number.' }),
+  'ferrous-sulfate': entry('B03AA07', ['ferrous sulfate'], '10188', ['Oral'], { instructions: 'Give 1 hour before food; not with antacids or calcium.' }),
+  'folic-acid': entry('B03BB01', ['folic acid'], '10189', ['Oral']),
   oxygen: entry('V03AN01', ['oxygen'], '10157', ['Nasal cannula', 'Simple face mask', 'Non-rebreather mask'], { instructions: 'Titrate the flow within the prescribed range to keep SpO₂ in the target range; record the device and flow with the observations.' }),
 };
+// Demo summaries for healthy term infants. Sources: LactMed (https://www.ncbi.nlm.nih.gov/books/NBK501922/)
+// and NHS SPS (https://www.sps.nhs.uk/articles/using-beta-blockers-during-breastfeeding/ and
+// https://www.sps.nhs.uk/articles/using-codeine-dihydrocodeine-or-tramadol-during-breastfeeding/).
+const milkCompatible = note => ({ level: 'Compatible', note });
+const caution = note => ({ level: 'Use with caution', note });
+const antibiotic = milkCompatible('Watch the infant for diarrhoea and thrush.');
+const lactation = {
+  labetalol: caution('Monitor feeding and heart rate, especially in premature infants.'),
+  nifedipine: milkCompatible('Watch for poor feeding and unusual sleepiness.'),
+  'magnesium-sulfate': milkCompatible('Prolonged postpartum infusions may delay milk production.'),
+  enoxaparin: milkCompatible('Watch the infant for bruising or bleeding.'),
+  paracetamol: milkCompatible('Very little passes into milk.'),
+  ibuprofen: milkCompatible('Very little passes into milk.'),
+  oxytocin: milkCompatible('Oxytocin occurs naturally during feeding.'),
+  'tranexamic-acid': milkCompatible('Very little passes into milk.'),
+  'ferrous-sulfate': milkCompatible('Oral iron has little effect on milk iron.'),
+  'anti-d': milkCompatible('The infant absorbs little of this antibody.'),
+  amoxicillin: antibiotic, 'co-amoxiclav': antibiotic, ampicillin: antibiotic, cefazolin: antibiotic,
+  ceftriaxone: antibiotic, ceftazidime: antibiotic, meropenem: antibiotic, ertapenem: antibiotic,
+  vancomycin: antibiotic, gentamicin: antibiotic, clarithromycin: antibiotic,
+  clindamycin: caution('Monitor for diarrhoea, thrush or blood in the stool.'),
+  metoclopramide: caution('Review maternal depression risk and monitor the infant for digestive symptoms.'),
+  oxycodone: caution('Watch for infant sedation and slow breathing.'),
+  codeine: { level: 'Avoid', note: 'Morphine in milk can suppress infant breathing. Choose another analgesic.' },
+};
+export function breastfeeding(record) {
+  const latest = (record.specialties || []).findLast(item => ['birth', 'postnatal'].includes(item.kind)
+    && !['Draft', 'Cancelled', 'Entered in error'].includes(item.status) && item.values?.feedingPlan);
+  return Boolean(latest && latest.status !== 'Closed' && ['Breastfeeding', 'Expressing for the neonatal unit', 'Mixed'].includes(latest.values.feedingPlan));
+}
 // Admin-maintained values (restricted, ward stock, nurse instructions) override the extract.
 export const configurableFields = ['restricted', 'inStock', 'instructions', 'highRisk', 'controlled', 'correctionScale'];
-export const drugInfo = (drugId, config = {}) => register[drugId] ? { ...register[drugId], ...(config.formulary?.[drugId] || {}) } : null;
+export const drugInfo = (drugId, config = {}) => register[drugId] ? { ...register[drugId], ...(config.formulary?.[drugId] || {}), ...(lactation[drugId] ? { breastfeeding: lactation[drugId] } : {}) } : null;
 export const administrationInstructions = (info, route) => /^IV:/i.test(info?.instructions || '') && !/^IV(?: infusion)?$/i.test(route || '') ? info?.generalInstructions || '' : info?.instructions || '';
 
 export function checkFormularyConfig(items) {
@@ -125,12 +171,12 @@ export function checkFormularyConfig(items) {
 export const chartGroups = [['support', 'Oxygen and feeds'], ['vasoactive', 'Vasoactive drugs'], ['antimicrobial', 'Antimicrobials'], ['fluids', 'Infusion fluids'], ['anticoagulant', 'Anticoagulants'], ['analgesic', 'Analgesics'], ['diabetes', 'Diabetes medicines'], ['gastro', 'Gastrointestinal'], ['cardiovascular', 'Cardiovascular'], ['other', 'Other']];
 export function groupOf(drugId) {
   const atc = register[drugId]?.atc || '';
-  if (['oxygen', 'enteral-feed'].includes(drugId)) return 'support';
+  if (['oxygen', 'enteral-feed', 'breast-milk', 'infant-formula'].includes(drugId)) return 'support';
   if (atc.startsWith('C01CA')) return 'vasoactive';
   if (atc.startsWith('J')) return 'antimicrobial';
   if (atc.startsWith('B05')) return 'fluids';
   if (atc.startsWith('B01')) return 'anticoagulant';
-  if (/^(N02|M01)/.test(atc)) return 'analgesic';
+  if (drugId === 'codeine' || /^(N02|M01)/.test(atc)) return 'analgesic';
   // SIM13 0D7: insulin and other ATC A10 medicines are not read as gastrointestinal.
   if (atc.startsWith('A10')) return 'diabetes';
   if (atc.startsWith('A')) return 'gastro';
@@ -275,6 +321,8 @@ const others = (draft, record, replacingId) => {
 const fromHome = item => item.status === 'Taking' ? { home: true } : {};
 function localChecks(draft, record, { config = {}, replacingId = null, reactions = [] }) {
   const alerts = [], ingredients = register[draft.drugId]?.ingredients || [];
+  const milk = drugInfo(draft.drugId, config)?.breastfeeding;
+  if (milk && breastfeeding(record)) alerts.push({ kind: 'breastfeeding', severity: milk.level === 'Avoid' ? 'major' : milk.level === 'Compatible' ? 'info' : 'moderate', text: '{level} · {note}', params: milk });
   for (const enrolment of (record.specialties || []).filter(item => item.kind === 'studyEnrolment' && item.status === 'Enrolled')) {
     const protocol = studies.find(study => study.id === enrolment.values.studyId);
     if (protocol?.prohibitedDrugIds?.includes(draft.drugId)) alerts.push({ kind: 'study-protocol', severity: 'major', text: 'Demo study {study} does not permit {medicine}. Contact the study team: {contact}.', params: { study: protocol.id, medicine: formulary.find(drug => drug.id === draft.drugId)?.name || draft.drugId, contact: protocol.contact } });
@@ -318,7 +366,7 @@ function interactionChecks(draft, record, { replacingId = null }) {
 export const switchTime = (medication, now = getDemoNow()) => isCurrentMedication(medication) ? plannedDoses(medication, tallinnDate(now), 3, now)[0]?.plannedAt || null : null;
 export const canSwitch = (from, drugId) => interactions.some(rule => rule.switch && rule.drugs.includes(from?.drugId) && rule.drugs.includes(drugId) && from.drugId !== drugId);
 // A pre-dose pain score (0 to 10) is recorded for analgesics: opioids, paracetamol and other N02 medicines, and NSAIDs.
-export const painScored = drugId => /^(N02|M01A)/.test(register[drugId]?.atc || '');
+export const painScored = drugId => drugId === 'codeine' || /^(N02|M01A)/.test(register[drugId]?.atc || '');
 // An open blood order with no transfusion started a day after it was needed (or last confirmed): cancel it or confirm it is still needed.
 export const staleBloodHours = 24;
 export const bloodOrderStale = (order, now = getDemoNow()) => !['Completed', 'Cancelled'].includes(order.status) && !order.unitsIssued?.some(unit => unit.start)
@@ -443,6 +491,8 @@ const preferredFrequency = {
 function initialDose(drug, product, record) {
   const first = product.doses[0];
   if (drug.id === 'co-amoxiclav' && !(record.patient.age >= 18 && record.patient.weightKg >= 40)) return '';
+  // SIM14 2N7: newborn vitamin K is 1 mg IM, 0.5 mg under 1.5 kg.
+  if (drug.id === 'phytomenadione' && product.route === 'Intramuscular') return record.patient.weightKg < 1.5 ? '0.5 mg' : '1 mg';
   if (!product.adultDose) return first;
   const { age, weightKg } = record.patient;
   if (!(age >= 18)) return '';
@@ -482,7 +532,9 @@ export const injectionSites = ['Left abdomen', 'Right abdomen', 'Left thigh', 'R
 export const injectedRoute = route => ['Subcutaneous', 'Intramuscular'].includes(route);
 // SIM12 2N2: nurse-initiated protocols, as order templates: the nurse starts one, the responsible doctor countersigns it.
 export const nurseProtocols = [
-  { id: 'hypoglycaemia', label: 'Hypoglycaemia protocol', drugId: 'glucose-20', route: 'IV', dose: '100 mL', frequency: 'Once', indication: 'Hypoglycaemia (capillary glucose below 4 mmol/L): nurse-initiated protocol', repeat: { count: 2, afterMinutes: 15, criterion: 'Capillary glucose still below 4 mmol/L' } },
+  { id: 'hypoglycaemia', label: 'Hypoglycaemia protocol', drugId: 'glucose-20', route: 'IV', dose: '100 mL', frequency: 'Once', indication: 'Hypoglycaemia (capillary glucose below 4 mmol/L): nurse-initiated protocol', repeat: { count: 2, afterMinutes: 15, criterion: 'Capillary glucose still below 4 mmol/L' },
+    // SIM14 3K1: under one year the protocol gives glucose 10 % 2 mL/kg, never the adult bag.
+    infant: { drugId: 'glucose-10', mlPerKg: 2, indication: 'Neonatal hypoglycaemia (capillary glucose below 2.6 mmol/L): nurse-initiated protocol', repeat: { count: 1, afterMinutes: 30, criterion: 'Capillary glucose still below 2.6 mmol/L' } } },
 ];
 export const isInfectionSpecialist = user => user?.role === 'doctor' && user.specialty === 'Infectious diseases';
 // An authorization is used once, even if its prescription is later stopped.
@@ -674,11 +726,14 @@ export function draftEPrescription(medication, record, user, id, at, options = {
   const assessment = prescriptionDiscount(prescriptionCoverage(record.patient, at), medication.drugId, diagnosisCode);
   if (diagnosisCode && assessment.rate === null && options.fullPrice !== true) throw new Error('Confirm prescribing at full price when the demo rate is unknown.');
   const discount = assessment.rate ?? 0;
-  return erx(id, medication.drugId, medication.name, medication.form || null, medication.dose, medication.route, medication.frequency, medication.indication || '', tallinnDate(at), user.name, null, { patientId: record.patient.id, fromMedicationId: medication.id, issuedAt: at, discount, diagnosisCode, quantity, quantityUnit: options.quantityUnit === 'Packages' ? 'Packages' : 'Units', validUntil: addDays(tallinnDate(at), validDays), repeats, prescribingBy: options.prescribingBy === 'Product' ? 'Product' : 'Active ingredient', status: options.response === 'Rejected' ? 'Rejected (demo)' : options.response === 'Unavailable' ? 'Unsent (demo)' : 'Accepted (demo)' });
+  // Freeze the home-list last day with the dosing fields. The prescription's dispensing validity is independent.
+  const home = medication.status === 'Taking' ? medication : record.homeMedications?.find(item => item.importedFrom?.id === medication.id || item.ePrescription?.fromMedicationId === medication.id);
+  if (homeCourseEnded(home, at)) throw new Error('The last day cannot be in the past.');
+  return erx(id, medication.drugId, medication.name, medication.form || null, medication.dose, medication.route, medication.frequency, medication.indication || '', tallinnDate(at), user.name, null, { patientId: record.patient.id, fromMedicationId: medication.id, ...(home?.until ? { until: home.until } : {}), issuedAt: at, discount, diagnosisCode, quantity, quantityUnit: options.quantityUnit === 'Packages' ? 'Packages' : 'Units', validUntil: addDays(tallinnDate(at), validDays), repeats, prescribingBy: options.prescribingBy === 'Product' ? 'Product' : 'Active ingredient', status: options.response === 'Rejected' ? 'Rejected (demo)' : options.response === 'Unavailable' ? 'Unsent (demo)' : 'Accepted (demo)' });
 }
 
 // ---------------------------------------------------------------- national medication list (FHIR R4) export
-const fhirStatus = { Active: 'active', Scheduled: 'active', Paused: 'on-hold', Stopped: 'stopped', Replaced: 'stopped', Completed: 'completed', 'Entered in error': 'entered-in-error' };
+const fhirStatus = { Active: 'active', Scheduled: 'active', Paused: 'on-hold', Stopped: 'stopped', Replaced: 'stopped', Completed: 'completed', Expired: 'cancelled', 'Entered in error': 'entered-in-error' };
 const code = drugId => register[drugId] ? { coding: [{ system: 'http://www.whocc.no/atc', code: register[drugId].atc, display: nameOf(drugId) }] } : null;
 // A FHIR R4 collection bundle of the patient's hospital prescriptions, home medicines and recorded administrations,
 // as the national medication list (Ravimiskeem) would receive them. Generated for display; never sent.

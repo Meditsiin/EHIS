@@ -8,8 +8,8 @@ import { resultFlag, resultReference } from './lab-results.js';
 const statusClass = { Given: 'given', Skipped: 'skipped', Held: 'held', 'Not recorded': 'missed', Planned: 'planned', Rescheduled: 'planned' };
 const rateLabel = (med, rate) => `${decimalText(rate)} ${t(med.medication.infusion.unit)}`;
 const iso = time => new Date(time).toISOString();
-const fluid = row => ['intake', 'output', 'net'].includes(row.id);
-const signed = n => (n > 0 ? '+' : '') + Math.round(n);
+const fluid = row => ['intake', 'output', 'net', 'hourlyUrine'].includes(row.id);
+const signed = n => (n > 0 ? '+' : '') + decimalText(n);
 
 function describe({ row, points, med, neighbours }, signs, span, labById) {
   const name = med ? recordText(med.name) : t(row.label);
@@ -27,7 +27,8 @@ function describe({ row, points, med, neighbours }, signs, span, labById) {
     if (!sign) return '';
     return point[component] < sign.normal[0] ? 'low' : point[component] > sign.normal[1] ? 'high' : '';
   };
-  const outside = p => [flag(p), flag(p, 'low')].map((direction, i) => {
+  // A point may carry its own warning (a pathological CTG, absent reflexes).
+  const outside = p => p.warning ? t(p.warning) : [flag(p), flag(p, 'low')].map((direction, i) => {
     if (!direction) return '';
     const label = direction === 'high' ? t(target ? 'Above target' : 'Above range') : t(target ? 'Below target' : 'Below range');
     return row.id === 'bp' ? t(i ? 'Diastolic' : 'Systolic') + ' ' + label : label;
@@ -57,7 +58,7 @@ function valueText({ row, med }, p) {
   if (p.pending) return t('Result pending');
   if (p.planned) return t('Planned collection');
   if (p.event) return recordText(p.label);
-  if (p.sum) return row.id === 'net' ? signed(p.value) : String(Math.round(p.value));
+  if (p.sum) return row.id === 'net' ? signed(p.value) : decimalText(p.value);
   return p.text ?? decimalText(p.value);
 }
 
@@ -93,8 +94,9 @@ function cellValue(app, item, p) {
       : `<span ${attr}>${text}${status}</span>`;
   }
   if (p.run) return `<button type="button" class="flowsheet-run" data-infusion="${h(p.run.medicationId)}" title="${label}" aria-label="${label}">${text}</button>`;
-  if (p.pending || p.planned || p.event) return `<span class="${p.pending ? 'flowsheet-pending' : 'flowsheet-event'}" title="${label}">${text}</span>`;
-  const flagged = item.outside(p), value = reading(item, p, true);
+  const flagged = item.outside(p);
+  if (p.pending || p.planned || p.event) return `<span class="${p.pending ? 'flowsheet-pending' : 'flowsheet-event'}${flagged ? ' vital-flag' : ''}" title="${label}">${text}</span>`;
+  const value = reading(item, p, true);
   const attr = `class="flowsheet-value${flagged ? ' vital-flag' : ''}" title="${label}"`;
   return p.vitalsId ? `<button type="button" ${attr} data-vitals-id="${h(p.vitalsId)}" aria-label="${label}">${value}</button>` : `<span ${attr}>${value}</span>`;
 }
@@ -358,8 +360,8 @@ function track(app, item, layout, selected) {
     const point = Number.isFinite(p.value) ? ` data-nu-point="${iso(p.time)}"` : '';
     const dot = (cy, radius, cls) => `<circle cx="${pos}" cy="${cy}%" r="${radius}" class="flowsheet-dot ${cls}"${point}>${title}</circle>`;
     if (p.endTime) return `<line class="fs-short-run" x1="${pos}" x2="${at(p.endTime)}" y1="50%" y2="50%">${title}</line>` + dot(50, 4, css);
-    if (!Number.isFinite(p.value)) return dot(50, picked ? 6 : 4.5, css);
-    return dot(y(p.value), picked ? 4 : 2.8, item.flag(p, 'value') ? 'flagged' : css) + (Number.isFinite(p.low) ? dot(y(p.low), picked ? 4 : 2.8, item.flag(p, 'low') ? 'low flagged' : 'low') : '');
+    if (!Number.isFinite(p.value)) return dot(50, picked ? 6 : 4.5, p.warning ? 'flagged' : css);
+    return dot(y(p.value), picked ? 4 : 2.8, item.flag(p, 'value') || p.warning ? 'flagged' : css) + (Number.isFinite(p.low) ? dot(y(p.low), picked ? 4 : 2.8, item.flag(p, 'low') ? 'low flagged' : 'low') : '');
   }).join('');
   // Keep the dots and hover details for every sample. On a stable trace,
   // repeat a reference value only after a third of the visible time span.
@@ -420,19 +422,18 @@ export function fitFlowsheetLabels(overview) {
   }
 }
 
-function latestValue(app, item, span) {
+function latestValue(app, item) {
   const { points, med } = item;
   const latest = points.findLast(p => !p.planned && !p.pending), next = points.find(p => p.planned);
-  const stamp = time => tallinnDate(time) === tallinnDate(span.to) ? app.time(time) : app.stamp(time);
-  const pending = points.filter(p => p.pending).map(p => `<small class="fs-waiting">${h(t('Result pending'))} · ${h(stamp(p.time))}</small>`).join('');
-  const planned = next ? `<small class="fs-next">${h(med ? t('Planned {time}', { time: stamp(next.time) }) + ' · ' + valueText(item, next) : t('Planned collection') + ' · ' + stamp(next.time))}</small>` : '';
+  const pending = points.filter(p => p.pending).map(p => `<small class="fs-waiting">${h(t('Result pending'))} · ${h(app.stamp(p.time))}</small>`).join('');
+  const planned = next ? `<small class="fs-next">${h(med ? t('Planned {time}', { time: app.stamp(next.time) }) + ' · ' + valueText(item, next) : t('Planned collection') + ' · ' + app.stamp(next.time))}</small>` : '';
   if (!latest) return pending + planned;
   const time = latest.run && !latest.stop ? latest.run.from : latest.time;
   const status = latest.status ? t(latest.status) : latest.run?.running && !latest.stop ? t('Running') : '';
   const alert = item.outside(latest) || latest.status === 'Not recorded';
   const value = reading(item, latest, true);
   const until = latest.endTime || latest.until;
-  const period = stamp(time) + (until ? '–' + (tallinnDate(until) === tallinnDate(time) ? app.time(until) : app.stamp(until)) : '');
+  const period = app.stamp(time) + (until ? '–' + (tallinnDate(until) === tallinnDate(time) ? app.time(until) : app.stamp(until)) : '');
   const attr = latest.run ? `data-infusion="${h(latest.run.medicationId)}"` : latest.vitalsId ? `data-vitals-id="${h(latest.vitalsId)}"` : latest.doseId ? `data-dose="${h(latest.doseId)}" data-dose-med="${h(latest.medicationId)}"` : '';
   const title = h(detail(app, item, latest));
   const main = attr ? `<button type="button" class="source-link" ${attr} title="${title}">${value}</button>` : `<strong title="${title}">${value}</strong>`;
@@ -468,7 +469,6 @@ function bindPan(preview, app, rows, times, layout, panel) {
     axis.dataset.nuTrack = instants.map(Date.parse).join(',');
     axis.dataset.nuCursor = instants.at(-1) || '';
     axis.disabled = !instants.length;
-    const day = tallinnDate(span.to);
     // At most two clock hours are clipped by the moving window. Recompute
     // just those totals, once per interval across all three balance rows.
     const edges = new Map();
@@ -486,8 +486,8 @@ function bindPan(preview, app, rows, times, layout, panel) {
       const points = sums ? item.points.map(p => clipped(p, item.row.id)).filter(Boolean)
         : item.points.filter(p => inView(p.time) || p.run && !p.stop && Date.parse(p.time) < end && Date.parse(p.run.to) > start);
       const last = points.at(-1);
-      if (previous[i]?.last === last && previous[i]?.first === points[0] && previous[i]?.day === day) return;
-      previous[i] = { last, day, first: points[0] };
+      if (previous[i] && previous[i].last === last && previous[i].first === points[0]) return;
+      previous[i] = { last, first: points[0] };
       lane.hidden = !last;
       if (!last) return;
       if (sums) {
@@ -500,7 +500,7 @@ function bindPan(preview, app, rows, times, layout, panel) {
         support.textContent = valueText(item, last);
         value.textContent = app.stamp(last.time);
       } else {
-        value.innerHTML = latestValue(app, { ...item, points }, span);
+        value.innerHTML = latestValue(app, { ...item, points });
       }
     });
     for (const group of groups) {
@@ -522,7 +522,7 @@ function overview(app, rows, times, span, end, view, now, ahead, reversed, previ
   const lanes = rows.map((item, i) => {
     // Let long ventilation settings use the width of the row instead of wrapping one word per line.
     const support = item.row.id === 'respiratory' && (selected ? item.cells.get(selected) : [item.points.at(-1)]);
-    const value = support ? h(app.stamp(support[0].time)) : selected ? selectedValue(app, item, selected) : latestValue(app, item, span);
+    const value = support ? h(app.stamp(support[0].time)) : selected ? selectedValue(app, item, selected) : latestValue(app, item);
     const group = rows[i - 1]?.group === item.group ? '' : `<h3 class="fs-group">${h(item.group)}</h3>`;
     return `${group}<div class="fs-lane" data-nu-row="${h(item.row.id)}">
       <div class="fs-name">${item.heading}</div><div class="fs-last${selected ? ' fs-inspecting' : ''}">${value}</div>
@@ -549,7 +549,7 @@ function overview(app, rows, times, span, end, view, now, ahead, reversed, previ
     ${exceptions.length ? `<div class="fs-legend">${exceptions.join('')}</div>` : ''}`;
 }
 
-export function flowsheetPanel({ app, view, span, now, plannedUntil, canPlan, data, signs, actions, reversed = true, onTable, preview }) {
+export function flowsheetPanel({ app, view, span, now, plannedUntil, canPlan, data, signs, actions, review = '', reversed = true, onTable, preview }) {
   const overviewMode = view.mode === 'graph';
   const empty = data.filter(item => !item.med && !item.points.length);
   // Infusion volume belongs to the exact period, never the overscan buffer.
@@ -582,7 +582,7 @@ export function flowsheetPanel({ app, view, span, now, plannedUntil, canPlan, da
   const content = !times.length ? `<div class="empty fs-empty"><span>${h(app.stamp(span.from))} – ${h(app.stamp(plannedUntil || span.to))}</span><p>${h(t('No readings in this period.'))}</p></div>`
     : overviewMode ? overview(app, rows, times, span, plannedUntil || span.to, view, now, Boolean(plannedUntil), reversed, preview) : table(app, rows, times, reversed, view, onTable);
   const hidden = empty.length ? `<details class="fs-hidden"><summary>${icon('chevronDown')}${h(t('Parameters without data'))} (${empty.length})</summary><p>${empty.map(({ row }) => h(t(row.label))).join(' · ')}</p></details>` : '';
-  return `<section class="panel flowsheet-panel" aria-label="${h(t('Flowsheet'))}">${controls}${content}${hidden}</section>`;
+  return `<section class="panel flowsheet-panel" aria-label="${h(t('Flowsheet'))}">${controls}${review}${content}${hidden}</section>`;
 }
 
 export function nearestReading(track, clientX) {

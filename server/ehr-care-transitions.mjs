@@ -4,7 +4,7 @@ import { isCurrentMedication, tallinnDate, homeCourseEnded } from '../ehr/model.
 import { activeEncounter } from '../ehr/adt.js';
 import { mayCompileNote } from '../ehr/note-access.js';
 import { isAcknowledged } from '../ehr/lab-results.js';
-import { departments, canReadWard } from '../ehr/wards.js';
+import { departments, canReadWard, canReadWardPatient } from '../ehr/wards.js';
 
 const clinical = user => ['doctor', 'resident', 'nurse'].includes(user?.role);
 const prescriber = user => ['doctor', 'resident'].includes(user?.role);
@@ -43,12 +43,13 @@ export function createCareTransitions(db, { fail, fields, text, change, currentT
   }
   function flow(snapshot, user = null) {
     const today = tallinnDate(currentTime()), tomorrow = new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10), known = new Map(snapshot.records.filter(record => !record.restricted).map(record => [record.patient.id, record]));
-    const wardVisible = (patientId, label = known.get(patientId)?.patient.location?.ward) => !user || canReadWard(user, departments.flatMap(department => department.wards).find(ward => ward.label === label)?.id);
+    const wardVisible = patientId => !user || canReadWardPatient(user, known.get(patientId));
+    const bookingVisible = label => !user || canReadWard(user, departments.flatMap(department => department.wards).find(ward => ward.label === label)?.id);
     // A plan of a stay that has ended (discharged or cancelled) is history, not a coming discharge.
     const plans = bedPlans().filter(plan => known.has(plan.patientId) && plan.plannedDischarge && wardVisible(plan.patientId) && !known.get(plan.patientId).encounters.some(item => item.id === plan.encounterId && item.status !== 'Active'));
     return { today: plans.filter(plan => tallinnDate(plan.plannedDischarge) === today), tomorrow: plans.filter(plan => tallinnDate(plan.plannedDischarge) === tomorrow), barriers: rows().filter(row => known.has(row.patientId) && wardVisible(row.patientId) && row.kind === 'Discharge delay' && row.status === 'Active').map(row => ({ ...row, excessDays: excessDays(row) })), awaitingAdmissions: snapshot.records.filter(record => !record.restricted && wardVisible(record.patient.id)).flatMap(record => record.encounters.filter(encounter => encounter.type === 'Emergency' && encounter.status === 'Active').map(encounter => ({ patientId: record.patient.id, encounterId: encounter.id, reason: encounter.reason }))),
       // Scheduled hospitalisations: bed bookings still waiting for the patient, arriving by tomorrow.
-      scheduled: bedBookings().filter(booking => booking.status === 'Booked' && known.has(booking.patientId) && wardVisible(booking.patientId, booking.ward) && booking.from <= tomorrow && booking.to > today) };
+      scheduled: bedBookings().filter(booking => booking.status === 'Booked' && known.has(booking.patientId) && bookingVisible(booking.ward) && booking.from <= tomorrow && booking.to > today) };
   }
   function mutate(method, route, body, role, user, snapshot) {
     if (method !== 'POST' || !route.startsWith('/care-transitions')) return null;
@@ -107,7 +108,7 @@ export function createCareTransitions(db, { fail, fields, text, change, currentT
     let after, extra = [];
     if (match[2] === 'accept') {
       if (before.status !== 'Requested' || before.receivingUserId && before.receivingUserId !== user.id) fail(409, 'The receiving colleague must accept the requested handover.');
-      if (before.taskId) { const task = snapshot.tasks.find(task => task.id === before.taskId); if (task?.status === 'open') extra.push(...[post(`/tasks/${task.id}/complete`, { expectedVersion: task.version }, user)].flat()); }
+      if (before.taskId) { const task = snapshot.tasks.find(task => task.id === before.taskId); if (task?.status === 'open') extra.push(...[post(`/tasks/${task.id}/complete`, { expectedVersion: task.version, outcome: 'Handover accepted' }, user)].flat()); }
       after = { ...before, status: 'Accepted', accepted: stamp(user) };
     } else if (['Pending result', 'Discharge delay'].includes(before.kind)) {
       if (before.status !== 'Active' || !prescriber(user) || before.responsibleId !== user.id) fail(403, 'The assigned doctor completes this follow-up.');
@@ -116,7 +117,7 @@ export function createCareTransitions(db, { fail, fields, text, change, currentT
         if (!result) fail(409, 'The pending response has not been released.');
         if (!isAcknowledged({ sourceType: 'lab', sourceId: result.id, version: result.version }, acknowledgements())) extra.push(...[post('/acknowledgements', { sourceType: 'lab', sourceId: result.id, comment: followUp.slice(0, 500) }, user)].flat());
       }
-      if (before.taskId) { const task = snapshot.tasks.find(task => task.id === before.taskId); if (task?.status === 'open') extra.push(...[post(`/tasks/${task.id}/complete`, { expectedVersion: task.version }, user)].flat()); }
+      if (before.taskId) { const task = snapshot.tasks.find(task => task.id === before.taskId); if (task?.status === 'open') extra.push(...[post(`/tasks/${task.id}/complete`, { expectedVersion: task.version, outcome: followUp.slice(0, 300) }, user)].flat()); }
       after = { ...before, status: 'Completed', followUp, completed: stamp(user), ...(result ? { resultId: result.id } : {}), ...(before.kind === 'Discharge delay' ? { excessDays: excessDays(before) } : {}) };
     } else {
       if (before.status !== 'Accepted') fail(409, 'The receiving colleague must accept the handover first.');

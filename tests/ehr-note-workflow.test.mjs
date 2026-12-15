@@ -193,6 +193,11 @@ test('X12: a note timed outside its encounter is flagged', () => {
   assert.equal(outsideEncounter(visit, '2027-01-11T09:15:00Z'), true, 'days after the visit ended');
   assert.equal(outsideEncounter(visit, '2027-01-07T09:00:00Z'), true, 'before the visit began');
   assert.equal(outsideEncounter({ start: '2027-01-08T09:00:00Z' }, '2027-02-08T09:00:00Z'), false, 'an open stay has no end');
+  const active = { ...visit, status: 'Active' };
+  assert.equal(outsideEncounter(active, '2027-01-11T09:15:00Z'), false, 'the snapshot time of an active stay is not a discharge');
+  assert.equal(outsideEncounter(active, '2027-01-07T09:00:00Z'), true, 'an active stay still has a start');
+  assert.equal(outsideEncounter({ ...visit, status: 'Completed' }, '2027-01-09T12:00:00Z'), false, 'the 24-hour grace period is inclusive');
+  assert.equal(outsideEncounter({ ...visit, status: 'Completed' }, '2027-01-09T12:00:01Z'), true);
   assert.equal(outsideEncounter({ start: '2027-01-11T05:45:20.500Z' }, '2027-01-11T05:45:00.000Z'), false, 'the visit’s opening minute (SIM12 0N12)');
 });
 

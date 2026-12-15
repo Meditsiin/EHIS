@@ -37,7 +37,7 @@
 ### Operatsioonist intensiivravile ja ootel histoloogia
 <!-- - | postoperative ICU pending histology operatsioonijärgne intensiivravi histoloogia -->
 
-1. Operatsioonitoas märgi proovi tunnus ja üleandmine. Kontrolli, et patoloogia tellimus kuulub sama patsiendi raviepisoodi.
+1. Operatsioonitoas märgi proovi tunnus ja üleandmine. Kontrolli, et patoloogia tellimus kuulub sama patsiendi ravijuhtu.
 2. Üleviimisel dokumenteeri tegelik aeg ja asukoht. Intensiivravis kontrolli monitori seost, infusioone ja hingamistoetust.
 3. Kui histoloogia jääb väljakirjutamisel ootele, vali **Üleviimised ja järelkontroll → Veel → Oodatav vastus**. Seo tellimus, vastutav arst ja tähtaeg.
 4. Lisa järeltegevus epikriisi. Vastutaja vaatab saabunud vastuse läbi ja dokumenteerib jätkuplaani.

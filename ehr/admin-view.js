@@ -16,6 +16,7 @@ import {
 import { addButton, inputValue, richText, h, r, field, select, searchableSelect, footer, errorBox, showError, icon, sectionHeader, actionMenu, decimal, decimalText, decimalInput } from './views.js';
 import { activeEncounter } from './adt.js';
 
+import { allocationButton } from './bed-capacity-view.js';
 let app;
 const blank = { config: { versions: {}, history: {} }, formValues: [], incidents: [] };
 const data = () => app.state.admin || blank;
@@ -50,6 +51,7 @@ function display(definition, item) {
   if (value === '' || value === undefined || value === null) return '<span class="muted">–</span>';
   if (definition.id === 'roomId') return r(app.state.orderConfig.rooms.find(room => room.id === value)?.label || value);
   if (definition.ref) return r(config()[definition.ref]?.find(entry => entry.id === value)?.label || value);
+  if (definition.id === 'extraHomes') return listOf(value).map(id => r(config().orgUnits.find(unit => unit.id === id)?.label || id)).join('<br>');
   if (definition.staff) return listOf(value).map(id => h(nameOf(id))).join('<br>');
   if (definition.list) return listOf(value).map(r).join('<br>');
   if (definition.decimal) return h(money(value));
@@ -102,6 +104,11 @@ function cell(entry, item, row) {
   if (entry.id === 'roomId') return searchableSelect(id, entry.label, [['', h(t('Specialty default'))], ...app.state.orderConfig.rooms.map(room => [room.id, r(room.label)])], current);
   if (entry.options) return select(id, entry.label, [...(item && !entry.optional ? [] : [['', '–']]), ...entry.options.map(option => [option, r(option)])], current);
   if (entry.ref) return searchableSelect(id, entry.label, [['', '–'], ...(config()[entry.ref] || []).map(option => [option.id, r(option.label)])], current);
+  if (entry.id === 'extraHomes') {
+    const choices = config().orgUnits.filter(unit => unit.type === 'Department' && unit.id !== 'emergency');
+    return `<div data-ward-homes ${item?.type === 'Ward' && item.id !== 'ed' ? '' : 'hidden'}>${searchableSelect(id, entry.label,
+      choices.map(unit => [unit.id, r(unit.label)]), listOf(current), 'multiple')}</div>`;
+  }
   if (entry.staff) return staffPicker(id, entry.label, people(), listOf(current), { multiple: true });
   if (entry.multiline) return `<textarea id="${id}" aria-label="${label}" rows="3" maxlength="4000">${h(current)}</textarea>`;
   if (entry.date) return `<input id="${id}" type="date" aria-label="${label}" value="${h(current)}"/>`;
@@ -128,12 +135,16 @@ function editorDialog(id) {
   const source = editorSource(id);
   const rows = [...source.items, null, null].map((item, row) => `<tr data-row="${row}" ${item ? `data-id="${h(item.id)}"` : ''}>${source.fields.map(entry => `<td>${cell(entry, item, row)}</td>`).join('')}<td class="adm-row-tools"><button type="button" class="icon-button" data-adm-move="up" aria-label="${h(t('Move up'))}" title="${h(t('Move up'))}">↑</button><button type="button" class="icon-button" data-adm-move="down" aria-label="${h(t('Move down'))}" title="${h(t('Move down'))}">↓</button>${item ? `<label class="row small"><input type="checkbox" data-adm-remove/> ${h(t('Remove'))}</label>` : ''}</td></tr>`).join('');
   const label = source.versioned ? versionLabel(id) : '';
-  app.openDialog(source.label, `<form id="adm-catalogue" class="stack" data-source="${h(id)}" data-version="${source.version}" data-draft-version="${source.draftVersion ?? ''}">${id === 'fields' ? draftNotice() : ''}<p class="small muted">${h(t('Separate list entries with a semicolon. Fill an empty row to add an entry. The order of the rows is the order on forms and in pickers.'))}</p><div class="table-scroll"><table><thead><tr>${source.fields.map(entry => `<th>${h(t(entry.label))}</th>`).join('')}<th></th></tr></thead><tbody>${rows}</tbody></table></div>${label}${errorBox()}</form>`, footer('adm-catalogue', id === 'fields' ? 'Save draft' : 'Save catalogue'), 'Catalogues');
+  app.openDialog(source.label, `<form id="adm-catalogue" class="stack" data-source="${h(id)}" data-version="${source.version}" data-draft-version="${source.draftVersion ?? ''}">${id === 'fields' ? draftNotice() : ''}${id === 'orgUnits' ? `<p class="small">${h(t('Doctors and residents of the parent and additional home departments can open every inpatient chart on this ward. Bed allocations do not grant access.'))}</p>` : ''}<p class="small muted">${h(t('Separate list entries with a semicolon. Fill an empty row to add an entry. The order of the rows is the order on forms and in pickers.'))}</p><div class="table-scroll"><table><thead><tr>${source.fields.map(entry => `<th>${h(t(entry.label))}</th>`).join('')}<th></th></tr></thead><tbody>${rows}</tbody></table></div>${label}${errorBox()}</form>`, footer('adm-catalogue', id === 'fields' ? 'Save draft' : 'Save catalogue'), 'Catalogues');
 }
 function readEditorRow(row, source) {
   const item = row.dataset.id ? { id: row.dataset.id } : {};
   for (const entry of source.fields) {
     const cellId = `adm-cat-${row.dataset.row}-${entry.id}`;
+    if (entry.id === 'extraHomes') {
+      item.extraHomes = item.type === 'Ward' ? [...row.querySelector('#' + cellId).selectedOptions].map(option => option.value).join('; ') : '';
+      continue;
+    }
     if (entry.staff) { item[entry.id] = staffPickerValues(row, cellId).join('; '); continue; }
     const text = inputValue(row.querySelector('#' + cellId)).trim();
     item[entry.id] = text === '' ? text : entry.decimal ? decimal(text) : entry.number ? Number(text) : text;
@@ -228,7 +239,7 @@ function checkTestValues() {
 // ---- Organisation structure and resources ----
 function organisation() {
   const units = config().orgUnits || [], resources = config().resources || [];
-  const tree = parent => { const children = units.filter(item => (item.parent || '') === parent); return children.length ? `<ul class="adm-tree">${children.map(item => `<li><strong>${r(item.label)}</strong> <span class="badge neutral">${r(item.type)}</span>${listOf(item.staff).length ? `<span class="small muted"> · ${listOf(item.staff).map(id => h(nameOf(id))).join(', ')}</span>` : ''}${tree(item.id)}</li>`).join('')}</ul>` : ''; };
+  const tree = parent => { const children = units.filter(item => (item.parent || '') === parent); return children.length ? `<ul class="adm-tree">${children.map(item => `<li><strong>${r(item.label)}</strong> <span class="badge neutral">${r(item.type)}</span> ${manage && item.type === 'Ward' && app.state.capacity?.wards.some(ward => ward.wardId === item.id) ? allocationButton(item.id) : ''}${item.extraHomes ? `<span class="small"> · ${h(t('Additional home departments'))} · ${display({ id: 'extraHomes' }, item)}</span>` : ''}${listOf(item.staff).length ? `<span class="small muted"> · ${listOf(item.staff).map(id => h(nameOf(id))).join(', ')}</span>` : ''}${tree(item.id)}</li>`).join('')}</ul>` : ''; };
   const resourceRows = resources.map(item => { const low = item.kind === 'Material' && item.stock !== '' && item.minimum !== '' && item.stock < item.minimum; return `<tr class="${low ? 'adm-invalid' : ''}"><td>${r(item.label)}</td><td>${r(item.kind)}</td><td>${r(units.find(unit => unit.id === item.unit)?.label || item.unit)}</td><td>${item.stock === '' ? '–' : h(item.stock)}${low ? ` <span class="badge amber">${h(t('Below minimum'))}</span>` : ''}</td></tr>`; }).join('');
   const manage = isAdministrator(user());
   return `<section class="panel"><div class="panel-header spread"><div><h2>${h(t('Organisation structure'))}</h2><p>${h(t('Hospitals, partner hospitals, centres, departments, clinics and wards, with the staff an administrator has linked to each unit.'))}</p><p class="small muted">${h(t('The wards under each department are the wards used for admission, transfer and Ward beds. A new ward starts with an empty floor plan, which the department head draws with Edit plan. A ward with patients or open bed bookings keeps its name.'))}</p></div>${manage ? `<button class="secondary-button" data-adm-edit="orgUnits">${icon('edit')}${h(t('Edit structure'))}</button>` : ''}</div><div class="panel-body">${tree('')}</div></section>
@@ -439,6 +450,10 @@ export function installAdminView(context) {
   });
   app.dialog.addEventListener('change', async event => {
     const { target } = event;
+    if (target.id.endsWith('-type') && target.form?.dataset.source === 'orgUnits') {
+      const row = target.closest('tr');
+      row.querySelector('[data-ward-homes]').hidden = target.value !== 'Ward' || row.dataset.id === 'ed';
+    }
     if (target.id === 'adm-cat-0-form' && target.form?.id === 'adm-field-editor') {
       target.form.querySelector('#adm-new-form').closest('label').hidden = Boolean(target.value);
     }

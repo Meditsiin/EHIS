@@ -31,9 +31,6 @@ dialog:has(#or-request-form) {width:min(880px,calc(100vw - 32px))}
 #or-duplicate:empty {display:none}
 #or-request-form .field-grid {align-items:end;grid-template-columns:repeat(2,minmax(0,1fr))}
 #or-request-form .field {min-width:0}
-@media (min-width:781px) {
-  #or-surgery-fields .field-grid:has(.field:not([hidden]) #or-urgency) {grid-template-columns:1fr 1fr 1.5fr}
-}
 @media (max-width:780px) {
   #or-request-form .field-grid {grid-template-columns:minmax(0,1fr)}
 }

@@ -2357,8 +2357,8 @@ dialog[aria-busy=true] {cursor:progress}
 }
 .topbar {display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:nowrap;margin-bottom:16px}
 @media (max-width:480px) {.topbar>.row {gap:8px}.topbar .eyebrow {font-size:.625rem}}
-.note-form fieldset {border:0;padding:0;margin:0;display:grid;gap:8px}
-.note-form legend {font-size:.8rem;font-weight:550;margin-bottom:8px}
+.note-form fieldset, #adt-discharge-form fieldset {border:0;padding:0;margin:0;display:grid;gap:8px}
+.note-form legend, #adt-discharge-form legend {font-size:.8rem;font-weight:550;margin-bottom:8px}
 .choice-list {display:grid;gap:6px}
 .choice-list label {display:flex;align-items:flex-start;gap:10px;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:.875rem;line-height:1.5;cursor:pointer}
 .choice-list label:has(input:checked) {background:var(--accent-soft);border-color:var(--accent-border)}
@@ -2407,6 +2407,8 @@ button.dose-chip:hover {border-color:var(--accent)}
 .task-patient>p {padding:8px 16px;overflow-wrap:anywhere}
 .task-prn {display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:12px 22px;border-top:1px solid #eef0f5;font-size:.75rem;color:var(--muted)}
 .give-list {border:0;padding:0;margin:0;display:grid;gap:8px}
+.give-list .check-row label {min-width:0;overflow-wrap:anywhere;cursor:pointer}
+.give-list .give-row-time {width:5.25rem;flex:none;margin-inline-start:auto;text-align:center;font-variant-numeric:tabular-nums}
 .give-list legend {font-size:.8rem;font-weight:550;margin-bottom:8px}
 .check-row {display:flex;gap:10px;align-items:center;padding:10px 12px;border:1px solid #eef0f5;border-radius:7px;font-size:.875rem}
 .check-row>input:is([type=checkbox],[type=radio]) {flex:none;width:1rem;height:1rem;min-height:0;margin:0;padding:0;accent-color:var(--accent)}
@@ -2798,6 +2800,63 @@ button.admin-user:hover strong,button.admin-user:focus-visible strong {color:var
 .bed {position:absolute;transform:translate(-50%,-50%);width:7.6%;min-height:46px;padding:4px 6px;display:flex;flex-direction:column;align-items:stretch;gap:1px;text-align:left;border:1px solid var(--accent);border-radius:6px;background:var(--accent-soft);overflow:hidden}
 div.bed {cursor:default}
 .bed-number {font-size:.8125rem;font-weight:600}
+.service-tag {color:var(--accent);font-size:.68rem;letter-spacing:.015em}
+.service-tag.outside,[data-placement-note] {color:#915108}
+.bed.service-muted,.patient-row.service-muted,.bed-queue-row.service-muted {background:var(--background,#f3f8fc);border-color:var(--line);color:var(--muted)}
+.bed-queue {container-type:inline-size;padding:8px 14px;border-bottom:1px solid var(--line)}
+.bed-queue h3 {font-size:.875rem;margin:0 0 4px}
+.bed-queue-row,.bed-queue-person,.bed-queue-actions,.bed-queue summary {display:flex;align-items:center;gap:4px 12px;flex-wrap:wrap}
+.bed-queue-row {justify-content:space-between;padding:3px 0;min-height:34px}
+.bed-queue-row+.bed-queue-row {border-top:1px solid var(--line)}
+.bed-queue-person {min-width:0;flex:1;overflow-wrap:anywhere}
+.bed-queue-person p {margin:0}
+.bed-queue-person button {max-width:100%;overflow-wrap:anywhere;white-space:normal;font-size:.875rem;color:var(--accent);font-weight:600;text-align:left;background:none;border:0;padding:4px 0}
+.bed-queue-person .badge {max-width:100%;white-space:normal}
+.bed-queue-actions {font-variant-numeric:tabular-nums}
+.bed-queue-actions button {min-height:30px}
+.bed-queue summary {list-style:none;cursor:pointer;min-height:30px;gap:6px;color:var(--accent);font-size:.8125rem;font-weight:600}
+.bed-queue details[open] .icon {transform:rotate(180deg)}
+.bed-queue details[open] summary span:first-of-type,.bed-queue details:not([open]) summary span:last-of-type {display:none}
+@container (max-width:620px) {
+  .bed-queue-row {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:6px 0}
+  .bed-queue-person,.bed-queue-actions {flex-direction:column;align-items:flex-start;gap:2px}
+  .bed-queue-actions {align-items:flex-end}
+  .bed-queue-actions .text-button {padding-inline:0}
+}
+.panel-body:has(> [data-plan-edit]) {padding-block:8px}
+.ward-capacity {border-bottom:1px solid var(--line);padding:6px 14px}
+.ward-capacity>.row {gap:12px}
+.ward-capacity [data-allocation] {margin-left:auto}
+.ward-capacity .text-button[aria-pressed=true] {text-decoration:underline;text-underline-offset:3px;font-weight:650}
+.capacity-table :is(th,td) {padding:5px 9px;font-size:.81rem;text-align:right;font-variant-numeric:tabular-nums}
+.capacity-table th:first-child {text-align:left}
+.capacity-table tbody th {font-weight:500}
+.capacity-count {white-space:nowrap}
+.capacity-scroll {container-type:inline-size}
+@container (max-width:680px) {
+  .capacity-table,.capacity-table tbody {display:block;min-width:0}
+  .capacity-table thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .capacity-table tbody tr {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line)}
+  .capacity-table tbody th {grid-column:1/-1;white-space:normal}
+  .capacity-table tbody td {text-align:left;white-space:normal;border:0}
+  .capacity-table tbody td::before {content:attr(data-label);display:block;color:var(--muted);font-size:.72rem;line-height:1.3}
+  .ward-capacity .capacity-table tbody td:last-child {grid-column:1/-1;display:flex;align-items:center;gap:6px}
+}
+#allocation-form fieldset {border:0;min-width:0;margin:0;padding:0}
+#allocation-form fieldset[hidden] {display:none}
+.allocation-row {display:grid;grid-template-columns:minmax(150px,2fr) minmax(88px,1fr) minmax(88px,1fr) minmax(118px,1.3fr) auto;align-items:end;gap:8px;margin-bottom:8px}
+.allocation-row>* {min-width:0}
+.allocation-row input {width:100%;min-width:0}
+.allocation-row>.text-button {align-self:center}
+dialog:has(#allocation-form) {width:min(920px,96vw)}
+.bed-service {display:grid;gap:4px}
+.bed-service [data-placement-note]:empty {display:none}
+@media(max-width:780px) {
+  .allocation-row {grid-template-columns:repeat(2,minmax(0,1fr));border-bottom:1px solid var(--line);padding-bottom:8px}
+  .allocation-row>:first-child {grid-column:1/-1}
+  .ward-capacity {padding-inline:6px}
+  .capacity-table :is(th,td) {padding:4px}
+}
 .bed strong {font-size:.6875rem;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bed-marks {font-size:.6875rem;color:#9a3412}
 .bed.selected {border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}

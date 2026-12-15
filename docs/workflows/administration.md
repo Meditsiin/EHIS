@@ -1,11 +1,11 @@
 ## Andmevahetus ja patsiendiportaal
 
-### Dokumendi, nõusoleku või foto lisamine ning haigusjuhu eksport
+### Dokumendi, nõusoleku või foto lisamine ning ravijuhu eksport
 <!-- 38,174 | attachment scanned external pdf photo upload print anonymise export consent lisa fail foto väljavõte dokument manus prindi -->
 
-1. Vali patsient ja **Andmevahetus → Dokumendid ja fotod → Lisa dokument või foto**. Vali fail või **Tee foto**. Kontrolli eelvaadet, raviepisoodi ja liiki ning sisesta pealkiri ja otsingusõnad. Vajadusel seosta fail operatsiooniga. Sobivad kuni 2 MB PDF-, JPEG-, PNG-, WebP-, GIF- või TIFF-failid.
+1. Vali patsient ja **Andmevahetus → Dokumendid ja fotod → Lisa dokument või foto**. Vali fail või **Tee foto**. Kontrolli eelvaadet, ravijuhtu ja liiki ning sisesta pealkiri ja otsingusõnad. Vajadusel seosta fail operatsiooniga. Sobivad kuni 2 MB PDF-, JPEG-, PNG-, WebP-, GIF- või TIFF-failid.
 2. Salvesta ja otsi lisatud dokumenti pealkirja või märksõna järgi. Ava see ja kontrolli sisu ning staatust. Nõusoleku fail ei muuda automaatselt uuringus osalemist ega ligipääsuõigusi.
-3. Väljavõtteks vali patsiendi haigusloos **Ekspordi haigusjuht**, raviepisood, jaotised ja vajadusel anonüümimine. Kontrolli eelvaadet ning vali printimine või JSON-väljavõte. Kontrolli ka vabateksti enne faili jagamist.
+3. Väljavõtteks vali patsiendi haigusloos **Ekspordi ravijuht**, ravijuht, jaotised ja vajadusel anonüümimine. Kontrolli eelvaadet ning vali printimine või JSON-väljavõte. Kontrolli ka vabateksti enne faili jagamist.
 
 ### Teise haigla andmed ja riiklikud dokumendid
 <!-- 150 | national records TIS query external hospitals cross hospital immunisation ambulance history document päring teise haigla kiirabikaart terviseportaal -->
@@ -17,7 +17,7 @@
 ### E-konsultatsioon ja riikliku dokumendi edastamine
 <!-- 151,152 | econsult e-consultation specialist TIS national send publish TJT e-konsultatsioon vastus tervise infosüsteem -->
 
-1. Asutusesisese konsultatsiooni jaoks koosta haigusloos saatekiri. Riikliku dokumendi demoks ava **Andmevahetus → Välissüsteemid → Saada riiklik dokument**. Vali dokumendiliik, näiteks e-konsultatsiooni taotlus, õige raviepisood ja adressaat ning kontrolli sisu enne saatmist.
+1. Asutusesisese konsultatsiooni jaoks koosta haigusloos saatekiri. Riikliku dokumendi demoks ava **Andmevahetus → Välissüsteemid → Saada riiklik dokument**. Vali dokumendiliik, näiteks e-konsultatsiooni taotlus, õige ravijuht ja adressaat ning kontrolli sisu enne saatmist.
 2. Kontrolli **Liidesesõnumid** alt saajat, aega ja olekut. Saabunud vastus ava saadud andmetest ja kinnita tutvumine, kui seda küsitakse. Taotluse tehniline kinnitus ei ole eriarsti vastus.
 3. **TJT avaldamise ülevaade (demo)** näitab kohalikku testitulemust. EHIS ei tõenda sellega dokumendi jõudmist päris tervise infosüsteemi.
 
@@ -34,6 +34,7 @@
 1. Ava patsiendiportaal ja vali demopatsient või pakutav näidississelogimine. Kontrolli nime. Portaali ja töötaja seansid on eraldi.
 2. Ava tulevane vastuvõtt ning vali **Kinnita, et tulen**, **Lisa kalendrisse** või **Tühista vastuvõtuaeg**. Tühistamisel lisa põhjus ja kontrolli varasemaid ning tühistatud vastuvõtte. Tuleku kinnitamine ei märgi kohapeal saabumist.
 3. Vali **Minu tervis**. Otsi diagnoosi, tulemust, epikriisi või patsiendijuhist ja kontrolli kuupäeva. Vajadusel vali **Prindi terviseandmed**. Portaalis puuduv tulemus võib veel oodata avaldamist.
+4. Alla 18-aastase lapse vanem (vastsündinu ema või lapse andmetes lähedasena märgitud vanem) valib päisest **Lapse andmed: <nimi>** ning näeb lapse vastuvõtte, terviseandmeid ja isikuandmeid. Tagasi oma andmetesse viib **Minu andmed**. Lapse vaates muudatusi ei tehta ja iga vaatamine jääb lapse kasutusajalukku.
 
 ### Portaali sõnumid, küsimustikud ja kodused mõõtmised
 <!-- 148 | patient message reply questionnaire home measurement patient portal küsimustik kodune mõõtmine patsiendile sõnum -->
@@ -54,7 +55,7 @@
 ### Ravijuhu teenuste sisestamine, kontroll ja tühistamine
 <!-- 154,156,158 | coding billing services procedure service code cancel unperformed Tervisekassa arveldus teenus kodeeri tühista arverida -->
 
-1. Vali **Haiguslugu** ja konkreetne raviepisood. Ava **Teenused ja arveldus**. Kontrolli automaatselt tekkinud ridu ja allikat, et vältida sama teenuse korduvat lisamist. Teenuse võib registreerida arst, resident, õde või füsioterapeut.
+1. Vali **Haiguslugu** ja konkreetne ravijuht. Ava **Teenused ja arveldus**. Kontrolli automaatselt tekkinud ridu ja allikat, et vältida sama teenuse korduvat lisamist. Teenuse võib registreerida arst, resident, õde või füsioterapeut.
 2. Puuduva rea jaoks vali **Sisesta teenus**. Vali kehtiv kood ja kuupäev, märgi koht, kogus, töömaht ning seotud protseduurikorraldus, materjalid ja ravimid. Kui korraldus on täitmata, kontrolli enne arveldamist täitmise olekut.
 3. Kontrolli koode ja blokeerivaid leide. Teenuseosutaja vahetusel kontrolli, millise episoodi ajal teenus osutati. Tegemata teenusel vaata üle ka algne korraldus. Eksliku manuaalse rea tühistamisel sisesta põhjus. Volitatud administraator saab kasutada **Kodeeri ümber**. Kontrolli juba koostatud arveid eraldi.
 
@@ -68,7 +69,7 @@
 ### Tagasi lükatud arve, kreeditarve ja ravimaht
 <!-- 157 | rejected invoice correction credit rebill budget volumes contract parandus kreeditarve ravimaht arveldus tagasilükatud -->
 
-1. Ava raviepisoodi arve ja loe arveldussüsteemi vastust. Kontrolli puuduvaid koode, maksjat, teenuste kehtivust ja pärast arve koostamist tehtud muudatusi.
+1. Ava ravijuhu arve ja loe arveldussüsteemi vastust. Kontrolli puuduvaid koode, maksjat, teenuste kehtivust ja pärast arve koostamist tehtud muudatusi.
 2. Paranda lähteandmed ning vali tagasilükatud arvel **Saada parandatud arve uuesti**. Juba edastatud arve muudatusel sisesta põhjus ja vali oleku järgi **Saada parandus** või **Tühista kreeditarvega**. Kontrolli paranduse vastust.
 3. Administraator näeb **Haldus → Arveldus (demo)** all liidese logi, kliente ja maksjaid. Ravimahtude juures vali kuu ja teenuse liik ning võrdle planeeritud, osutatud ja arveldatud koguseid. Mahu muutmiseks vali **Muuda mahte**.
 
@@ -93,7 +94,7 @@
 
 1. Vali **Haldus → Kataloogid**, seejärel õige loend. Teenuskoodide puhul kontrolli kehtivust just teenuse kuupäeval. Vaata üle kood, nimetus, ühik, hind ja kehtivus, kui need on loendis olemas.
 2. Imporditavas loendis vali **Impordi failist**, kasuta näidatud veerge ja kontrolli eelvaates vigaseid või korduvaid ridu. Paranda need enne importi. Kontrolli pärast salvestamist loendi versiooni ja otsi muudetud koodi kasutusvormist.
-3. **Haldus → Asutus** all muuda organisatsiooni struktuuri ja ressursse. Kontrolli osakonna, ruumi, töötaja ja seadme omavahelisi seoseid. Mõnel ressursil tuleb eraldi avada broneeritavad ajad. Tellimuskomplekte hallatakse tellimuste kataloogis.
+3. **Haldus → Asutus** all muuda organisatsiooni struktuuri ja ressursse. Märgi arstid ja residendid oma üksuse töötajateks. Jagatud osakonna real vali **Täiendavad põhiosakonnad**. Nende ja ülemüksuse arstid näevad kõiki osakonna patsiente. Voodikohtade ajutine jaotus ligipääsu ei muuda. Mõnel ressursil tuleb eraldi avada broneeritavad ajad. Tellimuskomplekte hallatakse tellimuste kataloogis.
 
 ### Uus struktureeritud vorm, nähtavusreeglid ja avaldamine
 <!-- 176 | structured custom dynamic form form builder data fields validation version publish user defined forms loo vorm väli andmeväljad mustand avalda -->

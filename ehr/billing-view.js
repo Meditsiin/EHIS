@@ -17,7 +17,7 @@ let app;
 const billing = () => app.state.billing || { stored: [], invoices: [], messages: [], plans: [] };
 const config = () => app.state.admin?.config || { services: [], payers: [], rules: [], volumes: [], orgUnits: [] };
 const user = () => app.state.currentUser;
-const money = value => new Intl.NumberFormat(getLanguage() === 'et' ? 'et-EE' : 'en-GB', { style: 'currency', currency: 'EUR' }).format(value);
+export const money = value => new Intl.NumberFormat(getLanguage() === 'et' ? 'et-EE' : 'en-GB', { style: 'currency', currency: 'EUR' }).format(value);
 
 const context = () => ({ config: config(), orders: app.state.orders || [], staffUpdates: app.state.staffUpdates, operations: app.state.orIcu?.operations || [], icu: app.state.orIcu?.icu || [], oncology: app.state.infectionOncology?.rows || [], stored: billing().stored, now: getDemoNow() });
 const rowsOf = (record, encounterId) => serviceRows(record, encounterId, context());

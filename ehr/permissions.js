@@ -31,11 +31,13 @@ export const allows = (user, permission) => Array.isArray(user?.permissions) ? u
 
 // Seeded roles. Clinical roles keep their rights; IT administrators and auditors have no clinical work area and read no charts.
 // A role "based on" a clinical role gets that role's work areas and the rules still written for it; its rights come from its list.
-export const roleLabels = { pharmacist: 'Pharmacist', doctor: 'Doctor', nurse: 'Nurse', resident: 'Resident', student: 'Student', physiotherapist: 'Physiotherapist', 'nursing-student': 'Nursing student', laboratory: 'Laboratory staff', radiologist: 'Radiologist', itadmin: 'IT administrator', auditor: 'Auditor' };
+export const roleLabels = { pharmacist: 'Pharmacist', doctor: 'Doctor', nurse: 'Nurse', resident: 'Resident', student: 'Student', physiotherapist: 'Physiotherapist', 'nursing-student': 'Nursing student', midwife: 'Midwife', laboratory: 'Laboratory staff', radiologist: 'Radiologist', itadmin: 'IT administrator', auditor: 'Auditor' };
 export const builtInRoles = [
   ...clinical.map(id => ({ id, label: roleLabels[id], basedOn: id, permissions: Object.keys(permissionDefinitions).filter(key => permissionDefinitions[key].roles.includes(id)), adGroup: '', idleMinutes: null, builtIn: true })),
   // 3S1: a nursing student works as a nurse under supervision: no medicine rights, and notes wait for a mentor nurse's countersignature.
   { id: 'nursing-student', label: roleLabels['nursing-student'], basedOn: 'nurse', permissions: ['breakGlass'], supervised: true, adGroup: '', idleMinutes: null, builtIn: true },
+  // SIM14: a midwife works as a nurse (observations, medicines given, nursing care) and keeps the obstetric records; no prescribing.
+  { id: 'midwife', label: roleLabels.midwife, basedOn: 'nurse', permissions: Object.keys(permissionDefinitions).filter(key => permissionDefinitions[key].roles.includes('nurse')), adGroup: '', idleMinutes: null, builtIn: true },
   { id: 'itadmin', label: roleLabels.itadmin, basedOn: null, permissions: ['readLogs'], adGroup: '', idleMinutes: 15, builtIn: true },
   { id: 'auditor', label: roleLabels.auditor, basedOn: null, permissions: ['readLogs'], adGroup: '', idleMinutes: null, builtIn: true },
 ];
@@ -68,6 +70,7 @@ export const documentAccessDefinitions = {
   'day-care': 'Day care note',
   procedure: 'Procedure note',
   'patient-instructions': 'Patient instructions',
+  'medication-review': 'Medication review note',
 };
 
 export const fieldAccessLevel = (user, key) => user?.fieldAccess?.[key === 'allergyDetails' ? 'allergies' : key] ?? 'write';

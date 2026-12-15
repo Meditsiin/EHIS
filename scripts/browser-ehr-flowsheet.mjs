@@ -118,6 +118,7 @@ try {
     assert.equal(await page.locator('[data-nu-step], [data-nu-latest]').count(), 0);
     assert.ok(await overview.locator('h3.fs-group').count() >= 3);
     const pulse = overview.locator('[data-nu-row="heartRate"]');
+    const readingDate = language === 'et' ? '5. dets' : '5 Dec';
     const bp = overview.locator('[data-nu-row="bp"]');
     assert.ok(await bp.locator('.fs-readout').count() <= 4, 'Stable blood pressure has sparse reference labels');
     assert.ok(await bp.locator('circle title').count() >= 2 * readings.length, 'Each pressure sample retains hover details');
@@ -162,7 +163,8 @@ try {
       const expected = start - 6 * 3600000;
       const checkPeriod = async () => {
         assert.equal(Number(await overview.getAttribute('data-origin')), expected);
-        assert.match(await pulse.locator('.fs-last').innerText(), /78\s*03:00/);
+        assert.equal(await pulse.locator('.fs-last strong, .fs-last button').innerText(), '78');
+        assert.equal(await pulse.locator('.fs-last small').innerText(), `${readingDate} · 03:00`);
         assert.ok(await plot.evaluate((el, time) => {
           const box = el.getBoundingClientRect();
           const dot = el.querySelector(`circle[data-nu-point="${time}"]`).getBoundingClientRect();
@@ -456,6 +458,9 @@ try {
     await page.locator('.fs-navigation button:has(.fs-right)').click();
     assert.ok(await page.locator('[data-nu-shift="0"]').isVisible());
     assert.deepEqual(await page.locator('.fs-axis .fs-edge').allTextContents(), ['09:30', '08:30']);
+    assert.equal(await pulse.locator('.fs-last small').innerText(), `${readingDate} · 09:00`);
+    assert.ok(await pulse.locator('.fs-last').evaluate(cell => cell.scrollWidth <= cell.clientWidth + 1),
+      'The full historical timestamp fits the latest-value column');
     assert.equal(await plot.locator('circle').count(), 1, 'Only the 09:00 reading has a visible dot');
     assert.ok(await plot.locator('polyline.fs-value').evaluate(line => {
       const points = [...line.points];
@@ -611,6 +616,10 @@ try {
   assert.ok(Math.abs((await tray.locator(`[data-nu-time="${anchor}"]`).boundingBox()).x - x) < 2, 'Prepending leaves the current time in place');
   const sorted = await times.evaluateAll(nodes => nodes.map(n => Date.parse(n.dataset.nuTime)));
   assert.ok(sorted.every((value, i) => !i || sorted[i - 1] < value), 'Scrolling left adds older instants');
+  for (const id of ['med-amlodipine', 'med-omeprazole']) {
+    const yesterday = tray.locator(`[data-dose="${id}@2026-12-13T08:00"]`);
+    assert.ok(await yesterday.evaluate(chip => chip.classList.contains('missed')), 'Yesterday’s unrecorded tablet stays unrecorded');
+  }
   await sparse.close();
   console.log('PASS three outstanding medicines in one overview with two doses at 08:00');
   await configured.close();

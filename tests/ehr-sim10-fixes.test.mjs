@@ -61,7 +61,7 @@ test('paracetamol 1 g every 6 hours is allowed from 50 kg; the 60 mg/kg limit ap
   assert.throws(() => draftPrescription(order, at(45)), /limit/);
 });
 
-test('an unrecorded dose of an EHR prescription stays not recorded after midnight; only source-record doses count as given', async () => {
+test('unrecorded doses stay unrecorded after midnight with or without a prescription author', async () => {
   const { doseSchedule, getDemoNow } = await import('../ehr/model.js');
   const record = structuredClone(patientRecords[0]);
   const base = { form: 'Tablet', dose: '5 mg', route: 'Oral', frequency: 'Once daily', times: ['08:00'], start: '2020-01-01T06:00:00Z', status: 'Active' };
@@ -69,7 +69,7 @@ test('an unrecorded dose of an EHR prescription stays not recorded after midnigh
   record.doseRecords = [];
   const yesterday = new Date(Date.parse(getDemoNow()) - 86400000).toISOString().slice(0, 10);
   const status = id => doseSchedule(record, yesterday, 1).find(item => item.medication.id === id).doses[0].status;
-  assert.equal(status('seed'), 'Given');
+  assert.equal(status('seed'), 'Not recorded');
   assert.equal(status('RX-X'), 'Not recorded');
 });
 
