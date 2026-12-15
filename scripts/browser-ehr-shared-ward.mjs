@@ -48,11 +48,19 @@ await withEhrBrowser(async ({ browser, url }) => {
     const editPlan = page.locator('[data-plan-edit]');
     for (const width of [1440, 820, 390]) {
       await page.setViewportSize({ width, height: 900 });
-      const [above, below] = await editPlan.evaluate(button => {
-        const row = button.parentElement.getBoundingClientRect(), box = button.getBoundingClientRect();
-        return [box.top - row.top, row.bottom - box.bottom];
+      const gaps = await editPlan.evaluate(button => {
+        const row = button.parentElement, plan = button.getBoundingClientRect();
+        const capacity = row.nextElementSibling;
+        const allocation = capacity.querySelector('[data-allocation]');
+        const table = capacity.querySelector('.capacity-scroll');
+        return [
+          plan.top - row.getBoundingClientRect().top,
+          allocation.parentElement.getBoundingClientRect().top - plan.bottom,
+          table.getBoundingClientRect().top - allocation.getBoundingClientRect().bottom,
+        ];
       });
-      assert.ok(above > 0 && Math.abs(above - below) <= 1, 'Edit plan is centred at ' + width);
+      assert.ok(Math.min(...gaps) > 0 && Math.max(...gaps) - Math.min(...gaps) <= 1,
+        `Uneven ward action spacing at ${language} ${width}: ${gaps.join(', ')}`);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.locator('[data-action="administration"]').click();

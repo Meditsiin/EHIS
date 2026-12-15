@@ -2825,6 +2825,8 @@ div.bed {cursor:default}
 }
 .panel-body:has(> [data-plan-edit]) {padding-block:8px}
 .ward-capacity {border-bottom:1px solid var(--line);padding:6px 14px}
+.panel-body:has(> [data-plan-edit]) + .ward-capacity {padding-top:0}
+.ward-capacity>.capacity-scroll {margin-top:8px}
 .ward-capacity>.row {gap:12px}
 .ward-capacity [data-allocation] {margin-left:auto}
 .ward-capacity .text-button[aria-pressed=true] {text-decoration:underline;text-underline-offset:3px;font-weight:650}
