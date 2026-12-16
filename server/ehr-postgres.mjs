@@ -1,3 +1,4 @@
+import { databaseCall } from './ehr-profile.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { Worker, MessageChannel, receiveMessageOnPort } from 'node:worker_threads';
 import path from 'node:path';
@@ -6,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync, readFileSync } from 'node:fs';
 
 const setup = readFileSync(new URL('./ehr-functions.sql', import.meta.url), 'utf8');
+const needsTransaction = Symbol('needs transaction');
 export const defaultLocation = fileURLToPath(new URL('../.local-data/ehr', import.meta.url));
 export function postgresUrl() {
   const local = new URL('../.local-data/postgres.url', import.meta.url);
@@ -18,6 +20,11 @@ export function schemaFor(location) {
   if (location === ':memory:') return 'temporary_' + randomUUID().replaceAll('-', '');
   const absolute = path.resolve(location);
   return 'ehr_' + createHash('sha256').update(process.platform === 'win32' ? absolute.toLowerCase() : absolute).digest('hex').slice(0, 24);
+}
+// The primary key is the signed sequence. Legacy rowid values are still exported.
+function snapshotOrder(table) {
+  if (table === 'sync_events') return 'seq';
+  return ['audit', 'chart_access', 'security_events'].includes(table) ? 'id' : 'rowid';
 }
 export function identifier(name) {
   if (!/^[a-z_][a-z0-9_]*$/.test(name)) throw Error('Invalid database identifier');
@@ -34,14 +41,16 @@ function statement(db, sql) {
     if (!named.has(key)) { keys.push(key); named.set(key, '$' + keys.length); }
     return named.get(key);
   });
-  const execute = args => {
+  const execute = (args, action) => {
     let params;
     if (keys.some(key => typeof key === 'string')) params = args.shift();
     const values = keys.map(key => typeof key === 'string' ? params?.[key] : args[key]);
     if (values.includes(undefined)) throw Error('Missing PostgreSQL statement parameter for ' + text);
-    return db.query(text, values);
+    return db.query(text, values, action);
   };
   return {
+    text,
+    read: async (...args) => (await execute(args, 'read')).rows,
     all: (...args) => execute(args).rows,
     get: (...args) => execute(args).rows[0],
     iterate: (...args) => execute(args).rows.values(),
@@ -53,11 +62,17 @@ function statement(db, sql) {
 // and pins one connection from BEGIN through COMMIT or ROLLBACK.
 export class PostgresDatabase {
   #connectionString;
+  #pending = new Map();
+  #nextRequest = 0;
+  #reservation;
+  #detached = false;
+  #waiting = false;
   isOpen = true;
   isTransaction = false;
   dirtyLogs = false;
   constructor(location, { connectionString = postgresUrl(), schema = schemaFor(location), readOnly = false } = {}) {
     const max = Number(process.env.EHR_POOL_SIZE || 4);
+    this.canReserve = max > 1;
     if (!Number.isInteger(max) || max < 1 || max > 64) throw Error('Invalid EHR_POOL_SIZE');
     if (new URL(connectionString).searchParams.has('options')) throw Error('EHIS manages PostgreSQL connection options.');
     this.#connectionString = connectionString;
@@ -69,6 +84,18 @@ export class PostgresDatabase {
     this.wake = new Int32Array(new SharedArrayBuffer(4));
     this.worker = new Worker(new URL('./ehr-pg-worker.mjs', import.meta.url), {
       execArgv: [], workerData: { port: port2, signal: this.wake.buffer, connectionString, schema, max, readOnly }, transferList: [port2],
+    });
+    this.worker.on('message', ({ id, result, error }) => {
+      const request = this.#pending.get(id);
+      this.#pending.delete(id);
+      if (!this.#pending.size) this.worker.unref();
+      if (error) request.reject(Object.assign(Error(error.message), { code: error.code }));
+      else request.resolve(result);
+    });
+    this.worker.on('exit', () => {
+      this.isOpen = false;
+      for (const request of this.#pending.values()) request.reject(Error('PostgreSQL worker stopped.'));
+      this.#pending.clear();
     });
     this.worker.unref();
     port1.unref();
@@ -82,9 +109,35 @@ export class PostgresDatabase {
     } catch (error) { this.worker.terminate(); throw error; }
   }
   query(text, values = [], action = 'query') {
+    if (this.#detached) throw needsTransaction;
+    return databaseCall(action, () => this.#execute(text, values, action));
+  }
+  configureAccessLog(key, path) {
+    this.worker.postMessage({ action: 'configureLog', key, path });
+  }
+  // Try a pure build from one snapshot. A legacy query or a rule that
+  // creates follow-up work must restart inside a regular transaction.
+  detached(build) {
+    if (this.isTransaction || this.#detached) throw Error('Invalid detached read');
+    this.#detached = true;
+    try { return build(); }
+    catch (error) { if (error !== needsTransaction) throw error; }
+    finally { this.#detached = false; }
+  }
+  #execute(text, values, action) {
     if (!this.isOpen) throw Error('PostgreSQL database closed.');
+    if (action === 'read' || action === 'reserve' || action === 'opening') {
+      if (this.isTransaction) throw Error('Cannot suspend a pinned transaction.');
+      return new Promise((resolve, reject) => {
+        const id = ++this.#nextRequest;
+        this.worker.postMessage({ id, text, values, action });
+        this.#pending.set(id, { resolve, reject });
+        this.worker.ref();
+      });
+    }
     Atomics.store(this.wake, 0, 0);
-    this.port.postMessage({ text, values, action });
+    this.port.postMessage({ text, values, action, reservation: this.#reservation });
+    this.#reservation = undefined;
     // We can observe the previous reply's store before its notify runs.
     // That late notify can wake this wait, so only the flag confirms a reply.
     const deadline = performance.now() + 135000;
@@ -102,6 +155,27 @@ export class PostgresDatabase {
     }
     return result;
   }
+  // Wait for PostgreSQL outside the synchronous clinical rules. Keep at least
+  // one connection free for short reads and never let another request inherit
+  // the reserved client while its owner is still awaiting the reply.
+  async reserveWrite(text, values) {
+    if (!this.canReserve || this.#waiting) return null;
+    this.#waiting = true;
+    try {
+      const { reservation } = await this.query(text, values, 'reserve');
+      let used = false;
+      return () => {
+        if (used || this.isTransaction || !this.#waiting) throw Error('Invalid transaction reservation');
+        used = true;
+        this.#reservation = reservation;
+        this.isTransaction = true;
+        this.#waiting = false;
+      };
+    } catch (error) {
+      this.#waiting = false;
+      throw error;
+    }
+  }
   exec(sql) {
     if (/^BEGIN\b/i.test(sql.trim())) {
       if (this.isTransaction) throw Error('Transaction already open');
@@ -112,6 +186,106 @@ export class PostgresDatabase {
     } else this.query(sql);
   }
   prepare(sql) { return statement(this, sql); }
+  // Workspace assembly is synchronous. Limit clinical reads to the requested
+  // patients for the duration of a chart build, including nested module reads.
+  #patients;
+  forPatients(ids, build) {
+    const previous = this.#patients;
+    this.#patients = ids;
+    try { return build(); } finally { this.#patients = previous; }
+  }
+  #inputs = new Map();
+  #batch;
+  // Register the original query once. Outside the matching build (or for
+  // a different argument) callers still execute the ordinary statement.
+  input(key, sql, bind = 'none', dataOnly = false) {
+    const read = this.prepare(sql);
+    const previous = this.#inputs.get(key);
+    if (previous && (previous.text !== read.text || previous.bind !== bind)) throw Error('Conflicting clinical input: ' + key);
+    this.#inputs.set(key, { text: read.text, bind, dataOnly });
+    const all = (...args) => {
+      const batch = this.#batch;
+      if (batch && batch.ids === this.#patients && batch.rows.has(key) &&
+          (bind === 'none' || args[0] === (bind === 'id' ? batch.ids[0] : batch.ids))) return batch.rows.get(key);
+      return read.all(...args);
+    };
+    return { all, get: (...args) => all(...args)[0] };
+  }
+  // One PostgreSQL snapshot for a fixed set of read-only inputs. Keep the
+  // high-volume data column as text to avoid another JSON encoding pass.
+  inputReader(keys, { single = false, whole = false, watermark, projections = {}, label = 'scope', asOf } = {}) {
+    // Small demo workspaces already read these tables in full. Batch those
+    // exact statements only when no patient scope is in effect.
+    if (whole) keys = keys.map(key => this.#inputs.get(key)?.bind === 'ids' ? key + '_all' : key);
+    const params = target => whole ? [] : asOf ? [target, asOf()] : [target];
+    const branches = keys.map(key => {
+      identifier(key);
+      const { text, bind, dataOnly } = this.#inputs.get(key);
+      if (whole && bind !== 'none') throw Error('Expected unbound input for ' + key);
+      if (!single && bind === 'id') throw Error('Expected single patient for ' + key);
+      const param = single && bind === 'ids' ? 'ARRAY[$1::text]' : '$1';
+      const source = (projections[key] ?? text).replaceAll('$1', param);
+      return `SELECT '${key}' AS source, ${dataOnly ? 'r.data' : 'NULL::text'} AS data,
+        ${dataOnly ? 'NULL::json' : 'row_to_json(r)'} AS detail, row_number() OVER () AS ordinal FROM (${source}) r`;
+    });
+    if (watermark) branches.push(`SELECT 'watermark', NULL::text, row_to_json(r), 0 FROM (${watermark.text}) r`);
+    const sql = '/* ehr:' + identifier(label) + ' */ ' + branches.join(' UNION ALL ') + ' ORDER BY source, ordinal';
+    const decode = result => {
+      const rows = new Map(keys.map(key => [key, []]));
+      let version;
+      for (const { source, data, detail } of result.rows) {
+        if (source === 'watermark') version = detail;
+        else rows.get(source).push(detail ?? { data });
+      }
+      return { rows, version };
+    };
+    return {
+      prefetch: async id => ({ id, ...decode(await this.query(sql, params(id), 'read')) }),
+      build: (target, build, prefetched) => {
+        const ids = this.#patients;
+        if (whole ? ids !== undefined || target !== undefined :
+          !ids || (single ? ids.length !== 1 || ids[0] !== target || !(this.isTransaction || this.#detached) : ids !== target)) {
+          throw Error('Invalid clinical read scope');
+        }
+        const batch = prefetched && prefetched.id === target ? prefetched : decode(this.query(sql, params(target)));
+        const previous = this.#batch;
+        const rows = new Map(batch.rows);
+        // A medication review can add tasks during a mutable chart build.
+        if (single && !this.#detached) rows.delete('task_updates');
+        this.#batch = { ids, rows };
+        try { return build(); } finally { this.#batch = previous; }
+      },
+    };
+  }
+  chartOwners = new Map([['patients', 'patient'], ['encounters', 'column'], ['audit', 'column']]);
+  patientRows(table, { columns = ['data'], key, ordered = true, includeShared = false, name = table } = {}) {
+    this.chartOwners.set(table, key ? 'column' : 'json');
+    const select = 'SELECT ' + columns.map(identifier).join(',') + ' FROM ' + identifier(table);
+    const order = ordered ? ' ORDER BY rowid' : '';
+    const patient = key ? identifier(key) : "ehr_text(data,'$.patientId')";
+    const shared = includeShared ? ' OR ' + patient + ' IS NULL' : '';
+    const dataOnly = columns.length === 1 && columns[0] === 'data';
+    const all = this.input(name + '_all', select + order, 'none', dataOnly);
+    const some = this.input(name, select + ' WHERE ' + patient + ' = ANY(?::text[])' + shared + order, 'ids', dataOnly);
+    return { all: () => this.#patients ? some.all(this.#patients) : all.all() };
+  }
+  // A statement iterator receives a complete worker response. Keyset pages
+  // bound memory while retaining a consistent snapshot during verification.
+  *logRows(table, columns) {
+    const key = table === 'sync_events' ? 'seq' : 'id';
+    const page = this.prepare(`SELECT ${columns} FROM ${identifier(table)} WHERE ${key}>? ORDER BY ${key} LIMIT 1000`);
+    const own = !this.isTransaction;
+    if (own) this.exec('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+    try {
+      let last = Number.MIN_SAFE_INTEGER;
+      for (;;) {
+        const rows = page.all(last);
+        yield* rows;
+        if (rows.length < 1000) break;
+        last = rows.at(-1)[key];
+      }
+    } finally { if (own) this.exec('ROLLBACK'); }
+  }
   tables() {
     return this.prepare("SELECT tablename AS name FROM pg_tables WHERE schemaname=current_schema() ORDER BY tablename").all().map(row => row.name);
   }
@@ -148,6 +322,27 @@ export class PostgresDatabase {
       throw error;
     }
   }
+  // First delivery of a ward page records one event per patient. Reserve
+  // sequence values and insert in bulk, signing each event in ID order.
+  appendDeliveries(entries) {
+    if (!entries.length) return;
+    if (!this.isTransaction) throw Error('Delivery logging requires a transaction');
+    this.exec("SELECT pg_advisory_xact_lock(hashtext(current_schema()),hashtext('chart_access'))");
+    const head = this.prepare(`SELECT coalesce((SELECT hash FROM chart_access ORDER BY id DESC LIMIT 1),
+      (SELECT hash FROM log_anchors WHERE tbl='chart_access')) AS previous,
+      ARRAY(SELECT nextval(pg_get_serial_sequence('chart_access','id'))::text FROM generate_series(1,?::int)) AS ids`).get(entries.length);
+    let previous = head.previous;
+    const rows = entries.map(({ patientId, data }, i) => {
+      const id = Number(head.ids[i]);
+      if (!Number.isSafeInteger(id)) throw Error('Invalid delivery sequence');
+      previous = this.seal(previous, id, patientId, data);
+      return { id, patient_id: patientId, data, hash: previous };
+    });
+    this.prepare(`INSERT INTO chart_access (id,patient_id,data,hash)
+      SELECT id,patient_id,data,hash FROM jsonb_to_recordset(?::jsonb) AS a(id bigint,patient_id text,data text,hash text)
+      ORDER BY id`).run(JSON.stringify(rows));
+    this.dirtyLogs = true;
+  }
   async withClient(work) {
     const client = new pg.Client({ connectionString: this.#connectionString, connectionTimeoutMillis: 10000 });
     await client.connect();
@@ -161,7 +356,7 @@ export class PostgresDatabase {
     const tables = {};
     for (const { tablename } of (await client.query('SELECT tablename FROM pg_tables WHERE schemaname=current_schema() ORDER BY tablename')).rows) {
       if (cancelled()) throw Error('The backup was cancelled.');
-      tables[tablename] = (await client.query('SELECT row_to_json(t) AS data FROM ' + identifier(tablename) + ' t ORDER BY rowid')).rows.map(row => row.data);
+      tables[tablename] = (await client.query('SELECT row_to_json(t) AS data FROM ' + identifier(tablename) + ' t ORDER BY ' + snapshotOrder(tablename))).rows.map(row => row.data);
     }
     await client.query('COMMIT');
     return { format: 'ehis-postgresql-1', tables };
@@ -174,7 +369,7 @@ export class PostgresDatabase {
     this.exec('LOCK TABLE ' + names.map(identifier).join(',') + ' IN SHARE ROW EXCLUSIVE MODE');
     const tables = {};
     for (const name of names) {
-      tables[name] = this.query('SELECT row_to_json(t) AS data FROM ' + identifier(name) + ' t ORDER BY rowid').rows.map(row => row.data);
+      tables[name] = this.query('SELECT row_to_json(t) AS data FROM ' + identifier(name) + ' t ORDER BY ' + snapshotOrder(name)).rows.map(row => row.data);
     }
     return { format: 'ehis-postgresql-1', tables };
   }

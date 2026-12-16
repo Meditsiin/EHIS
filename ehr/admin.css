@@ -7,10 +7,10 @@
 #reference-browser, #reference-page {min-width:0;overflow-wrap:anywhere}
 #reference-page .table-scroll {max-height:45vh;margin:8px 0}
 #reference-page td {white-space:normal;vertical-align:top}
-#reference-page th {position:sticky;top:0;background:var(--page,#f3f8fc)}
-.adm-expired td, .bil-voided td {color:#8a8a8a;text-decoration:line-through}
-.adm-invalid td {background:#fbefec}
-.adm-preview {display:inline-block;max-width:280px;font-size:.85rem;color:#555}
+#reference-page th {position:sticky;top:0;background:var(--page)}
+.adm-expired td, .bil-voided td {color:light-dark(#8a8a8a,var(--muted));text-decoration:line-through}
+.adm-invalid td {background:light-dark(#fbefec,var(--danger-soft))}
+.adm-preview {display:inline-block;max-width:280px;font-size:.85rem;color:light-dark(#555,var(--secondary))}
 .adm-row-tools {white-space:nowrap}
 .adm-row-tools .icon-button {min-width:28px}
 .adm-tree {list-style:none;margin:4px 0 4px 0;padding-left:18px;border-left:2px solid var(--line)}
@@ -28,8 +28,8 @@
 #adm-publish,.adm-publish-rules {min-width:0}
 .adm-publish-rules>summary {cursor:pointer;font-weight:600;margin-bottom:8px}
 .adm-snomed-search {margin-bottom:4px}
-.bil-message pre {max-height:280px;overflow:auto;font-size:.75rem;background:#f4faff;padding:8px;border-radius:6px}
-.badge.red {background:#f6d3cb;color:#8a2c17}
+.bil-message pre {max-height:280px;overflow:auto;font-size:.75rem;background:var(--hover);padding:8px;border-radius:6px}
+.badge.red {background:light-dark(#f6d3cb,var(--danger-soft));color:var(--danger)}
 dialog:has(#adm-catalogue), dialog:has(#adm-import), dialog:has(#bil-services), dialog:has(#adm-versions) {width:min(1180px,calc(100vw - 32px))}
 #adm-catalogue {min-width:0;grid-template-columns:minmax(0,1fr)}
 #adm-catalogue>.table-scroll {position:relative}

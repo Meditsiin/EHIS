@@ -69,6 +69,16 @@ export function wordDiff(before, after) {
   while (start < a.length && start < b.length && a[start] === b[start]) start++;
   while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
   const x = a.slice(start, a.length - end), y = b.slice(start, b.length - end);
+  // Bound memory for long, unrelated narratives. Beyond 4M cells (~8 MiB),
+  // retain matching ends and show the middle as a single replacement.
+  if (x.length * y.length > 4_000_000) {
+    return [
+      { type: 'same', text: a.slice(0, start).join('') },
+      { type: 'removed', text: x.join('') },
+      { type: 'added', text: y.join('') },
+      { type: 'same', text: a.slice(a.length - end).join('') },
+    ].filter(part => part.text);
+  }
   const table = Array.from({ length: x.length + 1 }, () => new Uint16Array(y.length + 1));
   for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) table[i][j] = x[i] === y[j] ? table[i + 1][j + 1] + 1 : Math.max(table[i + 1][j], table[i][j + 1]);
   const parts = [], push = (type, text) => { if (parts.at(-1)?.type === type) parts.at(-1).text += text; else parts.push({ type, text }); };

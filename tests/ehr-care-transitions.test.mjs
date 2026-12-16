@@ -182,7 +182,7 @@ test('SIM13 5D20: the aftercare package lists the home (discharge) medication li
   const taking=record.homeMedications.filter(m=>m.status==='Taking');
   assert.ok(record.medications.some(isCurrentMedication),'The patient has hospital orders');
   assert.deepEqual(row.package.medications.map(m=>m.id),taking.map(m=>m.id),'Hospital orders stay out of the package');
-  data=good(await doctor(`/home-medications/${taking[0].id}/stop`,'POST',{reason:'Stopped before transfer'}));
+  data=good(await doctor(`/home-medications/${taking[0].id}/stop`,'POST',{ expectedVersion: 1,reason:'Stopped before transfer'}));
   record=data.records.find(r=>r.patient.id===maya);
   data=good(await doctor(`/patients/${maya}/encounters/current/discharge`,'POST',{destination:'Inpatient rehabilitation',confirmWarnings:true}));
   row=data.careTransitions.rows.find(r=>r.id===row.id);

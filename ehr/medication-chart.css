@@ -21,7 +21,7 @@
 #rx-weekdays .check-row {justify-content:center;flex:1 0 auto}
 #rx-next-doses {font-variant-numeric:tabular-nums;font-size:.8125rem}
 #rx-next-doses:empty {display:none}
-#rx-times:read-only {background:#f3f8fc}
+#rx-times:read-only {background:var(--page)}
 #rx-form>.check-row {border:none;padding:3px 0;cursor:pointer}
 @media(max-width:600px) {
   #rx-form .rx-course {grid-template-columns:minmax(0,1fr)}
@@ -54,9 +54,9 @@
 .medication-workspace .mar-legend {padding:10px 16px}
 .medication-workspace>.io-guidelines {margin:0;font-size:.8rem}
 .medication-workspace>.io-guidelines summary {cursor:pointer}
-.mc-group-label {display:inline-block;margin:10px 16px 2px;padding:2px 8px;border-left:4px solid var(--mc-group, #8a94a6);font-size:.75rem;font-weight:600;letter-spacing:.02em;color:#34435b;background:#f6f7fa;border-radius:0 6px 6px 0}
+.mc-group-label {display:inline-block;margin:10px 16px 2px;padding:2px 8px;border-left:4px solid var(--mc-group, #8a94a6);font-size:.75rem;font-weight:600;letter-spacing:.02em;color:var(--strong);background:light-dark(#f6f7fa,var(--surface-alt));border-radius:0 6px 6px 0}
 .mc-legend .mc-group-label {margin:4px 6px 0 0}
-.mc-group-row th {padding:6px 12px;font-size:.75rem;font-weight:600;color:#34435b;background:#f6f7fa;border-left:4px solid var(--mc-group, #8a94a6);text-align:left}
+.mc-group-row th {padding:6px 12px;font-size:.75rem;font-weight:600;color:var(--strong);background:light-dark(#f6f7fa,var(--surface-alt));border-left:4px solid var(--mc-group, #8a94a6);text-align:left}
 .mar tr[class^="mc-group-"] th[scope=row], .mc-table tr[class^="mc-group-"] td:first-child {box-shadow:inset 4px 0 0 var(--mc-group, transparent)}
 .mc-group-support {--mc-group:#1b7fb8}
 .mc-group-vasoactive {--mc-group:#c0392b}
@@ -74,13 +74,13 @@
 .mc-support:empty {display:none}
 .mc-support-head {display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
 .mc-alerts {margin:0;padding-left:18px;font-size:.85rem;display:grid;gap:4px}
-.mc-alert-major {color:#8a2c17}
-.mc-alert-moderate {color:#7a5410}
-.mc-note {border:1px solid var(--line);background:#f4faff;border-radius:8px;padding:8px 12px}
+.mc-alert-major {color:var(--danger)}
+.mc-alert-moderate {color:var(--amber)}
+.mc-note {border:1px solid var(--line);background:var(--hover);border-radius:8px;padding:8px 12px}
 .mc-note p {margin:4px 0 0}
 span.mc-note {display:block;margin-block:4px;overflow-wrap:anywhere}
-.mc-ok {color:#1d6049}
-.mc-bad {color:#8a2c17;font-weight:600}
+.mc-ok {color:var(--positive)}
+.mc-bad {color:var(--danger);font-weight:600}
 .secondary-button.confirm-medication {background:#952f23;color:white;border-color:#952f23;font-weight:700}
 .secondary-button.confirm-medication:hover {background:#78261c}
 .mc-tabs {margin-bottom:14px}
@@ -100,6 +100,6 @@ td .mc-products[open] {width:min(640px, 70vw)}
 .mc-json {max-height:320px;overflow:auto}
 .mc-action {border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
 .mc-centre-item {justify-content:space-between}
-.mc-label {display:grid;gap:4px;border:2px dashed #34435b;border-radius:6px;padding:12px 14px;max-width:360px;font-size:.9rem}
+.mc-label {display:grid;gap:4px;border:2px dashed var(--strong);border-radius:6px;padding:12px 14px;max-width:360px;font-size:.9rem}
 /* The prescription dialog has more actions than fit on one line. */
 #detail-dialog:has([data-med-detail]) .dialog-footer {flex-wrap:wrap}

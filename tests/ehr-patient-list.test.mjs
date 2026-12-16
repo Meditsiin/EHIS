@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { patientListRows } from '../ehr/patient-list.js';
+import { patientListRows, hospitalStays, lastDischarge } from '../ehr/patient-list.js';
+import { projectCharts } from '../server/ehr-chart-sections.mjs';
 
 const context = { teams: [], assignments: [{ patientId: 'current', teamIds: [], staffIds: ['demo-andres'] }] };
 const stay = (id, end = '2026-12-04T10:00:00Z') => ({ id, type: 'Inpatient', status: 'Completed', end, dischargedBy: 'Doctor' });
@@ -14,7 +15,12 @@ test('discharged scope includes former patients and the exact older stay of a re
   const colleague = { ...options, scope: 'colleague', user: { id: 'demo-siim' } };
   assert.deepEqual(patientListRows([current, former], colleague, context).map(row => row.record.patient.id), ['current']);
   const rows = patientListRows([current, former], { ...options, status: 'discharged' }, context);
-  assert.deepEqual(rows.map(row => row.encounter.id), ['earlier', 'unsigned', 'closed']);
+  assert.deepEqual(rows.map(row => [row.encounter.id, row.count]), [['earlier', 1], ['unsigned', 2]]);
+  assert.deepEqual(hospitalStays(former).map(row => row.id), ['unsigned', 'closed']);
+  assert.equal(lastDischarge(former), '2026-12-04T10:00:00Z');
+  assert.equal(lastDischarge(current), null, 'A readmission suppresses the previous discharge date');
+  assert.equal(lastDischarge({ ...former, restricted: true }), null);
+  assert.equal(lastDischarge(record('clinic', [{ ...stay('out'), type: 'Outpatient' }])), null);
   assert.equal(rows[0].record.encounters[0].status, 'Active');
   assert.deepEqual(patientListRows([current, former], { ...options, scope: 'previous' }, context).map(row => row.record.patient.id), ['former']);
   assert.deepEqual(patientListRows([current, former], { ...options, scope: 'all', status: 'current' }, context).map(row => row.record.patient.id), ['current']);
@@ -28,11 +34,28 @@ test('unfinished epikriis is scoped to the discharged stay and ignores external 
     { kind: 'epicrisis', encounterId: 'missing', status: 'Signed', external: true },
   ]);
   const rows = patientListRows([patient], { ...options, scope: 'all', status: 'unfinished' }, context);
-  assert.deepEqual(rows.map(row => row.encounter.id), ['draft', 'missing']);
+  assert.deepEqual(rows.map(row => [row.encounter.id, row.count]), [['draft', 2]]);
+  assert.deepEqual(hospitalStays(patient, 'unfinished').map(item => item.id), ['draft', 'missing']);
   patient.dischargeDocuments[1].status = 'Signed';
   assert.deepEqual(patientListRows([patient], { ...options, scope: 'all', status: 'unfinished' }, context).map(row => row.encounter.id), ['missing']);
   assert.deepEqual(patientListRows([{ ...patient, restricted: true }], { ...options, scope: 'all', status: 'unfinished' }, context), [], 'Withheld documentation cannot be inferred as missing');
-  assert.ok(patientListRows([{ ...patient, restricted: true }], { ...options, scope: 'all', status: 'discharged' }, context).length, 'Restricted directory entries remain discoverable for reasoned access');
+  assert.deepEqual(patientListRows([{ ...patient, restricted: true }], { ...options, scope: 'all', status: 'discharged' }, context), [], 'No discharge dates before reasoned access');
+});
+
+test('long charts preview the latest discharge and latest unfinished stay independently', () => {
+  const visits = Array.from({ length: 60 }, (_, i) => stay('visit-' + i, new Date(Date.UTC(2026, 0, 1, i)).toISOString()));
+  const summaries = visits.slice(10).map(item => ({ kind: 'epicrisis', encounterId: item.id, status: 'Signed' }));
+  const chart = { ...record('current', visits, summaries), events: [], notes: [], imaging: [] };
+  const [brief] = projectCharts({ records: [chart] }, new Set()).records;
+  assert.equal(brief.encounters.length, 10);
+  assert(!brief.deferredStays);
+  assert.equal(lastDischarge(brief), visits.at(-1).end);
+  for (const [status, count, id] of [['discharged', 60, 'visit-59'], ['unfinished', 10, 'visit-9']]) {
+    const [row] = patientListRows([brief], { ...options, status }, context);
+    assert.equal(row.count, count);
+    assert.equal(row.encounter.id, id);
+    assert.deepEqual(row.encounter, hospitalStays(chart, status)[0]);
+  }
 });
 
 test('a clinician starts on a list with real patients: own, else the unit, else the team (SIM12)', async () => {

@@ -13,10 +13,13 @@
 ### Õige patsiendi leidmine, vahetamine ja lemmikud
 <!-- 1,3,140 | search patient list switch charts multiple open favourites recent patients ward team patsiendid otsing vaheta lemmik viimati vaadatud -->
 
-1. Ava **Patsiendiloend**. Alusta oma patsientide või meeskonna loendist. Osakonna tööks vali oma osakond. Kui patsient puudub, kontrolli filtrit ja vali vajaduse korral **Kõik patsiendid**.
+1. Ava **Patsiendiloend**. Vaikimisi on valitud **Käimasolev ravi**. Osakonna tööks vali oma osakond. Kogu registrist otsimiseks vali **Ava patsient**. Loendi filtrid jäävad samaks.
+   - **Kõik olekud** näitab ka haiglast lahkunud patsiente. Veerus **Asukoht** on viimase haiglast väljakirjutamise kuupäev ja kellaaeg.
+   - **Välja kirjutatud** näitab iga patsiendi viimast haiglaravi. **Epikriis lõpetamata** näitab viimast haiglaravi, mille epikriis on koostamata või allkirjastamata. Vali **Varasemad haiglaravid**, keri soovitud ravijuhuni ja vali **Ava haiglaravi**.
 2. Otsi isikukoodi või nime ja sünniaja järgi. Võrdle sarnaste nimede korral vähemalt kahte tunnust. Kui küsitakse avamise põhjust, vali tegelik tööülesanne. Piiratud kirje võib vajada täpsemat otsingut ja eraldi õigust.
 3. Enne patsiendi vahetamist salvesta pooleliolev kanne mustandina. Vali külgribal **Lemmikud ja viimati vaadatud**. Noolenuppudega saad sirvida kuni 100 viimati vaadatud patsiendikaarti, 20 kaupa. Igas haiglas on sul oma loend, mis säilib ka pärast väljalogimist.
 4. Püsiva otsetee lisamiseks vali patsiendi nime kõrval tärn. **Lemmikpatsiendid** ja **Viimati vaadatud** avanevad samas aknas. Lemmikuks lisamine ei anna ligipääsu. Patsiendi vahetamisel kontrolli uuesti nime, asukohta ja ravijuhtu.
+5. Otsetee eemaldamiseks vali patsiendi rea lõpus **×**. See eemaldab patsiendi ainult valitud loendist. Lemmiku eemaldamisel kaob ka selle märkus. Vaatamiste logi ei muutu.
 
 ### Ligipääsu põhjus, ajutine ligipääs ja vaatamiste logi
 <!-- 153,172 | access denied break glass audit temporary grant privacy log ligipääs juurdepääs vaatamine logi -->
@@ -29,9 +32,11 @@
 <!-- 5,7,21 | register new patient personal code foreign unknown identity tundmatu välismaa registreeri -->
 
 1. Otsi nime ja isikukoodi järgi. Olemasoleva kirje puhul vali **Ava kirje**. Uue patsiendi jaoks vali **Patsiendiloend → Registreeri patsient**.
-2. Sisesta **Nimi**, **Isikukood** ja kontaktandmed. Kontrolli sünniaega ja sugu. Isikukoodita välismaalase puhul vali **Välismaa patsient** ning sisesta isiku ja dokumendi andmed.
+2. Sisesta **Ees- ja perekonnanimi** ning **Isikukood**. Kontrolli sünniaega, vanust ja sugu. Lisa telefon, e-post ja elukoha aadress. Kontaktisiku lisamiseks ava **Kontaktisik**. Isikukoodita välismaalase puhul vali **Välismaa patsient** ning sisesta isiku ja dokumendi andmed.
 3. Teadmata isiku korral vali **Tundmatu patsient**, sisesta sugu ja hinnanguline vanus. Isiku selgumisel ava sama kirje ja vali **Tuvasta patsient**.
-4. Vali **Registreeri** ja kontrolli avanenud haiguslugu. Visiit või haiglaravi algab eraldi. Vaikimisi saavad registreerida arst, resident ja õde.
+4. Vali **Registreeri**. Patsiendiloendist avaneb haiguslugu, registratuuris patsiendi andmed. Broneerimisel või EMOs jätkad sama vormi täitmist koos valitud patsiendiga. Visiit või haiglaravi algab eraldi.
+
+Aadressiotsing algab kolmandast märgist. Otsi tänava, majanumbri, asula või sihtnumbri järgi, näiteks **Näidise 12-4**. Vali sobiv aadress hiirega või nooleklahvide ja Enteriga. Vabateksti jätmiseks vali **Kasuta sisestatud aadressi** või vajuta Esc. Ka otsingu tõrke korral saad aadressi salvestada käsitsi. Sama otsing töötab patsiendi kontaktandmete muutmisel ja registratuuris. Otsing kasutab väljamõeldud näidisaadresse.
 
 ### Isikuandmete parandamine ja topeltkirjete ühendamine
 <!-- 5,7,21 | duplicate merge wrong identity spelling topeltkirje ühenda paranda isikuandmed -->
@@ -73,15 +78,22 @@
 ### Ambulatoorse aja broneerimine, muutmine ja tühistamine
 <!-- 8,14,159 | outpatient appointment book reschedule cancel calendar slot broneeri vastuvõtuaeg kalender tühista aeg -->
 
-1. Ava **Vastuvõtuajad → Broneeri vastuvõtt**. Vali patsient, vajaduse korral olemasolev saatekiri, vastuvõtu liik, prioriteet ja põhjus. Kontrolli patsiendi teisi aegu.
-2. Vali kalender, kuupäev ja vaba aeg. Kontrolli ruumi, seadet ning osalejaid. Kinnita ja ava kalendrist broneeringu andmed. Eelregistreerimine ei alusta visiiti.
+1. Ava **Vastuvõtuajad → Broneeri vastuvõtt**. Otsi patsienti või vali **Registreeri patsient**. Kui isikukood on juba registreeritud, kasuta nuppu **Vali patsient**. Kontrolli patsiendi teisi aegu, vali vajaduse korral saatekiri ning täida vastuvõtu liik, prioriteet ja põhjus.
+2. Vali kalender, kuupäev ja vaba aeg. Vabade aegadega kuupäevad on alla joonitud. Kontrolli ruumi, seadet ning osalejaid. Kinnita ja ava kalendrist broneeringu andmed. Eelregistreerimine ei alusta visiiti.
 3. Muutmiseks ava broneering ja vali **Muuda vastuvõtu aega**, vali uus vaba aeg ning kinnita. Ärajäämisel vali **Tühista vastuvõtt** ja põhjenda. Kontrolli vana ning uue aja olekut.
 
 ### Ootejärjekord, vaba aja puudumine ja kalendri sulgemine
 <!-- 10,12 | waiting list referral queue no free slots template block room device resources overbook slot restrictions järjekord broneerimata mall blokeeri seade -->
 
+Ava **Vastuvõtuajad → Ootenimekiri**. Otsi patsiendi, eriala või arsti järgi. Kirje eemaldamiseks vali selle kõrval **Eemalda** ja sisesta põhjus.
+
+Patsiendi nõusolekul vali **Lisa ootenimekirja**. Vali patsient, eriala, vajaduse korral kindel arst ning patsiendi eelistatud teavitusviis. Vali **Registreeri automaatseks broneerimiseks**.
+
+Uue ajamalli avamisel broneerib süsteem sobivad plaanilised ajad registreerimise järjekorras. Aegade avajal peab olema broneerimisõigus ja ligipääs patsiendi andmetele. Piiranguga või seadmega ajad ning hoiatust nõudvad broneeringud jäävad käsitsi ülevaatamiseks. Demo salvestab SMS-i või e-kirja väljundkausta ega saada seda välja.
+
 1. Vali **Vastuvõtuajad → Broneerimata saatekirjad**. Kontrolli eriala ja prioriteedi filtreid. Rea kaudu saad õiguse korral broneerida, muuta prioriteeti või eemaldada taotluse järjekorrast põhjendusega.
-2. Kui vabu aegu pole, kontrolli kuupäeva, kalendri omanikku, eriala, ruumi, seadme hõivatust ja saatekirja nõuet. Õigusega kalendri haldaja avab ajad malliga, määrates nädalapäevad, perioodi, alguse, lõpu ja vastuvõtu kestuse.
+2. Kui vabu aegu pole, kontrolli kuupäeva, kalendri omanikku, eriala ja saatekirja nõuet. Ruumide ja seadmete hõivatust ning ajamalle näed vaates **Vastuvõtuajad → Ressursikasutus**.
+   Aegade avamiseks vali **Veel → Ava vastuvõtuajad**. Määra ruum, kuupäevavahemik, nädalapäevad, kellaajad ja vastuvõtu kestus. Vali **Lisa periood** iga erineva ajakava jaoks. Näiteks määra üheks kuuks esmaspäeviti 08.00–10.00 ja teisipäeviti 12.00–14.00 ning järgmise kuu esimeseks nädalaks kolmapäeval 10.00–12.00. Kattuvuse korral paranda märgitud periood ja salvesta uuesti.
 3. Puudumise või hoolduse ajaks kasuta aja blokeerimist või seadme hoolduse toimingut. Kontrolli kattuvaid broneeringuid ja tõsta need ümber. Hoiatuse saab kinnitada ainult siis, kui vorm seda lubab.
 
 ### Saabumine, vastuvõtule kutsumine ja mitteilmumine

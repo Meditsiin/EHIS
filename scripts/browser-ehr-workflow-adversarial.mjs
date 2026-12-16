@@ -106,7 +106,7 @@ try {
   for (const [selector, name] of [[`[data-queue-priority="${referral.id}"]`, 'Waiting-list priority'], [`[data-queue-remove="${referral.id}"]`, 'Waiting-list removal']]) {
     await open(selector, name); assert.ok((await page.locator('dialog').innerText()).includes(record(data).patient.name)); await close();
   }
-  await page.locator('[data-scheduling-prefix="outpatient"] [data-scheduling-view="resources"]').click();
+  await page.locator('[data-schedule-mode="resources"]').click();
   const template = 'TPL-ALEX-OWN';
   await open(`[data-op-remove="templates/${template}"]`, 'Calendar template removal confirmation');
   assert.notEqual((await api('workspace')).outpatient.templates.find(row => row.id === template).status, 'Removed');

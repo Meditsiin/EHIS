@@ -265,6 +265,8 @@ export default {
   'Patient summary': 'Patsiendi kokkuvõte',
   'Problems': 'Probleemid',
   'Key results': 'Olulised tulemused',
+  'Previous: {value}': 'Eelmine: {value}',
+  'Over 24 hours old': 'Üle 24 tunni vana',
   'Recent events': 'Viimased sündmused',
   'Compiled from the record at {time} by fixed rules, not AI; it is compiled again each time it is opened.': 'Koostatud haigusloo andmetest {time} kindlate reeglite järgi, mitte tehisintellektiga; see koostatakse iga avamisel uuesti.',
   'No entries to summarise.': 'Kokkuvõtteks pole kandeid.',

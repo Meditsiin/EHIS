@@ -1,5 +1,5 @@
 import { t, applyDefaultLanguage } from './i18n.js';
-import { permissionDefinitions, roleLabels, clinicalRoles, accessLevels, patientFieldDefinitions, documentAccessDefinitions } from './permissions.js';
+import { permissionDefinitions, roleLabels, clinicalRoles, supportRoles, accessLevels, patientFieldDefinitions, documentAccessDefinitions } from './permissions.js';
 import { addButton, footer, h, icon, errorBox } from './views.js';
 import { studies } from './specialties.js';
 import { chatModels, chatEfforts } from './settings.js';
@@ -38,6 +38,7 @@ export function showSignInPage(info, message = '') {
   if (context.dialog.open) context.closeDialog(true);
   signInInfo = info;
   state.currentUser = null;
+  delete document.documentElement.dataset.theme;
   delete document.documentElement.dataset.textSize;
   delete document.documentElement.dataset.density;
   if (info.defaultLanguage) applyDefaultLanguage(info.defaultLanguage);
@@ -172,7 +173,7 @@ export function adminRoles() {
 function editRole(id) {
   const { state, openDialog, dialog } = context;
   const role = state.roles.find(item => item.id === id) || { id: '', label: '', basedOn: 'nurse', permissions: [], adGroup: '', idleMinutes: null };
-  const options = [['', t('No clinical work area')], ...clinicalRoles.map(item => [item, roleLabel(item)])];
+  const options = [['', t('No clinical work area')], ...[...clinicalRoles, ...supportRoles].map(item => [item, roleLabel(item)])];
   const accessLabels = { none: 'No access', read: 'Read only', write: 'Read and write' };
   const accessFields = (property, title, definitions) => `<details><summary>${h(t(title))}</summary><div class="field-grid">${Object.entries(definitions).map(([key, label]) => `<label class="field">${h(t(label))}<span class="select-wrap"><select data-role-access="${property}" data-access-key="${h(key)}">${accessLevels.map(level => `<option value="${level}" ${(role[property]?.[key] ?? 'write') === level ? 'selected' : ''}>${h(t(accessLabels[level]))}</option>`).join('')}</select></span></label>`).join('')}</div></details>`;
   openDialog(id ? 'Edit role' : 'Add role', `<form id="role-form" class="note-form" data-role="${h(id)}">
@@ -215,6 +216,7 @@ function saveRole(form) {
 const securityTitles = {
   'profile.defaultsChanged': 'Personal defaults changed',
   'profile.phrasesChanged': 'Quick phrases changed',
+  'profile.shortcutRemoved': 'Recent patient shortcut removed',
   'signin.succeeded': 'Signed in', 'signin.failed': 'Sign-in failed', 'signin.locked': 'Sign-in locked', signout: 'Signed out', 'session.idleExpired': 'Signed out after inactivity',
   'request.refused': 'Request refused', 'server.error': 'Server error', 'client.error': 'Browser error', 'log.exported': 'Log exported', 'sync.unverified': 'Change log continued from an unsigned entry', 'sync.rewritten': 'A partner hospital’s change log was rewritten or shortened', 'sync.missing': 'The change log lacks entries a partner hospital saw', 'sync.settingsSent': 'Staff settings sent to a partner hospital', 'password.changed': 'Password changed', 'password.changeRefused': 'Password change refused',
 };

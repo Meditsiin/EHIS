@@ -117,8 +117,9 @@ function command(editor, name, value = null) {
 }
 function mode(editor, next) {
   if (editor.mode === next) return;
-  if (next === 'markdown') sync(editor);
-  else refresh(editor);
+  // Visual edits already sync on input. Reading the source must not rewrite
+  // untouched Markdown (e.g. numbered lists) or mark a new section as edited.
+  if (next === 'visual') refresh(editor);
   editor.mode = next;
   editor.host.dataset.mode = next;
   editor.textarea.hidden = next !== 'markdown';

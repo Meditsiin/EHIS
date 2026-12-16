@@ -55,22 +55,23 @@
 ### Ravijuhu teenuste sisestamine, kontroll ja tühistamine
 <!-- 154,156,158 | coding billing services procedure service code cancel unperformed Tervisekassa arveldus teenus kodeeri tühista arverida -->
 
-1. Vali **Haiguslugu** ja konkreetne ravijuht. Ava **Teenused ja arveldus**. Kontrolli automaatselt tekkinud ridu ja allikat, et vältida sama teenuse korduvat lisamist. Teenuse võib registreerida arst, resident, õde või füsioterapeut.
+1. Arveldajana vali osakonna nimekirjast patsient ja ravijuht. Kliinilisel töökohal vali **Haiguslugu** ja konkreetne ravijuht. Ava **Teenused ja arveldus**. Kontrolli automaatselt tekkinud ridu ja allikat, et vältida sama teenuse korduvat lisamist. Teenuse võib registreerida arst, resident, õde või füsioterapeut.
 2. Puuduva rea jaoks vali **Sisesta teenus**. Vali kehtiv kood ja kuupäev, märgi koht, kogus, töömaht ning seotud protseduurikorraldus, materjalid ja ravimid. Kui korraldus on täitmata, kontrolli enne arveldamist täitmise olekut.
-3. Kontrolli koode ja blokeerivaid leide. Teenuseosutaja vahetusel kontrolli, millise episoodi ajal teenus osutati. Tegemata teenusel vaata üle ka algne korraldus. Eksliku manuaalse rea tühistamisel sisesta põhjus. Volitatud administraator saab kasutada **Kodeeri ümber**. Kontrolli juba koostatud arveid eraldi.
+3. Kontrolli koode ja blokeerivaid leide. Teenuseosutaja vahetusel kontrolli, millise episoodi ajal teenus osutati. Tegemata teenusel vaata üle ka algne korraldus. Eksliku manuaalse rea tühistamisel sisesta põhjus. Kodeerimisõigusega arveldaja või administraator saab kasutada **Kodeeri ümber**. Kontrolli juba koostatud arveid eraldi.
 
 ### Arve koostamine, omaosalus, ettemaks ja võlgnevus
 <!-- 155 | invoice payer insurance copay prepayment estimate debt arve maksja omaosalus ettemaks võlgnevus -->
 
-1. Arst, resident, õde või administraator valib **Teenused ja arveldus → Alusta arve koostamist**. Kontrolli maksjat, arveldamata ridu, hindu, koguseid ja eelnevaid arveid. Uuringu sponsori kulud kontrolli eraldi.
-2. Vajaduse korral vali patsiendi omaosaluse arve. Plaanilise teenuse ettemaksuks sisesta planeeritud teenused, salvesta plaan ja vali **Küsi ettemaksuarvet**. Olemasoleva võla päringuks vali **Kontrolli võlgnevust**.
-3. Vaata eelkalkulatsioon üle. Blokeeriva vea korral paranda alusandmed. Kinnita saatmine nupuga **Saada arveldussüsteemi** ja kontrolli arve olekut. Tegemist on demoliidesega.
+1. Arst, resident, õde, arveldaja või administraator valib **Teenused ja arveldus → Alusta arve koostamist**. Kontrolli maksjat, arveldamata ridu, hindu, koguseid ja eelnevaid arveid. Uuringu sponsori kulud kontrolli eraldi. Õde saab raviarve ja omaosaluse arve väljastada ka õhtusel või nädalavahetuse väljakirjutamisel.
+2. Päises kuvatakse praegune kindlustus, arvel ravi alguse demoandmed. Kontrolli maksjat ka siis, kui valitud on patsient. Kui Eesti kindlustust pole tuvastatud, vali vajaduse korral erakindlustus või Tervisekassa ja kinnita **Rahastamise alus**. Euroopa ravikindlustuskaardi, asendussertifikaadi või S2 korral sisesta kontrollitud dokumendi number. Kindlustamata inimese vältimatu abi märgi eraldi.
+3. Vajaduse korral vali patsiendi omaosaluse arve. Voodipäevatasu on kuni 5 eurot päevas kuni kümne tasulise päeva eest. Kontrolli erandeid. Euroopa ravikindlustuskaardi või S2 korral vormista esmalt raviarve. Plaanilise teenuse ettemaksuks sisesta planeeritud teenused, salvesta plaan ja vali **Küsi ettemaksuarvet**. Olemasoleva võla päringuks vali **Kontrolli võlgnevust**.
+4. Vaata eelkalkulatsioon üle. Blokeeriva vea korral paranda alusandmed. Kinnita saatmine nupuga **Saada arveldussüsteemi** ja kontrolli arve olekut. Tegemist on demoliidesega.
 
 ### Tagasi lükatud arve, kreeditarve ja ravimaht
 <!-- 157 | rejected invoice correction credit rebill budget volumes contract parandus kreeditarve ravimaht arveldus tagasilükatud -->
 
 1. Ava ravijuhu arve ja loe arveldussüsteemi vastust. Kontrolli puuduvaid koode, maksjat, teenuste kehtivust ja pärast arve koostamist tehtud muudatusi.
-2. Paranda lähteandmed ning vali tagasilükatud arvel **Saada parandatud arve uuesti**. Juba edastatud arve muudatusel sisesta põhjus ja vali oleku järgi **Saada parandus** või **Tühista kreeditarvega**. Kontrolli paranduse vastust.
+2. Arveldajana kontrolli teenuserea tunnust ja paranda lähteandmed ning vali tagasilükatud arvel **Saada parandatud arve uuesti**. Kreeditarve vajab eraldi õigust. Juba edastatud arve muudatusel sisesta põhjus ja vali oleku järgi **Saada parandus** või **Tühista kreeditarvega**. Kontrolli paranduse vastust.
 3. Administraator näeb **Haldus → Arveldus (demo)** all liidese logi, kliente ja maksjaid. Ravimahtude juures vali kuu ja teenuse liik ning võrdle planeeritud, osutatud ja arveldatud koguseid. Mahu muutmiseks vali **Muuda mahte**.
 
 ### Koondaruanne, kliiniline patsiendipäring ja tekstiotsing
@@ -85,7 +86,7 @@
 ### Uue rolli loomine, õiguste muutmine ja seansi lõpetamine
 <!-- 175,178 | create role revoke access active session permission staff rights configure roles loo roll töötaja õigused ligipääs eemalda seanss -->
 
-1. Administraator avab **Haldus → Rollid → Lisa roll**. Anna rollile kood ja nimi, vali alusroll ning määra toimingute, andmeväljade ja dokumendiliikide õigused. Kontrolli tegevusetuse piiri, uuringupatsientidega piiramist ja vestluse õigusi. Vali **Salvesta roll**.
+1. Administraator avab **Haldus → Rollid → Lisa roll**. Anna rollile kood ja nimi, vali alusroll ning määra toimingute, andmeväljade ja dokumendiliikide õigused. Kontrolli tegevusetuse piiri, uuringupatsientidega piiramist ja vestluse õigusi. Vali **Salvesta roll**. Tugipersonalile vali eraldi tööala **Registratuuri töötaja**, **Osakonna assistent** või **Arveldaja**. Asenda varasem piiratud õeroll. Kontrolli assistendi ja arveldaja osakonda.
 2. Ava **Haldus → Töötajad**, otsi nime või töötaja tunnuse järgi, vali töötaja ja kontrolli rolli ning isiklikke õigusi. Rolli muutmine mõjutab selle kõiki kasutajaid. Ühelt isikult õiguse eemaldamisel kontrolli ka teisi rolle ja erandeid.
 3. Salvesta ning kontrolli töötaja tegelikke õigusi ja auditilogi. Kui ligipääs tuleb kohe lõpetada, kontrolli ka **Süsteem → Olek** all aktiivseid seansse ja lõpeta vastav seanss. Töörolli vahetamine profiilis ei eemalda õigusi.
 
@@ -116,7 +117,7 @@
 
 1. Administraator kontrollib **Haldus → Seaded** all asutuse AI-teenust, selle seadistust ja vaikemudelit. Kui teenus on välja lülitatud, ei piisa rolli lubamisest.
 2. Ava **Haldus → Rollid**, vali roll ja **Tehisintellekti vestluse õigused**. Märgi lubatud mudelid ja suurim arutlustase. Ainult kindlate mudelite lubamiseks eemalda asutuse vaikevalik. Kõigi valikute eemaldamine keelab vestluse selle rolli kaudu.
-3. Kontrolli teisi määratud rolle, sest load ühinevad mudeli kaupa. Kasutaja saab vestluses valida teenusega ühilduvate lubatud mudelite ja tasemete vahel. Kasutuse ülevaates kontrolli perioodi ja teenust. Puuduvad kuluandmed ei tähenda nullkulu.
+3. Kontrolli teisi määratud rolle, sest load ühinevad mudeli kaupa. Kasutaja valib mudeli ja arutlustaseme Eia vestluse päises nupuga **Vestluse seaded**. Kasutuse ülevaates kontrolli perioodi ja teenust. Puuduvad kuluandmed ei tähenda nullkulu.
 
 ### Süsteemi olek, jõudlus, hooldus ja varukoopiad
 <!-- 186,187 | operations system status monitoring performance latency maintenance backups restore archive retention audit jõudlus varukoopia süsteem teavitus hooldus -->

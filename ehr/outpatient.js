@@ -2,12 +2,15 @@ import { t, recordText } from './i18n.js';
 import { getDemoNow, tallinnDate, tallinnTimeToISO, addDays, today, validDate } from './model.js';
 import { clinics, departments, getWardBeds } from './wards.js';
 import { staff, isAdmin } from './care-teams.js';
-import { canAdmit } from './adt.js';
+import { canAdmit, hasRecordedDeath } from './adt.js';
 import { referralSpecialties, openReferrals, referralPriorities } from './referrals.js';
 import { allows } from './permissions.js';
-import { addButton, h, r, field, select, searchableSelect, footer, errorBox, showError, actionMenu } from './views.js';
+import { addButton, h, r, field, input, inputValue, select, searchableSelect, footer, errorBox, showError, actionMenu } from './views.js';
 import { patientPicker } from './patient-search.js';
-import { calendarNavigation, handleCalendarNavigation, appointmentTimeFields, calendarDays, schedulingTimetable, handleAppointmentTimeClick } from './scheduling.js';
+import { shiftCalendarDate, calendarNavigation, handleCalendarNavigation, appointmentTimeFields, calendarDays, schedulingTimetable, handleAppointmentTimeClick } from './scheduling.js';
+import { installWeekScroll } from './week-scroll.js';
+import { formatDateInput } from './date-input.js';
+import { installTableScroll } from './table-scroll.js';
 import { installSchedulingDragDrop } from './scheduling-drag.js';
 import { staffPicker, staffPickerValues, setStaffPickerExcluded } from './staff-search.js';
 
@@ -137,7 +140,7 @@ export function slotProblem(slot, calendar) {
 // Validates a booking against the slot templates, blocked times, other bookings and the slot's rules.
 // Returns the slot and the warnings to confirm; refusals throw with an HTTP status.
 export function checkBooking(input, { user, records, calendar, referrals = [], people = staff, now = getDemoNow() }) {
-  if (!canBook(user)) fail(403, 'Only doctors, residents and nurses book appointments.');
+  if (!canBook(user)) fail(403, 'Your role cannot book appointments.');
   const record = records.find(item => item.patient.id === input?.patientId);
   if (!record) fail(400, 'Choose a known demo patient.');
   const template = calendar.templates.find(item => item.id === input.templateId);
@@ -183,6 +186,15 @@ export function checkMove(appointment, input, { calendar, referrals = [], ...con
 }
 
 const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
+function hasOpening(from, to, weekdays, clinic) {
+  const first = weekdayOf(from);
+  return weekdays.some(day => {
+    for (let date = addDays(from, (day - first + 7) % 7); date <= to; date = addDays(date, 7)) {
+      if (clinic === 'Dialysis' || !holidayOn(date)) return true;
+    }
+    return false;
+  });
+}
 // Validates a new weekly slot template ("open slots").
 export function checkTemplate(input, { user, calendar, people = staff, now = getDemoNow() }) {
   // A template without a device or booking rule says so by leaving the keys out.
@@ -198,14 +210,17 @@ export function checkTemplate(input, { user, calendar, people = staff, now = get
   if (device === undefined || (device && roomKey(device) !== roomKey(input))) fail(400, 'Choose a device that stands in this room.');
   if (!Array.isArray(input.weekdays) || !input.weekdays.length || input.weekdays.some(day => !Number.isInteger(day) || day < 1 || day > 7) || new Set(input.weekdays).size !== input.weekdays.length) fail(400, 'Choose at least one weekday.');
   if (!slotLengths.includes(input.slotMinutes)) fail(400, 'Choose a slot length.');
-  if (!timePattern.test(input.from) || !timePattern.test(input.to) || minutes(input.to) - minutes(input.from) < input.slotMinutes) fail(400, 'Enter clinic hours as HH:MM, with room for at least one slot.');
+  if (typeof input.from !== 'string' || typeof input.to !== 'string' || !timePattern.test(input.from) || !timePattern.test(input.to) || minutes(input.to) - minutes(input.from) < input.slotMinutes) fail(400, 'Enter clinic hours as HH:MM, with room for at least one slot.');
   if (!validDate(input.validFrom) || !validDate(input.validTo) || input.validFrom < tallinnDate(now) || input.validTo < input.validFrom || input.validTo > addDays(input.validFrom, 731)) fail(400, 'Choose a validity from today of at most two years.');
   if (input.restriction !== null && !Object.hasOwn(slotRestrictions, input.restriction)) fail(400, 'Choose a known booking rule.');
   if (resource && input.restriction === 'own') fail(400, 'A resource calendar cannot be restricted to its owner.');
   if (!ruleModes.includes(input.ruleMode)) fail(400, 'Choose whether the rule blocks or warns.');
   if (input.overbooking !== undefined && !overbookingLimits.includes(input.overbooking)) fail(400, 'Choose how many extra bookings a slot may take.');
+  if (!hasOpening(input.validFrom, input.validTo, input.weekdays, input.clinic)) fail(400, 'No selected weekday is open in this date range.');
   const clash = calendar.templates.find(item => item.status !== 'Removed' && (ownerId && item.userId === ownerId || roomKey(item) === roomKey(input) || (device && item.deviceId === device.id))
-    && item.weekdays.some(day => input.weekdays.includes(day)) && item.validFrom <= input.validTo && input.validFrom <= item.validTo && minutes(item.from) < minutes(input.to) && minutes(input.from) < minutes(item.to));
+    && item.validFrom <= input.validTo && input.validFrom <= item.validTo && minutes(item.from) < minutes(input.to) && minutes(input.from) < minutes(item.to)
+    && hasOpening(item.validFrom > input.validFrom ? item.validFrom : input.validFrom, item.validTo < input.validTo ? item.validTo : input.validTo,
+      item.weekdays.filter(day => input.weekdays.includes(day)), input.clinic));
   if (clash) fail(409, 'These hours overlap another template of the clinician, room or device.');
   return { userId: ownerId, clinic: input.clinic, room: input.room, deviceId: device?.id ?? null, weekdays: input.weekdays.toSorted(), from: input.from, to: input.to, slotMinutes: input.slotMinutes, validFrom: input.validFrom, validTo: input.validTo, restriction: input.restriction, ruleMode: input.ruleMode, overbooking: input.overbooking || 0, status: 'Active' };
 }
@@ -227,11 +242,11 @@ export function checkBlock(input, { user, calendar, people = staff, now = getDem
 
 // Free slots from a date onwards, earliest first, optionally limited to one calendar view or clinic.
 export function freeSlots(calendar, { from, days = 60, by, id, clinic, now = getDemoNow(), limit = 40 }) {
-  const found = [];
+  const found = [], templates = calendar.templates.filter(template => (!clinic || template.clinic === clinic) && (by === 'patient' || matches(template, by, id)));
   for (let day = 0; day < days && found.length < limit; day++) {
     const date = addDays(from, day);
-    found.push(...calendar.templates.flatMap(template => templateSlots(template, date))
-      .filter(slot => Date.parse(slot.end) > Date.parse(now) && (!clinic || slot.clinic === clinic) && (by === 'patient' || matches(slot, by, id)) && !slotProblem(slot, calendar))
+    found.push(...templates.flatMap(template => templateSlots(template, date))
+      .filter(slot => Date.parse(slot.end) > Date.parse(now) && !slotProblem(slot, calendar))
       .toSorted((a, b) => Date.parse(a.start) - Date.parse(b.start)));
   }
   return found.slice(0, limit);
@@ -376,36 +391,67 @@ function appointmentCard(item) {
   const move = app.state.role === 'clinician' && canBook(app.state.currentUser) && item.status === 'Booked';
   return `<article class="op-appointment-card" data-op-event="${h(item.id)}" ${move ? `draggable="true" data-scheduling-drag="${h(item.id)}"` : ''}><time><button class="text-button" data-op-show="${h(item.id)}" aria-label="${h(t('Appointment details'))}">${app.time(item.start)}–${app.time(item.end)}</button></time>${item.anonymous ? h(t('Occupied')) : `<button class="source-link" data-patient="${h(item.patientId)}" aria-label="${h(t('Open {name} chart', { name }))}">${h(name)}</button>`}<span class="small muted">${h(calendarLabel(item))}</span><div class="spread">${appointmentStatusBadge(item)}${move ? `<button class="text-button" data-op-move="${h(item.id)}" aria-label="${h(t('Change time'))}">${app.icon('edit')}</button>` : ''}</div>${move && tallinnDate(item.start) === today() ? `<button class="primary-button" data-op-action="arrive" data-op-id="${h(item.id)}">${h(t('Arrived'))}</button>` : ''}${appointmentCancelButton(item, app.state.currentUser, app.state.role)}</article>`;
 }
-function dayCell(date, settings) {
-  const plan = dayPlan(calendar(), date, settings.by, settings.id), booked = plan.appointments.filter(isBooked);
+function dayCell(date, settings, schedule) {
+  const plan = dayPlan(schedule, date, settings.by, settings.id), booked = plan.appointments.filter(isBooked);
   const inactive = plan.holiday || weekdayOf(date) > 5;
-  const items = booked.slice(0, 3).map(appointmentCard).join('');
-  return `<td class="${inactive ? 'op-inactive' : ''}${date === today() ? ' op-today' : ''}"><button class="text-button" data-op-day="${date}">${app.date(noonOf(date), { month: undefined })}</button>${plan.holiday ? `<p class="small">${r(plan.holiday)}</p>` : ''}${items}${booked.length > 3 ? `<button class="text-button" data-op-day="${date}">${h(t('All appointments'))} (${booked.length})</button>` : ''}<p class="small muted">${h(t('{booked} booked · {free} free', { booked: booked.length, free: plan.free.length }))}</p></td>`;
+  const count = t('{booked} booked · {free} free', { booked: booked.length, free: plan.free.length });
+  const preview = booked.length
+    ? `<details><summary>${h(count)}</summary>${booked.slice(0, 3).map(appointmentCard).join('')}${booked.length > 3 ? `<button class="text-button" data-op-day="${date}">${h(t('All appointments'))} (${booked.length})</button>` : ''}</details>`
+    : `<button class="text-button" data-op-day="${date}">${h(count)}</button>`;
+  return `<td class="${inactive ? 'op-inactive' : ''}${date === today() ? ' op-today' : ''}"><button class="text-button" data-op-day="${date}">${app.date(noonOf(date), { month: undefined })}</button>${plan.holiday ? `<p class="small">${r(plan.holiday)}</p>` : ''}${preview}</td>`;
+}
+function weekAppointment({ item, compact }) {
+  const card = appointmentCard(item);
+  if (!compact || item.status !== 'Booked' || unclosed(item)) return card;
+  const patient = !item.anonymous && app.records().find(row => row.patient.id === item.patientId)?.patient;
+  return `<details class="op-compact-booking"><summary><time>${app.time(item.start)}</time> · ${h(patient?.name || t('Occupied'))}<span class="small muted">${h(calendarLabel(item))}</span></summary>${card}</details>`;
+}
+function calendarScrollbar() {
+  return `<input type="range" class="table-scrollbar" min="0" value="0" aria-label="${h(t('Scroll through days'))}" title="${h(t('Drag or use Shift + mouse wheel'))}">`;
+}
+
+function syncCalendarHeader() {
+  const scroller = app.root.querySelector('.op-main-calendar .table-scrollbar + .table-scroll');
+  if (!scroller) return;
+  const top = scroller.previousElementSibling.offsetHeight - scroller.getBoundingClientRect().top;
+  scroller.style.setProperty('--op-header-top', Math.max(0, top) + 'px');
+}
+
+function weekTitle(date) {
+  return t('Week from {date}', { date: app.date(noonOf(weekStart(date)), { year: 'numeric' }) });
+}
+function weekDays(settings, start) {
+  const schedule = calendar(), byDay = Map.groupBy(schedule.appointments, item => tallinnDate(item.start));
+  return calendarDays(start, 'week').map(date => ({ date, ...dayPlan({ ...schedule, appointments: byDay.get(date) || [] }, date, settings.by, settings.id) }));
+}
+function weekStrip(days, selected) {
+  return `<div class="op-week-days" role="group" aria-label="${h(t('Week'))}">${days.map(day => `<button type="button" data-op-week-day="${day.date}" aria-pressed="${day.date === selected}" aria-label="${h(app.date(noonOf(day.date), { weekday: 'long', month: 'long' }))}"><span>${h(app.date(noonOf(day.date), { weekday: 'short', day: undefined, month: undefined }))}</span><strong>${Number(day.date.slice(8))}</strong><small>${day.appointments.filter(isBooked).length}</small></button>`).join('')}</div>`;
 }
 function weekView(settings) {
-  const days = calendarDays(settings.date, 'week').map(date => ({ date, ...dayPlan(calendar(), date, settings.by, settings.id) }));
-  const narrow = globalThis.matchMedia?.('(max-width:780px)').matches;
-  const visibleDays = narrow ? days.filter(day => day.date === settings.date) : days;
+  const days = weekDays(settings, settings.date);
+  return weekStrip(days, settings.date) + calendarScrollbar() + weekTable(days, settings.date);
+}
+function weekTable(days, selectedColumn) {
   const spansDays = block => tallinnDate(block.start) !== tallinnDate(block.end);
   const canBookHere = app.state.role === 'clinician' && canBook(app.state.currentUser);
-  const entries = visibleDays.flatMap(day => [
-    ...day.appointments.filter(isBooked).map(item => ({ id: item.id, columnId: day.date, at: item.start, end: item.end, kind: 'booked', item })),
+  const entries = days.flatMap(day => [
+    ...day.appointments.filter(isBooked).map(item => ({ id: item.id, columnId: day.date, at: item.start, end: item.end, kind: 'booked', item, compact: day.appointments.length >= 8 })),
     ...day.free.map(slot => ({ id: `${slot.templateId}|${slot.start}`, columnId: day.date, at: slot.start, end: slot.end, kind: 'free', slot })),
     ...day.blocks.filter(block => !spansDays(block)).map(block => ({ id: block.id, columnId: day.date, at: block.start, end: block.end, kind: 'blocked', block })),
   ]);
-  const dayStrip = narrow ? `<div class="op-week-days" role="group" aria-label="${h(t('Week'))}">${days.map(day => `<button type="button" data-op-week-day="${day.date}" aria-pressed="${day.date === settings.date}" aria-label="${h(app.date(noonOf(day.date), { weekday: 'long', month: 'long' }))}"><span>${h(app.date(noonOf(day.date), { weekday: 'short', day: undefined, month: undefined }))}</span><strong>${Number(day.date.slice(8))}</strong><small>${day.appointments.filter(isBooked).length}</small></button>`).join('')}</div>` : '';
-  return dayStrip + schedulingTimetable({ prefix: 'outpatient', className: 'op-week-scroll', columns: visibleDays.map(day => ({ id: day.date, label: app.date(noonOf(day.date), { weekday: 'short' }), day })), entries, selectedColumn: settings.date,
+  return schedulingTimetable({ prefix: 'outpatient', className: 'op-week-scroll', columns: days.map(day => ({ id: day.date, label: app.date(noonOf(day.date), { weekday: 'short' }), day })), entries, selectedColumn,
     renderColumn: ({ id, label, day }) => `<button class="text-button" data-op-day="${id}">${h(label)}</button><span class="small muted">${h(t('{booked} booked · {free} free', { booked: day.appointments.filter(isBooked).length, free: day.free.length }))}</span>${day.holiday ? `<span class="small">${r(day.holiday)}</span>` : ''}${day.blocks.filter(spansDays).map(block => `<p class="op-blocked-time small">${h(t('Blocked time'))}: ${app.stamp(block.start)} – ${app.stamp(block.end)}<br>${r(block.reason)}</p>`).join('')}`,
-    renderEntry: entry => entry.item ? appointmentCard(entry.item) : entry.block ? `<p class="op-blocked-time small">${h(t('Blocked time'))}: ${app.time(entry.at)}–${app.time(entry.end)}<br>${r(entry.block.reason)}</p>`
+    renderEntry: entry => entry.item ? weekAppointment(entry) : entry.block ? `<p class="op-blocked-time small">${h(t('Blocked time'))}: ${app.time(entry.at)}–${app.time(entry.end)}<br>${r(entry.block.reason)}</p>`
       : `<button class="op-free-time" ${canBookHere ? `data-op-book="${h(entry.id)}" data-scheduling-drop="${h(entry.id)}"` : `data-op-day="${entry.columnId}"`} aria-label="${h(slotLabel(entry.slot))}" title="${h(slotLabel(entry.slot))}">${app.time(entry.at)}<small>${h(calendarLabel(entry.slot))}</small></button>` });
 }
 function monthView(settings) {
+  const schedule = calendar(), byDay = Map.groupBy(schedule.appointments, item => tallinnDate(item.start));
   const first = settings.date.slice(0, 8) + '01', start = weekStart(first), rows = [];
   for (let week = start; week.slice(0, 7) <= first.slice(0, 7); week = addDays(week, 7)) {
-    rows.push(`<tr>${[0, 1, 2, 3, 4, 5, 6].map(day => { const date = addDays(week, day); return date.slice(0, 7) === first.slice(0, 7) ? dayCell(date, settings) : '<td></td>'; }).join('')}</tr>`);
+    rows.push(`<tr>${[0, 1, 2, 3, 4, 5, 6].map(day => { const date = addDays(week, day); return date.slice(0, 7) === first.slice(0, 7) ? dayCell(date, settings, { ...schedule, appointments: byDay.get(date) || [] }) : '<td></td>'; }).join('')}</tr>`);
   }
   const names = [0, 1, 2, 3, 4, 5, 6].map(day => `<th>${app.date(noonOf(addDays(start, day)), { day: undefined, month: undefined, weekday: 'short' })}</th>`).join('');
-  return `<div class="table-scroll"><table class="op-calendar"><thead><tr>${names}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
+  return `${calendarScrollbar()}<div class="table-scroll op-month-scroll" tabindex="0" role="region" aria-label="${h(t('Calendar'))}"><table class="op-calendar"><thead><tr>${names}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 function patientView(settings) {
   const items = calendar().appointments.filter(item => item.patientId === settings.id).toSorted((a, b) => Date.parse(a.start) - Date.parse(b.start));
@@ -413,8 +459,8 @@ function patientView(settings) {
   return (items.map(item => appointmentRow(item, true)).join('') || `<p class="empty">${h(t('This patient has no appointments.'))}</p>`)
     + (referrals.length ? `<div class="panel-body"><h3>${h(t('Open outpatient referrals'))}</h3>${referrals.map(referralItem).join('')}</div>` : '');
 }
-function resourceView(settings) {
-  const from = weekStart(settings.date), rows = resourceUse(calendar(), from, 7);
+function resourceView(date) {
+  const from = weekStart(date), rows = resourceUse(calendar(), from, 7);
   const label = row => row.kind === 'doctor' ? h(nameOf(row.id)) : row.kind === 'device' ? r(deviceLabel(row.id)) : r(row.id);
   const hours = value => h(t('{hours} h', { hours: Math.round(value / 6) / 10 }));
   const table = (title, kind) => `<h3>${h(t(title))}</h3><div class="table-scroll"><table><thead><tr><th>${h(t('Resource'))}</th><th>${h(t('Linked to'))}</th><th>${h(t('Open'))}</th><th>${h(t('Booked'))}</th><th>${h(t('Use'))}</th></tr></thead><tbody>${rows.filter(row => row.kind === kind).map(row => `<tr><td>${label(row)}</td><td>${[...row.links].map(linkLabel).join(', ')}</td><td>${hours(row.open)}</td><td>${hours(row.booked)}</td><td>${row.open ? Math.round(row.booked / row.open * 100) + ' %' : '–'}</td></tr>`).join('')}</tbody></table></div>`;
@@ -454,17 +500,55 @@ function queueDisplay() {
 
 export function renderSchedule() {
   const settings = view();
+  if (app.state.scheduleMode === 'resources') {
+    const date = settings.resourceDate || settings.date;
+    const navigation = calendarNavigation({ prefix: 'op-resources', date, range: 'week', ranges: [] });
+    return `<section class="panel op-resources"><div class="panel-header wrap"><h2>${h(t('Resource use'))}</h2>${navigation}</div>${resourceView(date)}</section>`;
+  }
   const options = viewOptions(settings.by);
   if (!options.some(([value]) => value === settings.id)) settings.id = options[0]?.[0];
-  const ranges = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['resources', 'Resource use']];
   const title = settings.by === 'patient' ? t('Appointments') : settings.range === 'day' ? (settings.date === today() ? t("Today's appointments") : app.date(noonOf(settings.date), { weekday: 'long', year: 'numeric' }))
-    : settings.range === 'week' ? t('Week from {date}', { date: app.date(noonOf(weekStart(settings.date)), { year: 'numeric' }) }) : settings.range === 'month' ? app.date(noonOf(settings.date), { day: undefined, month: 'long', year: 'numeric' }) : t('Resource use');
-  const filters = `<div class="row wrap op-filters">${field('View by', select('op-by', 'View by', calendarViews.map(item => [item, h(t({ doctor: 'Doctor', clinic: 'Department', room: 'Room', device: 'Device', patient: 'Patient' }[item]))]), settings.by))}${settings.by === 'patient' ? patientPicker('op-id', 'Patient', app.records(), settings.id) : settings.by === 'doctor' ? staffPicker('op-id', 'Calendar', doctors(), settings.id) : field('Calendar', searchableSelect('op-id', 'Calendar', options, settings.id))}</div>${settings.by === 'patient' ? '' : calendarNavigation({ prefix: 'outpatient', date: settings.date, range: settings.range, ranges, dateId: 'op-calendar-day' })}`;
-  const body = settings.by === 'patient' ? patientView(settings) : { day: dayView, week: weekView, month: monthView, resources: resourceView }[settings.range](settings);
-  if (settings.by !== 'patient' && settings.range === 'week') queueMicrotask(() => {
-    const scroll = app.root.querySelector('.op-week-scroll'), selected = scroll?.querySelector(`[data-scheduling-column="${settings.date}"]`);
-    if (selected && scroll.scrollWidth > scroll.clientWidth) scroll.scrollLeft = Math.max(0, selected.offsetLeft - 64);
-  });
+    : settings.range === 'week' ? weekTitle(settings.date) : app.date(noonOf(settings.date), { day: undefined, month: 'long', year: 'numeric' });
+  const filters = `<div class="row wrap op-filters">${field('View by', select('op-by', 'View by', calendarViews.map(item => [item, h(t({ doctor: 'Doctor', clinic: 'Specialty', room: 'Room', device: 'Device', patient: 'Patient' }[item]))]), settings.by))}${settings.by === 'patient' ? patientPicker('op-id', 'Patient', app.records(), settings.id) : settings.by === 'doctor' ? staffPicker('op-id', 'Calendar', doctors(), settings.id) : field('Calendar', searchableSelect('op-id', 'Calendar', options, settings.id))}</div>${settings.by === 'patient' ? '' : calendarNavigation({ prefix: 'outpatient', date: settings.date, range: settings.range, dateId: 'op-calendar-day' })}`;
+  const body = settings.by === 'patient' ? patientView(settings) : { day: dayView, week: weekView, month: monthView }[settings.range](settings);
+  if (settings.by !== 'patient' && ['week', 'month'].includes(settings.range)) {
+    const key = [settings.range, settings.date, settings.by, settings.id].join('|');
+    const previous = app.root.querySelector('.op-main-calendar .table-scrollbar + .table-scroll');
+    const restore = previous?.dataset.calendarKey === key, left = previous?.scrollLeft;
+    queueMicrotask(() => {
+      const scroll = app.root.querySelector('.op-main-calendar .table-scrollbar + .table-scroll');
+      if (!scroll || scroll.dataset.calendarKey) return;
+      scroll.dataset.calendarKey = key;
+      if (settings.range === 'week') {
+        const panel = scroll.closest('.op-main-calendar');
+        return installWeekScroll(scroll, {
+          date: settings.date, offset: restore ? previous.dataset.weekOffset : null,
+          renderWeek: start => weekTable(weekDays(settings, start)),
+          onResize: syncCalendarHeader,
+          onDate(date, changedWeek) {
+            settings.date = date;
+            scroll.dataset.calendarKey = [settings.range, date, settings.by, settings.id].join('|');
+            panel.querySelector('[data-scheduling-prefix]').dataset.schedulingDate = date;
+            const input = panel.querySelector('#op-calendar-day');
+            if (document.activeElement !== input) input.value = formatDateInput(date);
+            if (changedWeek) {
+              panel.querySelector('h2').textContent = weekTitle(date);
+              panel.querySelector('.op-week-days').outerHTML = weekStrip(weekDays(settings, date), date);
+            } else {
+              for (const button of panel.querySelectorAll('[data-op-week-day]')) button.setAttribute('aria-pressed', String(button.dataset.opWeekDay === date));
+            }
+          },
+        });
+      }
+      const selected = scroll.querySelector(`[data-op-day="${settings.date}"]`)?.closest('td');
+      if (restore) scroll.scrollLeft = left;
+      else if (selected && selected.getBoundingClientRect().right > scroll.getBoundingClientRect().right) {
+        scroll.scrollLeft = selected.getBoundingClientRect().left - scroll.getBoundingClientRect().left
+          - (scroll.clientWidth - selected.offsetWidth) / 2;
+      }
+      installTableScroll(scroll, { onResize: syncCalendarHeader });
+    });
+  }
   return `<div class="workspace-grid op-workspace"><section class="panel op-main-calendar"><div class="panel-header wrap"><div><h2>${h(title)}</h2><p>${options.find(([value]) => value === settings.id)?.[1] || ''}</p></div></div><div class="panel-body">${filters}</div>${body}<p class="patient-list-note">${h(t('Appointments open the same patient chart used throughout the workspace.'))}</p></section>
     <aside class="context-rail">${queueDisplay()}<section class="panel"><div class="panel-header"><h2>${h(t('Referrals to book'))}</h2></div><div class="panel-body stack">${waitingList(settings)}</div></section></aside></div>`;
 }
@@ -479,24 +563,72 @@ export function scheduleActions() {
     canAdmit(user) ? `<button class="secondary-button" data-op-open="block">${h(t('Block time'))}</button>` : '',
     canOpenSlots(user) ? `<button class="secondary-button" data-op-open="template">${h(t('Open slots'))}</button>` : '',
   ].join('');
-  return actionMenu(management) + (canBook(user) ? addButton('Book appointment', 'data-op-open="book"') : '');
+  if (app.state.scheduleMode === 'resources') return actionMenu(management);
+  const waiting = canBook(user) && !app.state.support ? `<button class="secondary-button" data-op-open="waiting">${h(t('Waiting list'))}</button>` : '';
+  return actionMenu(management) + waiting + (canBook(user) ? addButton('Book appointment', 'data-op-open="book"') : '');
 }
 
 // ---- Dialogs ----
+function showWaiting(query = '') {
+  const names = new Map(app.records().map(row => [row.patient.id, row.patient.name]));
+  const waiting = (app.state.outpatient.waiting || []).toSorted((a, b) => a.createdAt.localeCompare(b.createdAt));
+  const rows = waiting.map(item => `<div class="spread op-referral" data-op-request>
+    <div><strong>${h(names.get(item.patientId))}</strong> · ${h(item.patientId)}
+      <p class="small muted">${r(item.clinic)} · ${item.userId ? h(nameOf(item.userId)) : h(t('Any doctor'))} · ${h(t(item.channel))} · ${h(app.date(item.createdAt, { year: 'numeric' }))}</p></div>
+    <button type="button" class="text-button" data-op-wait-remove="${h(item.id)}">${h(t('Remove'))}</button></div>`).join('');
+  app.openDialog('Appointment waiting list', `<div class="stack">
+    <div class="row wrap">${rows ? field('Search by patient, specialty or doctor', input('op-wait-search', 'Search by patient, specialty or doctor', query, 'type="search"')) : ''}
+      ${addButton('Add to waiting list', 'data-op-wait-add')}</div>
+    <div id="op-wait-entries">${rows}<p class="empty" data-op-wait-empty>${h(t(rows ? 'No matching requests.' : 'No patients are on the waiting list.'))}</p></div>
+    </div>`, '', 'Appointment times');
+  filterWaiting(query);
+}
+function filterWaiting(query) {
+  const entries = app.dialog.querySelector('#op-wait-entries');
+  const search = query.trim().toLowerCase();
+  for (const row of entries.querySelectorAll('[data-op-request]')) row.hidden = !row.firstElementChild.textContent.toLowerCase().includes(search);
+  entries.querySelector('[data-op-wait-empty]').hidden = Boolean(entries.querySelector('[data-op-request]:not([hidden])'));
+}
+function addWaiting() {
+  const settings = view(), doctor = settings.by === 'doctor' ? settings.id : '';
+  const specialties = viewOptions('clinic').filter(([key]) => key !== 'Dialysis');
+  const clinic = settings.by === 'clinic' ? settings.id : calendar().templates.find(item => doctor && item.userId === doctor && item.status !== 'Removed')?.clinic;
+  const patients = app.records().filter(row => !row.restricted && !row.patient.mergedInto && !hasRecordedDeath(row));
+  app.openDialog('Add to waiting list', `<form id="op-wait-form" class="stack">
+    <p class="small muted">${h(t('With the patient’s agreement, reserve the first suitable routine appointment when new slots open. Notifications are recorded in the demo outbox only.'))}</p>
+    ${patientPicker('op-wait-patient', 'Patient', patients, settings.by === 'patient' ? settings.id : app.chartPatientId())}
+    <div class="field-grid">${field('Specialty', searchableSelect('op-wait-clinic', 'Specialty', [['', h(t('Choose…'))], ...specialties], clinic || ''))}
+    ${staffPicker('op-wait-doctor', 'Preferred doctor (optional)', doctors(), doctor, { placeholder: 'Any doctor' })}</div>
+    ${field('Patient’s preferred channel', select('op-wait-channel', 'Patient’s preferred channel', [['', h(t('Choose…'))], ['SMS', h(t('SMS'))], ['E-mail', h(t('E-mail'))]], '', 'required'))}
+    ${errorBox()}</form>`, footer('op-wait-form', 'Register for automatic booking'), 'Appointment waiting list');
+}
+function removeWaiting(id) {
+  const item = app.state.outpatient.waiting.find(entry => entry.id === id);
+  if (!item) return;
+  const patient = app.records().find(row => row.patient.id === item.patientId)?.patient;
+  const query = app.dialog.querySelector('#op-wait-search').value;
+  app.openDialog('Remove from the waiting list', `<form id="op-wait-remove-form" class="stack" data-id="${h(id)}" data-patient-id="${h(item.patientId)}" data-query="${h(query)}">
+    ${app.patientIdentity(patient)}<p>${r(item.clinic)} · ${item.userId ? h(nameOf(item.userId)) : h(t('Any doctor'))}</p>
+    ${field('Reason for removal', '<textarea id="op-wait-reason" maxlength="500" rows="2" required></textarea>')}${errorBox()}</form>`, footer('op-wait-remove-form', 'Remove'), 'Appointment waiting list');
+}
 const slotLabel = slot => `${app.time(slot.start)}–${app.time(slot.end)}${slot.userId ? ` · ${nameOf(slot.userId)}` : ''} · ${recordText(roomKey(slot))}${slot.deviceId ? ` · ${recordText(deviceLabel(slot.deviceId))}` : ''}${slot.restriction ? ` · ${recordText(slotRestrictions[slot.restriction])}` : ''}`;
 const referralOptions = patientId => [['', h(t('No referral'))], ...openReferrals(app.state.referrals, { patientId }).map(item => [item.id, `${r(specialtyLabel(item.targetId) || item.targetId)} · ${r(item.priority)} · ${h(item.requester)}`])];
 let bookingContext;
 function bookingPicker(day, selected) {
-  const slots = bookingSlotsForDay(calendar(), { ...bookingContext.filters, day, appointment: bookingContext.appointment });
+  const schedule = calendar(), { filters, appointment } = bookingContext;
+  const byDay = Map.groupBy(schedule.appointments, item => tallinnDate(item.start));
+  const slotsFor = date => bookingSlotsForDay({ ...schedule, appointments: byDay.get(date) || [] }, { ...filters, day: date, appointment });
+  const slots = slotsFor(day), min = today();
+  const highlightedDates = new Set(calendarDays(day, 'month').filter(date => date >= min && (date === day ? slots : slotsFor(date)).length));
   const previous = bookingContext.preferredTime || selected?.split('|')[1], templateId = bookingContext.preferredTemplateId || selected?.split('|')[0];
   const matching = slots.find(slot => slot.templateId === templateId && previous && app.time(slot.start) === app.time(previous))
     || slots.find(slot => slot.templateId === templateId)
     || slots.find(slot => previous && app.time(slot.start) === app.time(previous));
   const value = slots.some(slot => `${slot.templateId}|${slot.start}` === selected) ? selected : matching ? `${matching.templateId}|${matching.start}` : null;
-  const templates = calendar().templates.filter(template => template.status !== 'Removed' && (!bookingContext.filters.clinic || template.clinic === bookingContext.filters.clinic) && (bookingContext.filters.by === 'patient' || matches(template, bookingContext.filters.by, bookingContext.filters.id)));
-  const columns = templates.filter(template => templateSlots(template, day).length || calendar().appointments.some(item => item.templateId === template.id && tallinnDate(item.start) === day && isBooked(item)))
+  const templates = schedule.templates.filter(template => template.status !== 'Removed' && (!filters.clinic || template.clinic === filters.clinic) && (filters.by === 'patient' || matches(template, filters.by, filters.id)));
+  const columns = templates.filter(template => templateSlots(template, day).length || schedule.appointments.some(item => item.templateId === template.id && tallinnDate(item.start) === day && isBooked(item)))
     .map(template => ({ id: template.id, label: calendarLabel(template), detail: recordText(roomKey(template)) }));
-  const plan = dayPlan(calendar(), day, bookingContext.filters.by === 'patient' ? null : bookingContext.filters.by, bookingContext.filters.id);
+  const plan = dayPlan(schedule, day, filters.by === 'patient' ? null : filters.by, filters.id);
   const busyEntries = templates.flatMap(template => {
     const working = templateSlots(template, day), from = working[0]?.start, to = working.at(-1)?.end;
     return [
@@ -505,7 +637,7 @@ function bookingPicker(day, selected) {
       .map(block => ({ id: block.id, columnId: template.id, at: Date.parse(block.start) < Date.parse(from) ? from : block.start, end: Date.parse(block.end) > Date.parse(to) ? to : block.end, label: t('Blocked time'), kind: 'blocked' })),
     ];
   });
-  return appointmentTimeFields({ prefix: 'op-booking', day, timeId: 'op-slot', columns, busyEntries, choices: slots.map(slot => ({ value: `${slot.templateId}|${slot.start}`, at: slot.start, end: slot.end, label: slotLabel(slot), resourceId: slot.templateId, resourceLabel: calendarLabel(slot) })), selected: value, min: today() })
+  return appointmentTimeFields({ prefix: 'op-booking', day, highlightedDates, timeId: 'op-slot', columns, busyEntries, choices: slots.map(slot => ({ value: `${slot.templateId}|${slot.start}`, at: slot.start, end: slot.end, label: slotLabel(slot), resourceId: slot.templateId, resourceLabel: calendarLabel(slot) })), selected: value, min })
     + `<button type="button" class="text-button" data-op-next-free>${h(t('Next free slot'))}</button>`;
 }
 function refreshBookingPicker(day) {
@@ -522,7 +654,7 @@ function syncAdditionalStaff() {
   const templateId = app.dialog.querySelector('#op-slot')?.value.split('|')[0], owner = calendar().templates.find(template => template.id === templateId)?.userId;
   setStaffPickerExcluded(app.dialog, 'op-staff', owner ? [owner] : []);
 }
-function showBook({ slotKey = null, referralId = null, patientId: forPatient = null } = {}) {
+export function showBook({ slotKey = null, referralId = null, patientId: forPatient = null } = {}) {
   const settings = view(), referral = referralId && app.state.referrals.find(item => item.id === referralId);
   const patientId = referral?.patientId || forPatient || app.chartPatientId();
   const [templateId, start] = slotKey ? slotKey.split('|') : [];
@@ -535,7 +667,7 @@ function showBook({ slotKey = null, referralId = null, patientId: forPatient = n
   const first = chosen || freeSlots(calendar(), { ...bookingContext.filters, from, limit: 1 })[0];
   const picker = bookingPicker(first ? tallinnDate(first.start) : from, slotKey);
   const patients = app.records();
-  app.openDialog('Book appointment', `<form id="op-book-form" class="stack"><div class="field-grid">${patientPicker('op-patient', 'Patient', patients, patientId)}<div class="op-register"><button type="button" class="text-button" data-adt="register">${app.icon('plus')}${h(t('Register patient'))}</button></div></div><div id="op-booking-picker">${picker}</div><div class="field-grid">${field('Visit type', select('op-type', 'Visit type', visitTypes.map(item => [item, r(item)]), 'Outpatient visit'))}${field('Priority', select('op-priority', 'Priority', bookingPriorities.map(item => [item, r(item)]), referral?.priority && referral.priority !== 'Routine' ? 'Urgent' : 'Routine'))}</div>${additionalStaffFields()}${field('Referral', searchableSelect('op-referral', 'Referral', referralOptions(patientId), referralId || ''))}${field('Reason for the visit', `<input id="op-reason" aria-label="${h(t('Reason for the visit'))}" maxlength="200" autocomplete="off"/>`)}${field('Patient instructions (optional)', `<textarea id="op-instructions" aria-label="${h(t('Patient instructions (optional)'))}" maxlength="500" rows="2" placeholder="${h(t('Preparation shown to the patient in the portal, e.g. bring your home blood pressure readings'))}"></textarea>`)}<div id="op-warnings"></div>${errorBox()}</form>`, footer('op-book-form', 'Book'), 'Outpatient schedule');
+  app.openDialog('Book appointment', `<form id="op-book-form" class="stack"><div class="field-grid">${patientPicker('op-patient', 'Patient', patients, patientId)}${!app.state.support && allows(app.state.currentUser, 'register') ? `<div class="op-register"><button type="button" class="text-button" data-adt="register" data-adt-picker="op-patient">${app.icon('plus')}${h(t('Register patient'))}</button></div>` : ''}</div><div id="op-booking-picker">${picker}</div><div class="field-grid">${field('Visit type', select('op-type', 'Visit type', visitTypes.map(item => [item, r(item)]), 'Outpatient visit'))}${field('Priority', select('op-priority', 'Priority', bookingPriorities.map(item => [item, r(item)]), referral?.priority && referral.priority !== 'Routine' ? 'Urgent' : 'Routine'))}</div>${additionalStaffFields()}${field('Referral', searchableSelect('op-referral', 'Referral', referralOptions(patientId), referralId || ''))}${field('Reason for the visit', `<input id="op-reason" aria-label="${h(t('Reason for the visit'))}" maxlength="200" autocomplete="off"/>`)}${field('Patient instructions (optional)', `<textarea id="op-instructions" aria-label="${h(t('Patient instructions (optional)'))}" maxlength="500" rows="2" placeholder="${h(t('Preparation shown to the patient in the portal, e.g. bring your home blood pressure readings'))}"></textarea>`)}<div id="op-warnings"></div>${errorBox()}</form>`, footer('op-book-form', 'Book'), 'Outpatient schedule');
   syncAdditionalStaff();
 }
 function showMove(id, slotKey = null) {
@@ -569,23 +701,64 @@ const calendarOwnerPicker = () => {
   const people = ownedCalendars(), selected = people.find(person => person.id === app.state.currentUser?.id) || people[0];
   return staffPicker('op-owner', 'Calendar owner', people, selected?.id, { required: true });
 };
+function openingPeriod(index, start, end, length = 30) {
+  const suffix = index ? '-' + index : '';
+  const weekdays = [1, 2, 3, 4, 5, 6, 7].map(day => {
+    const date = noonOf(addDays('2026-11-30', day - 1));
+    const label = weekday => app.date(date, { day: undefined, month: undefined, weekday });
+    return `<label title="${h(label('long'))}"><input type="checkbox" name="op-weekday" value="${day}" aria-label="${h(label('long'))}"/>${h(label('short'))}</label>`;
+  }).join('');
+  const dateField = (id, label, date) => field(label, input(id + suffix, label, date, `type="date" min="${today()}" required`));
+  const timeField = (id, label, time) => field(label, input(id + suffix, label, time, 'type="time" required'));
+  return `<fieldset class="op-period" data-period="${suffix}">
+    <legend>${h(t('Period'))}</legend>
+    <div class="op-period-dates">${dateField('op-valid-from', 'Valid from', start)}${dateField('op-valid-to', 'Valid to', end)}</div>
+    <div class="choice-list op-weekdays" role="group" aria-label="${h(t('Weekdays'))}">${weekdays}</div>
+    <div class="op-period-hours">${timeField('op-from', 'Starts at', '08:00')}${timeField('op-to', 'Ends at', '12:00')}
+      ${field('Slot length', select('op-length' + suffix, 'Slot length', slotLengths.map(item => [item, h(t('{minutes} min', { minutes: item }))]), length))}</div>
+    <button type="button" class="text-button" data-op-period-remove>${h(t('Remove period'))}</button>
+  </fieldset>`;
+}
+function periodValues(row) {
+  const read = id => inputValue(row.querySelector('#' + id + row.dataset.period));
+  return { validFrom: read('op-valid-from'), validTo: read('op-valid-to'), from: read('op-from'), to: read('op-to'),
+    slotMinutes: Number(read('op-length')), weekdays: [...row.querySelectorAll('[name="op-weekday"]:checked')].map(item => Number(item.value)) };
+}
+function addPeriod() {
+  const list = app.dialog.querySelector('#op-periods');
+  const previous = periodValues(list.lastElementChild);
+  list.insertAdjacentHTML('beforeend', openingPeriod(list.dataset.next++, previous.validFrom, previous.validTo, previous.slotMinutes));
+  list.lastElementChild.querySelector('input').focus();
+}
 function showTemplate() {
   const resourceManager = canManageCalendar(app.state.currentUser, null);
   const rooms = calendarRooms(calendar()).filter(room => resourceManager || !room.startsWith('Dialysis · ')).map(room => [room, r(room)]);
-  const weekdays = [1, 2, 3, 4, 5, 6, 7].map(day => `<label><input type="checkbox" name="op-weekday" value="${day}"/><span>${app.date(noonOf(addDays('2026-11-30', day - 1)), { day: undefined, month: undefined, weekday: 'long' })}</span></label>`).join('');
-  const months = [[3, 'Three months'], [6, 'Six months'], [12, 'One year'], [24, 'Two years']];
-  app.openDialog('Open slots', `<form id="op-template-form" class="stack"><p class="small muted">${h(t('Opens a weekly series of bookable slots from today. Public holidays and blocked times stay closed.'))}</p><div class="field-grid">${calendarOwnerPicker()}${field('Room', searchableSelect('op-room', 'Room', rooms, rooms[0][0]))}${field('Device', searchableSelect('op-device', 'Device', [['', h(t('No device'))], ...devices.map(item => [item.id, r(item.label)])], ''))}</div>
+  if (resourceManager) rooms.push(['external-dialysis', h(t('New external dialysis station…'))]);
+  const start = view().date > today() ? view().date : today();
+  const end = addDays(shiftCalendarDate(start, 1, 'month'), -1);
+  app.openDialog('Open slots', `<form id="op-template-form" class="stack">
+    <div class="field-grid">${calendarOwnerPicker()}${field('Room', searchableSelect('op-room', 'Room', rooms, rooms[0][0]))}${field('Device', searchableSelect('op-device', 'Device', [['', h(t('No device'))], ...devices.map(item => [item.id, r(item.label)])], ''))}
+    <label class="field" hidden>${h(t('External dialysis location'))}${input('op-external-dialysis', 'External dialysis location', '', 'maxlength="120" disabled required')}</label></div>
     <p id="op-resource-calendar-note" class="small muted" hidden>${h(t('Dialysis slots use a shared resource calendar. Assign staff separately when booking.'))}</p>
-    <details${resourceManager ? '' : ' hidden'}><summary>${h(t('Dialysis outside the hospital'))}</summary><label class="field">${h(t('External dialysis location'))}<input id="op-external-dialysis" maxlength="120" aria-label="${h(t('External dialysis location'))}"/><small class="muted">${h(t('Enter the location, for example Keila dialysis centre. Leave blank to use the selected room.'))}</small></label></details>
-    <fieldset><legend>${h(t('Weekdays'))}</legend><div class="choice-list">${weekdays}</div></fieldset>
-    <div class="field-grid">${field('Starts at', `<input id="op-from" aria-label="${h(t('Starts at'))}" value="08:00" placeholder="08:00" maxlength="5" required/>`)}${field('Ends at', `<input id="op-to" aria-label="${h(t('Ends at'))}" value="12:00" placeholder="12:00" maxlength="5" required/>`)}${field('Slot length', select('op-length', 'Slot length', slotLengths.map(item => [item, h(t('{minutes} min', { minutes: item }))]), 30))}${field('Valid for', select('op-valid', 'Valid for', months.map(([value, label]) => [value, h(t(label))]), 12))}</div>
-    <div class="field-grid">${field('Booking rule', select('op-restriction', 'Booking rule', [['', h(t('No restriction'))], ...Object.entries(slotRestrictions).map(([id, label]) => [id, r(label)])], ''))}${field('When the rule is broken', select('op-mode', 'When the rule is broken', [['block', h(t('Block booking'))], ['warn', h(t('Warn only'))]], 'block'))}${field('Overbooking', select('op-overbooking', 'Overbooking', overbookingLimits.map(item => [item, h(item ? t('Up to {count} extra bookings per slot', { count: item }) : t('No overbooking'))]), 0))}</div>${errorBox()}</form>`, footer('op-template-form', 'Open slots'), 'Outpatient schedule');
+    <p id="op-external-note" class="small muted" hidden>${h(t('Use one name per station. Saving adds this station to room calendars and the dialysis series picker. The demo does not contact the provider.'))}</p>
+    <p id="op-clinic-note" class="small muted">${h(t('Hours repeat on the selected weekdays within each date range. Public holidays and blocked times stay closed.'))}
+    ${app.state.outpatient.waiting?.length ? h(t('Opening routine slots automatically books eligible patients on the waiting list.')) : ''}</p>
+    <div id="op-periods" class="stack" data-next="1">${openingPeriod(0, start, end)}</div>
+    <div>${addButton('Add period', 'data-op-period-add')}</div>
+    <div class="field-grid">${field('Booking rule', select('op-restriction', 'Booking rule', [['', h(t('No restriction'))], ...Object.entries(slotRestrictions).map(([id, label]) => [id, r(label)])], ''))}${field('When the rule is broken', select('op-mode', 'When the rule is broken', [['block', h(t('Block booking'))], ['warn', h(t('Warn only'))]], 'block'))}${field('Overbooking', select('op-overbooking', 'Overbooking', overbookingLimits.map(item => [item, h(item ? t('Up to {count} extra bookings per slot', { count: item }) : t('No overbooking'))]), 0))}</div>${errorBox()}</form>`, footer('op-template-form', 'Open slots'), 'Appointment times');
   syncTemplateOwner();
 }
 function syncTemplateOwner() {
   const form = app.dialog.querySelector('#op-template-form');
   if (!form) return;
-  const resource = form.querySelector('#op-room').value.startsWith('Dialysis · ') || Boolean(form.querySelector('#op-external-dialysis').value.trim());
+  const room = form.querySelector('#op-room').value;
+  const external = room === 'external-dialysis', resource = external || room.startsWith('Dialysis · ');
+  const location = form.querySelector('#op-external-dialysis');
+  location.disabled = !external;
+  location.closest('.field').hidden = !external;
+  form.querySelector('#op-external-note').hidden = !external;
+  form.querySelector('#op-clinic-note').hidden = resource;
+  form.querySelector('#op-device').closest('.field').hidden = external;
   const owner = form.querySelector('#op-owner');
   owner.disabled = resource;
   const picker = owner.closest('[data-staff-picker]');
@@ -604,6 +777,13 @@ function showBlock() {
 const messages = { arrive: 'Arrival recorded.', call: 'Patient called in.', finish: 'Visit finished.', 'no-show': 'Recorded as no-show.' };
 function save(form) {
   const value = id => app.dialog.querySelector('#' + id)?.value.trim() ?? '';
+  if (form.id === 'op-wait-form') {
+    const body = { patientId: value('op-wait-patient'), clinic: value('op-wait-clinic'), userId: value('op-wait-doctor') || null, channel: value('op-wait-channel') };
+    if (!body.patientId) return showError(t('Choose a known demo patient.'));
+    if (!body.clinic) return showError(t('Choose a specialty for an outpatient visit.'));
+    return app.saveChange('calendar/waiting', body, 'Added to the appointment waiting list.', { errorId: 'dialog-error', afterSave: () => showWaiting() });
+  }
+  if (form.id === 'op-wait-remove-form') return app.saveChange(`calendar/waiting/${encodeURIComponent(form.dataset.id)}/remove`, { patientId: form.dataset.patientId, reason: value('op-wait-reason') }, 'Removed from the waiting list.', { errorId: 'dialog-error', afterSave: () => showWaiting(form.dataset.query) });
   if (form.id === 'op-remove-form') return app.saveChange(`calendar/${form.dataset.path}/remove`, {}, form.dataset.path.startsWith('templates/') ? 'Slot template removed.' : 'Blocked time removed.', { errorId: 'dialog-error' });
   if (form.id === 'op-cancel-form') {
     const item = calendar().appointments.find(entry => entry.id === form.dataset.id);
@@ -626,11 +806,22 @@ function save(form) {
     return moveAppointment(bookingContext.appointment, value('op-slot'), form);
   }
   if (form.id === 'op-template-form') {
-    const external = value('op-external-dialysis');
-    const [clinic, room] = external ? ['Dialysis', external] : [value('op-room').slice(0, value('op-room').indexOf(' · ')), value('op-room').slice(value('op-room').indexOf(' · ') + 3)], validFrom = today(), end = new Date(noonOf(validFrom));
-    end.setUTCMonth(end.getUTCMonth() + Number(value('op-valid')));
-    const body = { userId: clinic === 'Dialysis' ? null : value('op-owner'), clinic, room, deviceId: external ? null : value('op-device') || null, weekdays: [...form.querySelectorAll('[name="op-weekday"]:checked')].map(item => Number(item.value)), from: value('op-from'), to: value('op-to'), slotMinutes: Number(value('op-length')), validFrom, validTo: addDays(end.toISOString().slice(0, 10), -1), restriction: value('op-restriction') || null, ruleMode: value('op-mode'), overbooking: Number(value('op-overbooking')) };
-    try { checkTemplate(body, { user: app.state.currentUser, calendar: calendar() }); } catch (error) { return showError(error.message); }
+    const selected = value('op-room'), external = selected === 'external-dialysis';
+    const split = selected.indexOf(' · ');
+    const [clinic, room] = external ? ['Dialysis', value('op-external-dialysis')] : [selected.slice(0, split), selected.slice(split + 3)];
+    const common = { userId: clinic === 'Dialysis' ? null : value('op-owner'), clinic, room, deviceId: external ? null : value('op-device') || null,
+      restriction: value('op-restriction') || null, ruleMode: value('op-mode'), overbooking: Number(value('op-overbooking')) };
+    const rows = [...form.querySelectorAll('.op-period')], periods = rows.map(periodValues);
+    const schedule = { templates: [...calendar().templates] };
+    for (const [index, period] of periods.entries()) {
+      try { schedule.templates.push(checkTemplate({ ...common, ...period }, { user: app.state.currentUser, calendar: schedule })); }
+      catch (error) {
+        showError(t('Period {number}: {message}', { number: index + 1, message: t(error.message) }));
+        rows[index].querySelector('input').focus({ preventScroll: true });
+        return;
+      }
+    }
+    const body = { ...common, periods };
     return app.saveChange('calendar/templates', body, 'Slots opened.', { errorId: 'dialog-error' });
   }
   if (form.id === 'op-maintenance-form') {
@@ -651,9 +842,9 @@ function save(form) {
   try { checked = checkBooking(body, { user: app.state.currentUser, records: app.records(), calendar: calendar(), referrals: app.state.referrals }); } catch (error) { return showError(error.message); }
   const confirm = app.dialog.querySelector('#op-confirm');
   if (checked.warnings.length && !confirm?.checked) return showWarnings(checked.warnings);
-  app.saveChange('appointments', { ...body, confirmWarnings: checked.warnings.length > 0 }, 'Appointment booked.', { errorId: 'dialog-error', afterSave: () => { Object.assign(view(), { date: tallinnDate(start) }); } });
+  app.saveChange('appointments', { ...body, confirmWarnings: Boolean(confirm?.checked) }, 'Appointment booked.', { errorId: 'dialog-error', onWarnings: showWarnings, afterSave: () => { Object.assign(view(), { date: tallinnDate(start) }); } });
 }
-// The server has the complete booking for anonymous rows, including any referral and other visits.
+// Support and anonymous previews omit referral and booking details. Validate those moves on the server.
 function moveAppointment(item, value, form = null) {
   const [templateId, start] = value.split('|');
   const confirmWarnings = Boolean(form && app.dialog.querySelector('#op-confirm')?.checked);
@@ -661,7 +852,7 @@ function moveAppointment(item, value, form = null) {
     if (!form) showMove(item.id, value);
     showWarnings(warnings);
   };
-  if (!item.anonymous) {
+  if (!item.anonymous && !app.state.support) {
     try {
       const { warnings } = checkMove(item, { templateId, start }, { user: app.state.currentUser, records: app.records(), calendar: calendar(), referrals: app.state.referrals });
       if (warnings.length && !confirmWarnings) return review(warnings);
@@ -681,12 +872,24 @@ function showWarnings(warnings) {
 }
 export function installOutpatient(context) {
   app = context;
+  globalThis.addEventListener?.('scroll', syncCalendarHeader, { passive: true });
   installSchedulingDragDrop(app.root, { onDrop({ id, value }) {
     return moveAppointment(calendar().appointments.find(entry => entry.id === id), value);
   }, onError(error) { app.feedback(error.message, true); app.render(); } });
-  const navigate = event => handleCalendarNavigation(event, 'outpatient', next => { Object.assign(view(), next); app.render(); })
+  const navigate = event => handleCalendarNavigation(event, 'outpatient', next => {
+    const scroll = app.root.querySelector('.op-main-calendar .table-scrollbar + .table-scroll');
+    if (scroll) delete scroll.dataset.calendarKey;
+    Object.assign(view(), next);
+    app.render();
+  })
+    || handleCalendarNavigation(event, 'op-resources', ({ date }) => { view().resourceDate = date; app.render(); })
     || handleCalendarNavigation(event, 'op-booking', next => refreshBookingPicker(next.date));
   const click = event => {
+    if (event.target.closest('[data-op-period-add]')) return addPeriod();
+    if (event.target.closest('[data-op-period-remove]')) return event.target.closest('.op-period').remove();
+    if (event.target.closest('[data-op-wait-add]')) return addWaiting();
+    const remove = event.target.closest('[data-op-wait-remove]');
+    if (remove) return removeWaiting(remove.dataset.opWaitRemove);
     if (event.target.closest('[data-scheduling-time-id="op-slot"]') && handleAppointmentTimeClick(event)) return;
     if (navigate(event)) return;
     if (event.target.closest('[data-op-next-free]')) {
@@ -700,13 +903,20 @@ export function installOutpatient(context) {
     const target = event.target.closest('[data-op-day], [data-op-week-day], [data-op-book], [data-op-referral], [data-op-rebook], [data-op-open], [data-op-action], [data-op-cancel], [data-op-move], [data-op-noshow], [data-op-remove], [data-op-show], [data-queue-priority], [data-queue-remove]');
     if (!target) return;
     const { dataset } = target, settings = view();
-    if (dataset.opWeekDay) { settings.date = dataset.opWeekDay; return app.render(); }
+    if (dataset.opWeekDay) {
+      if (settings.date === dataset.opWeekDay) {
+        app.root.querySelector('.op-week-scroll .scheduling-selected-column')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+        return;
+      }
+      settings.date = dataset.opWeekDay;
+      return app.render();
+    }
     if (dataset.opDay) { Object.assign(settings, { date: dataset.opDay, range: 'day' }); return app.render(); }
     if (dataset.opBook) return showBook({ slotKey: dataset.opBook });
     if (dataset.opReferral) return showBook({ referralId: dataset.opReferral });
     // Rebooking a no-show keeps the patient, and its referral while that is still open.
     if (dataset.opRebook) { const item = calendar().appointments.find(entry => entry.id === dataset.opRebook); return showBook({ patientId: item.patientId, referralId: openReferrals(app.state.referrals, { patientId: item.patientId }).some(entry => entry.id === item.referralId) ? item.referralId : null }); }
-    if (dataset.opOpen) return ({ book: showBook, template: showTemplate, block: showBlock, maintenance: showMaintenance })[dataset.opOpen]();
+    if (dataset.opOpen) return ({ book: showBook, waiting: showWaiting, template: showTemplate, block: showBlock, maintenance: showMaintenance })[dataset.opOpen]();
     if (dataset.opShow) return showAppointment(dataset.opShow);
     if (dataset.opCancel) return showCancel(dataset.opCancel);
     if (dataset.opMove) return showMove(dataset.opMove);
@@ -733,12 +943,12 @@ export function installOutpatient(context) {
   });
   app.dialog.addEventListener('change', event => {
     if (navigate(event)) return;
-    if (['op-room', 'op-external-dialysis'].includes(event.target.id)) syncTemplateOwner();
+    if (event.target.id === 'op-room') syncTemplateOwner();
     if (event.target.id === 'op-slot') { [bookingContext.preferredTemplateId, bookingContext.preferredTime] = event.target.value.split('|'); syncAdditionalStaff(); }
     if (event.target.id === 'op-patient') app.dialog.querySelector('#op-referral').innerHTML = referralOptions(event.target.value).map(([value, text]) => `<option value="${h(value)}">${text}</option>`).join('');
     // A changed booking needs its warnings reviewed again.
     if (event.target.closest('#op-book-form, #op-move-form') && event.target.id !== 'op-confirm') app.dialog.querySelector('#op-warnings').innerHTML = '';
   });
-  app.dialog.addEventListener('input', event => { if (event.target.id === 'op-external-dialysis') syncTemplateOwner(); });
+  app.dialog.addEventListener('input', event => { if (event.target.id === 'op-wait-search') filterWaiting(event.target.value); });
   app.dialog.addEventListener('submit', event => { if (event.target.id?.startsWith('op-')) { event.preventDefault(); save(event.target); } });
 }

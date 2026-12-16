@@ -8,8 +8,8 @@ import { t, recordText, getLanguage } from './i18n.js';
 import { getDemoNow, tallinnDate, today } from './model.js';
 import { activeOn, codeOn, listOf, serviceKinds } from './admin.js';
 import {
-  openAdvances, serviceRows, rowsForPayer, ruleFindings, blocking, invoiceRows, priceRows, invoiceTotal, rowDelta, volumeReport, volumeExceeded, debtStatus,
-  canRecordService, canInitiateInvoice, canCode, canCheckDebt,
+  billingCoverage, existingInvoice, fundingLabels, openAdvances, serviceRows, rowsForPayer, ruleFindings, blocking, invoiceRows, priceRows, invoiceTotal, rowDelta, volumeReport, volumeExceeded, debtStatus,
+  canRecordService, canInitiateInvoice, canViewBilling, canRetryInvoice, canCreditInvoice, canCode, canCheckDebt,
 } from './billing.js';
 import { h, r, field, select, searchableSelect, footer, errorBox, icon, value, demoBadge, decimal, decimalInput } from './views.js';
 
@@ -19,8 +19,8 @@ const config = () => app.state.admin?.config || { services: [], payers: [], rule
 const user = () => app.state.currentUser;
 export const money = value => new Intl.NumberFormat(getLanguage() === 'et' ? 'et-EE' : 'en-GB', { style: 'currency', currency: 'EUR' }).format(value);
 
-const context = () => ({ config: config(), orders: app.state.orders || [], staffUpdates: app.state.staffUpdates, operations: app.state.orIcu?.operations || [], icu: app.state.orIcu?.icu || [], oncology: app.state.infectionOncology?.rows || [], stored: billing().stored, now: getDemoNow() });
-const rowsOf = (record, encounterId) => serviceRows(record, encounterId, context());
+const context = () => ({ config: config(), orders: app.state.orders || [], staffUpdates: app.state.staffUpdates, operations: app.state.orIcu?.operations || [], icu: app.state.orIcu?.icu || [], oncology: app.state.infectionOncology?.rows || [], stored: billing().stored, invoices: billing().invoices, now: getDemoNow() });
+const rowsOf = (record, encounterId) => record.chargeRows?.[encounterId] ?? serviceRows(record, encounterId, context());
 const allRows = () => app.records().flatMap(record => record.encounters.flatMap(encounter => rowsOf(record, encounter.id)));
 const invoicesOf = (patientId, encounterId) => billing().invoices.filter(item => item.patientId === patientId && item.encounterId === encounterId);
 const issued = (patientId, encounterId) => invoicesOf(patientId, encounterId).filter(item => item.status === 'Issued' && item.kind !== 'Advance');
@@ -43,7 +43,7 @@ export function billingBlock() {
   const invoices = invoicesOf(record.patient.id, encounterId), debt = latestDebt(record.patient.id);
   const changed = issued(record.patient.id, encounterId).some(item => changedSince(item, record));
   // Roles that record services but do not invoice (physiotherapists) see their services, not prices, invoices or debt.
-  if (!canInitiateInvoice(user())) return canRecordService(user()) ? `<div class="chart-billing"><button class="encounter-item" data-bil-open><span class="encounter-heading"><strong>${h(t('Services'))}</strong></span><span class="encounter-dates">${h(t('Record service'))}</span></button></div>` : '';
+  if (!canViewBilling(user())) return canRecordService(user()) ? `<div class="chart-billing"><button class="encounter-item" data-bil-open><span class="encounter-heading"><strong>${h(t('Services'))}</strong></span><span class="encounter-dates">${h(t('Record service'))}</span></button></div>` : '';
   return `<div class="chart-billing"><button class="encounter-item" data-bil-open><span class="encounter-heading"><strong>${h(t('Services and billing'))}</strong>${demoBadge()}</span><span class="encounter-dates">${h(t('{count} coded services · {total}', { count: rows.length, total: money(invoiceTotal(rows)) }))} · ${invoices.length ? invoices.map(item => `${h(item.number)} · ${h(t(item.status))}`).join(' / ') : h(t('Not invoiced'))}</span></button>${changed ? `<p class="small or-warning">${h(t('Data changed after invoicing.'))}</p>` : ''}${debt ? `<p class="small">${h(t('Debt check'))}: <span class="badge ${debt.answer.debt.status === 'No debt' ? 'teal' : 'amber'}">${h(t(debt.answer.debt.status))}</span> ${debt.answer.debt.total ? h(money(debt.answer.debt.total)) : ''}</p>` : ''}</div>`;
 }
 
@@ -52,8 +52,8 @@ function servicesDialog() {
   const coder = canCode(user());
   const mapping = row => row.tariffReview ? `<br><span class="badge amber">${h(t('Tariff needs review'))}</span>`
     : row.tariffLabel ? `<br>${h(t('Automatic tariff'))} · ${h(row.tariffLabel)}` : '';
-  const origin = row => row.origin === 'manual' ? [row.recordedBy, unitName(row.site), row.minutes ? t('{minutes} min', { minutes: row.minutes }) : '', row.study ? t('Clinical study') : '', ...Object.entries(row.data || {}).map(([key, entry]) => `${recordText(key)}: ${entry}`), ...(row.linked || []).map(recordText), row.comment].filter(Boolean).map(h).join(' · ') : h(t('Generated from the record')) + (row.studyId ? ` · ${h(t('Study sponsor'))}: ${h(row.studySponsor)} · ${h(row.studyId)}` : '') + (row.orderedBy ? ` · ${h(t('Ordered by {name}', { name: row.orderedBy }))}` : '');
-  const table = rows.length ? `<div class="table-scroll"><table class="bil-rows"><thead><tr><th>${h(t('Date'))}</th><th>${h(t('Codes'))}</th><th>${h(t('Service'))}</th><th>${h(t('Quantity'))}</th><th>${h(t('Sum'))}</th><th>${h(t('Source'))}</th><th>${h(t('Checks'))}</th>${coder ? '<th></th>' : ''}</tr></thead><tbody>${rows.map(row => `<tr class="${row.status === 'Voided' ? 'bil-voided' : ''}"><td>${h(row.date)}</td><td>${row.codes.length ? h(row.codes.join(', ')) : `<span class="badge amber">${h(t('Uncoded'))}</span>`}</td><td>${r(row.label)}<br><span class="small muted">${h(t(row.kind))}</span></td><td>${row.quantity}</td><td>${h(money(row.amount))}</td><td class="small">${origin(row)}${mapping(row)}${row.serviceOrderId ? `<br>${h(row.serviceOrderId)} · ${r(row.status)}` : ''}${row.status === 'Voided' ? `<br><strong>${h(t('Voided'))}</strong> · ${h(row.serviceOrderId && row.reason === 'Linked procedure order cancelled' ? t('Linked procedure order cancelled') : row.reason)}` : row.recodedServiceId ? `<br>${h(t('Recoded'))} · ${h(row.reason)}` : ''}</td><td>${(findings[row.id] || []).map(item => `<span class="badge ${item.level === 'Warn' ? 'amber' : 'red'}" title="${h(t(item.level))}">${r(item.rule)}</span>`).join(' ')}</td>${coder ? `<td>${row.status === 'Active' ? `<button class="text-button" data-bil-row="recode|${h(row.id)}">${h(t('Recode'))}</button> <button class="text-button" data-bil-row="void|${h(row.id)}">${h(t('Void'))}</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : `<p class="empty">${h(t('No services for this encounter yet.'))}</p>`;
+  const origin = row => row.origin === 'manual' ? [row.id, row.recordedBy, unitName(row.site), row.minutes ? t('{minutes} min', { minutes: row.minutes }) : '', row.study ? t('Clinical study') : '', ...Object.entries(row.data || {}).map(([key, entry]) => `${recordText(key)}: ${entry}`), ...(row.linked || []).map(recordText), row.comment].filter(Boolean).map(h).join(' · ') : h(t('Generated from the record')) + (row.studyId ? ` · ${h(t('Study sponsor'))}: ${h(row.studySponsor)} · ${h(row.studyId)}` : '') + (row.orderedBy ? ` · ${h(t('Ordered by {name}', { name: row.orderedBy }))}` : '');
+  const table = rows.length ? `<div class="table-scroll"><table class="bil-rows"><thead><tr><th>${h(t('Date'))}</th><th>${h(t('Codes'))}</th><th>${h(t('Service'))}</th><th>${h(t('Quantity'))}</th><th>${h(t('Sum'))}</th><th>${h(t('Source'))}</th><th>${h(t('Checks'))}</th>${coder ? '<th></th>' : ''}</tr></thead><tbody>${rows.toSorted((a, b) => Number(b.origin === 'manual') - Number(a.origin === 'manual')).map(row => `<tr class="${row.status === 'Voided' ? 'bil-voided' : ''}"><td>${h(row.date)}</td><td>${row.codes.length ? h(row.codes.join(', ')) : `<span class="badge amber">${h(t('Uncoded'))}</span>`}</td><td>${r(row.label)}<br><span class="small muted">${h(t(row.kind))}</span></td><td>${row.quantity}</td><td>${h(money(row.amount))}</td><td class="small">${origin(row)}${mapping(row)}${row.serviceOrderId ? `<br>${h(row.serviceOrderId)} · ${r(row.status)}` : ''}${row.status === 'Voided' ? `<br><strong>${h(t('Voided'))}</strong> · ${h(row.serviceOrderId && row.reason === 'Linked procedure order cancelled' ? t('Linked procedure order cancelled') : row.reason)}` : row.recodedServiceId ? `<br>${h(t('Recoded'))} · ${h(row.reason)}` : ''}</td><td>${(findings[row.id] || []).map(item => `<span class="badge ${item.level === 'Warn' ? 'amber' : 'red'}" title="${h(t(item.level))}">${r(item.rule)}</span>`).join(' ')}</td>${coder ? `<td>${row.status === 'Active' ? `<button class="text-button" data-bil-row="recode|${h(row.id)}">${h(t('Recode'))}</button> <button class="text-button" data-bil-row="void|${h(row.id)}">${h(t('Void'))}</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : `<p class="empty">${h(t('No services for this encounter yet.'))}</p>`;
   const invoices = invoicesOf(record.patient.id, encounterId);
   const changes = issued(record.patient.id, encounterId).map(item => [item, changedSince(item, record)]).filter(([, delta]) => delta);
   const warning = changes.map(([item, delta]) => `<div class="or-alert">${h(t('The data has changed since invoice {number} was sent: {removed} rows go away and {added} are added. A coder sends the correction.', { number: item.number, removed: delta.removed.length, added: delta.added.length }))}</div>`).join('');
@@ -63,8 +63,8 @@ function servicesDialog() {
     canCheckDebt(user()) ? `<button class="secondary-button" data-bil-debt>${h(t('Check debt'))}</button>` : '',
   ].join('');
   const debt = latestDebt(record.patient.id);
-  app.openDialog('Services and billing', `<div class="stack" id="bil-services">${app.patientIdentity()}<p class="small muted">${h(t('Services are coded with demo Health Insurance Fund codes from the service catalogue. The billing system is a local demo: messages are sealed for it and answered on this computer.'))}</p>${warning}<div class="row wrap">${actions}</div>${table}
-    ${canInitiateInvoice(user()) ? `<h3>${h(t('Invoices'))}</h3>${invoices.length ? `<div class="table-scroll"><table><thead><tr><th>${h(t('Invoice number'))}</th><th>${h(t('Kind'))}</th><th>${h(t('Payer'))}</th><th>${h(t('Total'))}</th><th>${h(t('Status'))}</th></tr></thead><tbody>${invoices.map(item => `<tr><td><button class="text-button" data-bil-show="${h(item.id)}">${h(item.number)}</button></td><td>${h(t(item.kind))}</td><td>${r(item.payer.label)}</td><td>${h(money(item.total))}</td><td>${statusBadge(item.status)}</td></tr>`).join('')}</tbody></table></div>` : `<p class="empty">${h(t('No invoices for this encounter.'))}</p>`}
+  app.openDialog('Services and billing', `<div class="stack" id="bil-services">${app.patientIdentity()}<p class="small muted">${h(t('Services are coded with demo Health Insurance Fund codes from the service catalogue. The billing system is a local demo: messages are sealed for it and answered on this computer.'))}</p>${warning}<div class="row wrap">${actions}</div>${rows.length > 12 ? `<input type="search" id="bil-filter" class="search-input" placeholder="${h(t('Service, code or row ID'))}" aria-label="${h(t('Service, code or row ID'))}"/>` : ''}${table}
+    ${canViewBilling(user()) ? `<h3>${h(t('Invoices'))}</h3>${invoices.length ? `<div class="table-scroll"><table><thead><tr><th>${h(t('Invoice number'))}</th><th>${h(t('Kind'))}</th><th>${h(t('Payer'))}</th><th>${h(t('Total'))}</th><th>${h(t('Status'))}</th></tr></thead><tbody>${invoices.map(item => `<tr><td><button class="text-button" data-bil-show="${h(item.id)}">${h(item.number)}</button></td><td>${h(t(item.kind))}</td><td>${r(item.payer.label)}</td><td>${h(money(item.total))}</td><td>${statusBadge(item.status)}</td></tr>`).join('')}</tbody></table></div>` : `<p class="empty">${h(t('No invoices for this encounter.'))}</p>`}
     ${debt ? `<h3>${h(t('Debt information'))}</h3><p>${app.stamp(debt.sentAt)} · ${h(debt.sentBy)} · <span class="badge ${debt.answer.debt.status === 'No debt' ? 'teal' : 'amber'}">${h(t(debt.answer.debt.status))}</span> ${h(money(debt.answer.debt.total))}</p><ul class="small">${[...debt.answer.debt.overdue, ...debt.answer.debt.open].map(item => `<li>${h(item.reference)} · ${h(money(item.amount))} · ${h(t('due {date}', { date: item.dueDate }))}</li>`).join('')}</ul>` : ''}` : ''}${errorBox()}</div>`, undefined, 'Billing (demo)');
 }
 
@@ -77,7 +77,7 @@ function recordDialog() {
   const { record, encounterId } = selected(), coder = canCode(user());
   const sites = config().orgUnits.filter(item => ['Hospital', 'Partner hospital'].includes(item.type));
   app.openDialog('Record service', `<form id="bil-record" class="stack">${app.patientIdentity()}<div class="field-grid">
-    ${field('Linked procedure order (optional)', searchableSelect('bil-service-order', 'Linked procedure order (optional)', [['', h(t('None'))], ...record.events.filter(event => event.serviceOrderId && event.encounterId === encounterId && event.status !== 'Cancelled').map(event => [event.serviceOrderId, `${r(event.label)} · ${h(event.serviceOrderId)}`])], ''))}
+    ${record.events ? field('Linked procedure order (optional)', searchableSelect('bil-service-order', 'Linked procedure order (optional)', [['', h(t('None'))], ...record.events.filter(event => event.serviceOrderId && event.encounterId === encounterId && event.status !== 'Cancelled').map(event => [event.serviceOrderId, `${r(event.label)} · ${h(event.serviceOrderId)}`])], '')) : ''}
     <label class="field">${h(t('Service'))}<span class="select-wrap"><select data-searchable data-reference="tariff" id="bil-service" aria-label="${h(t('Service'))}">${canRecordService(user()) ? serviceOptions(today()) : ''}${coder ? `<option value="">${h(t('Code without a service in the catalogue'))}</option>` : ''}</select></span></label>
     ${field('Date', `<input type="date" id="bil-date" value="${today()}" max="${today()}" min="${tallinnDate(record.encounters.find(item => item.id === encounterId).start)}" aria-label="${h(t('Date'))}"/>`)}
     ${field('Quantity', '<input type="number" id="bil-quantity" value="1" min="1" max="100" step="1"/>')}
@@ -121,31 +121,68 @@ function rowDialog(action, id) {
   const { record, encounterId } = selected(), row = rowsOf(record, encounterId).find(item => item.id === id);
   const invoiced = issued(record.patient.id, encounterId).length;
   const services = billingChoices(config()).filter(item => (sample || item.id.startsWith('tk-')) && item.kind !== 'Co-payment' && codeOn(item, row.date));
-  app.openDialog(action === 'void' ? 'Void service' : 'Recode service', `<form id="bil-row" class="stack" data-action="${action}" data-id="${h(id)}"><p><strong>${r(row.label)}</strong> · ${h(row.date)} · ${h(row.codes.join(', ') || t('Uncoded'))}</p>${action === 'recode' ? field('New service', searchableSelect('bil-recode', 'New service', services.map(item => [item.id, `${r(item.label)} · ${h(listOf(item.codes).join(', '))}`]), row.serviceId, `data-reference="tariff" data-date="${h(row.date)}"`)) : ''}${field('Reason', '<input id="bil-reason" maxlength="200" required autocomplete="off"/>')}${invoiced ? `<div class="or-alert"><p>${h(t('This encounter has already been invoiced. After the change, send a correction from the invoice.'))}</p><label class="check-row"><input type="checkbox" id="bil-confirm"/> ${h(t('Change anyway'))}</label></div>` : ''}${errorBox()}</form>`, footer('bil-row', action === 'void' ? 'Void service' : 'Recode service'), 'Billing (demo)');
+  app.openDialog(action === 'void' ? 'Void service' : 'Recode service', `<form id="bil-row" class="stack" data-action="${action}" data-id="${h(id)}"><p>${h(row.id)} · <strong>${r(row.label)}</strong> · ${h(row.date)} · ${h(row.codes.join(', ') || t('Uncoded'))}</p>${action === 'recode' ? field('New service', searchableSelect('bil-recode', 'New service', services.map(item => [item.id, `${r(item.label)} · ${h(listOf(item.codes).join(', '))}`]), row.serviceId, `data-reference="tariff" data-date="${h(row.date)}"`)) : ''}${field('Reason', '<input id="bil-reason" maxlength="200" required autocomplete="off"/>')}${invoiced ? `<div class="or-alert"><p>${h(t('This encounter has already been invoiced. After the change, send a correction from the invoice.'))}</p><label class="check-row"><input type="checkbox" id="bil-confirm"/> ${h(t('Change anyway'))}</label></div>` : ''}${errorBox()}</form>`, footer('bil-row', action === 'void' ? 'Void service' : 'Recode service'), 'Billing (demo)');
 }
 
 // ---- Invoices ----
 const payerOptions = () => [...config().payers.map(item => [item.id, `${r(item.label)} · ${h(t(item.type))}`]), ['patient', h(t('Patient (natural person)'))]];
 function invoiceDialog() {
-  app.openDialog('Start invoice', `<form id="bil-invoice" class="stack">${app.patientIdentity()}<div class="field-grid">${field('Prepare', select('bil-kind', 'Prepare', [['Invoice', h(t('Invoice'))], ['Estimate', h(t('Estimate (sample calculation)'))], ['Co-payment', h(t('Co-payment invoice to the patient'))]], 'Invoice'))}${field('Payer', searchableSelect('bil-payer', 'Payer', payerOptions(), 'payer-hif'))}</div><label class="check-row"><input type="checkbox" id="bil-test-channel"/>${h(t('Send incomplete-code test (demo)'))}</label><div id="bil-invoice-preview"></div>${errorBox()}</form>`, footer('bil-invoice', 'Send to billing system'), 'Billing (demo)');
+  const { record, encounterId } = selected();
+  const coverage = record.funding?.[encounterId] ?? billingCoverage(record.patient, record.encounters.find(item => item.id === encounterId), config());
+  const funding = coverage.status === 'Insured' ? '' : `
+    <p class="small">${h(t('Confirm who pays before sending. Check emergency entitlement, EHIC, S2 or private cover.'))}</p>
+    <div id="bil-funding-fields" hidden>
+      ${field('Funding basis', select('bil-funding', 'Funding basis', [['', '–'], ...Object.entries(fundingLabels).map(([id, label]) => [id, h(t(label))])], ''))}
+      <label id="bil-reference-field" class="field">${h(t('Document reference'))}<input id="bil-reference" maxlength="40"/></label>
+    </div>`;
+  const test = user().admin ? `<label class="check-row"><input type="checkbox" id="bil-test-channel"/>${h(t('Send incomplete-code test (demo)'))}</label>` : '';
+  app.openDialog('Start invoice', `<form id="bil-invoice" class="stack">${app.patientIdentity()}
+    <p>${h(t('EHIF insurance (demo)'))} · ${h(t('At start of care'))} · <strong>${h(t(coverage.status))}</strong></p>
+    <div class="field-grid">${field('Prepare', select('bil-kind', 'Prepare', [['Invoice', h(t('Invoice'))], ['Estimate', h(t('Estimate (sample calculation)'))], ['Co-payment', h(t('Co-payment invoice to the patient'))]], 'Invoice'))}
+    ${field('Payer', searchableSelect('bil-payer', 'Payer', payerOptions(), coverage.payerId))}</div>
+    ${funding}${test}<div id="bil-invoice-preview"></div>${errorBox()}</form>`, footer('bil-invoice', 'Send to billing system'), 'Billing (demo)');
   invoicePreview();
 }
 function invoicePreview() {
   const { record, encounterId } = selected(), kind = value('bil-kind'), payerId = kind === 'Co-payment' ? 'patient' : value('bil-payer');
-  app.dialog.querySelector('#bil-payer').disabled = kind === 'Co-payment';
-  const payer = payerId === 'patient' ? { type: 'Person', discount: 0 } : config().payers.find(item => item.id === payerId);
+  app.dialog.querySelector('#bil-payer').closest('.field').hidden = kind === 'Co-payment';
+  const test = app.dialog.querySelector('#bil-test-channel');
+  if (test) {
+    test.closest('label').hidden = kind !== 'Invoice';
+    if (kind !== 'Invoice') test.checked = false;
+  }
+  const funding = app.dialog.querySelector('#bil-funding-fields');
+  if (funding) {
+    funding.hidden = payerId !== 'payer-hif';
+    app.dialog.querySelector('#bil-reference-field').hidden = !['ehic', 's2'].includes(value('bil-funding'));
+  }
+  const payer = payerId === 'patient' ? { id: 'patient', type: 'Person', discount: 0 } : config().payers.find(item => item.id === payerId);
+  const existing = existingInvoice(billing().invoices, record.patient.id, encounterId, kind, payer);
+  if (existing) {
+    app.dialog.querySelector('button[form="bil-invoice"]').disabled = true;
+    const message = existing.status === 'Rejected' ? 'Retry the rejected invoice.' : 'This encounter already has an invoice. Send a correction instead.';
+    app.dialog.querySelector('#bil-invoice-preview').innerHTML = `<p class="or-alert">${h(t(message))} <button type="button" class="source-link" data-bil-show="${h(existing.id)}">${h(existing.number)}</button></p>`;
+    return;
+  }
   const rows = rowsForPayer(rowsOf(record, encounterId), payer), lines = priceRows(invoiceRows(kind, rows, config()), payer);
+  app.dialog.querySelector('button[form="bil-invoice"]').disabled = !lines.length;
+  if (!lines.length && kind === 'Co-payment' && rows.some(row => row.kind === 'Bed day')) {
+    app.dialog.querySelector('#bil-invoice-preview').innerHTML = `<p class="small">${h(t('No eligible bed days. Check coverage and exemptions before billing.'))}</p>`;
+    return;
+  }
   const blocked = kind === 'Invoice' ? blocking(ruleFindings(rows, config().rules), 'Block invoice') : [];
   app.dialog.querySelector('#bil-invoice-preview').innerHTML = `${blocked.length ? `<div class="or-alert">${h(t('Billing rules block this invoice. Correct the marked rows first.'))}</div>` : ''}${lines.length ? `<div class="table-scroll"><table><thead><tr><th>${h(t('Date'))}</th><th>${h(t('Codes'))}</th><th>${h(t('Service'))}</th><th>${h(t('Quantity'))}</th><th>${h(t('Sum'))}</th></tr></thead><tbody>${lines.map(line => `<tr><td>${h(line.date)}</td><td>${h(line.codes.join(', '))}</td><td>${r(line.label)}</td><td>${line.quantity}</td><td>${h(money(line.amount))}</td></tr>`).join('')}</tbody></table></div><p class="or-total">${h(t('Total {amount}', { amount: money(invoiceTotal(lines)) }))}${payer?.discount ? ` · ${h(t('{discount}% customer discount', { discount: payer.discount }))}` : ''}</p>` : `<p class="empty">${h(t('There are no service rows to invoice.'))}</p>`}`;
 }
 function showInvoice(id) {
   const item = billing().invoices.find(entry => entry.id === id), message = billing().messages.find(entry => entry.id === item.messageId);
-  const coder = canCode(user()) && item.status === 'Issued' && item.kind !== 'Credit note'
+  const coder = canCreditInvoice(user()) && item.status === 'Issued' && item.kind !== 'Credit note'
     && (item.kind !== 'Advance' || openAdvances(billing().invoices, item.patientId, item.encounterId).at(-1)?.id === item.id);
   const details = [['Kind', t(item.kind)], ['Payer', `${recordText(item.payer.label)} · ${t(item.payer.type)}${item.payer.code ? ' · ' + item.payer.code : ''}`], ['Status', t(item.status)], ...(item.provider ? [['Legal service provider', `${recordText(item.provider.label)} / ${item.provider.providerCode}`]] : []), ['Total', money(item.total)], ...(item.dueDate ? [['Due date', item.dueDate]] : []), ...(item.servicePeriod ? [['Service period', `${item.servicePeriod.from} – ${item.servicePeriod.to}`]] : []), ...(item.advances?.length ? [['Advance invoices', item.advances.map(entry => `${entry.number} (${money(entry.total)})`).join(', ')]] : []), ...(item.credits ? [['Credits', item.credits]] : []), ...(item.replaces ? [['Replaces', item.replaces]] : []), ...(item.creditNote ? [['Credit note', item.creditNote]] : []), ...(item.replacedBy ? [['Replaced by', item.replacedBy]] : []), ...(item.reason ? [['Reason', item.reason]] : []), ['Sent', `${item.by} · ${app.stamp(item.at)}`]];
+  if (item.payer.funding) details.push(['Funding basis', t(fundingLabels[item.payer.funding])]);
+  if (item.payer.documentReference) details.push(['Document reference', item.payer.documentReference]);
   const lines = `<div class="table-scroll"><table><thead><tr><th>${h(t('Date'))}</th><th>${h(t('Codes'))}</th><th>${h(t('Service'))}</th><th>${h(t('Quantity'))}</th><th>${h(t('Unit price'))}</th><th>${h(t('Sum'))}</th></tr></thead><tbody>${item.lines.map(line => `<tr><td>${h(line.date)}</td><td>${h(line.codes.join(', '))}</td><td>${r(line.label)}</td><td>${line.quantity}</td><td>${h(money(line.unitPrice ?? line.price ?? 0))}</td><td>${h(money(line.amount))}</td></tr>`).join('')}</tbody></table></div>`;
-  const sealed = message ? `<details class="bil-message"><summary>${h(t('Message to the billing system'))} · ${h(message.id)}</summary><p class="small muted">${h(t('Sealed for the billing system key {key} ({algorithm}), {bytes} bytes.', { key: message.sealed.keyId, algorithm: message.sealed.algorithm, bytes: message.sealed.bytes }))}</p><pre>${h(JSON.stringify(message.message, null, 2))}</pre></details>` : '';
-  const retry = canCode(user()) && item.status === 'Rejected';
+  const sealed = message?.sealed ? `<details class="bil-message"><summary>${h(t('Message to the billing system'))} · ${h(message.id)}</summary><p class="small muted">${h(t('Sealed for the billing system key {key} ({algorithm}), {bytes} bytes.', { key: message.sealed.keyId, algorithm: message.sealed.algorithm, bytes: message.sealed.bytes }))}</p><pre>${h(JSON.stringify(message.message, null, 2))}</pre></details>` : '';
+  const retry = canRetryInvoice(user()) && item.status === 'Rejected';
   const form = coder || retry ? `<form id="${retry ? 'bil-retry' : 'bil-change'}" class="stack" data-id="${h(item.id)}">${item.rejectionReason ? `<p class="feedback warning">${r(item.rejectionReason)}</p>` : ''}${field('Reason for the change', '<input id="bil-change-reason" maxlength="200" required autocomplete="off"/>')}</form>` : '';
   const buttons = `${coder ? `<button type="submit" form="bil-change" class="secondary-button" data-bil-step="cancel">${h(t('Cancel with a credit note'))}</button><button type="submit" form="bil-change" class="primary-button" data-bil-step="correct">${h(t('Send correction'))}</button>` : ''}`;
   const attempts = (item.attempts || [item.messageId]).map(id => billing().messages.find(message => message.id === id)).filter(Boolean);
@@ -193,11 +230,18 @@ export function installBillingView(context) {
   };
   app.root.addEventListener('click', click);
   app.dialog.addEventListener('click', click);
+  app.dialog.addEventListener('input', event => {
+    if (event.target.id !== 'bil-filter') return;
+    const search = event.target.value.trim().toLowerCase();
+    for (const row of app.dialog.querySelectorAll('.bil-rows tbody tr')) {
+      row.hidden = !row.textContent.toLowerCase().includes(search);
+    }
+  });
   app.dialog.addEventListener('change', event => {
     const id = event.target.id || '';
     if (id === 'bil-service') { app.dialog.querySelector('#bil-minutes').value = ''; recordExtras(); }
     else if (event.target.closest('#bil-record') && id !== 'bil-confirm') recordWarnings();
-    if (id === 'bil-kind' || id === 'bil-payer') invoicePreview();
+    if (id === 'bil-kind' || id === 'bil-payer' || id === 'bil-funding') invoicePreview();
   });
   app.dialog.addEventListener('submit', event => {
     const form = event.target;
@@ -206,7 +250,17 @@ export function installBillingView(context) {
     const confirm = app.dialog.querySelector('#bil-confirm')?.checked === true;
     if (form.id === 'bil-record') return app.saveChange('billing/services', { ...recordBody(), confirm }, 'Service recorded.', { errorId: 'dialog-error', afterSave: servicesDialog });
     if (form.id === 'bil-row') return app.saveChange(`billing/services/${encodeURIComponent(form.dataset.id)}/${form.dataset.action}`, { ...(form.dataset.action === 'recode' ? { serviceId: value('bil-recode') } : {}), reason: value('bil-reason'), confirm }, form.dataset.action === 'void' ? 'Service voided.' : 'Service recoded.', { errorId: 'dialog-error', afterSave: servicesDialog });
-    if (form.id === 'bil-invoice') { const { record, encounterId } = selected(), kind = value('bil-kind'); return app.saveChange('billing/invoices', { patientId: record.patient.id, encounterId, kind, ...(app.dialog.querySelector('#bil-test-channel')?.checked ? { testChannel: true } : {}), ...(kind === 'Co-payment' ? {} : { payerId: value('bil-payer') }) }, kind === 'Estimate' ? 'Estimate received.' : 'Invoice issued by the billing system (demo).', { errorId: 'dialog-error', afterSave: servicesDialog }); }
+    if (form.id === 'bil-invoice') {
+      const { record, encounterId } = selected(), kind = value('bil-kind');
+      const body = { patientId: record.patient.id, encounterId, kind };
+      if (kind !== 'Co-payment') body.payerId = value('bil-payer');
+      if (body.payerId === 'payer-hif' && app.dialog.querySelector('#bil-funding')) {
+        body.funding = value('bil-funding');
+        if (['ehic', 's2'].includes(body.funding)) body.documentReference = value('bil-reference');
+      }
+      if (app.dialog.querySelector('#bil-test-channel')?.checked) body.testChannel = true;
+      return app.saveChange('billing/invoices', body, kind === 'Estimate' ? 'Estimate received.' : 'Invoice issued by the billing system (demo).', { errorId: 'dialog-error', afterSave: servicesDialog });
+    }
     if (form.id === 'bil-change') { const item = billing().invoices.find(entry => entry.id === form.dataset.id), step = event.submitter?.dataset.bilStep || 'correct'; return app.saveChange(`billing/invoices/${item.id}/${step}`, { reason: value('bil-change-reason'), expectedVersion: item.version }, step === 'cancel' ? 'Invoice cancelled with a credit note.' : 'Correction sent: credit note and new invoice issued.', { errorId: 'dialog-error' }); }
     if (form.id === 'bil-retry') { const item = billing().invoices.find(entry => entry.id === form.dataset.id); return app.saveChange(`billing/invoices/${item.id}/retry`, { reason: value('bil-change-reason'), expectedVersion: item.version }, 'Invoice retry recorded.', { errorId: 'dialog-error', afterSave: () => showInvoice(item.id) }); }
     if (form.id === 'bil-plan') {

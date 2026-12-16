@@ -1,3 +1,4 @@
+import { showConflictReview } from './conflict-review.js';
 import { installChemotherapy, courseFields, readCourseFields, courseContent, prescribeCourse, responsePanel, chemoDialog, responseDialog, anthracyclineDialog, submitChemotherapy } from './chemotherapy-view.js';
 // R9 browser views: Infection control, Oncology (with the radiotherapy and registry mocks), the laboratory additions
 // (work item details, quality markers, pathology case, analytics, archive, catalogues) and small hooks for the chart, tasks and medications.
@@ -373,12 +374,30 @@ function submit(form) {
     if (form.id.startsWith('io-chemo-') || ['io-response-form', 'io-anthracycline-form'].includes(form.id)) return submitChemotherapy(form);
     switch (form.id) {
       case 'io-step-form': {
+        const pending = form.querySelector('[data-pathway-conflict]');
+        if (pending) { pending.scrollIntoView({ block: 'center' }); return; }
         const status = value('io-step-status');
         if (status === form.dataset.status) return;
         return app.saveChange(`oncology/pathways/${encodeURIComponent(form.dataset.id)}/step`, { stepId: form.dataset.step, status, expectedVersion: Number(form.dataset.version) }, 'Pathway updated.', { errorId: 'dialog-error', onConflict: current => {
           data().rows = data().rows.map(row => row.id === current.id ? current : row);
-          pathwayStepDialog(current.id, form.dataset.step);
-          showError('This record changed in another session. Review the current entry.');
+          const step = current.steps.find(item => item.id === form.dataset.step);
+          const panel = document.createElement('section');
+          panel.dataset.pathwayConflict = '';
+          form.append(panel);
+          showConflictReview(panel, {
+            changes: [{ key: 'status', mine: status, saved: step?.status, overlap: step?.status !== status }],
+            description: t('Your form is unchanged. Review the saved values before continuing.'),
+            choose: true,
+            apply: !step ? null : accepted => {
+              const control = form.querySelector('#io-step-status');
+              if (accepted.length) control.value = step.status;
+              form.dataset.status = step.status;
+              form.dataset.version = current.version;
+              panel.remove();
+              form.querySelector('#dialog-error').hidden = true;
+              control.dispatchEvent(new Event('change', { bubbles: true }));
+            },
+          });
           app.render();
         } });
       }

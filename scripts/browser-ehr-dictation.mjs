@@ -43,7 +43,7 @@ let output = '', browser;
 server.stderr.on('data', chunk => { output += chunk; });
 try {
   const url = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(output || 'Server startup timed out')), 15000);
+    const timer = setTimeout(() => reject(new Error(output || 'Server startup timed out')), 120000);
     server.stdout.on('data', chunk => {
       output += chunk;
       const match = output.match(/http:\/\/127\.0\.0\.1:(\d+)/);
@@ -77,6 +77,7 @@ try {
     navigator.mediaDevices.getUserMedia = constraints => window.denyMicrophone ? Promise.reject(new DOMException('Denied', 'NotAllowedError')) : getUserMedia(constraints);
   });
   const page = await context.newPage(), errors = [];
+  page.setDefaultNavigationTimeout(120000);
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => dialog.accept());
   assert.equal((await page.request.post(url + '/api/ehr/session', { data: { userId: 'demo-andres', password: demoPassword } })).status(), 200);
@@ -269,7 +270,7 @@ try {
     replies.push({ language: 'uk', translation: translated });
     await page.evaluate(() => { window.level = 0.3; });
     // The patient continues speaking without a pause.
-    await panel.locator('.interpreter-translation', { hasText: translated }).waitFor({ timeout: 8000 });
+    await panel.locator('.interpreter-translation', { hasText: translated }).waitFor();
     await say(locale === 'et' ? 'Tere.' : 'Hello.', locale, 'Вітаю.');
     const prompt = JSON.parse(Buffer.from(transcriptions.at(-1).body, 'latin1').toString('utf8')).input;
     assert.match(prompt, locale === 'et' ? /Clinician's language: Estonian/ : /Clinician's language: English/);
@@ -278,8 +279,169 @@ try {
     await panel.waitFor({ state: 'detached' });
     await page.setViewportSize({ width: 1280, height: 844 });
   }
+  // A late entry from an earlier admission supplies background, never today's complaint or findings.
+  const prior = await page.request.post(url + '/api/ehr/notes', { headers: { 'X-Demo-Role': 'clinician' }, data: {
+    patientId: 'DEMO-2048', encounterId: 'previous', kind: 'medical-history', status: 'Signed', eventTime: '2026-12-03T08:30:00Z',
+    body: 'Complaints: Old complaint\nFamily history: Earlier family\nSocial history: Earlier social\nObjective findings: Old exam',
+  } });
+  assert.ok(prior.ok(), String(prior.status()));
+  // Use two treating departments on the same admission, with one signed history per visit.
+  for (const language of ['en', 'et']) {
+    if (language === 'et') {
+      const transfer = await page.request.post(url + '/api/ehr/patients/DEMO-2048/encounters/current/transfer', {
+        headers: { 'X-Demo-Role': 'clinician' }, data: { ward: 'Ward 4A', departmentId: 'surgery', bed: null, reason: 'Department history test' },
+      });
+      assert.ok(transfer.ok(), String(transfer.status()));
+    }
+    await page.evaluate(value => localStorage.setItem('ehis.language', value), language);
+    await openChart();
+    await page.locator('.care-nav [data-care="chart"]').click();
+    await page.locator('.encounter-item[data-encounter="current"]').first().click();
+    await page.locator('#chat-launcher').click();
+    transcript = language === 'et' ? 'Kui vana on patsient?' : 'How old is the patient?';
+    await page.locator('#chat-ask').click();
+    await page.locator('[data-voice-stop]').waitFor();
+    await page.evaluate(() => { window.level = 0.3; });
+    await page.waitForFunction(() => document.querySelector('#chat-recording meter')?.value > 0);
+    await page.evaluate(() => { window.level = 0; });
+    await page.waitForFunction(text => document.querySelector('#chat-input').value === text, transcript);
+    const checkLanguage = () => assert.ok(transcriptions.findLast(req => req.url === '/audio/transcriptions').body.includes('name="language"\r\n\r\n' + language));
+    checkLanguage();
+    assert.equal(await page.locator('.chat-question').count(), 0, 'Review voice input before sending it');
+    await page.locator('#chat-start-visit').click();
+    const capture = page.locator('#chat-visit');
+    await capture.waitFor();
+    assert.equal(await page.locator('#visit-kind').inputValue(), 'medical-history');
+    const sample = 'I have a headache. I take Metformin 500 mg. My doctor confirmed migraine.';
+    transcript = sample;
+    await capture.locator('[data-voice="conversation"]').click();
+    await page.locator('#chat-panel').screenshot({ path: 'artifacts/ehr-recording-' + language + '.png' });
+    await capture.locator('[data-transcript-only]').click();
+    await page.waitForFunction(() => document.querySelector('#visit-text').value.includes('Metformin'));
+    assert.equal(await page.locator('#detail-dialog[open]').count(), 0);
+    transcript = 'Examination: awake and alert. Possibly unclear phrase.';
+    await capture.locator('[data-voice="solo"]').click();
+    replies.push({ sections: [
+      { heading: 'Complaints', text: 'Headache', quote: 'I have a headache.' },
+      { heading: 'Objective findings', text: 'Awake and alert', quote: 'awake and alert' },
+    ], checks: [{ heading: 'History of present illness', quote: 'Possibly unclear phrase.' }], medicines: [{ name: 'Metformin', dose: '500 mg', current: true, quote: 'I take Metformin 500 mg.' }],
+      diagnoses: [{ code: 'G43.9', asserted: true, quote: 'My doctor confirmed migraine.' }] });
+    await capture.locator('[data-voice-stop]').click();
+    const review = page.locator('.chat-review');
+    await page.locator('.anamnesis-fields').waitFor();
+    assert.equal(await page.locator('[data-history-field="0"]').inputValue(), 'Headache');
+    checkLanguage();
+    assert.equal(await page.locator('[data-history-field="5"]').inputValue(), 'Awake and alert');
+    assert.match(await page.locator('#detail-dialog .visit-checks').innerText(), /Possibly unclear phrase/);
+    assert.doesNotMatch(await body.inputValue(), /Possibly unclear phrase/);
+    assert.match(await page.locator('.visit-source p').textContent(), /Metformin/);
+    await page.locator('#detail-dialog').screenshot({ path: 'artifacts/ehr-visit-open-' + language + '.png' });
+    const historyEditor = index => page.locator(`.rich-text-editor:has([data-history-field="${index}"]) .rich-text-surface`);
+    await historyEditor(1).fill('Fictional history');
+    await historyEditor(3).fill('Fictional family history');
+    const addition = language === 'et' ? 'Telefonikõne reedel.' : 'Follow-up call.';
+    const dictateChange = async () => {
+      const add = language === 'et' ? 'Lisa plaani telefonikõne reedel.' : 'Add a follow-up call to the plan.';
+      transcript = 'Change headache to morning headache. ' + add;
+      replies.push({ changes: [
+        { index: 0, before: 'Headache', after: 'Morning headache', quote: 'Change headache to morning headache.' },
+        { index: 6, before: '', after: addition, quote: add },
+      ] });
+      await page.locator('[data-voice-edit]').click();
+      await page.locator('.voice-edit [data-voice-stop]').click();
+      await page.locator('[data-voice-apply]').waitFor().catch(async error => {
+        throw new Error(await page.locator('.voice-edit').innerText(), { cause: error });
+      });
+      checkLanguage();
+      assert.equal(await page.locator('[data-history-field="0"]').inputValue(), 'Headache');
+    };
+    await dictateChange();
+    await page.locator('#detail-dialog').screenshot({ path: 'artifacts/ehr-voice-edit-' + language + '.png' });
+    await page.locator('[data-voice-discard]').click();
+    await dictateChange();
+    await historyEditor(1).fill('Fictional history with a manual edit');
+    await page.locator('[data-voice-apply]').click();
+    assert.equal(await page.locator('[data-history-field="0"]').inputValue(), 'Headache', 'An outdated change cannot overwrite a manual edit');
+    assert.match(await body.inputValue(), /manual edit/);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await dictateChange();
+    assert.ok(await page.locator('.dialog-footer').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await page.locator('#detail-dialog').screenshot({ path: 'artifacts/ehr-voice-phone-' + language + '.png' });
+    await page.locator('[data-voice-apply]').click();
+    assert.ok(await page.locator('[data-voice-edit]').isVisible());
+    await page.setViewportSize({ width: 1280, height: 900 });
+    assert.equal(await page.locator('[data-history-field="0"]').inputValue(), 'Morning headache');
+    assert.ok((await body.inputValue()).includes(addition));
+    assert.match(await body.inputValue(), /Fictional history with a manual edit/);
+    assert.equal(await page.locator('[data-history-use]').count(), 0);
+    assert.equal(await page.locator('[data-history-field="3"]').inputValue(), 'Fictional family history');
+    // The second pass can reuse the first signed account from this admission.
+    assert.equal(await page.locator('[data-history-field="4"]').inputValue(), language === 'en' ? 'Earlier social' : 'Fictional social history');
+    assert.doesNotMatch(await body.inputValue(), /Old complaint|Old exam/);
+    await page.locator('#note-copy-reviewed').check();
+    await historyEditor(4).fill('Fictional social history');
+    assert.match(await body.inputValue(), /Fictional social history/);
+    for (const width of [390, 820, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await page.locator('#note-form').evaluate(el => el.scrollWidth <= el.clientWidth + 1), language + ' history at ' + width);
+    }
+    await page.locator('#detail-dialog').screenshot({ path: 'artifacts/ehr-anamnesis-' + language + '.png' });
+    await page.locator('[data-note-save-final]').click();
+    await page.locator('#detail-dialog[open]').waitFor({ state: 'detached' });
+    for (const width of [1280, 820, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      assert.ok(await page.locator('#chat-log').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      if (width === 390) await page.locator('#chat-panel').screenshot({ path: 'artifacts/ehr-visit-' + language + '.png' });
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    const closeReview = async () => {
+      await page.locator('#detail-dialog .close-button').click();
+      if (await page.locator('#detail-dialog[open]').count()) await page.locator('#detail-dialog .close-button').click();
+      await page.locator('#detail-dialog[open]').waitFor({ state: 'detached' });
+    };
+    await review.locator('[data-review="medicine"]').click();
+    assert.equal(await page.locator('#rx-form').getAttribute('data-home'), 'true');
+    assert.equal(await page.locator('#rx-source').inputValue(), 'Patient');
+    assert.equal(await page.locator('#rx-dose').inputValue(), '500 mg');
+    assert.equal(await page.locator('#rx-frequency').inputValue(), '');
+    await closeReview();
+    await review.locator('[data-review="diagnosis"]').click();
+    assert.equal(await page.locator('#dx-code').inputValue(), 'G43.9');
+    assert.equal(await page.locator('#dx-certainty').inputValue(), 'Suspected');
+    await closeReview();
+    assert.equal(await review.locator('.visit-proposal').evaluate(el => el.open), false);
+    await review.locator('.visit-proposal > summary').click();
+    assert.ok(await review.locator('[data-review="note"]').isHidden());
+    await page.locator('#chat-clear').click();
+    await page.locator('#chat-start-visit').click();
+    assert.equal(await page.locator('#visit-kind').inputValue(), 'clinical', 'The same department already has a history');
+    await page.locator('#visit-back').click();
+    await page.locator('#chat-minimise').click();
+    await page.locator('.care-nav [data-care="chart"]').click();
+    const family = page.locator('#chart-family-social');
+    assert.equal(await family.evaluate(el => el.open), false);
+    await family.locator('summary').click();
+    assert.match(await family.innerText(), /Fictional family history/);
+    assert.match(await family.innerText(), /Fictional social history/);
+    await family.locator('summary').click();
+    await page.locator('#chart-illness-history summary').click();
+    assert.match(await page.locator('#chart-illness-history').innerText(), /Fictional history/);
+    const sourceLinks = page.locator('#chart-illness-history [data-note]');
+    assert.equal(await sourceLinks.count(), language === 'en' ? 1 : 2);
+    await sourceLinks.first().click();
+    assert.match(await page.locator('#detail-dialog').innerText(), /Fictional social history/);
+    await closeReview();
+    const visits = page.locator('#chart-visit-history');
+    if (!await visits.evaluate(el => el.open)) await visits.locator('summary').first().click();
+    await visits.locator('[data-encounter="visit-july"]').click();
+    await page.locator('#chat-launcher').click();
+    await page.locator('#chat-start-visit').click();
+    assert.equal(await page.locator('#visit-kind').inputValue(), 'outpatient');
+    await page.locator('#visit-back').click();
+    await page.locator('#chat-minimise').click();
+  }
   assert.deepEqual(errors, []);
-  console.log('Dictation: hidden without a speech model, toolbar icons, transcription through the server, input events, visit consent, live translation, permission and credit errors, cleanup and unsupported browser passed.');
+  console.log('Dictation: hidden without a speech model, toolbar icons, transcription through the server, input events, visit consent, live translation, permission and credit errors, cleanup, unsupported browser, assistant visit review and history carry-forward passed.');
 } finally {
   releaseTranslation?.();
   await browser?.close();

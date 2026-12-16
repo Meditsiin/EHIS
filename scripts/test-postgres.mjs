@@ -18,7 +18,12 @@ try {
     const child = spawn(process.execPath, ['--test', '--test-concurrency=4', ...(files.length ? files : ['tests/*.test.mjs'])], {
       stdio: 'inherit', env: { ...process.env, EHR_POSTGRES_URL: url.href },
     });
-    const [status] = await once(child, 'exit');
-    process.exitCode = status ?? 1;
+    // Let finally remove this run's database on Ctrl+C as well as on failure.
+    const interrupt = () => child.kill('SIGINT');
+    process.on('SIGINT', interrupt);
+    try {
+      const [status] = await once(child, 'exit');
+      process.exitCode = status ?? 1;
+    } finally { process.off('SIGINT', interrupt); }
   } finally { await admin.query('DROP DATABASE ' + database + ' WITH (FORCE)'); }
 } finally { await admin.end(); }

@@ -1,4 +1,6 @@
 import { mayCompileNote } from './note-access.js';
+import { recordText } from './i18n.js';
+import { assessmentItems, nursingAssessments } from './history-sections.js';
 // R6 nursing process and chart: needs assessment, a demo nursing-diagnosis catalogue written for this demo (not NANDA-I),
 // care plan, interventions and evaluation; inserted devices with dwell times and reminders; fluid balance; the flowsheet
 // (configurable rows, limits and timeline) and compiled handover and nursing discharge summaries. Shared by the browser and the API.
@@ -30,22 +32,7 @@ export const mobilityDiagnosis = 'ND-MOB';
 export const canPlanCare = (user, diagnosisId) => canNurse(user) || (user?.role === 'physiotherapist' && diagnosisId === mobilityDiagnosis);
 
 // ---- Catalogues (demo content written for this prototype) ----
-export const assessmentItems = [
-  { id: 'mobility', label: 'Mobility', options: [['independent', 'Independent'], ['aid', 'Walks with an aid'], ['assisted', 'Needs help to move'], ['bed', 'Confined to bed']] },
-  { id: 'falls', label: 'Falls in the last 3 months', options: [['no', 'No'], ['yes', 'Yes']] },
-  { id: 'pain', label: 'Pain (NRS 0–10)', options: [['none', '0–3'], ['moderate', '4–6'], ['severe', '7–10']] },
-  { id: 'skin', label: 'Skin', options: [['intact', 'Intact'], ['risk', 'Intact but fragile or moist'], ['red', 'Redness that does not blanch'], ['wound', 'Wound or pressure injury']] },
-  { id: 'nutrition', label: 'Eating and drinking', options: [['normal', 'Normal'], ['reduced', 'Eats less than half of meals'], ['nil', 'Nil by mouth'], ['swallow', 'Difficulty swallowing']] },
-  { id: 'continence', label: 'Continence', options: [['continent', 'Continent'], ['urine', 'Urinary incontinence'], ['catheter', 'Urinary catheter'], ['bowel', 'Bowel incontinence']] },
-  { id: 'breathing', label: 'Breathing', options: [['normal', 'Normal'], ['breathless', 'Breathless on exertion'], ['oxygen', 'Needs oxygen']] },
-  { id: 'orientation', label: 'Orientation', options: [['oriented', 'Oriented'], ['time', 'Disoriented to time (date)'], ['confused', 'Confused at times'], ['disoriented', 'Disoriented']] },
-  { id: 'selfCare', label: 'Washing and dressing', options: [['independent', 'Independent'], ['some', 'Needs some help'], ['full', 'Needs full help']] },
-  { id: 'sleep', label: 'Sleep', options: [['normal', 'Normal'], ['poor', 'Sleeps poorly']] },
-  { id: 'mood', label: 'Mood', options: [['calm', 'Calm'], ['anxious', 'Anxious or worried']] },
-  // SIM13 1N7: aids and the home situation; the contact person is the next of kin in the patient's registration.
-  { id: 'aids', label: 'Glasses and hearing aids', options: [['none', 'None'], ['glasses', 'Glasses'], ['hearing', 'Hearing aid'], ['both', 'Glasses and hearing aid']] },
-  { id: 'home', label: 'Home situation', options: [['family', 'Lives with family'], ['alone', 'Lives alone'], ['help', 'Lives alone with home help'], ['care-home', 'Care home']] },
-];
+export { assessmentItems };
 // Interventions: how often they are planned, the nursing specialty and the outcome they work towards.
 export const nursingInterventions = [
   { id: 'reposition', label: 'Reposition and relieve pressure', everyHours: 4, specialty: 'General nursing', outcome: 'skin-intact' },
@@ -229,12 +216,18 @@ export function fluidBalance(record, entries, from, to, includeEnd = false) {
 }
 // The balance day (24 h from the configured start time) containing `now`, its three 8-hour shifts and the 12-hour day time from `dayTimeStart` on that date.
 export function balanceDay(dayStart = '07:00', now = getDemoNow(), offsetDays = 0, dayTimeStart = '08:00') {
-  let date = addDays(tallinnDate(now), offsetDays);
-  if (!offsetDays && Date.parse(tallinnTimeToISO(`${date}T${dayStart}`)) > Date.parse(now)) date = addDays(date, -1);
-  const from = tallinnTimeToISO(`${date}T${dayStart}`), to = tallinnTimeToISO(`${addDays(date, 1)}T${dayStart}`);
-  const shifts = ['Day shift', 'Evening shift', 'Night shift'].map((label, index) => ({ label, from: new Date(Date.parse(from) + index * 8 * hour).toISOString(), to: new Date(Date.parse(from) + (index + 1) * 8 * hour).toISOString() }));
+  let date = tallinnDate(now);
+  if (Date.parse(tallinnTimeToISO(`${date}T${dayStart}`)) > Date.parse(now)) date = addDays(date, -1);
+  date = addDays(date, offsetDays);
+  // The clock change belongs to the shift spanning it. Keep the next balance day contiguous.
+  const [hours, minutes] = dayStart.split(':');
+  const boundaries = [0, 8, 16, 24].map(offset => {
+    const hour = Number(hours) + offset;
+    return tallinnTimeToISO(`${addDays(date, Math.floor(hour / 24))}T${String(hour % 24).padStart(2, '0')}:${minutes}`);
+  });
+  const shifts = ['Day shift', 'Evening shift', 'Night shift'].map((label, index) => ({ label, from: boundaries[index], to: boundaries[index + 1] }));
   const dayTime = tallinnTimeToISO(`${date}T${dayTimeStart}`);
-  return { date, from, to, shifts, dayTime: { from: dayTime, to: new Date(Date.parse(dayTime) + 12 * hour).toISOString() } };
+  return { date, from: boundaries[0], to: boundaries[3], shifts, dayTime: { from: dayTime, to: new Date(Date.parse(dayTime) + 12 * hour).toISOString() } };
 }
 export const currentShift = (dayStart, now = getDemoNow()) => balanceDay(dayStart, now).shifts.find(item => Date.parse(item.from) <= Date.parse(now) && Date.parse(now) < Date.parse(item.to));
 // Hourly intake, output and the running (cumulative) net balance from `from`, up to `until`.
@@ -372,6 +365,7 @@ export function checkDeviceCorrection(input, device, now = getDemoNow()) {
   return { ...after, reason: plainText(input.reason, 'Reason', 200, false) };
 }
 // Devices in place at the same site (case and spacing ignored), offered for reconciliation when a new one is registered.
+export const demoDevice = device => device.id?.startsWith('NUR-SEED-') && !device.corrections?.length;
 export const sameSiteDevices = (devices, site) => devices.filter(item => item.kind === 'device' && live(item) && !item.removedAt && item.site.trim().toLocaleLowerCase() === String(site || '').trim().toLocaleLowerCase());
 export function checkDeviceCheck(input, device, now = getDemoNow()) {
   if (!device || device.removedAt) fail(409, 'The device has been removed.');
@@ -742,22 +736,27 @@ const removalLines = (device, tasks) => { const task = !device.removedAt && plan
 const rehabLines = record => (record.specialties || []).filter(item => item.kind === 'rehabilitation' && item.status === 'Active').map(item => ({ text: 'Rehabilitation plan: {goals} · {activities}', params: { goals: String(item.values?.goals || '').slice(0, 160), activities: String(item.values?.activities || '').slice(0, 160) } }));
 export function handoverSections(record, { chemo = [], entries = [], orders = [], tasks = [], dayStart = '07:00', since, now = getDemoNow() }) {
   const mine = entries.filter(item => item.patientId === record.patient.id && live(item));
-  const latest = (record.vitals || []).filter(item => live(item) && hasVitalSigns(item.values)).toSorted(byTime('time')).at(-1), score = latest && earlyWarningScore(latest.values, record.patient, latest.time);
-  const dates = [tallinnDate(since), tallinnDate(now)].filter((date, index, all) => all.indexOf(date) === index);
-  const doses = doseSchedule(record, dates[0], dates.length).flatMap(({ medication, doses }) => doses.filter(dose => !dose.prn && (Date.parse(dose.effectiveAt) >= Date.parse(since) || (['Not recorded', 'Planned', 'Rescheduled'].includes(dose.status) && Date.parse(dose.effectiveAt) >= Date.parse(now) - day && ['Active', 'Scheduled'].includes(medication.status))) && Date.parse(dose.effectiveAt) <= Date.parse(now) + 4 * hour).map(dose => ({ medication, dose })));
+  const latest = (record.vitals || []).filter(item => live(item) && Date.parse(item.time) <= Date.parse(now) && hasVitalSigns(item.values)).toSorted(byTime('time')).at(-1), score = latest && earlyWarningScore(latest.values, record.patient, latest.time);
+  // Include yesterday's unresolved doses and planned doses across midnight.
+  const doses = doseSchedule(record, addDays(tallinnDate(now), -1), 3).flatMap(({ medication, doses }) => doses.filter(dose => !dose.prn && (Date.parse(dose.effectiveAt) >= Date.parse(since) || (['Not recorded', 'Planned', 'Rescheduled'].includes(dose.status) && Date.parse(dose.effectiveAt) >= Date.parse(now) - day && ['Active', 'Scheduled'].includes(medication.status))) && Date.parse(dose.effectiveAt) <= Date.parse(now) + 4 * hour).map(dose => ({ medication, dose })))
+    .sort((a, b) => Date.parse(a.dose.effectiveAt) - Date.parse(b.dose.effectiveAt));
   const ended = medication => !['Active', 'Scheduled', 'Paused'].includes(medication.status) || (medication.end && Date.parse(medication.end) <= Date.parse(now));
   const infusions = (record.medications || []).filter(item => item.infusion).map(medication => ({ medication, state: infusionState(record, medication), ended: ended(medication) })).filter(item => item.state.running);
   const balance = fluidBalance(record, entries, since, now, true);
   const problems = mine.filter(item => item.kind === 'problem' && item.status === 'Active');
   const slots = problems.flatMap(problem => interventionSlots(problem, entries, since, now)).filter(item => !item.done);
   const devices = mine.filter(item => item.kind === 'device' && !item.removedAt), accesses = krtAccesses(record, mine);
-  const results = (record.observations || []).filter(item => Date.parse(item.time) >= Date.parse(since) && Date.parse(item.time) <= Date.parse(now));
-  const notes = (record.notes || []).filter(note => mayCompileNote(note) && note.kind === 'nursing' && note.status !== 'Voided' && Date.parse(note.time) >= Date.parse(since));
-  const limits = treatmentLimits(record.patient), inShift = time => Date.parse(time) >= Date.parse(since);
+  const limits = treatmentLimits(record.patient), inShift = time => Date.parse(time) >= Date.parse(since) && Date.parse(time) <= Date.parse(now);
+  const results = (record.observations || []).filter(item => live(item) && item.status !== 'Cancelled' && inShift(item.time));
+  const notes = (record.notes || []).filter(note => mayCompileNote(note) && ['nursing', 'nursing-history', 'care-plan'].includes(note.kind) && note.status !== 'Voided' && inShift(note.time));
+  const excerpt = note => {
+    const body = unformatText(note.version ? note.body : recordText(note.body));
+    return { noteId: note.id, authored: Boolean(note.version), text: '{time} {author}: {text}', params: { time: note.time, author: note.author || '', text: body.length > 200 ? body.slice(0, 199) + '…' : body } };
+  };
   // What doctors wrote or changed in the shift: their notes, and new, changed, paused, stopped or cancelled prescriptions and orders.
   const doctorNotes = (record.notes || []).filter(note => mayCompileNote(note) && !['nursing', 'nursing-history', 'care-plan', 'physiotherapy'].includes(note.kind) && note.status !== 'Voided' && inShift(note.time));
   const changes = getCareEvents(record, orders).filter(event => inShift(event.time) && (event.type === 'medication' ? /^(Prescribed|Changed|Paused|Stopped):/.test(event.label) : ['laboratory', 'imaging', 'procedure'].includes(event.type) && ['Ordered', 'Cancelled'].includes(event.status)));
-  const doctor = [...doctorNotes.map(note => ({ time: note.time, line: { text: '{time} {author}: {text}', params: { time: note.time, author: note.author || '', text: unformatText(note.body).slice(0, 160) } } })),
+  const doctor = [...doctorNotes.map(note => ({ time: note.time, line: excerpt(note) })),
     ...changes.map(event => ({ time: event.time, line: { text: '{time}: {text}', params: { time: event.time, text: `${event.label}${event.status === 'Cancelled' ? ' · Cancelled' : ''}` } } }))].toSorted(byTime('time')).map(item => item.line);
   return [
     { id: 'limits', label: 'Treatment limitations', lines: limits ? [...(limits.dnr ? ['Do not attempt resuscitation'] : []), ...limits.limitations].map(limit => ({ text: '{limit}', params: { limit } })).concat(limits.decidedAt ? [{ text: 'Decided {time} by {name}', params: { time: limits.decidedAt, name: limits.decidedBy } }] : []) : [{ text: 'No treatment limitations recorded.' }] },
@@ -766,16 +765,29 @@ export function handoverSections(record, { chemo = [], entries = [], orders = []
     { id: 'medications', label: 'Medications', lines: doses.length ? doses.map(({ medication, dose }) => ({ text: '{medicine} {dose} at {time}: {status}', params: { medicine: medication.name, dose: dose.prescribedDose || medication.dose, time: dose.effectiveAt, status: dose.status } })) : [{ text: 'No planned doses in this shift.' }] },
     { id: 'infusions', label: 'Infusions', lines: infusions.length || chemo.length ? chemo.map(medicine => ({ text: '{medicine}: chemotherapy infusion running', params: { medicine } })).concat(infusions.map(({ medication, state, ended }) => ended ? { text: '{medicine}: prescription ended; record the stop of the pump', params: { medicine: medication.name } } : { text: '{medicine} running at {rate} mL/h', params: { medicine: medication.name, rate: Math.round(state.mlPerHour * 10) / 10 } })) : [{ text: 'No infusion running.' }] },
     { id: 'fluids', label: 'Fluid balance', lines: [Object.keys(balance.byRoute).length ? { text: 'In {intake} mL · out {output} mL · net {net} mL', params: balance } : { text: 'Not recorded' }] },
-    { id: 'plan', label: 'Care plan', lines: (currentDiet(entries, record.patient.id) ? [dietLine(currentDiet(entries, record.patient.id))] : []).concat(problems.length ? problems.map(problem => ({ text: '{diagnosis}: {open} interventions not done', params: { diagnosis: diagnosisById(problem.diagnosisId).label, open: slots.filter(item => item.problemId === problem.id).length } })) : [{ text: 'No active nursing diagnoses.' }]).concat(rehabLines(record)) },
-    { id: 'devices', label: 'Lines and devices', lines: devices.length || accesses.length ? devices.map(device => { const status = deviceStatus(device, now); return { text: '{device} ({site}), day {days}{due}', params: { device: status.type.label, site: device.site, days: Math.floor(status.days) + 1, due: status.due.length ? ` · ${status.due.map(item => item.label).join(' · ')}` : '' } }; }).flatMap((line, index) => [line, ...removalLines(devices[index], tasks)]).concat(accesses.map(accessLine)) : [{ text: 'No devices in place.' }] },
+    { id: 'plan', label: 'Care plan', lines: [
+      ...(currentDiet(entries, record.patient.id) ? [dietLine(currentDiet(entries, record.patient.id))] : []),
+      ...(problems.length ? problems.flatMap(problem => {
+        const open = slots.filter(item => item.problemId === problem.id).sort(byTime('at'));
+        return [{ text: '{diagnosis}: {open} interventions not done', params: { diagnosis: diagnosisById(problem.diagnosisId).label, open: open.length } },
+          ...open.map(slot => ({ text: 'Due {time}: {activity}', params: { time: slot.at, activity: interventionById(slot.interventionId).label } }))];
+      }) : [{ text: 'No active nursing diagnoses.' }]),
+      ...rehabLines(record),
+    ] },
+    { id: 'devices', label: 'Lines and devices', lines: devices.length || accesses.length ? devices.flatMap(device => {
+      const status = deviceStatus(device, now), reminders = status.due.map(item => item.label);
+      return [{ reminders, authored: !demoDevice(device), text: '{device} ({site}), day {days}{due}',
+        params: { device: status.type.label, site: device.site, days: Math.floor(status.days) + 1, due: reminders.map(label => ' · ' + label).join('') } },
+      ...removalLines(device, tasks)];
+    }).concat(accesses.map(accessLine)) : [{ text: 'No devices in place.' }] },
     { id: 'results', label: 'New results', lines: results.length ? results.map(item => ({ text: '{test} {value} {unit}', params: { test: labTests[item.testId]?.label || item.testId, value: item.value, unit: labTests[item.testId]?.unit || '' } })) : [{ text: 'No new results.' }] },
-    { id: 'notes', label: 'Nursing notes', lines: notes.length ? notes.map(note => ({ text: '{time}: {text}', params: { time: note.time, text: unformatText(note.body).slice(0, 160) } })) : [{ text: 'No nursing notes in this shift.' }] },
+    { id: 'notes', label: 'Nursing notes', lines: notes.length ? notes.map(excerpt) : [{ text: 'No nursing notes in this shift.' }] },
   ];
 }
 // Sections of a nursing discharge summary compiled from the stay.
 export function nursingDischargeSections(record, { entries = [], tasks = [], now = getDemoNow() }) {
   const mine = entries.filter(item => item.patientId === record.patient.id && live(item));
-  const assessment = mine.filter(item => item.kind === 'assessment').toSorted(byTime('time')).at(-1);
+  const assessment = nursingAssessments(record, mine)[0];
   const problems = mine.filter(item => item.kind === 'problem');
   const devices = mine.filter(item => item.kind === 'device');
   const performed = mine.filter(item => item.kind === 'intervention');
@@ -793,7 +805,7 @@ export function nursingDischargeSections(record, { entries = [], tasks = [], now
     { id: 'notes', label: 'Nursing notes', lines: notes.length ? [...notes.slice(-3).map(note => ({ text: '{time}: {text}', params: { time: note.time, text: unformatText(note.body).slice(0, 200) } })), ...(notes.length > 3 ? [{ text: 'See nursing notes ({count})', params: { count: notes.length } }] : [])] : [{ text: 'No nursing notes recorded.' }] },
     { id: 'problems', label: 'Nursing problems and outcomes', lines: problems.length ? problems.map(problem => ({ text: '{diagnosis} · {status} · {rating}', params: { diagnosis: diagnosisById(problem.diagnosisId).label, status: problem.status, rating: problem.evaluations?.at(-1)?.rating || 'Not evaluated' } })) : [{ text: 'No nursing diagnoses recorded.' }] },
     { id: 'care', label: 'Care given', lines: performed.length ? Object.entries(Object.groupBy(performed, item => item.interventionId)).map(([id, items]) => ({ text: '{intervention}: {count} times', params: { intervention: interventionById(id).label, count: items.length } })) : [{ text: 'No nursing interventions recorded.' }] },
-    { id: 'devices', label: 'Lines and devices', lines: devices.length ? devices.flatMap(device => [{ text: device.removedAt ? '{device} ({site}) removed {time}' : '{device} ({site}) still in place, day {days}: confirm the patient goes home with it or record its removal', params: { device: deviceType(device.typeId).label, site: device.site, time: device.removedAt, days: Math.floor(deviceStatus(device, now).days) + 1 } }, ...removalLines(device, tasks)]) : [{ text: 'No devices recorded.' }] },
+    { id: 'devices', label: 'Lines and devices', lines: devices.length ? devices.flatMap(device => [{ authored: !demoDevice(device), text: device.removedAt ? '{device} ({site}) removed {time}' : '{device} ({site}) still in place, day {days}: confirm the patient goes home with it or record its removal', params: { device: deviceType(device.typeId).label, site: device.site, time: device.removedAt, days: Math.floor(deviceStatus(device, now).days) + 1 } }, ...removalLines(device, tasks)]) : [{ text: 'No devices recorded.' }] },
     { id: 'education', label: 'Patient education', lines: education.length ? education.map(item => ({ text: '{time}: {topic} · {recipient} · {result}', params: { time: item.time, topic: item.topic, recipient: item.recipient, result: item.teachBack } })) : [{ text: 'No patient education recorded.' }] },
   ];
 }

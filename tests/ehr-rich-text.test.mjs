@@ -83,4 +83,7 @@ test('word difference marks removed and added words between two note versions', 
   const { wordDiff } = await import('../ehr/rich-text.js');
   assert.deepEqual(wordDiff('ALT 285 U/L today.', 'ALT 185 U/L today. Booked.'), [{ type: 'same', text: 'ALT ' }, { type: 'added', text: '185' }, { type: 'removed', text: '285' }, { type: 'same', text: ' U/L today.' }, { type: 'added', text: ' Booked.' }]);
   assert.deepEqual(wordDiff('same', 'same'), [{ type: 'same', text: 'same' }]);
+  const large = wordDiff('Start ' + 'old '.repeat(4500) + 'end', 'Start ' + 'new '.repeat(4500) + 'end');
+  assert.deepEqual(large.map(part => part.type), ['same', 'removed', 'added', 'same']);
+  assert.equal(large.filter(part => part.type !== 'removed').map(part => part.text).join(''), 'Start ' + 'new '.repeat(4500) + 'end');
 });

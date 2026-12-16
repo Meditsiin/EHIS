@@ -1,5 +1,5 @@
 // Shared by the interface and API: working roles select a view without changing assigned rights.
-import { allows } from './permissions.js';
+import { allows, roleLabels } from './permissions.js';
 import { departments } from './wards.js';
 
 const clinicalRoles = ['doctor', 'nurse', 'resident', 'student', 'physiotherapist', 'laboratory', 'radiologist', 'pharmacist'];
@@ -33,6 +33,7 @@ const destinations = {
 
 // A person with several roles (user.baseRoles, resolved by the server) gets the workspaces of each; the first role's come first.
 export function workspacesFor(user) {
+  if (user?.supportRole) return [{ id: 'support', label: roleLabels[user.supportRole] }];
   const roles = workingRolesFor(user), selected = workingRoleFor(user);
   const ids = [selected, ...roles.filter(role => role !== selected)].flatMap(role => role === 'laboratory' ? ['laboratory'] : role === 'radiologist' ? ['radiology', 'clinician']
     : ['doctor', 'nurse', 'resident', 'student', 'physiotherapist', 'pharmacist'].includes(role) ? ['clinician'] : []);
@@ -60,6 +61,7 @@ export const showsReports = user => user?.admin === true || Boolean(user?.headOf
 
 export function navigationFor(user, workspace = 'clinician') {
   if (!canUseWorkspace(user, workspace)) return [];
+  if (workspace === 'support') return [{ id: 'support', label: roleLabels[user.supportRole], icon: 'people' }];
   const role = workingRoleFor(user);
   // Students (medical, or supervised nursing students) see patients, wards and tasks only.
   const student = role === 'student' || user.supervised === true;

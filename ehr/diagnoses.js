@@ -1,3 +1,4 @@
+import { versionedEditor } from './conflict-review.js';
 import { bindResultSearch, openSearchPopup, closeSearchPopup, reserveSearchHeight, renderSearchPages } from './search-popup.js';
 import { queueSearchPages, cancelSearch } from './catalogue-client.js';
 // Encounter diagnoses (ICD-10) and the problem list, shared by the browser and the API.
@@ -145,6 +146,8 @@ function showDiagnosis(id, encounterId) {
     + `${errorBox('dx-error')}</form>`,
   `${current ? `<button class="secondary-button" data-history="${h(current.id)}">${h(t('Revision history'))}</button>` : ''}${editable ? footer('dx-form', current ? 'Save changes' : 'Add diagnosis') : ''}`, 'Diagnoses');
   if (editable) {
+    const form = app.dialog.querySelector('#dx-form');
+    if (current) diagnosisEditors.set(form, diagnosisEditor(form, current));
     const search = app.dialog.querySelector('#dx-search'), list = app.dialog.querySelector('#dx-results');
     // Leave previous diagnoses accessible until the user interacts with the search.
     if (!current) search.focus({ preventScroll: true });
@@ -234,11 +237,42 @@ function pick(code) {
   dialog.querySelector('#dx-occurrence').value = diagnosisOccurrence(app.record(), code, dialog.querySelector('#dx-form').dataset.encounter);
   dialog.querySelector('#dx-kind').focus();
 }
+const diagnosisEditors = new WeakMap();
+function diagnosisInput(dialog) {
+  const value = id => inputValue(dialog.querySelector('#dx-' + id));
+  return { code: value('code'), kind: value('kind'), certainty: value('certainty'), onset: value('onset') || null, status: value('status'), onProblemList: dialog.querySelector('#dx-problem').checked, occurrence: value('occurrence'), side: value('side') || null };
+}
+function diagnosisEditor(form, current) {
+  const panel = document.createElement('section');
+  panel.hidden = true;
+  form.append(panel);
+  const labels = { code: 'Diagnosis', kind: 'Diagnosis type', certainty: 'Certainty', status: 'Status',
+    side: 'Side (optional)', onset: 'Onset (optional)', occurrence: 'First or repeated', onProblemList: 'Problem list' };
+  return versionedEditor({
+    original: current, panel, labels, read: () => diagnosisInput(form),
+    project: item => ({ ...item, side: item.side || null, onset: item.onset || null }),
+    canApply: latest => latest.status !== 'Entered in error',
+    write(changes) {
+      for (const { key, saved } of changes) {
+        const field = form.querySelector('#dx-' + (key === 'onProblemList' ? 'problem' : key));
+        if (field.type === 'checkbox') field.checked = saved;
+        else field.value = saved ?? '';
+        if (key === 'code') form.querySelector('#dx-search').value = saved + ' - ' + name(saved);
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    },
+    afterReview() {
+      form.querySelector('#dx-error').hidden = true;
+      app.notify(t('Review the form before saving. Your changes have not been saved.'));
+    },
+  });
+}
 function save() {
   const { dialog } = app, form = dialog.querySelector('#dx-form'), record = app.record();
-  const current = record.diagnoses.find(item => item.id === form.dataset.id) || null;
-  const value = id => inputValue(dialog.querySelector('#dx-' + id));
-  const input = { code: value('code'), kind: value('kind'), certainty: value('certainty'), onset: value('onset') || null, status: value('status'), onProblemList: dialog.querySelector('#dx-problem').checked, occurrence: value('occurrence'), side: value('side') || null };
+  const editor = diagnosisEditors.get(form);
+  if (editor?.pending) return;
+  const current = editor?.current ?? null;
+  const input = diagnosisInput(dialog);
   // The API applies the same checks; checking here keeps the dialog open with the reason.
   try { draftDiagnosis(current ? input : { ...input, encounterId: form.dataset.encounter }, record, current, app.state.admin?.config?.diagnosisCodes); }
   catch (error) { const notice = dialog.querySelector('#dx-error'); notice.textContent = t(error.message); notice.hidden = false; return; }
@@ -246,7 +280,7 @@ function save() {
   // SIM13 0D22: the toast names the diagnosis and the new values of the changed choices.
   const changes = current && ['code', 'kind', 'certainty', 'status'].filter(key => input[key] !== current[key]).map(key => key === 'code' ? input.code : recordText(input[key]));
   const message = !current ? 'Diagnosis added.' : changes.length ? t('Diagnosis {code} changed: {changes}.', { code: current.code, changes: changes.join(', ') }) : t('Diagnosis {code} changed.', { code: current.code });
-  app.saveChange(current ? 'diagnoses/' + encodeURIComponent(current.id) : 'diagnoses', body, message, { method: current ? 'PUT' : 'POST', errorId: 'dx-error', afterSave: () => { const then = diagnosisSaved; diagnosisSaved = null; then?.(); } });
+  app.saveChange(current ? 'diagnoses/' + encodeURIComponent(current.id) : 'diagnoses', body, message, { method: current ? 'PUT' : 'POST', errorId: 'dx-error', onConflict: editor?.review, afterSave: () => { const then = diagnosisSaved; diagnosisSaved = null; then?.(); } });
 }
 export function bindDiagnoses(context) {
   app = context;

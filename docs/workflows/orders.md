@@ -40,7 +40,7 @@
 <!-- 51,53,56 | rejected specimen hemolysis recollection replacement sample sobimatu proov hemolüüs kordusproov uus proov -->
 
 1. Ava laboris õige proov ja salvesta tagasilükkamise põhjus. Säilita vana proovi tunnus ja ajalugu.
-2. Käivita kordusproovivõtu tegevus ning kontrolli uut osakonna õele tekkinud tööd.
+2. Kontrolli pärast tagasilükkamist uue tellimuse tunnust. Labori tööloendis ja töökaardil on mõlema tellimuse tunnused. Kuni uue proovi võtmiseni on järgmine toiming osakonna õel.
 3. Õde avab uue proovivõtu ülesande ja trükib selle kleebise. Võrdle vana ja uue proovi tunnuseid.
 4. Dokumenteeri uue proovi võtmine, vastuvõtt ning tulemus uue proovi all. Kontrolli tellijale tekkinud vastuse teadet.
 
@@ -72,8 +72,8 @@
 ### Analüüsitrendid ja haiglavälised väärtused
 <!-- 46 | laboratory trend graph external results national query kreatiniin kaalium trend graafik haiglavälised tulemused -->
 
-1. Ava patsiendi analüüsitulemused ning vali näiteks kreatiniin ja kaalium.
-2. Sea vajalik ajavahemik ja ava trendivaade. Kontrolli mõlema näitaja ühikuid ning proovi kuupäevi.
+1. Vali **Haiguslugu → Olulised tulemused** ja klõpsa analüüsil, et näha kõigi ravijuhtude tulemusi graafikul. ↗ ja ↘ näitavad muutust võrreldes eelmise tulemusega. Kellaikoon tähistab üle 24 tunni vanust tulemust.
+2. Mitme näitaja võrdlemiseks ava **Analüüsid**, vali ajavahemik ning klõpsa näiteks kreatiniini ja kaaliumi nimel. Graafikul ja tabelis on vaikimisi uusim proov vasakul.
 3. Käivita haiglaväliste laboriandmete päring ning kontrolli lisatud väärtuste allikat.
 4. Ava ebaselge trendipunkti algne vastus. Riikliku päringu andmed on simulaatoris näidisandmed.
 
@@ -273,10 +273,10 @@
 
 1. Ava arstina või residendina **Ravimid → Uus ravikorraldus**. Otsi nime, toimeaine või ATC järgi ning kontrolli tugevust ja ravimvormi.
 2. Vali manustamisviis, sagedus ja annus (nt **0,5 g**) ning **Näidustus**. Tühi **Algus** alustab korraldust salvestamisel.
-3. Kehakaalu järgi annustamisel sisesta **Annuse arvutamine (mg/kg)** ja vali **Rakenda kehakaalu järgi arvutatud annus**; vastsündinul arvestatakse ka sünnikaalu. Säilitusinfusioonil sisesta **Kiirus (mL/kg ööpäevas)**. Toitmiseks otsi **Väljalüpstud rinnapiim** või **Imiku piimasegu**.
-4. Vali **Manustamisgraafik** ja kontrolli aegu. Kui esimene annus peab olema algusajal, vali **Kindla intervalliga alates algusajast**. Väljale **Juhised õele** kirjuta, mida enne manustamist kontrollida.
-5. Veenisiseselt suukaudsele ravile üleminekul vali vormil ravimi vahetamine. Vana korraldus lõpeb uue algusajal.
-6. Infusioonikleebise printimiseks ava korraldus ja vali **Prindi kleebis**.
+3. Kehakaalu järgi annustamisel täida **Annuse arvutamine (mg/kg)** ja vali **Rakenda kehakaalu järgi arvutatud annus**. Vastsündinul arvestatakse ka sünnikaalu. Säilitusinfusioonil sisesta **Kiirus (mL/kg ööpäevas)**. Toitmiseks otsi **Väljalüpstud rinnapiim** või **Imiku piimasegu**.
+4. Kontrolli aegu vaates **Manustamisgraafik**. Kui esimene annus peab olema algusajal, vali **Kindla intervalliga alates algusajast**. Väljale **Juhised õele** kirjuta, mida enne manustamist kontrollida.
+5. Veenisiseselt suukaudsele ravile üleminekul vali ravimi vahetamine. Vana korraldus lõpeb uue algusajal. Infusioonikleebise printimiseks vali korraldusel **Prindi kleebis**.
+6. Kui keegi muutis korraldust, vali **Võrdle minu muudatusi selle versiooniga**. Kontrolli enne uuesti salvestamist annust, manustamisviisi ja ajakava. Peatatud korraldust ei saa muuta. Pärast jätkamist vali **Kontrolli ravikorralduse olekut**.
 
 ### Koostoime, topelttoimeaine ja annuse hoiatused
 <!-- 60,64,70 | decision support interaction duplication dose renal weight warning override otsusetugi koostoime topelttoimeaine neerufunktsioon kehakaal -->
@@ -337,7 +337,7 @@
 <!-- 68,69 | pharmacist verification intervention restricted antibiotic approval 72 hour review proviisor kontroll sekkumine piiratud antibiootikum kinnitus ülevaatus -->
 
 1. Ava proviisorina **Ravimihaldus → Apteegitellimused** või ülevaatamist vajavad ravimikorraldused. Kontrolli annust, koostoimeid ja patsiendi värskeid andmeid.
-2. Salvesta kontroll ja arstile suunatud sekkumine või kogu loendi ülevaatus. Arst valib **Vasta** ja muudab vajadusel korraldust eraldi.
+2. Vali sekkumise või ravimiloendi ülevaatuse juures sobiv **Ülevaatamistaotlus**. Kui soovitus ei vasta ühelegi taotlusele, vali **Eraldiseisev soovitus**. Saatmine lõpetab valitud taotluse apteegis. Soovitus jääb arsti vastust ootama. Arst valib **Vasta** ja muudab vajadusel korraldust eraldi.
 3. Infektsionist saab vaates **Ravimid → Eelluba** anda teisele arstile ühekordse loa. Vali ravim ja manustamisviis, määra ravi hiliseim alguskuupäev ning põhjenda. Kasutamata loa saad siin tühistada.
 4. Määrav arst sisestab näidustuse ja ravi kestuse. Haigla ravikorraldustesse importimisel kehtib lõppaeg ainult valitud piiratud kasutusega ravimitele. Sobiva eelloaga korraldus läheb kohe apteeki. Eelloata täida **Piiratud kasutusega ravimi põhjendus**. Infektsionist saab tööülesande. Infektsionist või proviisor valib **Kinnita** või **Lükka tagasi**. Enda korraldust kinnitada ei saa.
 5. Kontrolli kinnitajat ja ülevaatusaega. 72 tunni ülevaatuseks ava **Antibiootikumravi ülevaatus** ja dokumenteeri otsus.

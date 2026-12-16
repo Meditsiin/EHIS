@@ -24,19 +24,23 @@ export function createDemoClock(db, { mode = 'fixed', simulation = false, wallNo
   const initial = { mode: simulation ? 'fixed' : mode, now: demoNow, version: 0 };
   db.prepare('INSERT INTO ops_meta (key,value) VALUES (?,?) ON CONFLICT DO NOTHING').run(key, JSON.stringify(initial));
   const save = db.prepare('UPDATE ops_meta SET value=? WHERE key=? AND value=?');
-  function state() {
-    const raw = read.get(key).value;
+  function state(raw = read.get(key).value) {
     // Older simulation databases stored the local timestamp directly.
     const value = raw.startsWith('{') ? JSON.parse(raw) : { mode: 'fixed', now: raw, version: 0 };
     return { raw, value };
   }
-  function snapshot() {
-    const { value } = state();
+  function snapshot(raw) {
+    const { value } = state(raw);
     return { ...value, now: value.mode === 'live' ? clockTime(wallNow(), true) : value.now };
   }
   const inScope = () => scope.getStore()?.owner === owner;
   const current = () => { const { owner: ignored, ...value } = inScope() ? scope.getStore() : snapshot(); return value; };
   const run = callback => inScope() ? callback() : scope.run({ owner, ...snapshot() }, callback);
+  async function runRequest(callback) {
+    if (inScope()) return callback();
+    const [row] = await read.read(key);
+    return scope.run({ owner, ...snapshot(row.value) }, callback);
+  }
   const refresh = () => { const value = snapshot(); if (inScope()) Object.assign(scope.getStore(), value); return value; };
   function update(body) {
     const before = state();
@@ -64,5 +68,5 @@ export function createDemoClock(db, { mode = 'fixed', simulation = false, wallNo
     if (instant < Date.parse(before.now)) fail(409, 'The simulation clock only moves forward.');
     return update({ mode: 'fixed', now: local, expectedVersion: before.version });
   }
-  return { current, snapshot, run, refresh, update, advance, inScope };
+  return { current, snapshot, run, runRequest, refresh, update, advance, inScope };
 }

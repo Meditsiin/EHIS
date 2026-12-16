@@ -32,7 +32,7 @@ if (process.argv.includes('--stop')) {
     } finally { unlinkSync(passwordFile); }
   }
   if (spawnSync(tool('pg_ctl'), ['-D', dir, 'status'], { windowsHide: true }).status !== 0) {
-    ctl(['start', '-l', path.join(dir,'server.log'), '-o', '-h 127.0.0.1 -p ' + Number(url.port)]);
+    ctl(['start', '-w', '-t', '600', '-l', path.join(dir,'server.log'), '-o', '-h 127.0.0.1 -p ' + Number(url.port)]);
   }
   console.log('EHIS development PostgreSQL is running on loopback.');
 }

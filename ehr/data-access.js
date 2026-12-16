@@ -9,6 +9,7 @@ export const hasRestrictedDataAccess = user => [user?.fieldAccess, user?.documen
 // Free text is governed by its document's access, rather than guessed text redaction.
 export function scopePatientValues(value, user) {
   const hidden = new Set([...patientFields, ...contactFields.map(key => `contact.${key}`)].filter(key => fieldAccessLevel(user, key) === 'none'));
+  if (hidden.has('contact.address')) hidden.add('contact.addressDetails');
   const restrictedRaw = hasRestrictedDataAccess(user);
   if (!hidden.size && !restrictedRaw) return value;
   const contact = value => value && typeof value === 'object'

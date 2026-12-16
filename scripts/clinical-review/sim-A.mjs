@@ -506,8 +506,11 @@ await r.task(12, async step => {
     const { context, page } = await signIn('demo-andres');
     await page.locator('.workarea-nav [data-care="schedule"]').click();
     const seen = [];
-    for (const range of ['day', 'week', 'month', 'resources']) { await page.locator(`[data-scheduling-prefix="outpatient"] [data-scheduling-view="${range}"]`).click(); await page.waitForTimeout(120); seen.push(`${range}: ${flat(await page.locator('.workspace-grid .panel-header h2').first().innerText())}`); }
-    step('UI: calendar views Day, Week, Month and Resource use', seen.length === 4 && new Set(seen.map(item => item.split(': ')[1])).size === 4, seen.join(' / '));
+    for (const range of ['day', 'week', 'month']) { await page.locator(`[data-scheduling-prefix="outpatient"] [data-scheduling-view="${range}"]`).click(); await page.waitForTimeout(120); seen.push(`${range}: ${flat(await page.locator('.workspace-grid .panel-header h2').first().innerText())}`); }
+    await page.locator('[data-schedule-mode="resources"]').click();
+    seen.push(`resources: ${flat(await page.locator('.op-resources h2').innerText())}`);
+    await page.locator('[data-schedule-mode="appointments"]').click();
+    step('UI: calendar ranges and Resource use report', seen.length === 4 && new Set(seen.map(item => item.split(': ')[1])).size === 4, seen.join(' / '));
     const by = await page.locator('#op-by option').allInnerTexts();
     step('UI: View by doctor, department, room, device or patient', by.length === 5, by.join(', '));
     await page.locator('[data-scheduling-prefix="outpatient"] [data-scheduling-view="month"]').click();

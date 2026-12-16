@@ -97,6 +97,16 @@ test('the report builder validates definitions and counts seeded and saved data'
     assert.deepEqual(byMonth.data.rows.find(row => row.key === '2026-11'), { key: '2026-11', value: 1 });
     const patients = await doctor('/reports/run', 'POST', { spec: spec({ measure: 'patients', groupBy: 'none' }) });
     assert.deepEqual(patients.data.rows, [{ key: null, value: 2 }]);
+    const seeded = patientRecords.find(record => record.encounters.some(visit => visit.type === 'Outpatient' && visit.start.startsWith('2026')));
+    const visit = seeded.encounters.find(row => row.type === 'Outpatient' && row.start.startsWith('2026'));
+    const db = new PostgresDatabase(app.databasePath);
+    try {
+      db.prepare('INSERT INTO encounters (patient_id,id,data) VALUES (?,?,?)').run(seeded.patient.id, visit.id, JSON.stringify({ ...visit, location: 'Training clinic' }));
+    } finally { db.close(); }
+    const edited = await doctor('/reports/run', 'POST', { spec: spec() });
+    assert.deepEqual(edited.data.rows, byMonth.data.rows, 'A saved encounter replaces its seed exactly once');
+    const distinct = await doctor('/reports/run', 'POST', { spec: spec({ measure: 'patients' }) });
+    assert.equal(distinct.data.total, 2, 'The same patient can occur in multiple monthly groups');
     await doctor('/notes', 'POST', { patientId: 'DEMO-2048', encounterId: 'current', kind: 'nursing', body: 'Report test.' });
     const notes = await doctor('/reports/run', 'POST', { spec: spec({ dataset: 'notes', from: '2026-12-04', to: '2026-12-04', groupBy: 'kind', filterField: 'author', filterValue: 'Siim Pärn' }) });
     assert.deepEqual(notes.data.rows, [{ key: 'nursing', value: 1 }]);

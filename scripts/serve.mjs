@@ -1,19 +1,20 @@
 import http from 'node:http';
 import https from 'node:https';
 import { timingSafeEqual } from 'node:crypto';
-import { sample } from '../ehr/catalogue-data.js';
+import { fullCatalogues } from '../server/ehr-catalogues.mjs';
 import { browserAssets, isCatalogueExtract } from './release-files.mjs';
 import { readFileSync } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
-import { createEhrApi } from '../server/ehr-api.mjs';
+import { createRequestPool } from '../server/ehr-request-pool.mjs';
 import { checkHostedCatalogueAccess, demoPassword, securityHeaders, tlsOptions } from '../server/ehr-security.mjs';
 
 const project = fileURLToPath(new URL('..', import.meta.url));
 const host = process.env.HOST || '127.0.0.1';
 const loopback = ['127.0.0.1', '::1', 'localhost'].includes(host);
 const password = process.env.EHR_CATALOGUE_PASSWORD;
+const sample = !fullCatalogues();
 if (!sample && !loopback) checkHostedCatalogueAccess(process.env.EHR_ENVIRONMENT, demoPassword, password);
 const access = !sample && password && Buffer.from('Basic ' + Buffer.from('demo:' + password).toString('base64'));
 const built = process.argv.includes('--dist');
@@ -27,7 +28,11 @@ const port = Number(portFlag >= 0 ? process.argv[portFlag + 1] : process.env.POR
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.md': 'text/plain; charset=utf-8', '.png': 'image/png' };
 const clockMode = process.env.EHR_SIMULATION === '1' ? 'fixed' : process.env.EHR_CLOCK_MODE || 'live';
 const managed = Boolean(process.env.EHR_WORKER_INDEX && process.send);
-const ehr = createEhrApi({ clockMode, deferStartup: managed, background: !managed || process.env.EHR_WORKER_INDEX === '0' });
+// Managed test processes already run in isolated executors and install
+// their own fixtures and counters before importing the HTTP entry point.
+const ehr = managed
+  ? (await import('../server/ehr-api.mjs')).createEhrApi({ clockMode, deferStartup: true, background: process.env.EHR_WORKER_INDEX === '0' })
+  : await createRequestPool(clockMode, Number(process.env.EHR_REQUEST_WORKERS || 1));
 // Optional HTTPS (TLS 1.2/1.3 only) when EHR_TLS_CERT and EHR_TLS_KEY name PEM files; otherwise plain HTTP on loopback.
 const tls = process.env.EHR_TLS_CERT && process.env.EHR_TLS_KEY ? [readFileSync(process.env.EHR_TLS_CERT), readFileSync(process.env.EHR_TLS_KEY)] : null;
 function createServer(handler) {
@@ -39,6 +44,10 @@ function createServer(handler) {
 const rootFiles = { '/LICENSE': 'LICENSE', '/LICENSE-SERVICES.md': 'LICENSE-SERVICES.md', '/CHANGELOG.md': 'CHANGELOG.md', '/THIRD_PARTY_DATA.md': 'THIRD_PARTY_DATA.md' };
 const hsts = tls ? { 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' } : {};
 const plain = { ...securityHeaders(), ...hsts, 'Content-Type': 'text/plain; charset=utf-8' };
+// Resolve the two roots once. Every requested file still has to resolve
+// inside its public root, including after a symlink or junction changes.
+const staffRoot = await realpath(path.join(root, 'ehr'));
+const docsRoot = await realpath(path.join(root, 'docs'));
 // Resolves a request path to a real file inside its public folder, or null. Decoding can turn %2f or %5c into separators
 // after URL normalisation, and Windows short names (LOCAL-~1) or links can point elsewhere, so the path on disk is what is checked.
 async function publicFile(base, pathname) {
@@ -47,7 +56,7 @@ async function publicFile(base, pathname) {
   if (rootFiles[pathname]) return realpath(path.join(base, rootFiles[pathname]));
   if (pathname.split(/[\\/]/).some(part => part.startsWith('.'))) return null;
   const docs = pathname === '/docs' || pathname.startsWith('/docs/');
-  const folder = await realpath(path.join(base, docs ? 'docs' : 'ehr'));
+  const folder = docs ? docsRoot : staffRoot;
   const requested = path.resolve(folder, '.' + (docs ? pathname.slice(5) : pathname));
   if (ehr.isDatabaseFile(requested)) return null;
   const filename = await realpath(requested);
@@ -78,11 +87,13 @@ const server = createServer(async (req, res) => {
     }
     const filename = await publicFile(root, decodeURIComponent(url.pathname));
     if (!filename || ehr.isDatabaseFile(filename)) { res.writeHead(403, plain).end('Forbidden'); return; }
-    const target = (await stat(filename)).isDirectory() ? path.join(filename, 'index.html') : filename;
+    const file = await stat(filename);
+    const target = file.isDirectory() ? path.join(filename, 'index.html') : filename;
     // Keep HTML out of the HTTP cache. Unchanged scripts and styles can be revalidated.
-    const info = await stat(target), etag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
+    const info = file.isDirectory() ? await stat(target) : file;
+    const etag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
     const html = path.extname(target) === '.html';
-    const staffPage = target === path.join(root, 'ehr', 'index.html');
+    const staffPage = target === path.join(staffRoot, 'index.html');
     const headers = { ...securityHeaders(true, staffPage), ...hsts, 'Content-Type': types[path.extname(target)] || 'application/octet-stream', 'Cache-Control': html ? 'no-store' : 'no-cache', ...(html ? {} : { ETag: etag }) };
     if (url.pathname === '/docs' || url.pathname.startsWith('/docs/')) {
       headers['Content-Security-Policy'] = "default-src 'none'; script-src 'none'; style-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
@@ -109,6 +120,9 @@ if (managed) {
   process.once('message', () => { ehr.start(); listen(); });
   process.send('ready');
 } else listen();
-server.on('error', error => { process.stderr.write(error.message + '\n'); process.exitCode = 1; });
+server.on('error', error => { ehr.close(); process.stderr.write(error.message + '\n'); process.exitCode = 1; });
 server.on('close', () => ehr.close());
+if (!managed && process.send) process.on('message', message => {
+  if (message === 'stop') { process.disconnect(); server.close(); }
+});
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.close());

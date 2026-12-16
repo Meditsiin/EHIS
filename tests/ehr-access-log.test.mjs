@@ -84,6 +84,30 @@ test('recent charts persist per account and selected hospital without sharing or
   } finally { await app.close(); }
 });
 
+test('removing a recent shortcut affects only this account and hospital and preserves logged access', async () => {
+  const app = await fixture();
+  try {
+    const nurse = await app.as('demo-piret'), doctor = await app.as(), lab = await app.as('demo-anneli');
+    const other = { 'X-EHR-Hospital': 'lakeside' };
+    const read = async (request, headers) => (await request('/workspace', 'GET', undefined, headers)).data.recentChartIds;
+    const remove = (request, body) => request('/profile/recent-charts', 'PUT', body);
+    await app.open(nurse, maya);
+    await nurse(`/patients/${maya}/access`, 'POST', {}, other);
+    await app.open(doctor, maya);
+    assert.equal((await remove(lab, { remove: maya })).status, 403);
+    for (const body of [{}, { remove: '' }, { remove: [maya] }, { remove: maya, userId: 'demo-andres' }]) {
+      assert.equal((await remove(nurse, body)).status, 400);
+    }
+    assert.deepEqual(await read(nurse), [maya]);
+    assert.equal((await remove(nurse, { remove: maya })).status, 200);
+    assert.deepEqual(await read(nurse), []);
+    assert.deepEqual(await read(nurse, other), [maya]);
+    assert.deepEqual(await read(doctor), [maya]);
+    assert.equal((await app.open(nurse, maya)).data.repeat, true, 'The previous opening is still logged');
+    assert.deepEqual(await read(nurse), [maya]);
+  } finally { await app.close(); }
+});
+
 test('the hospital list keeps the latest 100 distinct openings even with a fixed clock', () => {
   const db = logDatabase();
   try {

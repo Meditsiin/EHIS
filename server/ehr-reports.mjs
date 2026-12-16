@@ -8,7 +8,7 @@ import { plainText } from '../ehr/rich-text.js';
 import { departments, wardLayout, wardTimeline } from '../ehr/wards.js';
 import { studies, studyCandidates, checkCandidateCriteria } from '../ehr/specialties.js';
 
-export function bedOccupancy(snapshot, changes, from, to, wardFilter = '') {
+export function bedOccupancy(snapshot, changes, from, to, wardFilter = '', raw = false) {
   const wards = departments.flatMap(department => department.emergency ? [] : department.wards).filter(ward => !wardFilter || ward.label.toLowerCase().includes(wardFilter.toLowerCase()));
   const ids = new Set(wards.map(ward => ward.id)), wardOf = value => wards.find(ward => value?.split(' · ').includes(ward.label))?.id;
   const usableChange = entry => Number(entry.after?.status !== 'Closed') - Number(entry.before?.status !== 'Closed');
@@ -34,6 +34,9 @@ export function bedOccupancy(snapshot, changes, from, to, wardFilter = '') {
       }
     }
   }
+  return raw ? { occupied: occupiedMs, available: availableMs } : occupancySummary(occupiedMs, availableMs);
+}
+function occupancySummary(occupiedMs, availableMs) {
   return { occupiedBedDays: Math.round(occupiedMs / 864e5 * 100) / 100, availableBedDays: Math.round(availableMs / 864e5 * 100) / 100, percent: availableMs > 0 ? Math.round(occupiedMs / availableMs * 1000) / 10 : null };
 }
 
@@ -94,28 +97,42 @@ export function createReports(db, { fail, fields, text, change, audit, currentTi
       return patientRecords.flatMap(record => record.medications.filter(item => !saved.get(item.id)).map(item => ({ ...item, patientId: record.patient.id })));
     }
     if (dataset.table !== 'encounters') return [];
-    const saved = new Set(db.prepare('SELECT patient_id || \'|\' || id AS key FROM encounters').all().map(row => row.key));
-    return patientRecords.flatMap(record => record.encounters.filter(item => !saved.has(`${record.patient.id}|${item.id}`)).map(item => ({ ...item, patientId: record.patient.id })));
+    const visits = patientRecords.flatMap(record => record.encounters.map(item => ({ ...item, patientId: record.patient.id })));
+    const saved = db.prepare(`SELECT seed.ord FROM unnest(?::text[], ?::text[]) WITH ORDINALITY AS seed(patient_id, id, ord)
+      JOIN encounters USING (patient_id, id)`).all(visits.map(v => v.patientId), visits.map(v => v.id));
+    const overridden = new Set(saved.map(row => Number(row.ord) - 1));
+    return visits.filter((_, index) => !overridden.has(index));
   }
-  function statement(dataset, groupField, filterField) {
-    const key = [dataset.table, dataset.time, JSON.stringify(dataset.where || {}), groupField, filterField].join('|');
+  // Aggregate in PostgreSQL. The distinct total spans all groups, so a
+  // patient with visits in several months is still counted just once.
+  function aggregate(dataset, from, to, { length, groupField, filterField, filterValue, measure, start = from, user }) {
+    const key = JSON.stringify([dataset.table, dataset.time, dataset.where, length, groupField, filterField, measure]);
     if (!statements.has(key)) {
       const patient = dataset.table === 'encounters' ? 'patient_id' : "ehr_text(data,'$.patientId')";
       const conditions = Object.keys(dataset.where || {}).map(field => `ehr_text(data,'$.${field}') = $where_${field}`);
       if (dataset.table === 'notes') conditions.push(noteAudienceSql());
       if (filterField) conditions.push(`ehr_text(data,'$.${filterField}') = $filterValue`);
-      statements.set(key, db.prepare(`WITH src(at, patient, data) AS (SELECT ehr_text(data,'${dataset.time}'), ${patient}, data FROM ${dataset.table}
-          UNION ALL SELECT ehr_text(value,'${dataset.time}'), ehr_text(value,'$.patientId'), value FROM jsonb_array_elements_text($seeds::jsonb)),
-        timed AS (SELECT ehr_epoch(at) * 1000 AS ms, patient, data FROM src WHERE at IS NOT NULL)
-        SELECT ms, patient, ehr_text(data,'$.excessDays') AS days, ${groupField ? `ehr_text(data,'$.${groupField}')` : 'NULL'} AS grp FROM timed WHERE ms >= $from AND ms < $to ${conditions.map(item => 'AND ' + item).join(' ')}`));
+      const group = length ? `left(to_char(to_timestamp(ms / 1000) AT TIME ZONE 'Europe/Tallinn','YYYY-MM-DD"T"HH24'), $length)`
+        : groupField ? `coalesce(ehr_text(data,'$.${groupField}'),'\u2014')` : 'NULL::text';
+      const metric = measure === 'patients' || measure === 'evaluation' ? 'count(DISTINCT patient)'
+        : measure === 'days' ? `sum(coalesce(ehr_text(data,'$.excessDays')::numeric, greatest(0, ($now - ms) / 86400000)))`
+        : 'count(*)';
+      statements.set(key, db.prepare(`WITH src(patient, data) AS (SELECT ${patient}, data FROM ${dataset.table}
+          UNION ALL SELECT ehr_text(value,'$.patientId'), value FROM jsonb_array_elements_text($seeds::jsonb)),
+        timed AS (SELECT ehr_epoch(ehr_text(data,'${dataset.time}')) * 1000 AS ms, patient, data
+          FROM src WHERE true ${conditions.map(item => 'AND ' + item).join(' ')}),
+        entries AS (SELECT CASE WHEN ms >= $start THEN ${group} END AS bucket, ms, patient, data
+          FROM timed WHERE ms >= $from AND ms < $to)
+        SELECT bucket, grouping(bucket) AS summary, ${metric} FILTER (WHERE ms >= $start) AS value,
+          count(*) FILTER (WHERE ms >= $start) AS n, count(*) FILTER (WHERE ms < $start) AS previous
+        FROM entries GROUP BY GROUPING SETS ((bucket), ())`));
     }
-    return statements.get(key);
-  }
-  function rows(dataset, from, to, { groupField = null, filterField = null, filterValue = null, user = null } = {}) {
-    const parameters = { seeds: JSON.stringify(seeds(dataset)), from, to, ...Object.fromEntries(Object.entries(dataset.where || {}).map(([field, value]) => [`where_${field}`, value])) };
+    const parameters = { seeds: JSON.stringify(seeds(dataset)), from, to, start, length, now: Date.parse(getDemoNow()),
+      ...Object.fromEntries(Object.entries(dataset.where || {}).map(([field, value]) => [`where_${field}`, value])) };
     if (dataset.table === 'notes') Object.assign(parameters, noteAccessParameters(user));
     if (filterField) parameters.filterValue = filterValue ?? '';
-    return statement(dataset, groupField, filterField).iterate(parameters);
+    const results = statements.get(key).all(parameters);
+    return { total: results.find(row => row.summary), groups: results.filter(row => !row.summary && Number(row.n)) };
   }
 
   // Builder report: one value per group (or a single total).
@@ -127,19 +144,11 @@ export function createReports(db, { fail, fields, text, change, audit, currentTi
     const from = tallinnStart(fy, fm, fd), to = periodBounds('day', `${ty}-${tm}-${td}`).end;
     const length = { day: 10, month: 7, year: 4 }[spec.groupBy];
     const field = length || spec.groupBy === 'none' ? null : spec.groupBy;
-    const groups = new Map(), everyone = new Set();
-    let total = 0, totalDays = 0;
-    for (const row of rows(dataset, from, to, { groupField: field, filterField: spec.filterField || null, filterValue: spec.filterValue, user })) {
-      const key = length ? localKey(row.ms, length) : field ? String(row.grp ?? '—') : null;
-      if (!groups.has(key)) groups.set(key, { count: 0, patients: new Set(), days: 0 });
-      const group = groups.get(key);
-      // An open delay counts up to now; a closed one keeps the excess days stored when it closed.
-      const days = row.days ?? Math.max(0, (Date.parse(getDemoNow()) - row.ms) / 864e5);
-      group.count++; group.patients.add(row.patient); group.days += days; everyone.add(row.patient); total++; totalDays += days;
-    }
-    const value = group => spec.measure === 'patients' ? group.patients.size : spec.measure === 'days' ? Math.round(group.days * 10) / 10 : group.count;
-    const sorted = [...groups].sort(([a], [b]) => length ? String(a).localeCompare(String(b)) : value(groups.get(b)) - value(groups.get(a)));
-    return { spec, rows: sorted.map(([key, group]) => ({ key, value: value(group) })), total: spec.measure === 'patients' ? everyone.size : spec.measure === 'days' ? Math.round(totalDays * 10) / 10 : total, ms: Math.round(performance.now() - started) };
+    const { total, groups } = aggregate(dataset, from, to, { length, groupField: field, filterField: spec.filterField, filterValue: spec.filterValue, measure: spec.measure, user });
+    const value = row => spec.measure === 'days' ? Math.round(Number(row.value) * 10) / 10 : Number(row.value);
+    const rows = groups.map(group => ({ key: group.bucket, value: value(group) }));
+    rows.sort((a, b) => length ? a.key.localeCompare(b.key) : b.value - a.value);
+    return { spec, rows, total: value(total), ms: Math.round(performance.now() - started) };
   }
 
   // Daily, monthly or yearly evaluation of up to ten parameters, with the previous period and a breakdown.
@@ -156,15 +165,9 @@ export function createReports(db, { fail, fields, text, change, audit, currentTi
     const keys = [];
     for (let ms = start; ms < end; ms += body.period === 'year' ? 28 * 864e5 : body.period === 'month' ? 864e5 / 2 : hour) { const key = localKey(ms, length); if (keys.at(-1) !== key) keys.push(key); }
     const parameters = body.parameters.map(id => {
-      const buckets = new Map(keys.map(key => [key, 0])), patients = new Set();
-      let count = 0, before = 0;
-      for (const row of rows(reportDatasets[id], previous, end, { user })) {
-        if (row.ms < start) { before++; continue; }
-        count++; patients.add(row.patient);
-        const key = localKey(row.ms, length);
-        buckets.set(key, (buckets.get(key) || 0) + 1);
-      }
-      return { id, count, patients: patients.size, previous: before, buckets };
+      const { total, groups } = aggregate(reportDatasets[id], previous, end, { length, start, measure: 'evaluation', user });
+      const buckets = new Map(groups.map(row => [row.bucket, Number(row.n)]));
+      return { id, count: Number(total.n), patients: Number(total.value), previous: Number(total.previous), buckets };
     });
     const series = keys.map(key => ({ key: body.period === 'day' ? key.slice(11) + ':00' : key, values: parameters.map(item => item.buckets.get(key) || 0) }));
     return { period: body.period, label: body.date, parameters: parameters.map(({ buckets, ...item }) => item), series, ms: Math.round(performance.now() - started) };
@@ -197,13 +200,26 @@ export function createReports(db, { fail, fields, text, change, audit, currentTi
 
   // Free-text search: every word must occur (as a word or word start), accents ignored.
   const fold = value => String(value).normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase('et');
-  function search(query, user, snapshot, limit = 50) {
+  // A text match is only a candidate. Fetch care relationships for matching
+  // patients before ranking any results or counting the viewer's matches.
+  const noteOwners = db.prepare(`SELECT DISTINCT ehr_text(n.data,'$.patientId') AS id FROM notes n
+    WHERE ehr_note_vector(n.data) @@ to_tsquery('simple',$query) AND ${noteAudienceSql('n.data')}`);
+  const seedIds = patientRecords.map(record => record.patient.id);
+  function search(query, user, scopeFor, limit = 50) {
     if (!canSearchRecords(user)) fail(403, 'Only doctors, residents and administrators can search all records.');
     if (typeof query !== 'string' || query.length > 100) fail(400, 'Enter at most 100 characters.');
     const words = [...new Set((query.match(/[\p{L}\p{N}]+/gu) || []).filter(word => word.length >= 2))].slice(0, 8);
     if (!words.length) fail(400, 'Enter at least one word of two or more characters.');
     const started = performance.now(), match = words.map(word => fold(word) + ':*').join(' & ');
-    const readable = new Set(snapshot.records.filter(record => !record.restricted).map(record => record.patient.id)), scope = JSON.stringify([...readable]);
+    const readable = new Set();
+    function include(ids) {
+      for (let i = 0; i < ids.length; i += 128) {
+        const page = typeof scopeFor === 'function' ? scopeFor(ids.slice(i, i + 128)) : scopeFor;
+        for (const record of page.records) if (!record.restricted) readable.add(record.patient.id);
+      }
+    }
+    include([...new Set([...seedIds, ...noteOwners.all({ query: match, ...noteAccessParameters(user) }).map(row => row.id)])]);
+    const scope = JSON.stringify([...readable]);
     const params = { query: match, scope, ...noteAccessParameters(user) }, stored = searchRows.all({ ...params, limit }), total = searchCount.get(params).n;
     const folded = words.map(fold);
     const matches = text => { const tokens = fold(text).match(/[\p{L}\p{N}]+/gu) || []; return folded.every(word => tokens.some(token => token.startsWith(word))); };
@@ -212,17 +228,47 @@ export function createReports(db, { fail, fields, text, change, audit, currentTi
       .filter(note => readable.has(note.patientId) && noteReadable(note, user) && matches(`${note.title} ${plainText(note.body)}`))
       .map(note => ({ patientId: note.patientId, noteId: note.id, title: note.title, status: note.status, time: note.time, encounterId: note.encounterId, snippet: snippet(plainText(note.body)) }));
     // Attached documents: title, category, keywords and the text extracted from a PDF.
-    const files = (db.prepare("SELECT to_regclass('attachments') AS tbl").get().tbl ? db.prepare('SELECT data FROM attachments').all() : []).map(row => JSON.parse(row.data)).filter(item => item.status === 'Current' && readable.has(item.patientId))
-      .map(item => ({ item, body: [item.title, item.category, ...(item.keywords || []), item.extracted?.text || ''].join(' ') })).filter(({ body }) => matches(body))
-      .map(({ item, body }) => ({ patientId: item.patientId, attachmentId: item.id, title: item.title, time: item.createdAt, encounterId: item.encounterId, snippet: snippet(body) }));
+    const files = [];
+    let fileCount = 0;
+    if (db.prepare("SELECT to_regclass('attachments') AS tbl").get().tbl) {
+      const next = db.prepare(`SELECT rowid, data FROM attachments WHERE rowid>? AND ehr_text(data,'$.status')='Current'
+        AND ehr_attachment_vector(data) @@ to_tsquery('simple',?) ORDER BY rowid LIMIT 128`);
+      let cursor = 0;
+      for (;;) {
+        const batch = next.all(cursor, match);
+        if (!batch.length) break;
+        cursor = batch.at(-1).rowid;
+        const hits = batch.map(row => JSON.parse(row.data))
+          .map(item => ({ item, body: [item.title, item.category, ...(item.keywords || []), item.extracted?.text || ''].join(' ') })).filter(({ body }) => matches(body));
+        include([...new Set(hits.map(hit => hit.item.patientId).filter(id => !readable.has(id)))]);
+        for (const { item, body } of hits) if (readable.has(item.patientId)) {
+          fileCount++;
+          if (files.length < limit) files.push({ patientId: item.patientId, attachmentId: item.id, title: item.title, time: item.createdAt, encounterId: item.encounterId, snippet: snippet(body) });
+        }
+      }
+    }
     const found = [...seeded, ...files, ...stored.map(({ body, ...item }) => ({ ...item, snippet: snippet(plainText(body)) }))].slice(0, limit), names = patientNames([...new Set(found.map(item => item.patientId))]);
     const results = found.map(item => ({ ...item, title: ['Draft', 'Awaiting signature'].includes(item.status) ? `${item.title} — ${item.status}` : item.title, patientName: names.get(item.patientId) || item.patientId }));
     const ms = Math.round(performance.now() - started);
-    audit(change('records.searched', 'search', `search-${Date.now()}`, 'admin', null, { queryHash: createHash('sha256').update(words.join(' ')).digest('hex'), terms: words.length, results: total + seeded.length + files.length }), user);
-    return { query: words.join(' '), total: total + seeded.length + files.length, results, ms };
+    audit(change('records.searched', 'search', `search-${Date.now()}`, 'admin', null, { queryHash: createHash('sha256').update(words.join(' ')).digest('hex'), terms: words.length, results: total + seeded.length + fileCount }), user);
+    return { query: words.join(' '), total: total + seeded.length + fileCount, results, ms };
   }
 
-  function patients(body, user, snapshot) {
+  // The discharge report only needs patients with an inpatient stay.
+  const inpatient = "ehr_text(data,'$.type')='Inpatient'";
+  const stayOwners = db.prepare(`SELECT DISTINCT patient_id FROM encounters WHERE patient_id>? AND ${inpatient} ORDER BY patient_id LIMIT 128`);
+  function* stayPages(scopeFor) {
+    yield scopeFor(seedIds);
+    let cursor = '';
+    for (;;) {
+      const page = stayOwners.all(cursor);
+      if (!page.length) return;
+      cursor = page.at(-1).patient_id;
+      const ids = page.map(row => row.patient_id).filter(id => !seedIds.includes(id));
+      if (ids.length) yield scopeFor(ids);
+    }
+  }
+  function patients(body, user, scopeFor) {
     if (!canSearchRecords(user)) fail(403, 'Only doctors, residents and administrators can query clinical patient lists.');
     fields(body, ['from', 'to', 'diagnosis', 'mine', 'ward', 'aggregateOnly']);
     const error = reportSpecError({ dataset: 'discharges', from: body.from, to: body.to, groupBy: 'none', measure: 'patients' });
@@ -230,35 +276,47 @@ export function createReports(db, { fail, fields, text, change, audit, currentTi
     if (typeof body.mine !== 'boolean' || typeof body.aggregateOnly !== 'boolean' || typeof body.ward !== 'string' || body.ward.length > 80 || typeof body.diagnosis !== 'string' || body.diagnosis.length > 12) fail(400, 'Choose the clinical query filters.');
     const diagnosis = body.diagnosis.trim().toUpperCase();
     const from = periodBounds('day', body.from).start, to = periodBounds('day', body.to).end, rows = [];
-    let readmissions = 0, days = 0;
-    for (const record of snapshot.records) {
-      if (record.restricted) continue;
-      const stays = record.encounters.filter(item => item.type === 'Inpatient' && item.status !== 'Cancelled').toSorted((a, b) => Date.parse(a.start) - Date.parse(b.start));
-      for (let index = 0; index < stays.length; index++) {
-        const stay = stays[index], end = Date.parse(stay.end);
-        if (stay.status !== 'Completed' || !Number.isFinite(end) || end < from || end >= to || (body.ward && !stay.location?.includes(body.ward))) continue;
-        if (body.mine && (stay.dischargedById ? stay.dischargedById !== user.id : stay.dischargedBy !== user.name)) continue;
-        const diagnoses = (record.diagnoses || []).filter(item => item.encounterId === stay.id && item.status === 'Active' && item.certainty === 'Confirmed');
-        if (diagnosis && !diagnoses.some(item => item.code.startsWith(diagnosis))) continue;
-        const length = Math.max(0, (end - Date.parse(stay.start)) / 864e5);
-        const next = stays[index + 1], readmitted = Boolean(next && next.providerTransferIn?.encounterId !== stay.id && Date.parse(next.start) >= end && Date.parse(next.start) - end <= 30 * 864e5);
-        days += length; if (readmitted) readmissions++;
-        rows.push({ patientId: record.patient.id, name: record.patient.name, encounterId: stay.id, admission: stay.start, discharge: stay.end, diagnoses: diagnoses.map(item => item.code), lengthDays: Math.round(length * 100) / 100, readmittedWithin30Days: readmitted });
-      }
-    }
     const until = Math.min(to, Date.parse(currentTime()));
     const changes = db.prepare("SELECT data FROM audit WHERE id > (SELECT coalesce(max(id),0) FROM audit WHERE ehr_text(data,'$.action')='workspace.reset') AND ehr_text(data,'$.action')='bed.updated'").all().map(row => JSON.parse(row.data));
-    const occupancy = !body.mine && !diagnosis && until > from ? bedOccupancy(snapshot, changes, from, until, body.ward) : null;
-    const summary = { discharges: rows.length, patients: new Set(rows.map(row => row.patientId)).size, averageLengthDays: rows.length ? Math.round(days / rows.length * 100) / 100 : null, readmissionsWithin30Days: readmissions, occupancy };
+    let readmissions = 0, days = 0, discharges = 0, patientCount = 0;
+    let occupancy;
+    for (const snapshot of stayPages(scopeFor)) {
+      if (!body.mine && !diagnosis && until > from) {
+        const part = bedOccupancy(snapshot, changes, from, until, body.ward, true);
+        occupancy ??= { available: part.available, occupied: 0 };
+        occupancy.occupied += part.occupied;
+      }
+      for (const record of snapshot.records) {
+        const previous = discharges;
+        if (record.restricted) continue;
+        const stays = record.encounters.filter(item => item.type === 'Inpatient' && item.status !== 'Cancelled').toSorted((a, b) => Date.parse(a.start) - Date.parse(b.start));
+        for (let index = 0; index < stays.length; index++) {
+          const stay = stays[index], end = Date.parse(stay.end);
+          if (stay.status !== 'Completed' || !Number.isFinite(end) || end < from || end >= to || (body.ward && !stay.location?.includes(body.ward))) continue;
+          if (body.mine && (stay.dischargedById ? stay.dischargedById !== user.id : stay.dischargedBy !== user.name)) continue;
+          const diagnoses = (record.diagnoses || []).filter(item => item.encounterId === stay.id && item.status === 'Active' && item.certainty === 'Confirmed');
+          if (diagnosis && !diagnoses.some(item => item.code.startsWith(diagnosis))) continue;
+          const length = Math.max(0, (end - Date.parse(stay.start)) / 864e5);
+          const next = stays[index + 1], readmitted = Boolean(next && next.providerTransferIn?.encounterId !== stay.id && Date.parse(next.start) >= end && Date.parse(next.start) - end <= 30 * 864e5);
+          days += length; if (readmitted) readmissions++;
+          discharges++;
+          if (!body.aggregateOnly) rows.push({ patientId: record.patient.id, name: record.patient.name, encounterId: stay.id, admission: stay.start, discharge: stay.end, diagnoses: diagnoses.map(item => item.code), lengthDays: Math.round(length * 100) / 100, readmittedWithin30Days: readmitted });
+        }
+        if (discharges > previous) patientCount++;
+      }
+    }
+    const summary = { discharges, patients: patientCount, averageLengthDays: discharges ? Math.round(days / discharges * 100) / 100 : null,
+      readmissionsWithin30Days: readmissions, occupancy: occupancy ? occupancySummary(occupancy.occupied, occupancy.available) : null };
     audit(change('report.patientQuery', 'report', 'patients', 'admin', null, { filters: body, summary, identified: !body.aggregateOnly }), user);
     return { filters: body, summary, rows: body.aggregateOnly ? [] : rows, calculatedAt: currentTime() };
   }
   // Study candidate search over the charts this user may read (restricted charts are skipped); who searched what is audited.
-  function candidates(body, user, snapshot) {
+  function candidates(body, user, pages) {
     if (!canSearchRecords(user)) fail(403, 'Only doctors, residents and administrators can search for study candidates.');
     fields(body, ['studyId', 'criteria']);
     if (!studies.some(item => item.id === body.studyId)) fail(400, 'Choose a listed study.');
-    const criteria = checkCandidateCriteria(body.criteria), rows = studyCandidates(snapshot.records, criteria, snapshot.admin?.formValues || []);
+    const criteria = checkCandidateCriteria(body.criteria), rows = [];
+    for (const snapshot of pages) rows.push(...studyCandidates(snapshot.records, criteria, snapshot.admin?.formValues || []));
     audit(change('report.candidateSearch', 'report', 'candidates', 'admin', null, { studyId: body.studyId, criteria, count: rows.length }), user);
     return { studyId: body.studyId, criteria, rows, calculatedAt: currentTime() };
   }

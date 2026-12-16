@@ -52,6 +52,8 @@ async function fixture() {
     server = http.createServer(async (req, res) => {
       if (!await api.handle(req, res)) res.writeHead(404).end();
     });
+    // Match scripts/serve.mjs across synchronous database setup between requests.
+    server.keepAliveTimeout = 65000;
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     origin = `http://127.0.0.1:${server.address().port}`;
@@ -357,7 +359,8 @@ test('all documentation types share persistent ownership, revisions and encounte
       assert.equal(response.status, 200, type.id);
       const note = latestNote(response.data);
       assert.equal(note.kind, type.id);
-      assert.equal(note.title, `${type.title} \u00b7 04 Dec 2026`);
+      const title = type.id === 'medical-history' ? 'Ward history · Internal medicine' : type.title;
+      assert.equal(note.title, `${title} \u00b7 04 Dec 2026`);
       assert.equal(note.authorId, 'demo-andres');
       const event = response.data.records.find(record => record.patient.id === maya).events.find(event => event.noteId === note.id);
       assert.equal(event.noteKind, type.id);
@@ -555,6 +558,24 @@ test('profiles save hospital, photo and a password checked on sign-in, while sta
     assert.equal((await other('/session', 'POST', { userId: 'demo-andres', password: 'correct horse' })).data.currentUser.role, 'doctor');
     assert.equal((await other('/session', 'POST', { userId: 'demo-siim', password: demoPassword })).status, 200, 'Accounts without a password still switch freely');
     assert.equal((await app.request('/reset', 'POST', { reason: 'Test reset' })).data.currentUser.hasPassword, true, 'Reset demo keeps profiles');
+  } finally { await app.close(); }
+});
+
+test('medical students can order labs on accessible charts without gaining imaging or prescribing rights', async () => {
+  const app = await fixture();
+  try {
+    const student = app.client();
+    const login = await student('/session', 'POST', { userId: 'demo-kai', password: demoPassword });
+    assert.equal(login.status, 200);
+    assert.ok(!login.data.currentUser.permissions.includes('prescribe'));
+    assert.equal((await student('/orders', 'POST', { ...orderBody, patientId: 'DEMO-2062' })).status, 403);
+    assert.equal((await student('/imaging-orders', 'POST', { patientId: maya, encounterId: 'current', modality: 'xr', region: 'chest' })).status, 403);
+    const result = await student('/orders', 'POST', orderBody);
+    assert.equal(result.status, 200, result.data.error);
+    const order = result.data.orders.at(-1);
+    assert.equal(order.patientId, maya);
+    assert.equal(order.requesterId, 'demo-kai');
+    assert.equal(order.requesterRole, 'student');
   } finally { await app.close(); }
 });
 
@@ -1172,7 +1193,9 @@ test('EHR API prescribes, changes, stops and reverses medications with server-si
     assert.equal(medication(response, mistaken.id).status, 'Entered in error');
 
     // Source medications can be changed and stopped; reset restores them.
-    response = await app.request('/medications/med-amlodipine', 'PUT', { patientId: maya, drugId: 'amlodipine', route: 'Oral', dose: '10 mg', frequency: 'Once daily', indication: 'Blood pressure above target' });
+    const source = medication(response, 'med-amlodipine');
+    response = await app.request('/medications/med-amlodipine', 'PUT', { patientId: maya, drugId: 'amlodipine', route: 'Oral', dose: '10 mg', frequency: 'Once daily', indication: 'Blood pressure above target',
+      expectedStatus: source.status, expectedHoldCount: source.holds.length });
     assert.equal(response.status, 200);
     assert.equal(medication(response, 'med-amlodipine').status, 'Replaced');
     response = await app.request('/medications/med-enoxaparin/stop', 'POST', { reason: 'Mobilising independently' });
@@ -1348,11 +1371,19 @@ test('EHR API pauses and resumes prescriptions, records as-needed doses and give
     const paused = medication(response, 'med-omeprazole');
     assert.deepEqual([paused.status, paused.holds.at(-1).reason, paused.holds.at(-1).until, paused.holds.at(-1).previousStatus], ['Paused', 'Nil by mouth', '2026-12-06T05:00:00.000Z', 'Active']);
     assert.ok(record(response).events.some(event => event.label === 'Paused: Omeprazole'));
+    const edit = { patientId: maya, drugId: 'omeprazole', dose: '40 mg', route: 'Oral', frequency: 'Once daily', expectedStatus: 'Active', expectedHoldCount: paused.holds.length - 1 };
+    const stale = await app.request('/medications/med-omeprazole', 'PUT', edit);
+    assert.equal(stale.status, 409);
+    assert.equal(stale.data.current.status, 'Paused');
+    assert.equal(stale.data.code, 'version_conflict');
+    assert.equal((await app.request('/medications/med-omeprazole', 'PUT', { ...edit, expectedStatus: 'Paused', expectedHoldCount: paused.holds.length })).status, 409);
+    assert.equal((await app.request('/medications/med-omeprazole', 'PUT', { ...edit, expectedHoldCount: -1 })).status, 400);
     assert.equal((await app.request('/medications/med-omeprazole/pause', 'POST', { reason: 'Again' })).status, 409);
     assert.equal((await app.request('/doses', 'POST', { patientId: maya, medicationId: 'med-omeprazole', doseId: 'med-omeprazole@2026-12-05T08:00', action: 'skipped', reason: 'x' })).status, 400, 'Held doses cannot be recorded');
     response = await app.request('/medications/med-omeprazole/resume', 'POST', {});
     const resumed = medication(response, 'med-omeprazole');
     assert.equal(resumed.status, 'Active');
+    assert.equal((await app.request('/medications/med-omeprazole', 'PUT', edit)).status, 409, 'A complete pause/resume cycle also invalidates the old edit');
     assert.notEqual(resumed.holds.at(-1).until, '2026-12-06T05:00:00.000Z', 'Resuming early ends the hold now');
     assert.equal((await app.request('/medications/med-omeprazole/resume', 'POST', {})).status, 409);
     const history = (await app.request(`/patients/${maya}/history`)).data.history;
@@ -1477,19 +1508,19 @@ test('EHR API keeps a home medication list, imports between lists and limits pre
     assert.deepEqual([entry.id, entry.status, entry.source, entry.recordedBy], ['HOME-000001', 'Taking', 'Patient', 'Jaana Ilves']);
     assert.equal((await app.request('/home-medications', 'POST', home)).data.code, 'duplicate');
 
-    response = await app.request(`/home-medications/${entry.id}`, 'PUT', { ...home, dose: '10 mg', indication: 'Hypertension', source: 'New prescription', changeReason: 'Dose increased after review' });
+    response = await app.request(`/home-medications/${entry.id}`, 'PUT', { expectedVersion: 1, ...home, dose: '10 mg', indication: 'Hypertension', source: 'New prescription', changeReason: 'Dose increased after review' });
     assert.deepEqual([record(response, nora).homeMedications[0].dose, record(response, nora).homeMedications[0].updatedBy], ['10 mg', 'Andres Mägi']);
-    assert.equal((await nurse(`/home-medications/${entry.id}/stop`, 'POST', { reason: 'x' })).status, 403, 'A prescribed home medicine is stopped by a doctor');
-    response = await app.request(`/home-medications/${entry.id}/stop`, 'POST', { reason: 'Blood pressure low' });
+    assert.equal((await nurse(`/home-medications/${entry.id}/stop`, 'POST', { expectedVersion: 1, reason: 'x' })).status, 403, 'A prescribed home medicine is stopped by a doctor');
+    response = await app.request(`/home-medications/${entry.id}/stop`, 'POST', { expectedVersion: 2, reason: 'Blood pressure low' });
     assert.deepEqual([record(response, nora).homeMedications[0].status, record(response, nora).homeMedications[0].stopReason], ['Stopped', 'Blood pressure low']);
-    assert.equal((await app.request(`/home-medications/${entry.id}/stop`, 'POST', { reason: 'Again' })).status, 409);
+    assert.equal((await app.request(`/home-medications/${entry.id}/stop`, 'POST', { expectedVersion: 3, reason: 'Again' })).status, 409);
     let history = (await app.request(`/patients/${nora}/history`)).data.history;
     assert.deepEqual(history.slice(0, 3).map(item => item.action), ['homeMedication.stopped', 'homeMedication.changed', 'homeMedication.recorded']);
     response = await app.request(`/revisions/${history[0].id}/revert`, 'POST', {});
     assert.equal(record(response, nora).homeMedications[0].status, 'Taking', 'Undoing a stop restores the entry');
 
     // Source entries change like saved ones.
-    response = await app.request('/home-medications/home-maya-ibuprofen/stop', 'POST', { reason: 'Stopped on admission: abnormal liver results' });
+    response = await app.request('/home-medications/home-maya-ibuprofen/stop', 'POST', { expectedVersion: 1, reason: 'Stopped on admission: abnormal liver results' });
     assert.equal(record(response).homeMedications.find(item => item.id === 'home-maya-ibuprofen').status, 'Stopped');
 
     // Import from the September stay: one transaction, validated item by item.

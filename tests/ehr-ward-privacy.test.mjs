@@ -165,7 +165,7 @@ test('admission bed choices and resource counts use anonymous occupancy instead 
   assert.ok(!bed.innerHTML.includes(`value="${other.patient.location.bed}"`), 'Static fixtures without a projection still use their complete occupancy records');
   state.wardRecords = projection;
   canonical[1] = { ...other, restricted: true, patient: { ...other.patient, location: { setting: 'Inpatient' } } };
-  Object.assign(state, { outpatient: { appointments: [], templates: [], blocks: [] }, referrals: [], schedule: { by: 'clinic', id: 'Internal medicine', range: 'resources', date: tallinnDate(demoNow) } });
+  Object.assign(state, { outpatient: { appointments: [], templates: [], blocks: [] }, referrals: [], scheduleMode: 'resources', schedule: { by: 'clinic', id: 'Internal medicine', range: 'week', date: tallinnDate(demoNow) } });
   installOutpatient({ state, records: () => canonical, root: surface, dialog: surface, date: value => String(value).slice(0, 10), stamp: value => String(value) });
   const html = renderSchedule();
   assert.match(html, /Internal medicine · Ward 4B<\/td><td>2 \/ /, 'Resource occupancy counts both patients without needing either ward identity');

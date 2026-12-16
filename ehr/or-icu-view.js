@@ -67,7 +67,7 @@ function readFields(form, serviceId = null) {
 const fieldValues = (values = {}) => Object.entries(values).map(([id, entry]) => { const type = config().fields.find(item => item.id === id)?.type; return `${r(config().fields.find(item => item.id === id)?.label || id)}: ${type === 'Date and time' ? app.stamp(entry) : type === 'Yes/No' ? h(t(entry)) : type === 'Choice' ? r(entry) : h(entry)}`; }).join(' · ');
 
 // ---- SVG charts ----
-const chartColors = { hr: '#b4442b', sbp: '#2f6fb3', dbp: '#6c9bd2', spo2: '#2f8f6b', etco2: '#8a5cc2', rr: '#c08a1e', temp: '#7a7a7a' };
+const chartColors = { hr: 'var(--chart-red)', sbp: 'var(--chart-blue)', dbp: 'var(--chart-sky)', spo2: 'var(--chart-teal)', etco2: 'var(--chart-purple)', rr: 'var(--amber)', temp: 'var(--muted)' };
 // Monitor values over time on one 0–200 scale: heart rate, blood pressure, SpO₂ and others in use.
 function lineChart(samples, ids, from, to) {
   const start = Date.parse(from), span = Math.max(Date.parse(to) - start, 60000), x = time => 50 + (Date.parse(time) - start) / span * 930, y = value => 190 - Math.max(0, Math.min(200, value)) * 0.9;

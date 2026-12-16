@@ -7,9 +7,23 @@ import { isAcknowledged } from '../ehr/lab-results.js';
 import { patientRecords, demoNow, addDays, tallinnDate, tallinnTimeToISO } from '../ehr/model.js';
 import { studiesOf, bookOf, freeTimes, patientOrders } from '../ehr/orders.js';
 import { getStaffItems } from '../ehr/staff.js';
+import { createRadiology } from '../server/ehr-radiology.mjs';
 
 const maya = 'DEMO-2048', nora = 'DEMO-2062';
 const later = '2026-12-04T12:00:00+02:00';
+
+test('deferred imaging links the order without adding an empty final report to summary evidence', () => {
+  const stub = { id: 'old', patientId: maya, sourceEventId: 'scan', status: 'Released', report: {}, deferred: true };
+  const db = {
+    exec() {}, prepare() {},
+    patientRows: table => ({ all: () => table === 'imaging_reports' ? [{ data: JSON.stringify(stub) }] : [] }),
+  };
+  const record = { patient: { id: maya }, events: [{ id: 'scan' }], imaging: [] };
+  const { imagingReports } = createRadiology({ db }).applyTo([record]);
+  assert.equal(record.events[0].reportId, stub.id);
+  assert.deepEqual(imagingReports, [stub]);
+  assert.deepEqual(record.imaging, []);
+});
 
 test('chart imaging scopes reports, orders and filter choices while radiation safety stays patientwide', () => {
   const record = structuredClone(patientRecords[0]);

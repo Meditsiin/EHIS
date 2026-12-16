@@ -18,6 +18,42 @@ async function setup() {
   return { app, doctor, resident, student, nurse };
 }
 
+test('one history per treating department visit, including concurrent submissions and returns', async () => {
+  const { app, doctor, nurse, resident } = await setup();
+  try {
+    const history = { ...base, kind: 'medical-history', body: 'Complaints: Early account', status: 'Draft' };
+    const post = (values = {}) => doctor('/notes', 'POST', { ...history, ...values });
+    const transfer = (departmentId, ward = 'Ward 4A') => doctor('/patients/' + patientId + '/encounters/current/transfer',
+      'POST', { ward, bed: null, departmentId, reason: 'Department visit test' });
+    assert.equal((await nurse('/notes', 'POST', history)).status, 403);
+    for (const historySetting of [null, 'unrecognized', ['ward'], 'emergency']) {
+      assert.equal((await post({ historySetting })).status, 400);
+    }
+    assert.equal((await post({ kind: 'clinical', historySetting: 'ward' })).status, 400);
+    const concurrent = await Promise.all([post(), post()]);
+    assert.deepEqual(concurrent.map(response => response.status).sort(), [200, 409]);
+    const ward = createdNote(ok(concurrent.find(response => response.status === 200)), history.body);
+    assert.equal(ward.historyDepartment, 'Internal medicine');
+    assert.equal((await resident('/notes', 'POST', history)).status, 409);
+    const sign = { expectedVersion: ward.version, body: history.body, status: 'Signed' };
+    assert.equal((await doctor('/notes/' + ward.id, 'PUT', { ...sign, historySetting: 'emergency' })).status, 400);
+    ok(await doctor('/notes/' + ward.id, 'PUT', sign));
+    ok(await transfer('medicine'));
+    assert.equal((await post()).status, 409, 'Another bed in the same service does not start a visit');
+    ok(await transfer('surgery'));
+    assert.equal((await post({ historyVisit: ward.historyVisit })).status, 409, 'A stale editor cannot claim the new visit');
+    const surgery = createdNote(ok(await post({ body: 'Surgery draft' })), 'Surgery draft');
+    assert.equal(surgery.historyDepartment, 'General surgery');
+    ok(await doctor('/notes/' + surgery.id + '/void', 'POST', { expectedVersion: 1 }));
+    ok(await post({ body: 'Surgery signed', status: 'Signed' }));
+    ok(await transfer('medicine'));
+    const chart = ok(await post({ body: 'Medicine return', status: 'Signed' }));
+    assert.notEqual(createdNote(chart, 'Medicine return').historyVisit, ward.historyVisit);
+    assert.equal(noteIn(chart, ward.id).body, history.body);
+    assert.equal((await post()).status, 409);
+  } finally { await app.close(); }
+});
+
 test('drafts reopen, enforce ownership and version, and require content when finalized', async () => {
   const { app, doctor, student } = await setup();
   try {

@@ -15,11 +15,11 @@ export function profileControls(user, draft) {
       ? field(label, select(id, label, options.map(([id, name]) => [id, h(t(name))]), value))
       : `<label class="check-row"><input type="checkbox" id="${id}" ${value ? 'checked' : ''}/>${h(t(label))}</label>`;
   }
-  const { density, textSize, messageDuration, patientBadges, teamBadges, ...work } = controls;
+  const { theme, density, textSize, messageDuration, patientBadges, teamBadges, ...work } = controls;
   return {
     work: Object.values(work).join(''),
     display: `<fieldset class="profile-section"><legend>${h(t('Display and notifications'))}</legend>
-      <div class="field-grid">${density}${textSize}${messageDuration}</div>
+      <div class="field-grid profile-display">${theme}${density}${textSize}${messageDuration}</div>
       <div class="profile-badges">${patientBadges || ''}${teamBadges || ''}</div>
       ${canWriteSummary(user) ? `<details class="profile-options" id="profile-notices" ${draft?.noticesOpen ? 'open' : ''}>
         <summary>${h(t('Case notifications'))}</summary>${caseNoticeFields(draft?.notices || user.caseNotifications || {})}

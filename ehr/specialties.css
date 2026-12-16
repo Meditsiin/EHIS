@@ -5,10 +5,10 @@
 .specialty-badges .badge,.header-patient-spill>.badge {border:0;cursor:pointer;font:inherit;font-size:.7rem;line-height:1.3;padding:1px 6px;flex:none;white-space:nowrap;text-align:left}
 /* Phones show the same items in the encounter panel and task list instead. */
 @media(max-width:780px) {.specialty-badges {display:none}}
-.badge.red {background:#fbe4e1;color:#a3261a}
+.badge.red {background:var(--danger-soft);color:var(--danger)}
 .specialty-choices {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px}
 .specialty-choice {display:grid;gap:7px;padding:12px;border:1px solid var(--line);border-radius:8px;text-align:left}
-.specialty-choice:hover {background:#f4faff;border-color:var(--accent)}
+.specialty-choice:hover {background:var(--hover);border-color:var(--accent)}
 .specialty-choice>.spread {align-items:flex-start;gap:10px}
 .specialty-choice>.spread>.small {white-space:nowrap}
 .specialty-shared-tools {margin-top:8px;padding:12px;border:1px solid var(--line);border-radius:8px}
@@ -48,11 +48,11 @@
 }
 .specialty-multi {border:0;padding:0;margin:0}
 .specialty-multi legend {padding:0;margin-bottom:4px}
-.partogram svg {width:100%;max-width:420px;height:auto;font-size:9px;fill:#5a687b}
-.partogram-grid {stroke:#e2e6ee}
-.partogram-line {fill:none;stroke:#257c67;stroke-width:2}
-.partogram circle {fill:#257c67}
-.partogram-alert {stroke:#a35b36;stroke-dasharray:4 3}
+.partogram svg {width:100%;max-width:420px;height:auto;font-size:9px;fill:var(--secondary)}
+.partogram-grid {stroke:var(--line)}
+.partogram-line {fill:none;stroke:var(--positive);stroke-width:2}
+.partogram circle {fill:var(--positive)}
+.partogram-alert {stroke:light-dark(#a35b36,var(--warning));stroke-dasharray:4 3}
 .video-placeholder {display:grid;place-items:center;border-radius:8px;background:#1f2633;color:#e6e9ef;padding:16px;text-align:center}
 .verification-code {font-size:1.3rem;letter-spacing:.2em}
 
@@ -73,8 +73,8 @@
 .resp-plot {display:block;cursor:crosshair;color:var(--accent);background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 25%)}
 .resp-plot,.resp-plot svg {overflow:visible}
 .resp-plot path {stroke:currentColor;fill:none;stroke-width:1.75;stroke-linejoin:round}
-.resp-plot circle {fill:currentColor;stroke:white;stroke-width:.7}
-.resp-plot line {stroke:#263750;stroke-dasharray:3 2}
+.resp-plot circle {fill:currentColor;stroke:var(--surface);stroke-width:.7}
+.resp-plot line {stroke:light-dark(#263750,var(--strong));stroke-dasharray:3 2}
 .resp-axis {display:flex;justify-content:space-between;gap:8px;color:var(--muted);font-size:.72rem;border-top:1px solid var(--line);padding:5px 0}
 .resp-axis span:last-child {text-align:right}
 .resp-trends summary {cursor:pointer;color:var(--accent);font-weight:550;padding:4px 0}

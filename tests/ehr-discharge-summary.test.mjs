@@ -328,6 +328,10 @@ test('anamnesis uses eligible stay histories, linked ED notes and triage without
   assert.match(history(), /^From Emergency visit note, Demo, .*\nPresenting complaint: Pain since yesterday\.$/);
   record.notes.push({ ...note, body: 'Haiguse anamnees:\nEilsest valu.\nHinnang ja plaan: Uuringud' });
   assert.match(history(), /Eilsest valu\.$/);
+  record.notes.push({ ...note, encounterId: 'current', time: '2026-11-09T10:00:00+02:00', title: 'Ward history',
+    body: 'History of present illness: Clarified on the ward.\nAssessment and plan: Exclude plan.' });
+  record.notes.push({ ...note, encounterId: 'current', time: '2026-11-09T11:00:00+02:00', status: 'Draft' });
+  assert.match(history(), /^From Ward history, Demo, .*\nHistory of present illness: Clarified on the ward\.$/);
   record.notes = record.notes.slice(0, 5);
   assert.match(history(), /Triage complaint$/);
   record.emergency[0].transfer.cancelledAt = time;

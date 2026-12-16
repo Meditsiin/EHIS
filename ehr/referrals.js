@@ -4,6 +4,7 @@ import { consultationOrigin, consultationRoute } from './consultation-coverage.j
 import { allocationActions, consultationRole, routingText, supervisorNeedsAccess } from './consultation-queue.js';
 import { staff } from './care-teams.js';
 import { allows } from './permissions.js';
+import { reminderButton } from './reminder-view.js';
 import { activeEncounter, getDemoNow } from './model.js';
 import { staffPicker, staffPickerValues } from './staff-search.js';
 
@@ -49,6 +50,8 @@ const specialty = id => referralSpecialties.find(item => item.id === id);
 const serviceMembers = id => { const service = specialty(id); return service ? [...new Set([...service.memberIds, ...staff.filter(person => ['doctor', 'resident'].includes(person.role) && person.specialty === service.label).map(person => person.id)])] : []; };
 export const referralRecipients = referral => referral.routing ? referral.routing.recipientIds : referral.targetType === 'colleague' ? [referral.targetId] : referral.targetType === 'external' ? [] : serviceMembers(referral.targetId);
 export const isReferralRecipient = (referral, user) => Boolean(user) && referralRecipients(referral).includes(user.id);
+export const isOpenConsultationRecipient = (referral, user) =>
+  consultation(referral) && openStatuses.includes(referral.status) && isReferralRecipient(referral, user);
 // Recipients forward; the requester can also redirect a request nobody has accepted yet (an ignored consultation).
 export const canForwardReferral = (referral, user) => isReferralRecipient(referral, user) || Boolean(user) && referral.requesterId === user.id && referral.status === 'Requested';
 export const referralOverdue = (referral, now = getDemoNow()) => openStatuses.includes(referral.status) && Date.parse(referral.dueAt) < Date.parse(now);
@@ -186,6 +189,7 @@ function showReferral(id, ctx) {
   const link = linkable.length ? `<details class="referral-forward"><summary>${h(t('Link a signed note as the answer'))}</summary><label class="field">${h(t('Note'))}<span class="select-wrap"><select id="referral-link-note" aria-label="${h(t('Note'))}">${linkable.toReversed().map(item => `<option value="${h(item.id)}">${stamp(item.time)} · ${h(String(item.body || '').replace(/<[^>]*>/g, ' ').trim().slice(0, 60))}</option>`).join('')}</select></span></label><button class="secondary-button" data-referral-action="link-note" data-referral-id="${h(referral.id)}">${h(t('Link as answer'))}</button></details>` : '';
   const reason = open && (recipient || requester) ? `<label class="field">${h(t(recipient ? 'Reason for declining' : 'Cancellation reason (optional)'))}<textarea id="referral-reason" aria-label="${h(t('Reason'))}" maxlength="500" rows="2"></textarea></label>` : '';
   const actions = [
+    consultation(referral) ? reminderButton(user, referral.patientId) : '',
     allocationActions(referral,user),
     supervisorNeedsAccess(referral,pending,user) ? `<button class="primary-button" data-edit-note="${h(pending.id)}">${ctx.icon('edit')}${h(t('Update note audience'))}</button>` : '',
     pending?.canSign ? `<button class="primary-button" data-note="${h(pending.id)}">${h(t('Review answer'))}</button>` : '',
@@ -204,7 +208,7 @@ function showReferral(id, ctx) {
 
 // SIM13 0S3: a consultation note started outside a request offers the patient's open requests to its author, so the answer is linked.
 export function openRequestsNotice({ state, h, t, r }, hidden) {
-  const items = (state.referrals || []).filter(item => item.patientId === state.patientId && openStatuses.includes(item.status) && consultation(item) && isReferralRecipient(item, state.currentUser));
+  const items = (state.referrals || []).filter(item => item.patientId === state.patientId && isOpenConsultationRecipient(item, state.currentUser));
   return items.length ? `<div id="note-open-requests" class="feedback warning" ${hidden ? 'hidden' : ''}><span>${h(t('This patient has an open consultation request for you. Answer it to link the note:'))}</span> ${items.map(item => `<button type="button" class="secondary-button" ${!item.routing || item.status === 'Accepted' ? 'data-referral-answer' : 'data-referral'}="${h(item.id)}">${r(referralLabel(item))}</button>`).join(' ')}</div>` : '';
 }
 

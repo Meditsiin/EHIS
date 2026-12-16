@@ -131,10 +131,18 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator('#op-room').selectOption('Internal medicine · Consultation 1');
     assert.equal(await page.locator('#op-owner-search').isEnabled(), true);
     assert.equal(await page.locator('#op-owner-search').isVisible(), true);
-    await page.locator('details:has(#op-external-dialysis) > summary').click();
+    assert.ok(!await page.locator('#op-external-dialysis').isVisible());
+    await page.locator('#op-room').selectOption('external-dialysis');
+    assert.ok(await page.locator('#op-external-note').isVisible());
+    assert.ok(!await page.locator('#op-device-search').isVisible());
     await page.locator('#op-external-dialysis').fill(externalLocation);
+    await page.locator('#op-room').selectOption('Internal medicine · Consultation 1');
+    assert.ok(await page.locator('#op-owner-search').isVisible(), 'A hidden location draft cannot override a selected room');
+    await page.locator('#op-room').selectOption('external-dialysis');
     assert.equal(await page.locator('#op-owner-search').isDisabled(), true);
     assert.equal(await page.locator('#op-owner-search').isVisible(), false, 'External dialysis locations also use resource calendars');
+    await date('op-valid-from', '2026-12-07');
+    await date('op-valid-to', '2026-12-31');
     for (const weekday of ['1', '3', '5']) await page.locator(`[name="op-weekday"][value="${weekday}"]`).check();
     await page.locator('#op-length').selectOption('240');
     await fits(page, 'external-slots');
@@ -142,6 +150,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator('#op-template-form').waitFor({ state: 'hidden' });
     const template = external.outpatient.templates.find(item => item.room === externalLocation);
     assert.ok(template);
+    assert.deepEqual([template.validFrom, template.validTo], ['2026-12-07', '2026-12-31']);
     assert.deepEqual([template.clinic, template.slotMinutes, template.deviceId, template.userId], ['Dialysis', 240, null, null]);
     await page.locator('#op-id').selectOption('Dialysis · ' + externalLocation);
     assert.equal(await page.locator('#op-id').inputValue(), 'Dialysis · ' + externalLocation, 'The external location is selectable in room view');
@@ -150,6 +159,8 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator('[data-spc-dialysis-series]').click();
     await page.locator('#spc-series-template').selectOption(template.id);
     assert.ok((await page.locator('#spc-series-template option:checked').innerText()).includes(externalLocation), 'The external location is selectable for recurring dialysis');
+    await close();
+    assert.ok(await page.locator('#spc-series-error').isVisible(), 'Changing the station protects the unsaved booking');
     await close();
     await page.locator('[data-spc-new="dialysisPlan"]').click();
     await page.locator('#spc-sessionsPerWeek').fill('2');

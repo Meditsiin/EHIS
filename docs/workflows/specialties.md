@@ -59,6 +59,8 @@
 4. Kinnita seeria ja kontrolli patsiendi broneeritud seansside loendit. Kui ajad on vahepeal muutunud, jääb kogu seeria broneerimata. Värskenda kalendrit ja vaata ajad enne uut kinnitamist üle.
 5. Asukoha või aja muutmisel muuda tegelikke broneeringuid, mitte üksnes erialakirje märkust.
 
+Uue haiglavälise koha lisab osakonnajuhataja või administraator valikuga **Vastuvõtuajad → Veel → Ava vastuvõtuajad → Ruum → Uus haiglaväline dialüüsikoht**. Anna igale kohale oma nimi ning määra periood, päevad ja seansi kestus. See loob jagatud kalendri. Patsiendile broneeri seeria eraldi. Demo ei võta välise asutusega ühendust.
+
 ### Dialüüsiseanss ja broneeringu lõpetamine
 <!-- 91 | dialysis session ultrafiltration Kt/V catheter lock dialüüsiseanss vedelikueemaldus kuivkaal kateetrilukk -->
 

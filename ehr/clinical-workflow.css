@@ -1,33 +1,33 @@
 /* Shared clinical context, work summary and in-place source history. */
 .main:has(>.chart-head) {padding-top:0}
-.topbar:has([data-patient-context]) {position:sticky;top:0;z-index:20;background:#f3f8fc;padding-block:8px;box-shadow:0 5px 10px #24304a08}
+.topbar:has([data-patient-context]) {position:sticky;top:0;z-index:20;background:var(--page);padding-block:8px;box-shadow:0 5px 10px #24304a08}
 /* Header and record views: inert wrapper on phones (only the header sticks); from tablet up both stick together, so no measured offset is needed. */
 .chart-head {display:contents}
 @media (min-width:781px) {
-  .chart-head {display:block;position:sticky;top:0;z-index:20;margin-bottom:22px;background:#f3f8fc;box-shadow:0 5px 10px #24304a08}
+  .chart-head {display:block;position:sticky;top:0;z-index:20;margin-bottom:22px;background:var(--page);box-shadow:0 5px 10px #24304a08}
   .chart-head>.topbar:has([data-patient-context]) {position:static;box-shadow:none}
   .workarea-shell .chart-head>.care-nav {margin-bottom:0;padding-bottom:8px}
   .documentation-mode .chart-head {margin-bottom:12px}
 }
 .clinical-patient-context {display:grid;gap:5px;margin-top:7px;min-width:0;font-size:.75rem;line-height:1.55}
-.clinical-context-team,.clinical-context-vitals {display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;min-width:0;color:#52637b}
+.clinical-context-team,.clinical-context-vitals {display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px;min-width:0;color:var(--secondary)}
 .clinical-context-team strong,.clinical-context-vitals>strong {font-weight:600}
 .clinical-context-safety {display:flex;flex-wrap:wrap;gap:4px 10px;overflow-wrap:anywhere;min-width:0}
-.clinical-safety-allergy,.clinical-safety-limits {display:inline-flex;flex-wrap:wrap;gap:3px 6px;padding:3px 7px;border-radius:5px;background:#fff0e8;color:#8b4329;border:1px solid #efd6c9}
-.clinical-safety-limits {background:#fff1f1;color:#913643;border-color:#efcfd4}
-.clinical-context-vitals time {font-variant-numeric:tabular-nums;color:#176b9b}
+.clinical-safety-allergy,.clinical-safety-limits {display:inline-flex;flex-wrap:wrap;gap:3px 6px;padding:3px 7px;border-radius:5px;background:var(--warning-soft);color:var(--warning);border:1px solid light-dark(#efd6c9,var(--warning-border))}
+.clinical-safety-limits {background:light-dark(#fff1f1,var(--danger-soft));color:light-dark(#913643,var(--danger));border-color:light-dark(#efcfd4,var(--danger-border))}
+.clinical-context-vitals time {font-variant-numeric:tabular-nums;color:var(--accent)}
 .clinical-work-summary {margin-bottom:18px}
 .clinical-work-summary .work-task {align-items:center}
 .clinical-work-meta {display:flex;flex-wrap:wrap;gap:3px 12px;font-size:.75rem;color:var(--muted);margin-top:5px}
-.clinical-work-summary .overdue {border-left:3px solid #b75b3e}
+.clinical-work-summary .overdue {border-left:3px solid var(--coral)}
 .clinical-history-row {border-bottom:1px solid var(--line);min-width:0}
 .clinical-history-row>summary {cursor:pointer;padding:12px 14px}
 .clinical-history-content {padding:0 14px 14px;min-width:0;font-size:.875rem}
-.clinical-order-context {display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:8px;background:#f4f9fc;margin-block:8px}
+.clinical-order-context {display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--hover);margin-block:8px}
 .clinical-order-context ul {margin:0;padding-left:18px}
 .clinical-order-source {font-size:.75rem;color:var(--muted)}
 .clinical-order-lifecycle {display:flex;flex-wrap:wrap;gap:8px;list-style:none;padding:0;margin:10px 0}
-.clinical-order-lifecycle>li {padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:.75rem;background:#fff}
+.clinical-order-lifecycle>li {padding:8px 10px;border:1px solid var(--line);border-radius:7px;font-size:.75rem;background:var(--surface)}
 .clinical-order-lifecycle time {display:block;color:var(--muted)}
 .clinical-note-revisions {display:grid;gap:12px;min-width:0}
 .clinical-note-revisions .note-diff {overflow-wrap:anywhere}
@@ -44,7 +44,7 @@
 .chronology-event>.care-event .event-description {display:block;min-width:0}
 .chronology-event>.care-event>.badge {max-width:7rem;white-space:normal;text-align:center;font-size:.6875rem}
 .chronology-metadata {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;color:var(--muted);padding-top:6px}
-.chronology-detail {padding:4px 18px 16px 48px;overflow-wrap:anywhere;min-width:0;background:#f8fbfd;font-size:.875rem;line-height:1.7}
+.chronology-detail {padding:4px 18px 16px 48px;overflow-wrap:anywhere;min-width:0;background:var(--surface-alt);font-size:.875rem;line-height:1.7}
 .chronology-event {border-bottom:1px solid var(--line);min-width:0}
 .chronology-detail .rich-text {margin:10px 0}
 .timeline-filters {padding:0 12px 10px;min-width:0}
@@ -52,11 +52,11 @@
 .timeline-filters>.event-filters button {padding:5px 8px;font-size:.75rem;min-height:28px}
 .document-actions {padding-top:6px;gap:4px 14px}
 .note-revision-content {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;min-width:0}
-.note-revision-content>details {min-width:0;border:1px solid var(--line);border-radius:8px;padding:12px;background:#fff}
+.note-revision-content>details {min-width:0;border:1px solid var(--line);border-radius:8px;padding:12px;background:var(--surface)}
 .note-revision-content summary {cursor:pointer;font-weight:600;margin-bottom:8px}
-.order-lifecycle,.order-reuse-notice {border:1px solid var(--line);border-radius:8px;padding:12px 14px;min-width:0;margin:10px 0;background:#f5faff}
+.order-lifecycle,.order-reuse-notice {border:1px solid var(--line);border-radius:8px;padding:12px 14px;min-width:0;margin:10px 0;background:var(--hover)}
 .dialog-body:has(.order-composer) {grid-template-columns:minmax(0,1fr)}
-.order-reuse-notice {background:#fff8e9;border-color:#ead6a7}
+.order-reuse-notice {background:light-dark(#fff8e9,var(--amber-soft));border-color:light-dark(#ead6a7,var(--amber-border))}
 .order-lifecycle-list {display:flex;flex-wrap:wrap;gap:8px 18px;list-style-position:inside;margin:10px 0;padding:0;font-size:.8125rem}
 .order-lifecycle h4 {font-size:.8125rem;margin:10px 0 4px}
 /* Full width, an event takes one line: the titles form a column and the description runs beside them. */

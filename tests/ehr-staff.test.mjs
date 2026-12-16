@@ -1,7 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { patientRecords, draftOrder, confirmOrder, parseCommand } from '../ehr/model.js';
-import { getStaffItems, patientLabWorkflow } from '../ehr/staff.js';
+import { getStaffItems, patientLabWorkflow, specimenLinks } from '../ehr/staff.js';
+test('the lab worklist and its dialog identify both sides of a recollection', () => {
+  const patient = patientRecords[0], base = { patientId: patient.patient.id, tests: ['Hb'] };
+  const orders = [{ ...base, status: 'cancelled', id: 'ORD-1', repeatedBy: 'ORD-2' },
+    { ...base, status: 'ordered', id: 'ORD-2', repeatOf: 'ORD-1' }];
+  const { byOrder } = patientLabWorkflow(patient, { orders, staffUpdates: [] });
+  for (const id of ['ORD-1', 'ORD-2']) {
+    const links = specimenLinks(byOrder.get(id), String);
+    assert.match(links, /ORD-1/);
+    assert.match(links, /ORD-2/);
+  }
+});
 
 test('patient lab workflow indexes only this chart and keeps outstanding collections in time order', () => {
   const [maya, leo] = patientRecords, patientId = maya.patient.id;

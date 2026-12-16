@@ -310,10 +310,10 @@ await r.task(72, async step => {
 await r.task(73, async step => {
   const before = await record(andres, LEO);
   step('comparison of home medicines and hospital prescriptions', /Not prescribed in hospital/.test(ui.app), `home: ${before.homeMedications.filter(i => i.status === 'Taking').map(i => `${i.name} ${i.dose}`).join(', ')} | hospital: ${before.medications.filter(model.isCurrentMedication).map(i => `${i.name} ${i.dose}`).join(', ')}`);
-  let x = await andres('/home-medications/home-leo-ramipril/stop', 'POST', { reason: 'Recurrent dizziness and acute kidney injury' });
+  let x = await andres('/home-medications/home-leo-ramipril/stop', 'POST', { expectedVersion: 1, reason: 'Recurrent dizziness and acute kidney injury' });
   step('mark a home medicine discontinued with the reason', ok(x) && rec(x, LEO)?.homeMedications.find(i => i.id === 'home-leo-ramipril')?.stopReason, msg(x));
   const change = { patientId: LEO, drugId: 'amlodipine', route: 'Oral', dose: '10 mg', frequency: 'Once daily', indication: 'Hypertension', source: 'Prescription centre' };
-  x = await andres('/home-medications/home-leo-amlodipine', 'PUT', { ...change, changeReason: 'Blood pressure above target' });
+  x = await andres('/home-medications/home-leo-amlodipine', 'PUT', { expectedVersion: 1, ...change, changeReason: 'Blood pressure above target' });
   step('mark a home medicine changed with the reason', ok(x), `${msg(x)} · the home-list change retains its documented reason`);
   x = await andres('/workspace');
   step('change the dose of a home medicine', ok(x) && rec(x, LEO)?.homeMedications.find(i => i.id === 'home-leo-amlodipine')?.dose === '10 mg', msg(x));

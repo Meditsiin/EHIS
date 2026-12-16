@@ -73,6 +73,17 @@ try {
     if (await page.locator('[data-action="open-sidebar"]').isVisible()) await page.locator('[data-action="open-sidebar"]').click();
     await page.locator('.workarea-nav [data-care="patients"]').click();
     await page.locator('#patient-scope').selectOption('all'); await page.locator(`[data-patient="${patientId}"]`).first().click();
+    if (width === 1440) {
+      await page.locator('.care-nav [data-care="icu"]').waitFor();
+      for (const desktopWidth of [1440, 1280]) {
+        await page.setViewportSize({ width: desktopWidth, height: 900 });
+        assert.ok(await page.evaluate(() => {
+          const nav = document.querySelector('.care-nav-views');
+          return nav.clientWidth > 0 && nav.scrollWidth <= nav.clientWidth;
+        }), 'All patient tabs including intensive care fit beside TJT at ' + desktopWidth + 'px');
+      }
+      await page.setViewportSize({ width, height: 900 });
+    }
     await page.locator('.care-nav [data-care="flowsheet"]').click();
     const scrollVertically = async target => {
       await page.setViewportSize({ width, height: 560 });
@@ -91,7 +102,7 @@ try {
       const toggle = page.locator('[data-action="toggle-sidebar"]');
       assert.equal(await compactSidebar.count(), 1);
       await toggle.click();
-      assert.equal(await compactSidebar.count(), 0);
+      await compactSidebar.waitFor({ state: 'detached' });
       await toggle.click();
       assert.equal(await compactSidebar.count(), 1);
       assert.equal(await page.evaluate(() => localStorage.getItem('ehr.sidebarCollapsed')), null);
@@ -372,6 +383,15 @@ try {
       const tile = table.locator('[data-nu-row="heartRate"] td').nth(3);
       await scrollVertically(tile);
       assert.equal(await scroll.evaluate(el => el.scrollLeft), 0, 'The wheel scrolls the page over a data cell');
+      const height = await page.evaluate(() => document.scrollingElement.scrollHeight + 150);
+      await page.setViewportSize({ width, height });
+      await page.waitForFunction(() => document.scrollingElement.scrollHeight <= innerHeight);
+      await tile.hover();
+      await page.mouse.wheel(0, 120);
+      await page.waitForFunction(() => document.querySelector('.flowsheet-scroll').scrollLeft > 50);
+      await page.mouse.wheel(0, -180);
+      await page.waitForFunction(() => document.querySelector('.flowsheet-scroll').scrollLeft === 0);
+      await page.setViewportSize({ width, height: 900 });
       await tile.hover();
       await page.mouse.wheel(150, 0);
       await page.waitForFunction(() => document.querySelector('.flowsheet-scroll').scrollLeft > 50);

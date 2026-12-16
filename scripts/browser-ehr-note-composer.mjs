@@ -20,6 +20,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await chart();
     await page.locator('[data-action="new-document"]').first().click();
     const form = page.locator('#note-form'), source = page.locator('#note-body');
+    await form.waitFor();
     const editor = page.locator('.rich-text-editor:has(#note-body)'), surface = editor.locator('.rich-text-surface');
     const timeEditor = form.locator('#note-time-editor'), timeInput = form.locator('#note-time');
     const editTime = async () => {
@@ -215,6 +216,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.reload();
     await chart();
     await page.locator('[data-action="new-document"]').first().click();
+    await form.waitFor();
     assert.equal(await timeEditor.isVisible(), true, 'An unfinished inline time editor is restored open');
     assert.equal(await timeInput.isDisabled(), false);
     assert.equal(await timeInput.inputValue(), pendingTime, 'Reload keeps a time edit that has not been applied');
@@ -277,7 +279,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator(`[data-edit-note="${note.id}"]`).click();
     await surface.fill('Body-only edit kept across a stale draft.');
     const concurrentTime = '2026-12-03T10:25:00.000Z';
-    const concurrent = await page.request.put(url + '/api/ehr/notes/' + note.id, { headers: { 'X-Demo-Role': 'clinician' }, data: { expectedVersion: correctedNote.version, body: 'Concurrent body and time change.', eventTime: concurrentTime, status: 'Draft' } });
+    const concurrent = await page.request.put(url + '/api/ehr/notes/' + note.id, { headers: { 'X-Demo-Role': 'clinician' }, data: { expectedVersion: correctedNote.version, body: 'Concurrent body and time change.', eventTime: concurrentTime, status: 'Draft', audience: 'author-and-named', allowedUserIds: [] } });
     assert.equal(concurrent.status(), 200, await concurrent.text());
     await page.reload();
     await chart();
@@ -292,6 +294,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator('[data-note-save-draft]').click();
     let update = await updateResponse;
     assert.equal(update.status(), 409);
+    await form.locator('#note-conflict[role=group]').waitFor();
     assert.equal(update.request().postDataJSON().eventTime, undefined, 'An untouched time is absent from the stale save');
     assert.equal(await form.locator('#note-time-value').inputValue(), concurrentTime, 'Conflict review adopts the latest time when the draft did not change it');
     assert.match(await form.locator('#note-conflict').innerText(), /12:25/, 'Conflict review shows the latest saved clinical time');
@@ -302,6 +305,8 @@ await withEhrBrowser(async ({ browser, url }) => {
     assert.equal(update.request().postDataJSON().eventTime, undefined);
     const mergedData = await update.json(), mergedNote = mergedData.records.find(record => record.patient.id === 'DEMO-2048').notes.find(entry => entry.id === note.id);
     assert.equal(mergedNote.eventTime, concurrentTime, 'Saving the body merge preserves the concurrent clinical time');
+    assert.deepEqual(mergedNote.allowedUserIds, [], 'A restored draft cannot silently re-add a removed reader');
+    assert.equal(mergedNote.audience, 'author-and-named');
     assert.equal(mergedNote.time, note.time);
 
     // An explicitly changed time remains the author's choice during conflict review.
@@ -317,6 +322,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator('[data-note-save-draft]').click();
     update = await updateResponse;
     assert.equal(update.status(), 409);
+    await form.locator('#note-conflict[role=group]').waitFor();
     assert.equal(update.request().postDataJSON().eventTime, explicitTime);
     assert.equal(await form.locator('#note-time-value').inputValue(), explicitTime, 'Conflict review preserves an explicit time override');
     assert.match(await form.locator('[data-note-time-label]').innerText(), /14:30/);
@@ -327,6 +333,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     assert.equal(update.status(), 200, await update.text());
     const explicitData = await update.json(), explicitNote = explicitData.records.find(record => record.patient.id === 'DEMO-2048').notes.find(entry => entry.id === note.id);
     assert.equal(explicitNote.eventTime, explicitTime);
+    assert.match(explicitNote.body, /Another concurrent body and time change/, 'Time edits preserve newer note text');
     assert.equal(explicitNote.time, note.time);
     const workspace = await (await page.request.get(url + '/api/ehr/workspace')).json();
     assert.equal(workspace.currentUser.phrases.some(phrase => phrase.code === 'leid'), false, 'Deletion persists in the profile');

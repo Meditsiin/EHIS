@@ -158,6 +158,10 @@ test('a transfer letter is recorded once at arrival and starts the arrival and a
     let entry = board(response.data)[0];
     const id = entry.record.patient.id;
     assert.deepEqual(entry.visit.transferLetter, letter);
+    const history = { kind: 'medical-history', patientId: id, encounterId: entry.encounter.id, body: 'Complaints: ER account', status: 'Signed' };
+    const er = await doctor('/notes', 'POST', history);
+    assert.equal(er.status, 200, er.data.error);
+    assert.equal((await doctor('/notes', 'POST', history)).status, 409);
     const edNote = noteTemplate(entry.record, entry.encounter.id, 'emergency');
     assert.match(edNote, /^Transfer letter:\nSending hospital: Kärdla Hospital\nSending doctor: Dr Tamm\nReason for transfer: Febrile neutropenia, melaena\nTreatment before arrival: Meropenem/);
     assert.match(edNote, /Presenting complaint:/, 'The form headings follow the letter');
@@ -165,6 +169,9 @@ test('a transfer letter is recorded once at arrival and starts the arrival and a
     response = await doctor(visitRoute(entry, 'depart'), 'POST', { expectedVersion: entry.visit.version, disposition: 'Admitted to ward', ward: 'Ward 4B', reason: 'Observation', responsibleUserId: 'demo-mari', wristband: id });
     assert.equal(response.status, 200, response.data.error);
     const record = recordOf(response.data, id), admission = record.encounters.find(item => item.type === 'Inpatient' && item.status === 'Active');
+    const ward = await doctor('/notes', 'POST', { ...history, encounterId: admission.id, body: 'Complaints: Ward account' });
+    assert.equal(ward.status, 200, ward.data.error);
+    assert.deepEqual(recordOf(ward.data, id).notes.filter(note => note.kind === 'medical-history').map(note => note.historySetting).sort(), ['emergency', 'ward']);
     assert.match(noteTemplate(record, admission.id, 'admission'), /Sending hospital: Kärdla Hospital[\s\S]*Reason for admission:/, 'The admission note of the stay it led to starts from the letter');
   } finally { await app.close(); }
 });

@@ -24,7 +24,7 @@ npm run dev
 
 EHIS uses PostgreSQL only. Before upgrading an existing PostgreSQL installation, stop writers and preserve an offline copy of the database, keys and archives. Keep the same database connection and `EHR_DB_PATH` when restarting. See the [backup and rollback instructions](docs/security.md#3-change-release-and-incident-management).
 
-The local helper creates a loopback-only server on port 54840 with private configuration under `.local-data/`. Use `npm run postgres:stop` to stop it. On Windows x64 the helper also accepts the binaries installed by `npm install --ignore-scripts --prefix .tools/pg @embedded-postgres/windows-x64@17.12.0-beta.19`.
+The local helper creates a loopback-only server on port 54840 with private configuration under `.local-data/`. After initial setup, `npm run dev` can restart this cluster on loopback if its port refuses connections. It leaves an explicit `EHR_POSTGRES_URL` alone. Use `npm run postgres:stop` to stop it. On Windows x64 the helper also accepts the binaries installed by `npm install --ignore-scripts --prefix .tools/pg @embedded-postgres/windows-x64@17.12.0-beta.19`.
 
 Open **http://127.0.0.1:4173/**. The same server provides the frontend and `/api/ehr/` API. On Windows, `./Start-Local.ps1` also starts the local server. Press Ctrl+C to stop it.
 
@@ -39,10 +39,16 @@ PostgreSQL stores clinical data, sessions, permissions, search indexes, operatio
 ```sh
 npm run start:cluster        # Four Node processes sharing PostgreSQL
 npm run test:browser:scale   # Check the cluster, paging and access prompt in Edge
+npm run test:capacity        # Disposable hospital workload with latency and database profiling
 npm run ops:mixed            # Two minutes, 2,000 staff sessions, 3,000 generated patients
+npm run test:fast -- scripts/ehr-directory-scale.test.mjs  # Disposable million-patient directory
 ```
 
-`EHR_INSTANCES` sets the number of processes (2–16, default 4). `EHR_POOL_SIZE` caps connections per process (default 4). Allow room in PostgreSQL for all pools and administrative connections. The cluster divides the per-address request budget across workers. Only the first worker schedules jobs. Run behind a supervisor that restarts the group if a worker fails. Use a single instance for maintenance, restore and configuration changes.
+Set `EHR_CAPACITY=directory` before `npm run test:capacity` to exercise 16 through 256 client loops on a million-patient directory. See [the benchmark profiles and storage requirements](docs/storage-capacity.md#repeatable-hospital-benchmark) before using a larger fixture.
+
+Set `EHR_SUSTAINED=1` for the four-worker directory test with 5,000 authenticated users, 16 concurrent request loops and over ten million visits. See [storage and capacity](docs/storage-capacity.md) for the results and limits.
+
+The clustered server uses one HTTP listener and `EHR_INSTANCES` clinical worker threads (2–16, default 4). It sends each API request to a worker with the fewest outstanding requests and rotates ties. Local development defaults to one clinical worker. `EHR_POOL_SIZE` caps PostgreSQL connections per worker (default 4). Allow room for all pools and administrative connections. The cluster divides the per-address request budget across workers. Only the first worker schedules jobs. Run behind a supervisor that restarts the group if a worker fails. Use a single instance for maintenance, restore and configuration changes.
 
 The mixed test creates a private PostgreSQL schema. It uses simulated ID-card sign-in, a raised loopback request budget and 32 concurrent client loops. It uses a fixed clinical clock and measures API response time including JSON transfer and parsing. Login setup is outside the timing window. It runs chart access plus retrieval, patient ID searches, note creation and session checks while an online backup runs. The test exits unsuccessfully if the p95 reaches 500 ms for opens, 250 ms for searches or 1,000 ms for saves. Adjust the test with `--users`, `--patients`, `--instances`, `--concurrency` and `--seconds` after `npm run ops:mixed --`. Compare runs on similar hardware with similar host utilization.
 
@@ -57,7 +63,7 @@ Two-minute runs on the same development machine used PostgreSQL 17, 2,000 signed
 
 The four-worker run completed 33,619 timed operations. Its longest request took 1.92 seconds. These results cover a fixed clock, ID searches and a particular workload mix. They do not establish capacity for 2,000 simultaneous requests, remote database latency or sustained clinical workloads.
 
-Authenticated clients can use `GET /api/ehr/patients?q=...&limit=25&offset=0` and follow `nextOffset`. The limit is 1–100. For a readable chart, `GET /api/ehr/patients/:id/chart` returns the scoped record and its version. Send the version in `X-EHR-Chart-Version` to skip unchanged content. Chart opening still uses the access log and requires a reason outside the care relationship. Send `X-EHR-Chart-Only: 1` on `POST /api/ehr/patients/:id/access` to receive the chart in the same response. Send `X-EHR-Chart-Only: 1` on a standalone `POST /api/ehr/notes` to receive the updated chart. The clustered server also returns `workspaceTag`. Pass it to `GET /api/ehr/workspace` in `X-EHR-Workspace-Version` when polling. The server checks the current session, role, access expiry and data changes before returning `unchanged`. Referral responses and other workflows retain their full workspace response.
+Authenticated clients can use `GET /api/ehr/patients?q=...&limit=25&offset=0` and follow `nextOffset`. The limit is 1–100. For a readable chart, `GET /api/ehr/patients/:id/chart` returns the scoped record and its version. Send the version in `X-EHR-Chart-Version` to skip unchanged content. Chart opening still uses the access log and requires a reason outside the care relationship. Send `X-EHR-Chart-Only: 1` on `POST /api/ehr/patients/:id/access` to receive the chart in the same response. Send `X-EHR-Chart-Only: 1` on a standalone `POST /api/ehr/notes` to receive the updated chart. The clustered server also returns `workspaceTag`. Pass it to `GET /api/ehr/workspace` in `X-EHR-Workspace-Version` when polling. The server checks the current session, role, access expiry and data changes before returning `unchanged`. Referral responses and other workflows return the working set. Above 100 registrations, use directory search and `GET /api/ehr/workspace?patient=ID` to include a historical chart subject to access checks.
 
 ## Reference data and Render
 

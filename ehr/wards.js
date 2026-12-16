@@ -92,6 +92,11 @@ export function canReadWard(user, wardId) {
 }
 
 export const hostDepartment = label => departments.find(unit => !unit.emergency && unit.wards.some(ward => locatedIn(label, ward)));
+export function visitDepartment(visit) {
+  if (visit?.type !== 'Inpatient') return;
+  return visit.departmentId ? departments.find(unit => unit.id === visit.departmentId)
+    : hostDepartment(visit.location?.split(' · ').at(-1));
+}
 export function treatingId(record) {
   const stay = record.encounters?.find(item => item.type === 'Inpatient' && item.status === 'Active');
   if (stay?.departmentId) return stay.departmentId;

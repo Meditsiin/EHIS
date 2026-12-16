@@ -2,11 +2,14 @@
 // tests, imaging, procedures, operations, medicines and manual entries), billing verification rules, co-payments,
 // invoice rows and deltas, prepaid plans, treatment-volume monitoring and demo debt information. The billing system
 // itself is a local mock in server/ehr-billing.mjs; nothing leaves the machine.
+import { allows } from './permissions.js';
 import { tariffLinks } from './catalogue-data.js';
 import { labLoinc, orderCodes } from './lab-mappings.js';
 import { billingService } from './demo-catalogues.js';
 import { getDemoNow, tallinnDate, addDays, tests, panels, orderTestIds } from './model.js';
 import { wardTimeline } from './wards.js';
+import { ageOn } from './adt.js';
+import { insuranceAt } from './patient-case.js';
 import { studies } from './specialties.js';
 import { serviceFor, codeOn, listOf, activeOn, seedAdminConfig } from './admin.js';
 
@@ -14,14 +17,39 @@ const fail = (status, message, details) => { throw Object.assign(new Error(messa
 const round = value => Math.round(value * 100) / 100;
 
 // ---- Roles ----
-export const canRecordService = user => ['doctor', 'resident', 'nurse', 'physiotherapist'].includes(user?.role);
-export const canInitiateInvoice = user => user?.admin === true || ['doctor', 'resident', 'nurse'].includes(user?.role);
-// Administrators stand in for the billing coder: they correct codes and credit invoices.
-export const canCode = user => user?.admin === true;
-export const canCheckDebt = user => user?.admin === true || ['doctor', 'resident', 'nurse'].includes(user?.role);
+export const canRecordService = user => allows(user, 'recordService');
+export const canViewBilling = user => user?.admin === true || allows(user, 'viewBilling');
+const billingRight = (user, permission) => user?.admin === true || (canViewBilling(user) && allows(user, permission));
+export const canInitiateInvoice = user => billingRight(user, 'issueInvoice');
+export const canCode = user => billingRight(user, 'codeServices');
+export const canCheckDebt = user => billingRight(user, 'checkDebt');
+export const canRetryInvoice = user => billingRight(user, 'retryInvoice');
+export const canCreditInvoice = user => billingRight(user, 'creditInvoice');
 
-// Bed-day co-payment is charged per calendar date, for at most ten days of a stay (demo rule).
+// The quoted ward tariff and the patient's capped accommodation fee are separate.
 export const copayBedDayLimit = 10;
+export const fundingLabels = {
+  urgent: 'Uninsured emergency care confirmed',
+  ehic: 'Necessary care with verified EHIC or replacement certificate',
+  s2: 'Planned care with verified S2 authorisation',
+};
+
+export function billingCoverage(patient, encounter, config) {
+  const status = insuranceAt(patient, encounter.start)?.status || 'Insurance unknown';
+  const date = tallinnDate(encounter.start);
+  const policies = (patient.otherInsurance || []).filter(item => !item.validUntil || item.validUntil >= date);
+  const insurer = config.payers?.find(payer => payer.type === 'Insurer' && payer.id !== 'payer-hif' &&
+    policies.some(item => item.insurer.trim().toLowerCase() === payer.label.trim().toLowerCase()));
+  return { status, payerId: status === 'Insured' ? 'payer-hif' : insurer?.id || 'patient' };
+}
+
+function coveredStay(record, encounter, invoices) {
+  const invoice = invoices.find(item => item.patientId === record.patient.id && item.encounterId === encounter.id &&
+    item.kind === 'Invoice' && item.status === 'Issued' && !sponsorPayer(item.payer));
+  if (invoice?.payer.funding === 'urgent') return false;
+  if (['ehic', 's2'].includes(invoice?.payer.funding)) return true;
+  return insuranceAt(record.patient, encounter.start)?.status === 'Insured';
+}
 
 const imagingKind = event => event.modality || (/ultrasound|echocardiograph/i.test(event.label) ? 'Ultrasound' : /\bCT\b|computed/i.test(event.label) ? 'CT' : /\bMRI?\b|magnetic/i.test(event.label) ? 'MRI' : /radiograph|x-ray/i.test(event.label) ? 'Radiograph' : 'Other');
 const kindOf = source => ({ visit: 'Visit', bedday: 'Bed day', lab: 'Lab test', imaging: 'Imaging', procedure: 'Procedure', medicine: 'Medicine', or: 'Operation', copay: 'Co-payment' })[source.split(':')[0]];
@@ -127,7 +155,7 @@ export const billableVisit = encounter => billable(encounter) && encounter.type 
 
 // Every coded service of one encounter, generated from the record on the same triggers each time, plus manual entries.
 // Row ids are stable, so a coder's void or recode (a stored override) and an invoice can refer to them.
-export function serviceRows(record, encounterId, { config, orders = [], staffUpdates = [], operations = [], icu = [], oncology = [], stored = [], now = getDemoNow() }) {
+export function serviceRows(record, encounterId, { config, orders = [], staffUpdates = [], operations = [], icu = [], oncology = [], stored = [], invoices = [], now = getDemoNow() }) {
   const encounter = record.encounters.find(item => item.id === encounterId);
   if (!encounter) return [];
   const patientId = record.patient.id, rows = [];
@@ -137,11 +165,15 @@ export function serviceRows(record, encounterId, { config, orders = [], staffUpd
       const first = tallinnDate(encounter.start), end = encounter.status === 'Active' ? tallinnDate(now) : addDays(tallinnDate(encounter.end), -1);
       // Charge the last ward occupied on each Tallinn calendar date, once per date.
       const timeline = wardTimeline(record, encounter).map(move => ({ ...move, date: tallinnDate(move.time) }));
+      const maternity = timeline.some(move => move.ward?.split(' · ').some(unit => ['Delivery unit', 'Postnatal ward'].includes(unit))) ||
+        record.specialties?.some(item => item.encounterId === encounterId && item.status !== 'Entered in error' && ['pregnancy', 'labour', 'birth', 'postnatal'].includes(item.kind));
+      const covered = !maternity && coveredStay(record, encounter, invoices);
       let index = 0;
       for (let day = first; day <= (end < first && !encounter.providerTransferOut ? first : end); day = addDays(day, 1)) {
         while (timeline[index + 1]?.date <= day) index++;
         const icuDay = timeline[index].ward?.split(' · ').includes('ICU');
-        add(`bed|${day}`, icuDay ? 'bedday:ICU' : 'bedday:ward', `${day}T10:00:00Z`, 'Bed day');
+        const age = record.patient.dob ? ageOn(record.patient.dob, day) : record.patient.age;
+        add(`bed|${day}`, icuDay ? 'bedday:ICU' : 'bedday:ward', `${day}T10:00:00Z`, 'Bed day', { bedFee: covered && !icuDay && age >= 18 });
       }
     // A lab-only visit bills its tests, not a consultation.
     } else if (billableVisit(encounter)) { const remote = encounter.type === 'Outpatient' && (encounter.label === 'Virtual visit' || (record.specialties || []).some(item => item.kind === 'telemedicine' && item.encounterId === encounterId)); add('visit', remote ? 'visit:Virtual' : `visit:${encounter.type}`, encounter.start, remote ? 'Virtual visit (demo)' : `${encounter.type} visit`); }
@@ -192,7 +224,7 @@ export function ruleFindings(rows, rules = []) {
   for (const rule of rules) {
     const applies = row => rule.kind === 'Any' || row.kind === rule.kind;
     // Catch-all services (one code for every medicine, say) count as the same service only for the same item.
-    const key = row => `${row.serviceId || row.source}|${row.label}`;
+    const key = row => row.ruleKey || `${row.serviceId || row.source}|${row.label}`;
     for (const row of active.filter(applies)) {
       if (rule.check === 'Uncoded service' && !row.codes.length) note(row, rule);
       if (rule.check === 'Duplicate on the same day' && row.kind !== 'Bed day' && active.some(other => other !== row && other.encounterId === row.encounterId && key(other) === key(row) && other.date === row.date)) note(row, rule);
@@ -207,16 +239,24 @@ export const blocking = (findings, level) => Object.entries(findings).filter(([,
 // Patient co-payment rows: a bed-day fee per calendar date (at most ten per stay) and a fee per outpatient visit.
 export function copayRows(rows, config) {
   const active = rows.filter(row => row.status === 'Active');
-  const beds = active.filter(row => row.kind === 'Bed day').toSorted((a, b) => a.date.localeCompare(b.date)).slice(0, copayBedDayLimit);
+  const beds = active.filter(row => row.kind === 'Bed day' && row.bedFee && row.source === 'bedday:ward' && row.serviceId !== 'bed-day-icu')
+    .toSorted((a, b) => a.date.localeCompare(b.date)).slice(0, copayBedDayLimit);
   const visits = active.filter(row => row.kind === 'Visit' && row.source === 'visit:Outpatient');
   return [...beds.map(row => ({ row, source: 'copay:bedday', label: 'Bed-day fee' })), ...visits.map(row => ({ row, source: 'copay:visit', label: 'Visit fee' }))].map(({ row, source, label }) => {
     const coded = codeRow({ ...row, id: `${row.id}|copay`, source, label, origin: 'auto', fixedCodes: null, recodedServiceId: null, study: false }, config);
+    if (source === 'copay:bedday') return { ...coded, quantity: 1, price: Math.min(5, coded.price), amount: Math.min(5, coded.price) };
     return { ...coded, amount: round(coded.price * coded.quantity) };
   });
 }
 
 // Invoice lines for a payer: an organisation's discount lowers each line; insurers and persons pay the listed price.
 export const sponsorPayer = payer => studies.some(study => study.payerId === payer?.id);
+export function existingInvoice(invoices, patientId, encounterId, kind, payer) {
+  if (!['Invoice', 'Co-payment'].includes(kind)) return;
+  return invoices.find(item => item.patientId === patientId && item.encounterId === encounterId &&
+    item.kind === kind && ['Issued', 'Rejected'].includes(item.status) &&
+    (kind === 'Co-payment' || item.payer.id === payer.id || (!sponsorPayer(item.payer) && !sponsorPayer(payer))));
+}
 export const rowsForPayer = (rows, payer) => rows.filter(row => sponsorPayer(payer) ? row.sponsorPayerId === payer.id : !row.sponsorPayerId);
 export function priceRows(rows, payer) {
   const discount = payer?.type === 'Organisation' ? payer.discount || 0 : 0;

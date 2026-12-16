@@ -1,4 +1,5 @@
 // One source for the proportional overview, its selected values and the full table.
+import { installTableScroll } from './table-scroll.js';
 import { t, recordText } from './i18n.js';
 import { h, decimalText, icon } from './views.js';
 import { addDays, tallinnDate, tallinnTimeToISO, tests as labTests } from './model.js';
@@ -174,21 +175,12 @@ function table(app, rows, times, reversed, view, onTable) {
       }
     };
     compact.addEventListener('change', () => { view.compact = compact.checked; filterRows(); });
-    // A native scrollbar can be hidden by the OS or below the viewport.
-    const bar = scroller.previousElementSibling;
-    const sync = () => {
-      bar.hidden = !distance();
-      bar.max = distance();
-      bar.style.setProperty('--thumb', Math.max(32, scroller.clientWidth ** 2 / scroller.scrollWidth) + 'px');
-      bar.value = scroller.scrollLeft;
-    };
     const restore = () => {
       scroller.scrollLeft = reversed ? view.fromLatest : distance() - view.fromLatest;
-      sync();
+      scrollbar.sync();
     };
-    let drag = null;
     const load = () => {
-      if (drag || count === times.length) return;
+      if (scrollbar.dragging || count === times.length) return;
       const newer = skip > 0 && view.fromLatest <= 280;
       if (!newer && (skip + count === times.length || distance() - view.fromLatest > 280)) return;
       const amount = Math.min(batchSize, newer ? skip : times.length - skip - count);
@@ -214,43 +206,18 @@ function table(app, rows, times, reversed, view, onTable) {
       view.fromLatest = reversed ? left : distance() - left;
       view.tableAnchor = null;
     }
+    const scrollbar = installTableScroll(scroller, { onRelease: load, onResize() { load(); filterRows(); } });
     view.fromLatest = Math.max(0, Math.min(distance(), view.fromLatest || 0));
     restore();
     load();
     filterRows();
-    bar.addEventListener('input', () => { scroller.scrollLeft = bar.valueAsNumber; });
-    bar.addEventListener('pointerdown', event => {
-      if (event.button !== 0 || !event.isPrimary) return;
-      event.preventDefault();
-      bar.focus({ preventScroll: true });
-      // Keep the grab point fixed even when dragging from the end of a wide thumb.
-      const thumb = parseFloat(bar.style.getPropertyValue('--thumb'));
-      const scale = distance() / (bar.clientWidth - thumb);
-      const x = event.clientX - bar.getBoundingClientRect().left;
-      const left = scroller.scrollLeft / scale;
-      if (x < left || x > left + thumb) scroller.scrollLeft = (x - thumb / 2) * scale;
-      drag = { start: event.clientX, offset: scroller.scrollLeft, scale };
-      bar.setPointerCapture(event.pointerId);
-    });
-    bar.addEventListener('pointermove', event => {
-      if (drag && bar.hasPointerCapture(event.pointerId)) scroller.scrollLeft = drag.offset + (event.clientX - drag.start) * drag.scale;
-    });
-    bar.addEventListener('lostpointercapture', () => { drag = null; load(); });
     scroller.addEventListener('scroll', () => {
       view.fromLatest = reversed ? scroller.scrollLeft : distance() - scroller.scrollLeft;
-      bar.value = scroller.scrollLeft;
       load();
       filterRows();
     }, { passive: true });
-    const resize = new ResizeObserver(() => {
-      if (!scroller.isConnected) return;
-      sync();
-      load();
-      filterRows();
-    });
-    resize.observe(scroller);
   });
-  return `<input type="range" class="fs-scrollbar" min="0" value="0" aria-label="${h(t('Scroll through readings'))}" title="${h(t('Drag or use Shift + mouse wheel'))}"><div class="table-scroll flowsheet-scroll" tabindex="0" role="region" aria-label="${h(t('Observation readings'))}"><table class="flowsheet"><thead><tr><th scope="col">${h(t('Parameter'))}</th>${header}</tr></thead><tbody>${body}</tbody></table></div>`;
+  return `<input type="range" class="table-scrollbar fs-scrollbar" min="0" value="0" aria-label="${h(t('Scroll through readings'))}" title="${h(t('Drag or use Shift + mouse wheel'))}"><div class="table-scroll flowsheet-scroll" tabindex="0" role="region" aria-label="${h(t('Observation readings'))}"><table class="flowsheet"><thead><tr><th scope="col">${h(t('Parameter'))}</th>${header}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 
 // Keep an explicit selection while it is visible. After browsing elsewhere,

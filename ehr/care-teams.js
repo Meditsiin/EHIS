@@ -35,6 +35,9 @@ export const staff = [
   { id: 'demo-tiina', name: 'Tiina Kuld', role: 'nurse', roles: ['midwife'], wardId: 'postnatal' },
   { id: 'demo-renal-nurse', name: 'Kaire Kivi', role: 'nurse', wardId: 'renal' },
   { id: 'demo-kertu', name: 'Kertu Mets', role: 'nurse', wardId: 'nicu' },
+  { id: 'demo-registrar', name: 'Kaja Kivi', role: 'registrar', wardId: '4b' },
+  { id: 'demo-assistant', name: 'Reet Talu', role: 'ward-assistant', wardId: '4b' },
+  { id: 'demo-billing', name: 'Pille Palm', role: 'billing', wardId: '4b' },
 ];
 
 // Fixtures; saved rows with the same id or patientId replace them.

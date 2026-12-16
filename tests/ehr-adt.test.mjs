@@ -18,7 +18,7 @@ import { caseDuration } from '../ehr/patient-case.js';
 
 const maya = 'DEMO-2048', leo = 'DEMO-2051';
 const newCode = '38001085718', otherCode = '49403136526';
-const contact = { address: 'Proovi 1, Tallinn', phone: '+000 5550 0999', email: null, nextOfKin: { name: 'Mari Tamm', relation: 'Sibling', phone: null } };
+const contact = { address: 'Proovi 1, Tallinn', phone: '+000 5550 0999', email: 'jaan@example.invalid', nextOfKin: { name: 'Mari Tamm', relation: 'Sibling', phone: null } };
 
 test('encounter-scoped views exclude previous and unassigned records', () => {
   const current = { encounterId: 'current' }, previous = { encounterId: 'previous' }, unassigned = { encounterId: null };
@@ -147,6 +147,7 @@ test('registration validates identity, refuses duplicates and follows role rules
     const alex = await app.as();
     assert.equal((await alex('/patients', 'POST', { name: 'Jaan Tamm', personalCode: '38001085719', contact })).status, 400, 'Checksum is validated');
     assert.equal((await alex('/patients', 'POST', { name: '', personalCode: newCode, contact })).status, 400);
+    assert.equal((await alex('/patients', 'POST', { name: 'Jaan Tamm', personalCode: newCode, contact: { ...contact, email: 'invalid@address' } })).status, 400);
     const duplicate = await alex('/patients', 'POST', { name: 'Maya Again', personalCode: '99000002048', contact });
     assert.equal(duplicate.status, 409);
     assert.equal(duplicate.data.patientId, maya, 'The existing record is offered instead');

@@ -38,6 +38,7 @@ export default {
   ...frequencies,
   'Send a JSON object.': 'Saada JSON-objekt.',
   'The request contains an unsupported field.': 'Vormil on väli, mida server ei toeta. Värskenda lehte ja proovi uuesti.',
+  'Invalid request.': 'Vigane päring.',
   '{label} must contain 1 to {maximum} valid characters.': '{label} peab sisaldama 1 kuni {maximum} sobivat märki.',
   '{label} must be between {min} and {max} {unit}.': '{label} peab olema vahemikus {min}–{max} {unit}.',
   'Stop reason': 'Lõpetamise põhjus',

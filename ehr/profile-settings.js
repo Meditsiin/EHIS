@@ -13,6 +13,7 @@ export function profileFields(user) {
     fields.taskScope = ['Task list scope', [['', 'Role default'], ...taskScopes]];
   }
   if (areas.includes('schedule')) fields.calendarRange = ['Appointment calendar', [['week', 'Week'], ['day', 'Day'], ['month', 'Month']]];
+  fields.theme = ['Theme', [['light', 'Light'], ['dark', 'Dark']]];
   fields.density = ['Display density', [['standard', 'Standard'], ['compact', 'Compact'], ['spacious', 'Spacious']]];
   fields.textSize = ['Text size', [['normal', 'Normal'], ['small', 'Small'], ['large', 'Large']]];
   fields.messageDuration = ['Routine messages', [['standard', '5 seconds'], ['brief', '2 seconds'], ['extended', '10 seconds']]];

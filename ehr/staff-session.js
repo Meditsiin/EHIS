@@ -11,7 +11,7 @@ function remember(storage, key, value) {
   try { window[storage].setItem(key, value); } catch { /* Storage can be disabled. */ }
 }
 
-export function staffSession({ state, api, clearNoteDrafts, closeDialog, restore, root, dialog, chart }) {
+export function staffSession({ state, api, flushChatDraft, clearNoteDrafts, closeDialog, restore, resumeView, root, dialog, chart, summaryProbe }) {
   const page = document.documentElement;
   // A retry button outside a previously open modal would be inert.
   const screen = document.getElementById('staff-screen-template').content.firstElementChild;
@@ -21,7 +21,7 @@ export function staffSession({ state, api, clearNoteDrafts, closeDialog, restore
   let sessionId, accessVersion, timer, deadline = 0, lastPing = 0, lastCheck = 0;
   let revision = 0, ending = false, pendingNavigation = null;
   let wasHidden = document.hidden;
-  let workspaceTag, request;
+  let workspaceTag, request, workspaceRevision = 0;
   let editorRange = null;
   const locked = () => page.hasAttribute('data-staff-screen');
   function cancelCheck() {
@@ -80,6 +80,7 @@ export function staffSession({ state, api, clearNoteDrafts, closeDialog, restore
   }
   async function end() {
     if (!sessionId) return;
+    const draft = !ending && flushChatDraft?.();
     if (!ending) {
       reset();
       history.replaceState({ staffSignedOut: true, staffLogout: sessionId }, '', location.pathname);
@@ -88,6 +89,8 @@ export function staffSession({ state, api, clearNoteDrafts, closeDialog, restore
     }
     cover('Signing out…');
     try {
+      // Hide the workspace immediately, then finish the outgoing profile's draft before ending its session.
+      if (draft) await draft;
       await api('session/end', {});
     } catch (error) {
       if (error.status !== 401 && error.data?.code !== 'session_changed') {
@@ -139,12 +142,13 @@ export function staffSession({ state, api, clearNoteDrafts, closeDialog, restore
     request = new AbortController();
     try {
       // Always ask the server. An unchanged workspace only needs a session response.
-      const before = workspaceTag;
-      const known = pendingNavigation ? null : before;
-      const headers = known ? { 'X-EHR-Workspace-Version': known } : {};
+      const before = workspaceRevision;
+      const known = pendingNavigation ? null : workspaceTag;
+      const headers = { 'X-EHR-Workspace-Check': pendingNavigation ? 'navigate' : 'access' };
+      if (known) headers['X-EHR-Workspace-Version'] = known;
       const data = await api('workspace', undefined, 'GET', headers, 'json', request.signal);
       if (current !== revision || document.hidden || ending || !accept(data.session)) return;
-      if (before !== workspaceTag) return refresh(null, { background });
+      if (before !== workspaceRevision) return refresh(null, { background });
       if (data.unchanged && !known) throw new Error('Missing workspace');
       if (!data.unchanged) {
         if (!restore(data, pendingNavigation)) { restart(false); return; }
@@ -164,6 +168,7 @@ export function staffSession({ state, api, clearNoteDrafts, closeDialog, restore
         editorRange = null;
         pendingNavigation = null;
       }
+      if (current === revision && !ending) resumeView();
     } catch {
       if (current === revision && !ending) cover('Access could not be confirmed. Your workspace is hidden.', () => refresh());
     } finally {
@@ -177,11 +182,13 @@ export function staffSession({ state, api, clearNoteDrafts, closeDialog, restore
     try {
       const selected = chart();
       const headers = selected ? { 'X-EHIS-Chart': selected } : {};
+      const probe = selected && summaryProbe?.();
+      if (probe) headers['X-EHIS-Summary'] = probe.header;
       const info = active ? await api('session/activity', {}, 'POST', headers) : await api('session/status', undefined, 'GET', headers);
       if (current !== revision || ending) return;
       if (!info.authenticated) restart();
       else if (info.chartAccess === false && selected === chart()) restart(false);
-      else accept(info);
+      else if (accept(info) && selected === chart() && info.summary) probe?.receive(info.summary);
     } catch {
       if (current === revision && !ending) refresh();
     }
@@ -238,6 +245,7 @@ export function staffSession({ state, api, clearNoteDrafts, closeDialog, restore
   // Background checks do not count as staff activity.
   setInterval(() => check(), 15000);
   return { accept, signedIn, end, resumeSignOut, expired, refresh, locked,
-    workspaceChanged(tag) { workspaceTag = tag; },
+    workspaceChanged(tag) { workspaceTag = tag; workspaceRevision++; },
+    chartChanged(covered) { if (!covered) workspaceTag = undefined; workspaceRevision++; },
     get revision() { return revision; }, get ending() { return ending; }, get id() { return sessionId; } };
 }

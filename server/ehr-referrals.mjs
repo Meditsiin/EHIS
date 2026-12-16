@@ -12,7 +12,7 @@ const transitions = {
 };
 
 export function createReferrals(db, { fail, fields, text, change, currentTime, nextId, roleRequired, coverage, people, notice, settings = () => ({}), consultationFields = () => ({}) }) {
-  const read = db.prepare('SELECT data FROM referrals ORDER BY rowid');
+  const read = db.patientRows('referrals');
   const save = db.prepare('INSERT INTO referrals (id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data');
   function routeItem(item, rows, directory) {
     if (!item.origin || !openConsultation(item)) return item;
@@ -29,8 +29,11 @@ export function createReferrals(db, { fail, fields, text, change, currentTime, n
   }
   // Store the last observed allocation for the audit trail without touching the
   // clinical version or deadline. Access checks always recompute it on read.
+  const pending = "ehr_text(data,'$.status') IN ('Requested','Accepted')";
+  db.exec(`CREATE INDEX IF NOT EXISTS referrals_pending ON referrals(rowid) WHERE ${pending}`);
+  const pendingRows = db.prepare(`SELECT data FROM referrals WHERE ${pending} ORDER BY rowid`);
   function routingChanges() {
-    const open = read.all().map(row => JSON.parse(row.data)).filter(item => item.origin && openConsultation(item));
+    const open = pendingRows.all().map(row => JSON.parse(row.data)).filter(item => item.origin && openConsultation(item));
     if (!open.length) return [];
     const rows = coverage(), directory = people(), changes = [];
     for (const before of open) {

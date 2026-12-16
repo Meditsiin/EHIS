@@ -122,7 +122,8 @@ export const caseDetail = (patient, field) => patient[field] ?? (caseDetails[fie
 // ---- EHIF insurance status (demo) ----
 // A local stand-in for the Estonian Health Insurance Fund query: the answer is derived from the personal code, no network.
 export function ehifResponse(patient, now = getDemoNow()) {
-  const parsed = parsePersonalCode(patient?.personalCode) || patientRecords.find(item => item.patient.personalCode === patient?.personalCode)?.patient;
+  const parsed = patient?.personalCode && patient.identityDocument?.number !== patient.personalCode &&
+    (parsePersonalCode(patient.personalCode) || patientRecords.find(item => item.patient.personalCode === patient.personalCode)?.patient);
   if (!parsed) fail(422, 'The EHIF query needs a valid Estonian personal identification code.');
   const age = ageOn(parsed.dob, tallinnDate(now)), sum = [...patient.personalCode].reduce((total, digit) => total + Number(digit), 0);
   const base = { insurer: 'Estonian Health Insurance Fund', checkedAt: now, reference: `EHIF-DEMO-${patient.personalCode.slice(-4)}-${String(sum).padStart(3, '0')}`, source: 'Demo' };
@@ -131,6 +132,17 @@ export function ehifResponse(patient, now = getDemoNow()) {
   if (patient.personalCode === '99000002062' || sum % 11 === 9) return { ...base, status: 'Not insured', basis: null, validUntil: null };
   // SIM14 4O15: the demo cover runs to the end of January of next year, so a later demo date never reads as expired.
   return { ...base, status: 'Insured', basis: 'Employment contract', validUntil: `${Number(tallinnDate(now).slice(0, 4)) + 1}-01-31` };
+}
+
+// A local lookup has no side effects. Keep explicit query results and their audit trail separate.
+export function insuranceAt(patient, at = getDemoNow()) {
+  if (!patient?.personalCode || patient.identityDocument?.number === patient.personalCode) return null;
+  const saved = patient.insurance;
+  if (saved && (!saved.checkedAt || tallinnDate(saved.checkedAt) === tallinnDate(at))) {
+    return saved.validUntil && saved.validUntil < tallinnDate(at) ? { ...saved, status: 'Insurance expired' } : saved;
+  }
+  try { return ehifResponse(patient, at); }
+  catch (error) { if (error.status !== 422) throw error; return null; }
 }
 
 // ---- Age under one year in months and days ----

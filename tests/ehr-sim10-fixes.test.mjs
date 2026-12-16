@@ -37,14 +37,14 @@ test('home medicines can be withheld in hospital and resumed; a measured weight 
     let response = await doctor('/home-medications', 'POST', { patientId: maya, drugId: 'apixaban', route: 'Oral', dose: '5 mg', frequency: 'Twice daily', indication: 'Atrial fibrillation', source: 'Patient' });
     assert.equal(response.status, 200);
     const id = response.data.records.find(item => item.patient.id === maya).homeMedications.find(item => item.drugId === 'apixaban').id;
-    assert.equal((await nurse(`/home-medications/${id}/hold`, 'POST', { reason: 'Surgery' })).status, 403, 'nurses do not decide to withhold');
-    response = await doctor(`/home-medications/${id}/hold`, 'POST', { reason: 'Hip surgery tomorrow' });
+    assert.equal((await nurse(`/home-medications/${id}/hold`, 'POST', { expectedVersion: 1, reason: 'Surgery' })).status, 403, 'nurses do not decide to withhold');
+    response = await doctor(`/home-medications/${id}/hold`, 'POST', { expectedVersion: 1, reason: 'Hip surgery tomorrow' });
     assert.equal(response.status, 200);
     const held = response.data.records.find(item => item.patient.id === maya).homeMedications.find(item => item.id === id);
     assert.equal(held.status, 'Taking');
     assert.equal(held.hold.reason, 'Hip surgery tomorrow');
-    assert.equal((await doctor(`/home-medications/${id}/hold`, 'POST', { reason: 'Again' })).status, 409);
-    response = await doctor(`/home-medications/${id}/resume`, 'POST', {});
+    assert.equal((await doctor(`/home-medications/${id}/hold`, 'POST', { expectedVersion: 2, reason: 'Again' })).status, 409);
+    response = await doctor(`/home-medications/${id}/resume`, 'POST', { expectedVersion: 2 });
     assert.equal(response.status, 200);
     assert.equal(response.data.records.find(item => item.patient.id === maya).homeMedications.find(item => item.id === id).hold, undefined);
 

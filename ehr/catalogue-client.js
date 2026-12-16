@@ -3,6 +3,8 @@
 let request;
 export function installCatalogueApi(api) { request = api; }
 export function queryCatalogue(params, signal) {
+  // Registrars can look up addresses without access to clinical catalogues.
+  if (params.kind === 'address') return request('addresses/search', { query: params.query, page: params.page }, 'POST', {}, 'json', signal);
   return request('catalogues/search', params, 'POST', {}, 'json', signal);
 }
 

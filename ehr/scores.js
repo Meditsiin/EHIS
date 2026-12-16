@@ -4,6 +4,7 @@
 import { ageOn } from './adt.js';
 import { configuredTests, tests, vitalSigns, drugAtc, isCurrentMedication } from './model.js';
 import { scoreFormula } from './score-formula.js';
+import { nursingAssessments } from './history-sections.js';
 
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
 const yesNo = points => [[0, 'No'], [points, 'Yes']];
@@ -423,7 +424,7 @@ function profileInputs(definition, record, target) {
     const before = (record.scores || []).filter(item => item.scoreId === target.id && (item.revision || 0) === (target.revision || 0) && item.status !== 'Entered in error').toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at)).at(-1);
     for (const [id, value] of Object.entries(before?.values || {})) put(id, value, { label: 'Previous assessment', time: before.at });
     const nursing = (record.nursing || []).filter(item => item.status !== 'Entered in error');
-    const assessment = latestBy(nursing.filter(item => item.kind === 'assessment')), answers = assessment?.answers || {}, history = assessment && { label: 'Nursing assessment', time: assessment.time };
+    const assessment = nursingAssessments(record, nursing)[0], answers = assessment?.answers || {}, history = assessment && { label: 'Nursing assessment', time: assessment.time };
     const pick = (id, answer, map) => put(id, map[answer], history);
     if (definition.id === 'braden') {
       pick('activity', answers.mobility, { bed: 0, assisted: 1, aid: 2, independent: 3 });

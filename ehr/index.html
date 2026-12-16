@@ -7,7 +7,12 @@
     <meta name="description" content="EHIS (Estonian Health Information System): a local EHR prototype for exploring and comparing synthetic patient records." />
     <title>EHIS · Clinical workspace</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%23176b9b'/%3E%3Cpath d='M18 22h12v8H18zm16 12h12v8H34zM18 34h12v8H18zm16-12h12v8H34z' fill='white'/%3E%3C/svg%3E" />
+    <script type="module" src="./startup.js"></script>
     <link rel="stylesheet" href="./style.css" />
+    <link rel="modulepreload" href="./app.js" />
+    <link rel="modulepreload" href="./i18n.js" />
+    <link rel="modulepreload" href="./model.js" />
+    <link rel="modulepreload" href="./views.js" />
   </head>
   <body>
     <template id="staff-screen-template">

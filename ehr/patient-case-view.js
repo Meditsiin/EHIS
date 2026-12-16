@@ -16,7 +16,7 @@ import { study, canWrite as canWriteSpecialty } from './specialties.js';
 import { enabledScores, scoreCatalogue, findScore, calculateScore, partialScore, prefillScore, prefillSources, recordedScore } from './scores.js';
 import { openScoreEditor } from './score-editor.js';
 import {
-  caseDetails, caseDetailTypes, caseDetail, ageParts, admissionKind, caseDuration, patientAlerts, overviewIcons, overviewFields, hourUnitChoices, defaultOverview,
+  insuranceAt, caseDetails, caseDetailTypes, caseDetail, ageParts, admissionKind, caseDuration, patientAlerts, overviewIcons, overviewFields, hourUnitChoices, defaultOverview,
   bmiOf, bodyViews, markKinds, bodyRegion, prescriptionNotices, allergenCatalogue, decidesLimits, limitsDecision, treatmentLimits, observationTimesEvery, taskNeedsOutcome,
 } from './patient-case.js';
 import { addButton, inputValue, h, r, field, select, footer, errorBox, showError, icon, sectionHeader, decimal, decimalText, decimalInput } from './views.js';
@@ -57,7 +57,12 @@ function fieldChips(record) {
   const chip = (text, tone = '', secondary = false, title = '') => (secondary ? details : chips).push(`<span class="pc-chip ${tone}"${title ? ` title="${h(title)}"` : ''}>${text}</span>`);
   if (fields.includes('caseKind')) { const kind = admissionKind(record, encounter); if (kind) chip(h(t(kind === 'Emergency' ? 'Emergency case' : 'Elective case')), kind === 'Emergency' ? 'red' : '', kind !== 'Emergency'); }
   if (fields.includes('duration')) { const span = caseDuration(record, config().overview); if (span) { const full = span.unit === 'hours' ? t('{hours} h in care', { hours: span.value }) : t('Day {day} · {beds} bed days', { day: span.value, beds: span.bedDays }); duration = `<span class="header-patient-duration" title="${h(full)}">${h(span.unit === 'hours' ? full : t('Day {day}', { day: span.value }))}</span>`; if (span.unit !== 'hours') chip(h(full), '', true); } }
-  if (fields.includes('insurance')) { const insurance = patient.insurance; chip(h(insurance ? t(insurance.status === 'Insured' ? 'EHIF: insured (demo)' : 'EHIF: not insured (demo)') : t('EHIF: not checked')), insurance?.status === 'Not insured' ? 'red' : insurance ? 'teal' : '', true); }
+  if (fields.includes('insurance') && app.state.role === 'clinician' && !record.restricted && fieldAccessLevel(user(), 'personalCode') !== 'none') {
+    const insurance = insuranceAt(patient);
+    const status = insurance?.status || 'Insurance unknown';
+    const title = insurance ? t('EHIF insurance (demo)') + ' · ' + app.stamp(insurance.checkedAt) : t('EHIF: not checked');
+    chip(h(t(status)), 'pc-insurance ' + (status === 'Insured' ? 'teal' : 'amber'), false, title);
+  }
   if (fields.includes('otherInsurance')) for (const item of caseDetail(patient, 'otherInsurance')) chip(h(item.insurer));
   if (fields.includes('bloodType') && patient.bloodType) chip(`${h(t('Blood type'))} ${r(patient.bloodType)}`);
   if (fields.includes('weightKg') && patient.weightKg) chip(h(`${patient.weightKg} kg`));
@@ -148,7 +153,8 @@ export function caseDetailRows(patient, row) {
   // The header's isolation comes from the infection register too, so Patient details shows the same (N13).
   const isolated = activeIsolation(patient.id, app.state.infectionOncology?.rows || []);
   const register = isolated.length ? `<span class="small muted">${h(t('Infection register'))}:</span> ${isolated.map(item => `${h(recordText(item.agent))} · ${h(t(item.isolation))}`).join(', ')}` : '';
-  const insurance = `${value('insurance')}${app.state.role === 'clinician' ? `<br><button type="button" class="text-button" data-pc-ehif>${h(t('Check EHIF insurance (demo)'))}</button>` : ''}`;
+  const coverage = fieldAccessLevel(user(), 'personalCode') === 'none' ? null : insuranceAt(patient);
+  const insurance = `${caseDetailHtml('insurance', coverage) || h(t('Insurance unknown'))}${app.state.role === 'clinician' && coverage ? `<br><button type="button" class="text-button" data-pc-ehif>${h(t('Check EHIF insurance (demo)'))}</button>` : ''}`;
   return [
     row('Height', value('heightCm') + (bmi ? ` · ${h(t('BMI {value}', { value: bmi }))}` : ''), 'heightCm'),
     `<dt>${h(t('EHIF insurance (demo)'))}</dt><dd>${insurance}</dd>`,
@@ -345,7 +351,7 @@ function scoreTrend(record, scoreId, revision) {
   const plotted = values.filter(item => scoreId !== 'camicu' || item.total !== -1), totals = plotted.map(item => item.correction?.total ?? item.total);
   const low = Math.min(0, ...totals), high = Math.max(1, ...totals), start = Date.parse(values[0].at), end = Date.parse(values.at(-1).at);
   const x = item => 30 + (Date.parse(item.at) - start) / Math.max(1, end - start) * 580, y = item => 95 - ((item.correction?.total ?? item.total) - low) / (high - low) * 80;
-  const plot = `<svg class="or-chart pc-score-trend" viewBox="0 0 640 125" role="img" aria-label="${h(t('Score trend'))}"><text x="5" y="18">${h(high)}</text><text x="5" y="98">${h(low)}</text><polyline fill="none" stroke="#2f6fb3" stroke-width="2" points="${plotted.map(item => `${x(item)},${y(item)}`).join(' ')}"/>${plotted.map(item => `<circle cx="${x(item)}" cy="${y(item)}" r="3" fill="#2f6fb3"><title>${app.stamp(item.at)} · ${h(item.display)} · ${h(item.by)}</title></circle>`).join('')}<text x="30" y="120">${app.stamp(values[0].at)}</text></svg>`;
+  const plot = `<svg class="or-chart pc-score-trend" viewBox="0 0 640 125" role="img" aria-label="${h(t('Score trend'))}"><text x="5" y="18">${h(high)}</text><text x="5" y="98">${h(low)}</text><polyline fill="none" stroke="var(--chart-sky)" stroke-width="2" points="${plotted.map(item => `${x(item)},${y(item)}`).join(' ')}"/>${plotted.map(item => `<circle cx="${x(item)}" cy="${y(item)}" r="3" fill="var(--chart-sky)"><title>${app.stamp(item.at)} · ${h(item.display)} · ${h(item.by)}</title></circle>`).join('')}<text x="30" y="120">${app.stamp(values[0].at)}</text></svg>`;
   return `<h3>${h(t('Score trend'))}</h3>${plot}<div class="table-scroll"><table><thead><tr>${['Time', 'Result', 'Recorded by'].map(label => `<th>${h(t(label))}</th>`).join('')}</tr></thead><tbody>${values.map(item => `<tr><td>${app.stamp(item.at)}</td><td>${resultText(item)}</td><td>${h(item.by)}</td></tr>`).join('')}</tbody></table></div>`;
 }
 function showResult(id) {
@@ -506,9 +512,12 @@ export function openFromLocation() {
   if (!id) return;
   history.replaceState(null, '', location.pathname + location.search);
   if (!app.records().some(item => item.patient.id === id)) return;
-  app.openChart(id, null, false, params.get('encounter'));
   const view = params.get('view');
-  if (app.state.patientId === id && linkViews.includes(view)) { app.state.module = 'care'; app.state.careView = view; app.render(); }
+  app.openChart(id, null, false, params.get('encounter'), false, null, () => {
+    if (linkViews.includes(view) && (app.state.module !== 'care' || app.state.careView !== view)) {
+      app.state.module = 'care'; app.state.careView = view; app.render();
+    }
+  });
 }
 function openWindow() {
   const view = linkViews.includes(app.state.careView) ? app.state.careView : 'chart';

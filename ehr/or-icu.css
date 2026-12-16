@@ -1,28 +1,28 @@
 /* W10 Operating rooms and intensive care. Phase colours follow the operation from the ward to recovery. */
-.badge.or-phase-planned, .or-bar.or-phase-planned rect:first-child {background:#ecebf3;color:#4b4866;fill:#d9d6ea}
-.badge.or-phase-ready, .or-bar.or-phase-ready rect:first-child {background:#dcecfb;color:#1f4f7a;fill:#b9d7f3}
-.badge.or-phase-anaesthesia, .or-bar.or-phase-anaesthesia rect:first-child {background:#fbeecf;color:#7a5410;fill:#f3d48d}
-.badge.or-phase-ready-surgery, .or-bar.or-phase-ready-surgery rect:first-child {background:#f8e2c4;color:#7a4510;fill:#efbd7c}
-.badge.or-phase-surgery, .or-bar.or-phase-surgery rect:first-child {background:#f6d3cb;color:#8a2c17;fill:#e7907c}
-.badge.or-phase-closing, .or-bar.or-phase-closing rect:first-child {background:#eadcf6;color:#5b2f86;fill:#c9a8e8}
-.badge.or-phase-recovery, .or-bar.or-phase-recovery rect:first-child {background:#d5efe6;color:#1d6049;fill:#95d3bd}
-.badge.or-phase-done, .or-bar.or-phase-done rect:first-child {background:#e3e3e3;color:#444;fill:#c8c8c8}
-.badge.or-phase-cancelled, .or-bar.or-phase-cancelled rect:first-child {background:#f1f1f1;color:#777;fill:#eeeeee}
+.badge.or-phase-planned, .or-bar.or-phase-planned rect:first-child {background:light-dark(#ecebf3,#342d4b);color:light-dark(#4b4866,#ded6ff);fill:light-dark(#d9d6ea,#443e5e)}
+.badge.or-phase-ready, .or-bar.or-phase-ready rect:first-child {background:light-dark(#dcecfb,#263f5e);color:light-dark(#1f4f7a,var(--accent));fill:light-dark(#b9d7f3,#244f79)}
+.badge.or-phase-anaesthesia, .or-bar.or-phase-anaesthesia rect:first-child {background:light-dark(#fbeecf,var(--amber-soft));color:var(--amber);fill:light-dark(#f3d48d,#5c4518)}
+.badge.or-phase-ready-surgery, .or-bar.or-phase-ready-surgery rect:first-child {background:light-dark(#f8e2c4,#50341e);color:light-dark(#7a4510,#ffd69a);fill:light-dark(#efbd7c,#61391c)}
+.badge.or-phase-surgery, .or-bar.or-phase-surgery rect:first-child {background:light-dark(#f6d3cb,var(--danger-soft));color:var(--danger);fill:light-dark(#e7907c,#672e29)}
+.badge.or-phase-closing, .or-bar.or-phase-closing rect:first-child {background:light-dark(#eadcf6,#41274f);color:light-dark(#5b2f86,#c89af1);fill:light-dark(#c9a8e8,#543567)}
+.badge.or-phase-recovery, .or-bar.or-phase-recovery rect:first-child {background:light-dark(#d5efe6,var(--positive-soft));color:var(--positive);fill:light-dark(#95d3bd,#185346)}
+.badge.or-phase-done, .or-bar.or-phase-done rect:first-child {background:light-dark(#e3e3e3,#313848);color:light-dark(#444,var(--strong));fill:light-dark(#c8c8c8,#3b4554)}
+.badge.or-phase-cancelled, .or-bar.or-phase-cancelled rect:first-child {background:light-dark(#f1f1f1,#262d39);color:light-dark(#777,var(--muted));fill:light-dark(#eeeeee,#282f37)}
 .or-gantt, .or-chart, .or-timeline {width:100%;height:auto;font-size:11px;fill:currentColor}
-.or-grid {stroke:#e4e2ee;stroke-width:1}
-.or-session {fill:#f4faff;stroke:#e4e2ee}
+.or-grid {stroke:var(--line);stroke-width:1}
+.or-session {fill:var(--hover);stroke:var(--line)}
 .or-cleaning {fill:#bbb;opacity:.5}
-.or-now {stroke:#b4442b;stroke-width:2;stroke-dasharray:4 3}
+.or-now {stroke:light-dark(#b4442b,var(--danger));stroke-width:2;stroke-dasharray:4 3}
 .or-bar {cursor:pointer}
 .or-bar rect:first-child {stroke:var(--accent);stroke-width:0}
 .or-bar:focus rect:first-child, .or-bar:hover rect:first-child {stroke-width:2}
-.or-bar.or-conflict rect:first-child {stroke:#b4442b;stroke-width:2;stroke-dasharray:5 3}
+.or-bar.or-conflict rect:first-child {stroke:light-dark(#b4442b,var(--danger));stroke-width:2;stroke-dasharray:5 3}
 .or-bar text {pointer-events:none}
 .or-bar-name {font-weight:600}
 .or-bar-label {font-size:10px}
 .or-marker circle {fill:var(--accent)}
-.or-marker.or-drug circle {fill:#2f6fb3}
-.or-marker.or-critical circle, .or-marker.or-procedure circle {fill:#b4442b}
+.or-marker.or-drug circle {fill:var(--chart-blue)}
+.or-marker.or-critical circle, .or-marker.or-procedure circle {fill:light-dark(#b4442b,var(--danger))}
 .or-marker.or-investigation circle {fill:#c08a1e}
 .or-marker.or-nursing circle {fill:#2f8f6b}
 .or-legend {margin-top:8px;gap:6px}
@@ -34,11 +34,11 @@ dialog:has(#or-request-form) {width:min(880px,calc(100vw - 32px))}
 @media (max-width:780px) {
   #or-request-form .field-grid {grid-template-columns:minmax(0,1fr)}
 }
-.or-alert {border:1px solid #e7b7ab;background:#fbefec;color:#7a2a17;border-radius:8px;padding:8px 12px;font-size:.875rem}
+.or-alert {border:1px solid light-dark(#e7b7ab,var(--danger-border));background:light-dark(#fbefec,var(--danger-soft));color:light-dark(#7a2a17,var(--danger));border-radius:8px;padding:8px 12px;font-size:.875rem}
 .or-alert p {margin:4px 0 0}
-.or-note {border:1px solid var(--line);background:#f4faff;border-radius:8px;padding:8px 12px}
+.or-note {border:1px solid var(--line);background:var(--hover);border-radius:8px;padding:8px 12px}
 .or-note p {margin:4px 0 0}
-.or-warning {color:#9a3a22}
+.or-warning {color:var(--danger)}
 dialog:has(.or-case) {height:calc(100dvh - 40px)}
 .or-case>.stack {align-content:start}
 .or-case,.or-case>.stack,.or-case-header {min-width:0;overflow-wrap:anywhere}

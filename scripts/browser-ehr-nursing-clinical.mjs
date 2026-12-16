@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { clickChartControl, selectStaff } from './browser-ehr-controls.mjs';
+import { clickChartControl, findPatient, selectStaff } from './browser-ehr-controls.mjs';
 import { infusionState } from '../ehr/model.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -20,7 +20,7 @@ const errors = [], results = [], maya = 'DEMO-2048';
 server.stderr.on('data', chunk => { output += chunk; });
 try {
   const url = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(output || 'Server startup timed out')), 15000);
+    const timer = setTimeout(() => reject(new Error(output || 'Server startup timed out')), 60000);
     server.stdout.on('data', chunk => { output += chunk; const match = output.match(/http:\/\/127\.0\.0\.1:(\d+)/); if (match && Number(match[1])) { clearTimeout(timer); resolve(match[0]); } });
     server.once('error', reject);
   });
@@ -29,7 +29,7 @@ try {
     const context = await browser.newContext({ locale: 'et-EE', timezoneId: 'Europe/Tallinn', viewport: process.env.EHR_UI_MOBILE === '1' ? { width: 390, height: 844 } : { width: 1440, height: 1000 } });
     await context.addInitScript(() => localStorage.setItem('ehis.language', 'et'));
     const page = await context.newPage();
-    page.setDefaultTimeout(10000);
+    page.setDefaultTimeout(30000);
     page.on('pageerror', error => errors.push(`${user}: ${error.message}`));
     await page.goto(url + '/');
     await page.locator(`.signin-accounts [data-user="${user}"]`).click();
@@ -54,8 +54,7 @@ try {
   async function chart(page, patientId = maya) {
     await page.reload(); await page.locator('.user-menu').waitFor();
     await workarea(page, 'patients');
-    await page.locator('#patient-scope').selectOption('all');
-    await page.locator(`[data-patient="${patientId}"]`).first().click();
+    await findPatient(page, patientId);
   }
   const care = (page, id) => page.locator(`.care-nav [data-care="${id}"]`).click();
   const close = async page => { if (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape'); };
@@ -72,6 +71,7 @@ try {
   async function scoreFill(page, choices = {}) {
     for (const select of await page.locator('#pc-score-form select[data-pc-item]').all()) { const key = await select.getAttribute('data-pc-item'); await select.selectOption(String(choices[key] ?? 0)); }
     await submit(page, 'pc-score-form');
+    await close(page);
   }
   async function specialty(page, group, kind) { await care(page, 'chart'); await clickChartControl(page.locator('[data-spc-hub="all"]').first()); await clickChartControl(page.locator(`[data-spc-hub="${group}"]`)); await page.locator(`[data-spc-new="${kind}"]`).click(); }
   async function detail(page, key, values) {
@@ -90,9 +90,22 @@ try {
     await chart(doctor); await care(doctor, 'flowsheet'); await doctor.locator('[data-nu-mode="graph"]').click(); assert.ok(await doctor.locator('svg.nursing-spark polyline').count());
   });
   await check([77, 84], 'Nurse records structured history and approves a labelled demo prevention care plan', async () => {
-    await care(nurse, 'nursing-care'); await nurse.locator('[data-nu-tab="plan"]').click(); await nurse.locator('[data-nu-assess]').click();
-    for (const field of await nurse.locator('#nu-assess-form select').all()) await field.selectOption(await field.locator('option').last().getAttribute('value'));
-    await nurse.locator('#nu-note').fill('Õendusloo test; vajab abi pööramisel.'); await submit(nurse, 'nu-assess-form');
+    await care(nurse, 'nursing-care'); await nurse.locator('[data-nu-tab="plan"]').click();
+    await nurse.locator('[data-new-note="nursing-history"]').click();
+    assert.equal(await nurse.locator('#note-kind').inputValue(), 'nursing-history');
+    await nurse.locator('#nu-a-mobility').selectOption('bed');
+    await nurse.locator('.anamnesis-prior summary').click();
+    await nurse.locator('[data-carry]').click();
+    assert.equal(await nurse.locator('#nu-a-mobility').inputValue(), 'bed');
+    assert.equal(await nurse.locator('#nu-a-pain').inputValue(), '');
+    assert.equal(await nurse.locator('#nu-a-selfCare').inputValue(), 'some');
+    await nurse.locator('#note-copy-reviewed').check();
+    await nurse.locator('[data-history-field="2"]').fill('Vajab abi pööramisel.');
+    await nurse.locator('[data-note-save-final]').click();
+    await nurse.locator('#note-form').waitFor({ state: 'hidden' });
+    const history = (await record(nurse)).notes.findLast(note => note.kind === 'nursing-history');
+    assert.match(history.body, /Vajab abi pööramisel/);
+    assert.equal(history.copiedFrom.id, 'NUR-SEED-1');
     await nurse.locator('[data-nu-problem]').click(); await nurse.locator('#nu-diagnosis').selectOption('ND-MOB'); await nurse.locator('#nu-goal').fill('Säilitada terve nahk.');
     for (const field of await nurse.locator('[name="nu-int"]').all()) if (await field.isChecked()) await field.uncheck();
     await nurse.locator('[name="nu-int"][value="reposition"]').check(); await nurse.locator('#nu-every-reposition').selectOption('2');
@@ -145,9 +158,25 @@ try {
   });
   await check([82], 'Nurse saves handover and discharge summaries and sends actual nursing content to demo TIS', async () => {
     await care(nurse, 'nursing-care'); await nurse.locator('[data-nu-tab="handover"]').click(); await nurse.locator('[data-nu-summary="handover"]').click(); assert.ok((await nurse.locator('#nu-summary-text').inputValue()).length > 100); await submit(nurse, 'nu-summary-form');
-    await nurse.locator('[data-nu-tab="plan"]').click(); await nurse.locator('[data-nu-summary="discharge"]').click(); await nurse.locator('#nu-recommend').fill('Haava kontroll kahe päeva pärast.'); await submit(nurse, 'nu-summary-form');
-    await care(nurse, 'exchange'); await nurse.locator('[data-ix-exchange="tis-document"]').click(); await nurse.locator('#ix-in-documentType').selectOption('nursing-epicrisis'); await submit(nurse, 'ix-exchange-form');
-    assert.match(await nurse.locator('dialog').innerText(), /Vastu võetud/); const message = (await workspace(nurse)).interop.messages.at(-1); const detail = await (await nurse.request.get(url + '/api/ehr/interface-messages/' + message.id)).json(); assert.ok(JSON.parse(detail.request).nursingSummary.notes.length >= 2); await close(nurse);
+    await nurse.locator('[data-nu-tab="plan"]').click();
+    await nurse.locator('[data-nu-summary="discharge"]').click();
+    const editor = nurse.locator('.rich-text-editor:has(#nu-summary-text) .rich-text-surface');
+    await editor.press('Control+End');
+    await nurse.keyboard.insertText(' Täpsustatud õendusplaan.');
+    await nurse.locator('#nu-recommend').fill('Haava kontroll kahe päeva pärast.');
+    await nurse.locator('#nu-recommend').blur();
+    assert.match(await nurse.locator('#nu-summary-text').inputValue(), /Täpsustatud õendusplaan/);
+    await submit(nurse, 'nu-summary-form');
+    await nurse.locator('[data-nu-send-discharge]').click();
+    await submit(nurse, 'ix-exchange-form');
+    await nurse.locator('dialog[open]').filter({ hasText: /Vastu võetud/ }).waitFor();
+    const message = (await workspace(nurse)).interop.messages.at(-1);
+    assert.equal(message.status, 'Accepted');
+    const detail = await (await nurse.request.get(url + '/api/ehr/interface-messages/' + message.id)).json();
+    const { nursingSummary } = JSON.parse(detail.request);
+    assert.ok(nursingSummary.notes.length >= 2);
+    assert.ok(nursingSummary.notes.some(note => note.body.includes('Täpsustatud õendusplaan.') && note.body.includes('Haava kontroll kahe päeva pärast.')));
+    await close(nurse);
   });
   await check([83], 'Nurse orders diabetes/gluten-free meals, supplement and an enteral nutrition plan', async () => {
     await specialty(nurse, 'nutrition', 'dietOrder'); await nurse.locator('[data-multi="spc-restrictions"][value="diabetic"]').check(); await nurse.locator('[data-multi="spc-restrictions"][value="gluten"]').check();
@@ -160,7 +189,10 @@ try {
     await nurse.request.post(url + '/api/ehr/simulation/clock', { data: { now: '2026-12-04T14:00' } }); await nurse.reload(); await chart(nurse); await care(nurse, 'nursing-care');
     await nurse.locator('[data-nu-care-handover*="|reposition|"]').first().click(); await selectStaff(nurse, 'pc-task-assignee', 'demo-piret'); await submit(nurse, 'pc-task-create-form');
     const task = (await workspace(nurse)).tasks.find(task => task.source); assert.equal(task.assignedTo, 'demo-piret'); assert.equal(task.priority, 'High'); assert.equal(task.source.interventionId, 'reposition');
-    await next.reload(); await workarea(next, 'tasks'); assert.ok(await next.locator(`[data-pc-assign-task="${task.id}"]`).count()); assert.match(await nurse.locator('#workspace').innerText(), /Piret Nõmm/);
+    await next.reload(); await workarea(next, 'tasks');
+    await next.locator('[data-task-scope="assigned"]').click();
+    await next.locator(`[data-pc-assign-task="${task.id}"]`).waitFor();
+    assert.match(await nurse.locator('#workspace').innerText(), /Piret Nõmm/);
   });
   await check([85], 'Monitor wristband guard, import, unlink and same-bed reuse keep readings with each patient', async () => {
     await detail(nurse, 'careProfile', { 'detail-care-profile': 'Intensive care' }); await care(nurse, 'icu'); await nurse.locator('[data-icu="monitor-link"]').click(); await nurse.locator('#icu-monitor-wristband').fill('DEMO-2051'); await nurse.locator('button[form="icu-monitor-link"]').click(); await nurse.locator('#dialog-error').waitFor({ state: 'visible' });
@@ -213,7 +245,7 @@ try {
   await check([88], 'Nurse adds enteral intake, urine and drainage and corrects one balance entry', async () => {
     await care(nurse, 'nursing-care'); await nurse.locator('[data-nu-tab="fluids"]').click();
     for (const [route, volume] of [['in|Enteral', '500'], ['out|Urine', '300'], ['out|Drain', '200']]) { await nurse.locator('[data-nu-fluid]').click(); await nurse.locator('#nu-route').selectOption(route); await nurse.locator('#nu-volume').fill(volume); await nurse.locator('#nu-note').fill('Bilansi test'); await submit(nurse, 'nu-fluid-form'); }
-    const wrong = (await workspace(nurse)).nursing.entries.find(item => item.patientId === maya && item.route === 'Drain' && item.note === 'Bilansi test'); nurse.once('dialog', dialog => dialog.accept()); await nurse.locator(`[data-nu-error="${wrong.id}"]`).click(); await nurse.locator(`[data-nu-error="${wrong.id}"]`).waitFor({ state: 'hidden' }); assert.equal((await workspace(nurse)).nursing.entries.find(item => item.id === wrong.id).status, 'Entered in error'); assert.ok(await nurse.locator('svg.or-chart').count());
+    const wrong = (await workspace(nurse)).nursing.entries.find(item => item.patientId === maya && item.route === 'Drain' && item.note === 'Bilansi test'); nurse.once('dialog', dialog => dialog.accept()); await nurse.locator(`[data-nu-error="${wrong.id}"]`).click(); await nurse.locator(`[data-nu-error="${wrong.id}"]`).waitFor({ state: 'hidden' }); assert.equal((await workspace(nurse)).nursing.entries.find(item => item.id === wrong.id).status, 'Entered in error'); await nurse.locator('.nu-chart svg[role="img"]').waitFor();
   });
   await check([89], 'Nurse sees missing TISS input, corrects the score and sees one derived demo billing code', async () => {
     await care(nurse, 'icu'); await nurse.locator('[data-icu="tiss"]').click(); await nurse.locator('button[form="icu-tiss-form"]').click(); await nurse.locator('#dialog-error').waitFor({ state: 'visible' });

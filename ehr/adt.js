@@ -2,9 +2,10 @@ import { t, recordText } from './i18n.js';
 import { activeEncounter, getDemoNow, tallinnDate, isCurrentMedication, isInfusion, infusionState, kinRelations, homeListReview } from './model.js';
 import { departments, hospitals, clinics, getWardBeds, emergencyAreas } from './wards.js';
 import { staff, isAdmin } from './care-teams.js';
-import { allows } from './permissions.js';
+import { allows, fieldAccessLevel } from './permissions.js';
 import { addButton, inputValue, h, r, field, select, searchableSelect, footer, errorBox, showError } from './views.js';
-import { patientPicker } from './patient-search.js';
+import { patientPicker, selectRegisteredPatient } from './patient-search.js';
+import { addressInput } from './address-search.js';
 import { staffPicker } from './staff-search.js';
 import { isCritical, isAcknowledged, releasedStatuses } from './lab-results.js';
 import { patientOrders } from './orders.js';
@@ -248,34 +249,87 @@ function codeHint() {
   const code = app.dialog.querySelector('#adt-code').value.trim(), hint = app.dialog.querySelector('#adt-code-hint');
   // Identifying a patient checks the code against every other record; registering, against all of them.
   const self = app.dialog.querySelector('#adt-identify-form, #adt-correct-form') ? app.state.patientId : null;
-  const parsed = parsePersonalCode(code), existing = app.records().find(item => item.patient.personalCode === code && item.patient.id !== self);
+  const parsed = parsePersonalCode(code), existing = code && app.records().find(item => item.patient.personalCode === code && item.patient.id !== self);
   // An unknown patient's case can be added to the existing record of the identified person.
   const merge = existing && self && app.dialog.querySelector('#adt-identify-form') ?` <button type="button" class="text-button" data-adt-merge="${h(existing.patient.id)}">${app.icon('plus')}${h(t('Add this case to {name}', { name: existing.patient.name }))}</button>` : '';
   // SIM14 2M1, 2N3: a newborn's demo code comes from the mother's birth record, where the newborn record opens (the code is reserved, not a valid personal code).
   const mother = !existing && code.length === 11 && app.records().find(item => (item.specialties || []).some(entry => entry.kind === 'birth' && entry.population?.code === code));
-  hint.innerHTML = existing ? `${h(t('Already registered: {name} ({id})', { name: existing.patient.name, id: existing.patient.id }))} <button type="button" class="text-button" data-adt-open="${h(existing.patient.id)}">${h(t('Open record'))}</button>${merge}`
-    : mother ? `${h(t('This newborn code comes from the birth record of {name}. Open the newborn record from that birth record.', { name: mother.patient.name }))} <button type="button" class="text-button" data-adt-open="${h(mother.patient.id)}">${h(t('Open record'))}</button>`
-    : parsed ? h(t('Born {date} · {sex}', { date: app.date(parsed.dob + 'T12:00:00Z', { day: 'numeric', month: 'long', year: 'numeric' }), sex: recordText(parsed.sex) }))
-    : code.length >= 11 ? h(t('This is not a valid personal identification code.')) : '';
+  const registering = hint.closest('#adt-register-form');
+  const picker = registering && registration.pickerId;
+  const canChoose = existing && picker && registration.eligible().some(item => item.patient.id === existing.patient.id);
+  const action = canChoose || (registering && app.state.support) ? 'Choose patient' : 'Open record';
+  const existingAction = existing && (!picker || canChoose) ? `<button type="button" class="text-button" data-adt-open="${h(existing.patient.id)}">${h(t(action))}</button>` : '';
+  // Keep the live warning separate from save errors and unsaved-change prompts.
+  hint.classList.toggle('adt-warning', Boolean(existing || mother || (!parsed && code.length >= 11)));
+  hint.innerHTML = existing ? `${h(t('Already registered: {name} ({id})', { name: existing.patient.name, id: existing.patient.id }))} ${existingAction}${merge}`
+    : mother ? h(t('This newborn code comes from the birth record of {name}. Open the newborn record from that birth record.', { name: mother.patient.name })) + (picker ? '' : ` <button type="button" class="text-button" data-adt-open="${h(mother.patient.id)}">${h(t('Open record'))}</button>`)
+    : !parsed && code.length >= 11 ? h(t('This is not a valid personal identification code.'))
+    : registering ? `<dl class="adt-demographics">
+        <div><dt>${h(t('Date of birth'))}</dt><dd>${parsed ? h(app.date(parsed.dob + 'T12:00:00Z', { day: '2-digit', month: '2-digit', year: 'numeric' })) : '—'}</dd></div>
+        <div><dt>${h(t('Age'))}</dt><dd>${parsed ? ageOn(parsed.dob) : '—'}</dd></div>
+        <div><dt>${h(t('Sex'))}</dt><dd>${parsed ? r(parsed.sex) : '—'}</dd></div></dl>`
+    : parsed ? h(t('Born {date} · {sex}', { date: app.date(parsed.dob + 'T12:00:00Z', { day: 'numeric', month: 'long', year: 'numeric' }), sex: recordText(parsed.sex) })) : '';
   return { code, parsed, existing };
 }
 const identityFields = () => `${field('Name', input('adt-name', 'Name', 'maxlength="80" required'))}${field('Personal identification code', input('adt-code', 'Personal identification code', 'inputmode="numeric" maxlength="11" required'))}<p class="small muted" id="adt-code-hint" aria-live="polite"></p>`;
 
-// then(patientId) replaces opening the new chart, e.g. to return to the emergency arrival form; the patient list resets it.
-let registered = null;
-export function showRegister(then = null) {
-  registered = then;
-  const kin = kinRelations.map(item => [item, r(item)]);
-  app.openDialog('Register patient', `<form id="adt-register-form" class="stack">${identityFields()}${field('Address', input('adt-address', 'Address', 'maxlength="160"'))}${field('Phone', input('adt-phone', 'Phone', 'type="tel" maxlength="24"'))}<div class="field-grid"><label class="field">${h(t('Next of kin'))}${input('adt-kin-name', 'Next of kin', 'maxlength="80"')}</label>${field('Relationship', select('adt-kin-relation', 'Relationship', kin, 'Spouse'))}${field('Next of kin phone', input('adt-kin-phone', 'Next of kin phone', 'type="tel" maxlength="24"'))}</div><p class="small muted">${h(t('A newborn is registered from the mother’s signed birth record: request the personal code there and open the newborn record.'))}</p>${errorBox()}</form>`, `<button type="button" class="text-button" data-adt="unknown">${h(t('Unknown patient'))}</button><button type="button" class="text-button" data-adt="foreign">${h(t('Foreign patient'))}</button>${footer('adt-register-form', 'Register')}`, 'Registration');
+// The caller supplies its own eligibility rules. Keep the parent in dialog history
+// until the entire registration (including a document or temporary identity) succeeds.
+let registration;
+export function showRegister({ pickerId = null, eligible = app.records, afterSave = null } = {}) {
+  registration = { pickerId, eligible, afterSave };
+  registrationCard('register');
 }
-// A patient without an Estonian code registers with an identity document; Identify patient adds the code later.
-function showForeign() {
-  const kin = kinRelations.map(item => [item, r(item)]);
-  app.openDialog('Foreign patient', `<form id="adt-foreign-form" class="stack">${field('Name', input('adt-name', 'Name', 'maxlength="80" required'))}<div class="field-grid">${field('Identity document', select('adt-doc-type', 'Identity document', identityDocumentTypes.map(item => [item, r(item)]), 'Passport'))}${field('Document number', input('adt-doc-number', 'Document number', 'maxlength="20" required'))}${field('Issuing country', input('adt-country', 'Issuing country', 'maxlength="2" placeholder="FI" required'))}${field('Nationality', input('adt-nationality', 'Nationality', 'maxlength="2" placeholder="FI"'))}${field('Date of birth', input('adt-dob', 'Date of birth', 'type="date" required'))}${field('Sex', select('adt-sex', 'Sex', [['Male', r('Male')], ['Female', r('Female')]], 'Male'))}</div>${field('Address', input('adt-address', 'Address', 'maxlength="160"'))}${field('Phone', input('adt-phone', 'Phone', 'type="tel" maxlength="24"'))}<div class="field-grid"><label class="field">${h(t('Next of kin'))}${input('adt-kin-name', 'Next of kin', 'maxlength="80"')}</label>${field('Relationship', select('adt-kin-relation', 'Relationship', kin, 'Spouse'))}${field('Next of kin phone', input('adt-kin-phone', 'Next of kin phone', 'type="tel" maxlength="24"'))}</div><p class="small muted">${h(t('Add other insurance in Patient details after registering.'))}</p>${errorBox()}</form>`, footer('adt-foreign-form', 'Register'), 'Registration');
+const requiredField = (label, control) => `<label class="field"><span>${h(t(label))} <span class="adt-required" aria-hidden="true">*</span></span>${control}</label>`;
+const requiredInput = (id, label, attributes) => requiredField(label, input(id, label, attributes + ' required'));
+const sexField = () => requiredField('Sex', select('adt-sex', 'Sex', [['', h(t('Choose'))], ['Male', r('Male')], ['Female', r('Female')]], '', 'required'));
+function registrationIdentity(mode) {
+  if (mode === 'unknown') return `<p class="small muted">${h(t('Registers a temporary identity. Identify the patient later on the same record.'))}</p>
+    <div class="field-grid">${sexField()}${requiredInput('adt-age', 'Estimated age', 'type="number" min="0" max="120" step="1"')}</div>`;
+  const name = requiredInput('adt-name', 'First and last name', 'maxlength="80"');
+  if (mode === 'foreign') return `${name}<div class="field-grid">
+    ${requiredField('Identity document', select('adt-doc-type', 'Identity document', identityDocumentTypes.map(item => [item, r(item)]), 'Passport', 'required'))}
+    ${requiredInput('adt-doc-number', 'Document number', 'maxlength="20"')}
+    ${requiredInput('adt-country', 'Issuing country', 'maxlength="2" placeholder="FI"')}
+    ${field('Nationality', input('adt-nationality', 'Nationality', 'maxlength="2" placeholder="FI"'))}
+    ${requiredInput('adt-dob', 'Date of birth', 'type="date"')}${sexField()}</div>`;
+  return `<div class="field-grid">${name}${requiredInput('adt-code', 'Personal identification code', 'inputmode="numeric" maxlength="11" aria-describedby="adt-code-hint"')}</div>
+    <div id="adt-code-hint" role="status" aria-live="polite"></div>`;
 }
-function showUnknown() {
-  app.openDialog('Unknown patient', `<form id="adt-unknown-form" class="stack"><p class="small muted">${h(t('Registers a temporary identity. Identify the patient later on the same record.'))}</p><div class="field-grid">${field('Sex', select('adt-sex', 'Sex', [['', h(t('Choose'))], ['Male', r('Male')], ['Female', r('Female')]], '', 'required'))}${field('Estimated age', input('adt-age', 'Estimated age', 'type="number" min="0" max="120" step="1" required'))}</div>${errorBox()}</form>`, footer('adt-unknown-form', 'Register'), 'Registration');
-  app.dialog.querySelector('#adt-sex').focus();
+function registrationContacts() {
+  const canWrite = key => fieldAccessLevel(app.state.currentUser, 'contact.' + key) === 'write';
+  const fields = [
+    canWrite('phone') && field('Phone', input('adt-phone', 'Phone', 'type="tel" maxlength="24"')),
+    canWrite('email') && field('Email', input('adt-email', 'Email', 'type="email" maxlength="120"')),
+    canWrite('address') && field('Home address', addressInput('adt-address', 'Home address')),
+  ].filter(Boolean);
+  const contacts = fields.length ? `<section><h3>${app.icon('location')}${h(t('Contact details'))}</h3><div class="field-grid">${fields.join('')}</div></section>` : '';
+  if (app.state.support || !canWrite('nextOfKin')) return contacts;
+  return contacts + `<details class="adt-kin"><summary>${app.icon('people')}${h(t('Contact person'))} <span class="small muted">${h(t('Optional'))}</span>${app.icon('chevronDown')}</summary>
+    <div class="field-grid">${field('Name', input('adt-kin-name', 'Next of kin name', 'maxlength="80"'))}
+    ${field('Relationship to patient', select('adt-kin-relation', 'Relationship to patient', [['', h(t('Choose'))], ...kinRelations.map(item => [item, r(item)])], ''))}
+    ${field('Phone', input('adt-kin-phone', 'Next of kin phone', 'type="tel" maxlength="24"'))}</div></details>`;
+}
+function registrationCard(mode) {
+  const title = { register: 'Register patient', foreign: 'Foreign patient', unknown: 'Unknown patient' }[mode];
+  const id = 'adt-' + mode + '-form';
+  const alternatives = mode === 'register' ? `<div class="adt-alternatives">
+    <button type="button" class="text-button" data-adt="foreign">${h(t('Foreign patient'))}</button>
+    <button type="button" class="text-button" data-adt="unknown">${h(t('Unknown patient'))}</button></div>` : '';
+  const previous = mode === 'foreign' && app.dialog.querySelector('#adt-register-form');
+  app.openDialog(title, `<form id="${id}" class="adt-registration">
+    <section><h3>${app.icon('idCard')}${h(t('Personal details'))}<span class="adt-key small muted"><span class="adt-required">*</span> ${h(t('Required'))}</span></h3>
+      ${registrationIdentity(mode)}</section>
+    ${mode === 'unknown' ? '' : registrationContacts()}${errorBox()}</form>`, alternatives + footer(id, 'Register'));
+  if (previous) {
+    for (const control of previous.querySelectorAll('input, select')) {
+      const field = app.dialog.querySelector('#' + control.id);
+      if (field) field.value = control.value;
+    }
+    if (previous.querySelector('.adt-kin')?.open) app.dialog.querySelector('.adt-kin').open = true;
+  }
+  if (mode === 'register') codeHint();
+  app.dialog.querySelector('#adt-name, #adt-sex').focus({ preventScroll: true });
 }
 function showIdentify() {
   app.openDialog('Identify patient', `<form id="adt-identify-form" class="stack">${app.patientIdentity()}${identityFields()}${errorBox()}</form>`, footer('adt-identify-form', 'Save identity'), 'Registration');
@@ -382,8 +436,16 @@ function showDischarge(encounterId) {
 }
 
 function save(form) {
-  const value = id => inputValue(app.dialog.querySelector('#' + id)).trim();
+  const value = id => inputValue(app.dialog.querySelector('#' + id))?.trim() || '';
   const patientPath = `patients/${encodeURIComponent(app.state.patientId)}`;
+  if (form.matches('.adt-registration')) {
+    const kin = form.querySelector('.adt-kin');
+    if (kin && (value('adt-kin-name') || value('adt-kin-phone') || value('adt-kin-relation')) && (!value('adt-kin-name') || !value('adt-kin-relation'))) {
+      kin.open = true;
+      form.querySelector(value('adt-kin-name') ? '#adt-kin-relation' : '#adt-kin-name').focus();
+      return showError('Enter the contact person’s name and relationship to the patient.');
+    }
+  }
   if (form.id === 'adt-duplicate-form') return app.saveChange(`${patientPath}/duplicate`, { duplicateOf: value('adt-duplicate-of'), reason: value('adt-reason') }, 'Marked as a possible duplicate. Administrators are notified.', { errorId: 'dialog-error' });
   if (form.id === 'adt-merge-form') { const into = form.dataset.target; return app.saveChange(`${patientPath}/merge`, { targetId: into }, 'Records merged.', { errorId: 'dialog-error', afterSave: () => app.selectPatient(into) }); }
   if (form.id === 'adt-register-form' || form.id === 'adt-identify-form' || form.id === 'adt-correct-form') {
@@ -430,7 +492,7 @@ function save(form) {
   if (booked) return app.saveChange(`appointments/${encodeURIComponent(booked.id)}/finish`, { expectedVersion: booked.version, ...outcome }, 'Visit ended.', { errorId: 'dialog-error' });
   app.saveChange(`${patientPath}/encounters/${encodeURIComponent(form.dataset.encounter)}/discharge`, { ...outcome, ...departure }, visit?.type === 'Outpatient' ? 'Visit ended.' : 'Patient discharged.', { errorId: 'dialog-error' });
 }
-const contactOf = value => ({ address: value('adt-address') || null, phone: value('adt-phone') || null, email: null, nextOfKin: value('adt-kin-name') ? { name: value('adt-kin-name'), relation: value('adt-kin-relation'), phone: value('adt-kin-phone') || null } : null });
+const contactOf = value => ({ address: value('adt-address') || null, phone: value('adt-phone') || null, email: value('adt-email') || null, nextOfKin: value('adt-kin-name') ? { name: value('adt-kin-name'), relation: value('adt-kin-relation'), phone: value('adt-kin-phone') || null } : null });
 // SIM14 4O10: a discharge or visit end time in the future is flagged while it is typed, not only on saving.
 function checkFutureTime(input) {
   let future = false;
@@ -440,14 +502,20 @@ function checkFutureTime(input) {
   box.textContent = future ? t('The discharge time cannot be in the future.') : '';
   box.hidden = !future;
 }
-// A new registration opens the new patient's chart.
+function returnToPicker(patientId) {
+  const { pickerId, eligible } = registration;
+  if (!app.resumeDialogWith(pickerId)) return;
+  const select = app.dialog.querySelector('#' + pickerId);
+  // Reusing the already selected patient must not clear their referral.
+  if (select.value !== patientId) selectRegisteredPatient(select, eligible(), patientId);
+  app.dialog.querySelector('#dialog-error').hidden = true;
+}
 function register(body) {
-  app.saveChange('patients', body, 'Patient registered.', { errorId: 'dialog-error', afterSave: ({ registeredPatientId }) => {
-    const then = registered;
-    registered = null;
-    if (then) then(registeredPatientId);
-    else app.selectPatient(registeredPatientId);
-  } });
+  const { pickerId, afterSave } = registration;
+  app.saveChange('patients', body, 'Patient registered.', {
+    errorId: 'dialog-error', keepDialog: Boolean(pickerId),
+    afterSave: ({ registeredPatientId }) => (pickerId ? returnToPicker : afterSave || app.selectPatient)(registeredPatientId),
+  });
 }
 
 export function installAdt(context) {
@@ -469,11 +537,20 @@ export function installAdt(context) {
   const click = event => {
     const target = event.target.closest('[data-adt], [data-adt-open], [data-adt-merge]');
     if (!target) return;
-    if (target.dataset.adtOpen) { app.dialog.close(); app.selectPatient(target.dataset.adtOpen); return; }
+    if (target.dataset.adtOpen) {
+      const current = target.closest('#adt-register-form') && registration;
+      if (current?.pickerId) {
+        if (current.eligible().some(item => item.patient.id === target.dataset.adtOpen)) return returnToPicker(target.dataset.adtOpen);
+        return codeHint();
+      }
+      app.dialog.close();
+      (current?.afterSave || app.selectPatient)(target.dataset.adtOpen);
+      return;
+    }
     if (target.dataset.adtMerge) { const into = target.dataset.adtMerge; app.saveChange(`patients/${encodeURIComponent(app.state.patientId)}/merge`, { targetId: into }, 'Case added to the identified patient.', { errorId: 'dialog-error', afterSave: () => app.selectPatient(into) }); return; }
     if (target.dataset.adt === 'clear-duplicate') return app.saveChange(`patients/${encodeURIComponent(app.state.patientId)}/duplicate`, { duplicateOf: null }, 'Duplicate mark cleared.');
     if (target.dataset.adt === 'returned') return app.openDialog('Back on the ward', `<form id="adt-return-form" class="stack">${app.patientIdentity()}${app.timeField('adt-moved-at', 'Time back on the ward', getDemoNow())}${errorBox()}</form>`, footer('adt-return-form', 'Save'), 'Admission');
-    ({ away: showAway, 'take-over': () => takeOver(target.dataset.encounterId), 'provider-transfer': () => showProviderTransfer(target.dataset.encounterId), 'ward-transfer': () => showWardTransfer(target.dataset.encounterId), register: showRegister, unknown: showUnknown, foreign: showForeign, duplicate: showDuplicate, 'merge-duplicate': showMergeDuplicate, correct: showCorrect, identify: showIdentify, admit: () => showAdmit(), 'newborn-admit': () => { const id = target.dataset.adtPatient; app.selectPatient(id); if (app.state.patientId === id) showAdmit(); }, convert: () => showAdmit(record().encounters.find(item => item.id === target.dataset.encounterId)), visit: () => showVisit(), discharge: () => showDischarge(target.dataset.encounterId) })[target.dataset.adt]?.();
+    ({ away: showAway, 'take-over': () => takeOver(target.dataset.encounterId), 'provider-transfer': () => showProviderTransfer(target.dataset.encounterId), 'ward-transfer': () => showWardTransfer(target.dataset.encounterId), register: () => showRegister({ pickerId: target.dataset.adtPicker }), unknown: () => registrationCard('unknown'), foreign: () => registrationCard('foreign'), duplicate: showDuplicate, 'merge-duplicate': showMergeDuplicate, correct: showCorrect, identify: showIdentify, admit: () => showAdmit(), 'newborn-admit': () => { const id = target.dataset.adtPatient; app.selectPatient(id); if (app.state.patientId === id) showAdmit(); }, convert: () => showAdmit(record().encounters.find(item => item.id === target.dataset.encounterId)), visit: () => showVisit(), discharge: () => showDischarge(target.dataset.encounterId) })[target.dataset.adt]?.();
   };
   app.root.addEventListener('click', click);
   app.dialog.addEventListener('click', click);

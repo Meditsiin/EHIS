@@ -1,3 +1,4 @@
+import { versionedEditor } from './conflict-review.js';
 import { mayCompileNote } from './note-access.js';
 // W8 Discharge: discharge summaries (epicrisis) and autopsy referrals, case closure, incapacity for work certificates,
 // patient and cadaver transport, and case notifications. The checks are shared by the browser and the API, which repeats them.
@@ -14,7 +15,7 @@ import { limitsLabel } from './patient-case.js';
 import { allows } from './permissions.js';
 import { plainText } from './rich-text.js';
 import { documentationType, withoutSections } from './documents.js';
-import { addButton, inputValue, richText, h, errorBox, showError, sectionHeader, sectionList, cancel, dictationButton, footer } from './views.js';
+import { icon, addButton, inputValue, richText, h, errorBox, showError, sectionHeader, sectionList, cancel, dictationButton, footer } from './views.js';
 import { aiEnabled, aiFormatButton, aiNotice, sourceCard, summaryText } from './ai.js';
 
 export const documentSections = {
@@ -239,7 +240,9 @@ function caseHistory(record, stay, encounter) {
   const notes = (record.notes || []).filter(note => stay.includes(note.encounterId) && mayCompileNote(note)
     && !['Voided', 'Entered in error', 'Cancelled'].includes(note.status) && !note.addendumTo && note.body)
     .sort((a, b) => Date.parse(at(a)) - Date.parse(at(b)));
-  const histories = notes.filter(note => note.kind === 'medical-history');
+  // Use the latest eligible account as a single attributed draft. The ward may
+  // have clarified the ER history. Keep arrival-note fallbacks chronological.
+  const histories = notes.filter(note => note.kind === 'medical-history').reverse();
   const arrivals = notes.filter(note => ['emergency', 'admission', 'outpatient'].includes(note.kind));
   // Earlier demo records stored admission assessments as ordinary clinical notes.
   const legacy = notes.filter(note => note.kind === 'clinical' && note.title === 'Admission assessment');
@@ -619,6 +622,72 @@ async function generateSection(button) {
   finally { button.disabled = false; }
 }
 
+// An open editor owns the revision it actually displayed, even after a
+// background refresh. Compare each narrative and each ordered selection
+// independently. Applying a review never saves or signs a document.
+const editing = new WeakMap();
+const selectedParts = [
+  ['diagnosisIds', 'diagnoses', 'data-epi-dx', 'Diagnoses'],
+  ['labIds', 'labs', 'data-epi-lab', 'Laboratory results'],
+  ['imagingIds', 'imaging', 'data-epi-img', 'Imaging'],
+];
+function savedParts(doc) {
+  return { ...doc.sections, ...Object.fromEntries(selectedParts.map(([key, group]) =>
+    [key, (doc[group] || []).map(row => row.id)])) };
+}
+function documentEditor(form, doc) {
+  function read() {
+    const input = formInput(form);
+    const mine = { ...input.sections };
+    for (const [key] of selectedParts) if (input[key]) mine[key] = input[key];
+    return mine;
+  }
+  const labels = Object.fromEntries(documentSections[doc.kind]);
+  for (const [key, , , label] of selectedParts) labels[key] = label;
+  const renderValue = (key, value, side, latest) => {
+    if (!Array.isArray(value)) return value ? richText(value) : h(t('None recorded.'));
+    const [, group] = selectedParts.find(([name]) => name === key);
+    return value.map(id => {
+      const row = candidates[group].find(item => item.id === id) || latest[group].find(item => item.id === id);
+      return h(row?.code || row?.label || row?.title || row?.name || id);
+    }).join(', ') || h(t('None recorded.'));
+  };
+  return versionedEditor({
+    original: doc, panel: form.querySelector('[data-epi-conflict]'), read, project: savedParts, labels, renderValue,
+    canApply: (latest, base) => latest.status === base.status && canEditDocument(latest, app.state.currentUser),
+    write: applyChanges,
+    afterReview() {
+      form.querySelector('#epi-error').hidden = true;
+      if (hasParts(doc.kind)) { syncLabSelection(form); showTab('documentation'); }
+      form.dispatchEvent(new Event('input', { bubbles: true }));
+      app.notify(t('Changes combined. Review the draft before saving.'));
+    },
+  });
+  function applyChanges(apply) {
+    const updates = [];
+    for (const { key, saved } of apply) {
+      if (!Array.isArray(saved)) {
+        const area = form.querySelector(`[data-section="${key}"]`);
+        updates.push(() => { area.value = saved || ''; });
+        continue;
+      }
+      const [, , attr] = selectedParts.find(([name]) => name === key);
+      const boxes = new Map([...form.querySelectorAll(`[${attr}]`)].map(box => [box.getAttribute(attr), box]));
+      if (saved.some(id => !boxes.has(id))) {
+        showError('A saved item is missing from this chart. Keep your draft and refresh the chart.', 'epi-error');
+        return false;
+      }
+      updates.push(() => {
+        for (const [id, box] of boxes) box.checked = saved.includes(id);
+        if (key === 'diagnosisIds') for (const id of saved.toReversed()) {
+          const row = boxes.get(id).closest('li');
+          row.parentNode.prepend(row);
+        }
+      });
+    }
+    for (const update of updates) update();
+  }
+}
 function showEditor(kind, doc = null, basisId = null) {
   const record = app.record(), encounterId = doc?.encounterId || app.state.encounterId;
   if (!writer() || !record.encounters.some(item => item.id === encounterId)) return;
@@ -641,8 +710,10 @@ function showEditor(kind, doc = null, basisId = null) {
     + panel('documentation', `<details class="reversal-preview"><summary>${h(t('Compile from the record'))}</summary><label class="field">${h(t('Source'))}<span class="select-wrap"><select data-searchable id="epi-source" aria-label="${h(t('Source'))}">${sources.map(([value, label]) => `<option value="${h(value)}">${h(label)}</option>`).join('')}</select></span></label><div id="epi-items" class="stack"></div><button type="button" class="secondary-button" data-epi-insert>${h(t('Insert selected'))}</button></details>`
     + documentSections[kind].map(([key, label]) => sectionEditor(kind, key, label, values[key] || '', compiled.some(item => item.section === key)) + (key === 'recommendations' ? medicineBlock : '')).join(''))
     + panel('summary', `<div class="print-only print-header"><strong>${h(t('Taara Regional Hospital'))}</strong><span>${h(t('Demonstration document with fictional data'))}</span></div><p class="feedback print-hide" role="status">${h(t('Review the whole document here. Pressing the sign button now signs it as shown.'))}</p><div id="epi-preview"></div>`)
-    + `${errorBox('epi-error')}</form>`,
+    + `<section class="note-conflict" data-epi-conflict hidden></section>${errorBox('epi-error')}</form>`,
   `${cancel()}${signed ? '' : `<button class="secondary-button" data-epi-save="draft">${h(t('Save draft'))}</button>`}<button class="primary-button" data-epi-save="sign">${h(t(signed ? 'Save amendment' : kind === 'autopsy' ? 'Sign and send' : kind === 'epicrisis' ? 'Sign and mark for sending' : 'Sign'))}</button>`, 'Discharge');
+  const form = app.dialog.querySelector('#epi-form');
+  if (doc) editing.set(form, documentEditor(form, doc));
   renderItems(kind);
   if (summary) { showTab('diagnoses'); syncLabSelection(app.dialog); }
 }
@@ -758,7 +829,7 @@ function undoSection(key, target) {
 }
 // Returns false after showing what blocks saving (or signing): a missing part opens its tab, narrative sections are under Documentation.
 function checkDocument(form, sign) {
-  const record = app.record(), current = docsOf(record).find(item => item.id === form.dataset.id) || null;
+  const record = app.record(), current = editing.get(form)?.current || null;
   try { draftDocument(formInput(form, sign), record, current); return true; } catch (error) {
     if (error.section && hasParts(form.dataset.kind)) showTab(['diagnoses', 'labs'].includes(error.section) ? error.section : 'documentation');
     const section = error.section && app.dialog.querySelector(`#epi-section-${error.section}`);
@@ -772,12 +843,13 @@ function checkDocument(form, sign) {
   }
 }
 function saveDocument(sign, afterSave) {
-  const form = app.dialog.querySelector('#epi-form'), record = app.record(), current = docsOf(record).find(item => item.id === form.dataset.id) || null;
+  const form = app.dialog.querySelector('#epi-form'), record = app.record(), current = editing.get(form)?.current || null;
+  if (editing.get(form)?.pending) return;
   const input = formInput(form, sign);
   if (!checkDocument(form, sign)) return;
   const message = current?.status === 'Signed' ? 'Amendment saved as a new revision.' : sign ? (input.kind === 'epicrisis' ? 'Discharge summary signed and marked for sending.' : 'Document signed.') : 'Draft saved.';
   const { kind, encounterId, ...change } = input;
-  app.saveChange(current ? `discharge-documents/${encodeURIComponent(current.id)}` : 'discharge-documents', current ? { ...change, expectedVersion: current.version } : { patientId: record.patient.id, ...input }, message, { method: current ? 'PUT' : 'POST', errorId: 'epi-error', afterSave });
+  app.saveChange(current ? `discharge-documents/${encodeURIComponent(current.id)}` : 'discharge-documents', current ? { ...change, expectedVersion: current.version } : { patientId: record.patient.id, ...input }, message, { method: current ? 'PUT' : 'POST', errorId: 'epi-error', afterSave, onConflict: editing.get(form)?.review });
 }
 // Saves the draft, opens the home medication review, then reopens the draft, which shows the list as fixed.
 // open(reopen) starts the other task; reopen() shows the saved draft again.
@@ -828,15 +900,22 @@ function showCancelCertificate(id) {
 }
 
 // Transport calendar for the next seven days, all patients; the selected patient can be booked from here.
-export function showTransports() {
+export function transportActions(item) {
+  if (!canBookTransport(app.state.currentUser)) return '';
+  const move = item.status === 'Booked' ? `<button class="text-button" data-transport-move="${h(item.id)}">${icon('edit')}${h(t('Change transport time'))}</button>` : '';
+  const back = item.status !== 'Cancelled' && item.mode !== 'Mortuary vehicle' && item.patientId === app.state.patientId ?
+    addButton('Return trip', `data-transport-return="${h(item.id)}"`) : '';
+  return move + back + transportNext(item.status).map(status => `<button class="text-button" data-transport-status="${status}|${h(item.id)}">${h(t(status))}</button>`).join('');
+}
+export function showTransports(returnFrom = null) {
   const records = app.records(), record = app.record(), transports = records.flatMap(item => item.transports || []);
   const name = id => records.find(item => item.patient.id === id)?.patient.name || id;
-  const row = item => `<article class="work-task ${item.status === 'Booked' ? '' : 'completed'}"><div><strong>${app.date(item.time, { day: undefined, month: undefined, hour: '2-digit', minute: '2-digit', hour12: false })} · ${h(t(item.mode))}</strong><p>${h(name(item.patientId))} · ${h(item.from)} → ${h(item.to)}</p><p>${[item.oxygen && t('Oxygen required'), item.isolation && t('Isolation required'), item.attendant && t('Attendant required')].filter(Boolean).map(h).join(' \u00b7 ')}</p>${(item.timeline || []).map(event => `<small>${h(t(event.status))} · ${app.stamp(event.at)} · ${h(event.by)}</small>`).join('<br>')}</div><div class="work-task-actions"><span class="badge ${item.status === 'Booked' ? 'amber' : 'neutral'}">${h(t(item.status))}</span><button class="text-button" data-transport-slip="${h(item.id)}">${h(t('Transport document'))}</button>${canBookTransport(app.state.currentUser) ? transportNext(item.status).map(status => `<button class="text-button" data-transport-status="${status}|${h(item.id)}">${h(t(status))}</button>`).join('') : ''}</div></article>`;
+  const row = item => `<article class="work-task ${item.status === 'Booked' ? '' : 'completed'}"><div><strong>${app.date(item.time, { day: undefined, month: undefined, hour: '2-digit', minute: '2-digit', hour12: false })} · ${h(t(item.mode))}</strong><p>${h(name(item.patientId))} · ${h(item.from)} → ${h(item.to)}</p><p>${[item.oxygen && t('Oxygen required'), item.isolation && t('Isolation required'), item.attendant && t('Attendant required')].filter(Boolean).map(h).join(' \u00b7 ')}</p>${(item.timeline || []).map(event => `<small>${h(t(event.status))} · ${app.stamp(event.at)} · ${h(event.by)}</small>`).join('<br>')}</div><div class="work-task-actions"><span class="badge ${item.status === 'Booked' ? 'amber' : 'neutral'}">${h(t(item.status))}</span><button class="text-button" data-transport-slip="${h(item.id)}">${h(t('Transport document'))}</button>${transportActions(item)}</div></article>`;
   // Only booked days are listed: seven empty day headings read as a broken calendar.
   const calendar = transportCalendar(transports).filter(group => group.items.length).map(group => `<h3 class="eyebrow">${app.date(group.date + 'T12:00:00Z', { weekday: 'long', year: 'numeric' })}</h3><div class="work-task-list">${group.items.map(row).join('')}</div>`).join('') || `<p class="empty small">${h(t('No transport booked for the next 7 days.'))}</p>`;
   const deceased = isDeceased(record), modes = deceased ? ['Mortuary vehicle'] : transportModes.filter(item => item !== 'Mortuary vehicle');
   const place = transportOrigin(record);
-  const form = canBookTransport(app.state.currentUser) && app.state.role === 'clinician' ? `<form id="transport-form" class="stack reversal-preview"><div class="eyebrow">${h(t('Book transport for {name}', { name: record.patient.name }))}</div><div class="field-grid"><label class="field">${h(t('Transport type'))}<span class="select-wrap"><select id="transport-mode" aria-label="${h(t('Transport type'))}">${modes.map(item => `<option value="${h(item)}">${h(t(item))}</option>`).join('')}</select></span></label>${app.timeField('transport-time', 'Transport time', new Date(Date.parse(getDemoNow()) + 3600000).toISOString())}<label class="field">${h(t('From'))}<input id="transport-from" aria-label="${h(t('From'))}" maxlength="120" value="${h(place)}" required/></label><label class="field">${h(t('To'))}<input id="transport-to" aria-label="${h(t('To'))}" maxlength="120" value="${deceased ? h(t('Pathology department mortuary')) : ''}" required/></label></div><label class="field">${h(t('Note (optional)'))}<input id="transport-note" aria-label="${h(t('Note (optional)'))}" maxlength="300"/></label><fieldset><legend>${h(t('Repeat on weekdays (for example to dialysis)'))}</legend><div class="row wrap">${[1, 2, 3, 4, 5, 6, 7].map(day => `<label class="check-row"><input type="checkbox" name="transport-weekday" value="${day}"/>${h(app.date(addDays('2026-11-30', day - 1) + 'T12:00:00Z', { day: undefined, month: undefined, weekday: 'short' }))}</label>`).join('')}</div><label class="field">${h(t('Number of transports'))}<input id="transport-count" type="number" min="1" max="12" value="1" aria-label="${h(t('Number of transports'))}"/></label></fieldset>${['oxygen', 'isolation', 'attendant'].map(key => `<label class="check-row"><input id="transport-${key}" type="checkbox"/>${h(t(({ oxygen: 'Oxygen required', isolation: 'Isolation required', attendant: 'Attendant required' })[key]))}</label>`).join('')}${errorBox('transport-error')}</form>` : '';
+  const form = canBookTransport(app.state.currentUser) && ['clinician', 'support'].includes(app.state.role) ? `<form id="transport-form" class="stack reversal-preview"><div class="eyebrow">${h(t('Book transport for {name}', { name: record.patient.name }))}</div><div class="field-grid"><label class="field">${h(t('Transport type'))}<span class="select-wrap"><select id="transport-mode" aria-label="${h(t('Transport type'))}">${modes.map(item => `<option value="${h(item)}" ${item === returnFrom?.mode ? "selected" : ""}>${h(t(item))}</option>`).join('')}</select></span></label>${app.timeField('transport-time', 'Transport time', new Date(Math.max(Date.parse(getDemoNow()), Date.parse(returnFrom?.time) || 0) + 3600000).toISOString())}<label class="field">${h(t('From'))}<input id="transport-from" aria-label="${h(t('From'))}" maxlength="120" value="${h(returnFrom?.to || place)}" required/></label><label class="field">${h(t('To'))}<input id="transport-to" aria-label="${h(t('To'))}" maxlength="120" value="${deceased ? h(t('Pathology department mortuary')) : h(returnFrom?.from || '')}" required/></label></div><label class="field">${h(t('Note (optional)'))}<input id="transport-note" aria-label="${h(t('Note (optional)'))}" maxlength="300"/></label><fieldset><legend>${h(t('Repeat on weekdays (for example to dialysis)'))}</legend><div class="row wrap">${[1, 2, 3, 4, 5, 6, 7].map(day => `<label class="check-row"><input type="checkbox" name="transport-weekday" value="${day}"/>${h(app.date(addDays('2026-11-30', day - 1) + 'T12:00:00Z', { day: undefined, month: undefined, weekday: 'short' }))}</label>`).join('')}</div><label class="field">${h(t('Number of transports'))}<input id="transport-count" type="number" min="1" max="12" value="1" aria-label="${h(t('Number of transports'))}"/></label></fieldset>${['oxygen', 'isolation', 'attendant'].map(key => `<label class="check-row"><input id="transport-${key}" type="checkbox" ${returnFrom?.[key] ? 'checked' : ''}/>${h(t(({ oxygen: 'Oxygen required', isolation: 'Isolation required', attendant: 'Attendant required' })[key]))}</label>`).join('')}${errorBox('transport-error')}</form>` : '';
   app.openDialog('Transport calendar', `${calendar}${form}`, `${form ? `<button type="submit" form="transport-form" class="primary-button">${h(t('Book transport'))}</button>` : ''}`, 'Patient transport');
 }
 function showTransportSlip(id) {
@@ -887,6 +966,13 @@ function submit(form) {
     const item = record.workCertificates.find(entry => entry.id === form.dataset.id);
     return app.saveChange(`work-certificates/${encodeURIComponent(item.id)}/cancel`, { expectedVersion: item.version }, 'Certificate cancelled.', { errorId: 'tvl-error' });
   }
+  if (form.id === 'transport-move-form') {
+    let time;
+    try { time = app.readInputTime('#transport-move-time'); }
+    catch (error) { return showError(error.message, 'transport-error'); }
+    return app.saveChange(`transports/${encodeURIComponent(form.dataset.id)}/move`, { time, expectedVersion: Number(form.dataset.version) },
+      'Transport status updated.', { errorId: 'transport-error' });
+  }
   if (form.id === 'transport-cancel-form') {
     const item = app.records().flatMap(record => record.transports || []).find(entry => entry.id === form.dataset.id);
     return app.saveChange(`transports/${encodeURIComponent(item.id)}/status`, { status: 'Cancelled', expectedVersion: item.version }, 'Transport status updated.', { errorId: 'transport-error', afterSave: showTransports });
@@ -907,7 +993,7 @@ export function installDischarge(context) {
   document.head.append(Object.assign(document.createElement('link'), { rel: 'stylesheet', href: new URL('./discharge.css', import.meta.url).href }));
   addEventListener('afterprint', () => document.body.classList.remove('printing-document', 'printing-short'));
   const click = event => {
-    const target = event.target.closest('[data-epi-goto], [data-epi-generate], [data-epi-select], [data-epi-open], [data-epi-new], [data-epi-tab], [data-epi-move], [data-epi-basis], [data-epi-edit], [data-epi-save], [data-epi-insert], [data-epi-refresh], [data-epi-home-review], [data-epi-dx-new], [data-epi-undo], [data-epi-print], [data-case-close], [data-tvl-new], [data-tvl-open], [data-tvl-cancel], [data-transport-calendar], [data-transport-slip], [data-transport-status], [data-case-settings]');
+    const target = event.target.closest('[data-epi-goto], [data-epi-generate], [data-epi-select], [data-epi-open], [data-epi-new], [data-epi-tab], [data-epi-move], [data-epi-basis], [data-epi-edit], [data-epi-save], [data-epi-insert], [data-epi-refresh], [data-epi-home-review], [data-epi-dx-new], [data-epi-undo], [data-epi-print], [data-case-close], [data-tvl-new], [data-tvl-open], [data-tvl-cancel], [data-transport-move], [data-transport-return], [data-transport-calendar], [data-transport-slip], [data-transport-status], [data-case-settings]');
     if (!target) return;
     const data = target.dataset, record = app.record();
     if (data.epiOpen) return showDocument(data.epiOpen);
@@ -939,6 +1025,14 @@ export function installDischarge(context) {
     if (target.hasAttribute('data-tvl-new')) return showCertificateForm();
     if (data.tvlOpen) return showCertificate(data.tvlOpen);
     if (data.tvlCancel) return showCancelCertificate(data.tvlCancel);
+    if (data.transportMove || data.transportReturn) {
+      const item = app.records().flatMap(row => row.transports || []).find(trip => trip.id === (data.transportMove || data.transportReturn));
+      if (!item) return;
+      if (data.transportReturn) return showTransports(item);
+      const patient = app.records().find(row => row.patient.id === item.patientId).patient;
+      return app.openDialog('Change transport time', `<form id="transport-move-form" class="stack" data-id="${h(item.id)}" data-version="${item.version}">
+        ${app.patientIdentity(patient)}<div>${h(item.from)} → ${h(item.to)}</div>${app.timeField('transport-move-time', 'Transport time', item.time)}${errorBox('transport-error')}</form>`, footer('transport-move-form', 'Save'));
+    }
     if (target.hasAttribute('data-transport-calendar')) return showTransports();
     if (data.transportSlip) return showTransportSlip(data.transportSlip);
     if (data.transportStatus) {
@@ -950,7 +1044,7 @@ export function installDischarge(context) {
   };
   app.root.addEventListener('click', click);
   app.dialog.addEventListener('click', click);
-  app.dialog.addEventListener('submit', event => { if (['case-form', 'tvl-form', 'tvl-close-form', 'tvl-cancel-form', 'transport-form', 'transport-cancel-form', 'notice-form'].includes(event.target.id)) { event.preventDefault(); submit(event.target); } });
+  app.dialog.addEventListener('submit', event => { if (['case-form', 'tvl-form', 'tvl-close-form', 'tvl-cancel-form', 'transport-form', 'transport-move-form', 'transport-cancel-form', 'notice-form'].includes(event.target.id)) { event.preventDefault(); submit(event.target); } });
   app.dialog.addEventListener('input', event => {
     if (event.target.matches('[data-epi-search]')) filterLabs(event.target);
   });

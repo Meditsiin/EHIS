@@ -21,7 +21,7 @@ export function createRetention(db, { archiveDirectory, config, fail, fields, ch
   const due = user => {
     const rows = candidates();
     if (!rows.length) return [];
-    const visible = readablePatients(user);
+    const visible = readablePatients(user, rows.map(row => row.patientId));
     return rows.filter(item => visible.has(item.patientId));
   };
   const plans = [...sharedTables, 'appointments', 'task_updates', 'interop_rows', 'staff_updates', 'order_comments', 'notification_outbox']
@@ -62,7 +62,8 @@ export function createRetention(db, { archiveDirectory, config, fail, fields, ch
       if (table === 'attachments') db.prepare(`DELETE FROM attachment_files WHERE id IN (SELECT id FROM attachments WHERE ${where})`).run(...args);
       removed += Number(db.prepare(`DELETE FROM "${table}" WHERE ${where}`).run(...args).changes);
     }
-    // Patient-wide summaries can include material from an erased encounter.
+    // Summaries and conversations can include material from an erased encounter.
+    db.prepare('DELETE FROM ai_chats WHERE patient_id=?').run(patientId);
     db.prepare(`DELETE FROM ai_summaries WHERE CASE WHEN id IS JSON THEN ehr_text(id,'$[1]')=? ELSE strpos(id,? || '|')=1 END`).run(patientId, patientId);
     return removed + Number(db.prepare('DELETE FROM encounters WHERE patient_id=? AND id=?').run(...args).changes);
   }
@@ -95,7 +96,7 @@ export function createRetention(db, { archiveDirectory, config, fail, fields, ch
   function openRequests(user) {
     const rows = db.prepare('SELECT id,patient_id AS "patientId",kind,requested FROM privacy_requests WHERE decision IS NULL ORDER BY requested').all();
     if (!rows.length) return [];
-    const visible = readablePatients(user);
+    const visible = readablePatients(user, rows.map(row => row.patientId));
     return rows.filter(item => visible.has(item.patientId));
   }
   function resolve(body, user) {

@@ -8,7 +8,7 @@ export const documentationTypes = [
   { id: 'physiotherapy', label: 'Physiotherapy note', title: 'Physiotherapy note', sections: ['Mobility level', 'Walking aid', 'Assistance needed', 'Walking distance', 'Pain on activity', 'Orthostatic symptoms', 'Precautions', 'Plan'] },
   { id: 'consultation', label: 'Consultation note', title: 'Consultation note' },
   // r4 structured forms: the editor starts with the section headings, so each form is a note like the others.
-  { id: 'medical-history', label: 'Medical history', title: 'Medical history', sections: ['Complaints', 'History of present illness', 'Past medical history', 'Medications and allergies', 'Family history', 'Social history', 'Objective findings', 'Assessment and plan'] },
+  { id: 'medical-history', label: 'Medical history', title: 'Medical history', sections: ['Complaints', 'History of present illness', 'Past medical history', 'Family history', 'Social history', 'Objective findings', 'Assessment and plan'] },
   { id: 'nursing-history', label: 'Nursing history', title: 'Nursing history', sections: ['Reason for admission', 'Daily living and self-care', 'Mobility and fall risk', 'Nutrition and swallowing', 'Elimination', 'Skin and pressure areas', 'Sleep and rest', 'Communication, senses and aids', 'Psychosocial needs and family', 'Nursing problems'] },
   { id: 'care-plan', label: 'Nursing care plan', title: 'Nursing care plan', sections: ['Nursing problems', 'Goals', 'Interventions', 'Evaluation'] },
   { id: 'admission', label: 'Admission note', title: 'Admission note', caseType: 'Inpatient', sections: ['Reason for admission', 'Complaints', 'History of present illness', 'Objective findings', 'Working diagnosis', 'Treatment plan', 'Information and consent'] },
@@ -26,6 +26,31 @@ export const documentationTypes = [
 export const caseForm = type => (type && documentationTypes.find(item => item.caseType === type)) || null;
 // The editor's starting text for a structured form; `translate` gives the headings in the user's language.
 export const documentTemplate = (kind, translate = text => text) => documentationType(kind).sections?.map(section => `${translate(section)}:\n`).join('\n') || '';
+
+// Separate histories share the same access rights, template and document filter.
+export const historySettings = {
+  emergency: { label: 'Emergency department', title: 'ER history' },
+  ward: { label: 'Ward', title: 'Ward history' },
+  other: { label: 'Other', title: 'Medical history' },
+};
+export const historyTitle = (setting, department) => [historySettings[setting]?.title || 'Medical history', department].filter(Boolean).join(' · ');
+export const historySettingFor = visit => visit?.type === 'Inpatient' ? 'ward' : visit?.type === 'Emergency' ? 'emergency' : 'other';
+// The encounter id separates admissions. Within an admission each change of
+// treating service starts a new visit, even on a return to the same service.
+export const historyVisitKey = visit => historySettingFor(visit) + ':' + (visit?.departmentVisit ?? 0);
+
+export function historyForVisit(record, visit, key = historyVisitKey(visit), excludeId) {
+  if (!visit) return;
+  return record.notes?.find(note => note.kind === 'medical-history' && note.encounterId === visit.id &&
+    note.id !== excludeId && !note.addendumTo && note.status !== 'Voided' &&
+    // Legacy entries predate department tracking. Leo's ER assessment shares
+    // the admission id with his first inpatient visit.
+    (note.historyVisit ?? (note.historySetting === 'emergency' ? 'emergency:0' : historySettingFor(visit) + ':0')) === key);
+}
+
+export function canStartHistory(record, visit) {
+  return Boolean(visit && !['Scheduled', 'Cancelled'].includes(visit.status) && !historyForVisit(record, visit));
+}
 
 export function documentationType(kind = 'clinical') {
   return documentationTypes.find(type => type.id === kind)

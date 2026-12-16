@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { reminderDue, reminderTime } from '../ehr/reminders.js';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { once } from 'node:events';
@@ -39,6 +40,61 @@ const taskBody = (more = {}) => ({ patientId: maya, assignedTo: 'demo-jaana', la
 const ok = async (client, route, body, method = 'POST') => { const result = await client(route, method, body); assert.equal(result.status, 200, route + ': ' + JSON.stringify(result.data)); return result.data; };
 
 
+
+test('follow-up shortcuts respect Tallinn calendar days, including the spring clock change', () => {
+  const now = '2027-03-27T18:00:00.000Z';
+  assert.equal(reminderTime(now, 1), '2027-03-28T06:00:00.000Z');
+  assert.equal(reminderTime(now, 7), '2027-04-03T06:00:00.000Z');
+  assert.equal(reminderTime(now, 0), '2027-03-27T19:00:00.000Z');
+});
+
+test('personal follow-up is private, access checked, versioned and brought forward by discharge', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana'), other = await app.as('demo-eleri');
+    const path = '/teamwork/reminders';
+    const body = { patientId: maya, note: 'Follow up <today>', dueAt: reminderTime(demoNow, 3) };
+    assert.equal((await nurse(path, 'POST', body)).status, 403);
+    for (const dueAt of ['bad', new Date(demoNow).toISOString(), null]) assert.equal((await doctor(path, 'POST', { ...body, dueAt })).status, 400);
+    assert.equal((await doctor(path, 'POST', { ...body, byId: 'demo-eleri' })).status, 400);
+    const hidden = (await doctor('/workspace')).data.records.find(record => record.restricted);
+    assert.ok(hidden);
+    assert.equal((await doctor(path, 'POST', { ...body, patientId: hidden.patient.id })).status, 403);
+    const saved = await ok(doctor, path, body);
+    const [row] = saved.teamwork.reminders;
+    assert.equal(row.note, body.note);
+    assert.equal(row.encounterId, 'current');
+    assert.equal(reminderDue(row, demoNow), false);
+    assert.equal(reminderDue(row, body.dueAt), true);
+    assert.deepEqual((await doctor(path)).data, [row]);
+    assert.deepEqual((await other('/workspace')).data.teamwork.reminders, []);
+    assert.deepEqual((await other(path)).data, []);
+    assert.ok(!(await other('/patients/' + maya + '/history')).data.history.some(entry => entry.entityId === row.id));
+    const action = path + '/' + row.id, base = { patientId: maya, expectedVersion: 1 };
+    assert.equal((await other(action + '/done', 'POST', base)).status, 404);
+    assert.equal((await doctor(action + '/done', 'POST', { ...base, patientId: leo })).status, 404);
+    // A personal reminder must not turn a temporary grant into continuing treatment access.
+    const visitor = await app.as('demo-mari');
+    await ok(doctor, '/patients/' + maya + '/access-grants', { userId: 'demo-mari', durationHours: 1, reason: { kind: 'consultation' } });
+    const [temporary] = (await ok(visitor, path, body)).teamwork.reminders;
+    assert.ok(temporary);
+    await ok(doctor, '/patients/' + maya + '/encounters/current/discharge', { destination: 'Home', confirmWarnings: true });
+    assert.deepEqual((await visitor(path)).data, []);
+    assert.deepEqual((await visitor('/workspace')).data.teamwork.reminders, []);
+    assert.equal((await visitor(path + '/' + temporary.id + '/done', 'POST', base)).status, 403);
+    const [alert] = (await doctor(path)).data;
+    assert.ok(alert.dischargedAt);
+    assert.equal(reminderDue(alert, demoNow), true);
+    const after = new Date(Date.parse(alert.dischargedAt) + 60000).toISOString();
+    assert.equal(reminderDue(alert, after), true);
+    const snoozed = await ok(doctor, action + '/snooze', { ...base, dueAt: reminderTime(demoNow, 2) });
+    assert.equal(reminderDue(snoozed.teamwork.reminders[0], after), false);
+    assert.equal((await doctor(action + '/done', 'POST', base)).status, 409);
+    await ok(doctor, action + '/done', { ...base, expectedVersion: 2 });
+    assert.deepEqual((await doctor(path)).data, []);
+  } finally { await app.close(); }
+});
+
 test('patient messages are private to sender/recipient and read receipts identify the recipient', async () => {
   const app = await fixture();
   try {
@@ -68,16 +124,18 @@ test('SIM13 1R3: an urgent patient message comes first in the recipient work ove
 test('ISBAR handover crosses wards for its bounded recipient, accepts once and transfers only unchanged open tasks', async () => {
   const app = await fixture();
   try {
-    const doctor = await app.as('demo-andres'), receiver = await app.as('demo-eleri'), other = await app.as('demo-siim');
+    // Medicine doctors retain access after the ICU move. Choose a recipient outside both departments.
+    const recipientId = 'demo-mari';
+    const doctor = await app.as('demo-andres'), receiver = await app.as(recipientId), other = await app.as('demo-siim');
     await ok(doctor, `/patients/${maya}/details/location`, { value: { setting: 'Inpatient', ward: 'ICU', bed: '1' } }, 'PUT');
     let data = await ok(doctor, '/tasks', taskBody({ assignedTo: 'demo-andres', label: 'Review potassium at18' })); const task = data.tasks.find(row => row.label === 'Review potassium at18');
     assert.equal(recordOf((await receiver('/workspace')).data).restricted, true);
-    const body = { recipientId: 'demo-eleri', endAt: '2026-12-05T08:00:00+02:00', items: [{ patientId: maya, identification: 'Maya Bennett', situation: 'Postoperative observation', background: 'Gallstones and hypertension', assessment: 'NEWS2 low, potassium review pending', recommendation: 'Review blood result at18', tasks: [{ id: task.id, expectedVersion: task.version }] }] };
+    const body = { recipientId, endAt: '2026-12-05T08:00:00+02:00', items: [{ patientId: maya, identification: 'Maya Bennett', situation: 'Postoperative observation', background: 'Gallstones and hypertension', assessment: 'NEWS2 low, potassium review pending', recommendation: 'Review blood result at18', tasks: [{ id: task.id, expectedVersion: task.version }] }] };
     data = await ok(doctor, '/teamwork/handovers', body); const handover = data.teamwork.handovers.at(-1);
     assert.equal(recordOf((await receiver('/workspace')).data).restricted, undefined);
     assert.equal((await other(`/teamwork/handovers/${handover.id}/accept`, 'POST', { expectedVersion: 1 })).status, 403);
     data = await ok(receiver, `/teamwork/handovers/${handover.id}/accept`, { expectedVersion: 1 });
-    assert.equal(data.teamwork.handovers.at(-1).status, 'Accepted'); assert.equal(data.tasks.find(row => row.id === task.id).assignedTo, 'demo-eleri');
+    assert.equal(data.teamwork.handovers.at(-1).status, 'Accepted'); assert.equal(data.tasks.find(row => row.id === task.id).assignedTo, recipientId);
     assert.equal((await receiver(`/teamwork/handovers/${handover.id}/accept`, 'POST', { expectedVersion: 2 })).status, 403);
     data = await ok(receiver, `/tasks/${task.id}/complete`, { expectedVersion: 2 }); assert.equal(data.tasks.find(row => row.id === task.id).status, 'done');
     const history = (await doctor(`/patients/${maya}/history`)).data.history; assert.ok(history.some(row => row.action === 'teamwork.handover-accepted'));

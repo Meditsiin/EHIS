@@ -9,6 +9,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { demoPassword } from '../server/ehr-security.mjs';
+import { PostgresDatabase } from '../server/ehr-postgres.mjs';
+import { createAi } from '../server/ehr-ai.mjs';
 
 const directory = await createTestSite(path.join(tmpdir(), 'ehr-ai-browser-'));
 const server = spawn(process.execPath, ['scripts/serve.mjs', '--port', '0'], {
@@ -20,7 +22,7 @@ let output = '', browser;
 server.stderr.on('data', chunk => { output += chunk; });
 try {
   const url = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(output || 'Server startup timed out')), 15000);
+    const timer = setTimeout(() => reject(new Error(output || 'Server startup timed out')), 120000);
     server.stdout.on('data', chunk => {
       output += chunk;
       const match = output.match(/http:\/\/127\.0\.0\.1:(\d+)/);
@@ -135,7 +137,39 @@ try {
   assert.equal(await page.locator('#chat-chart').count(), 0);
   assert.equal(await page.locator('#chat-model option').count(), 2);
   assert.equal(await page.locator('#chat-effort option').count(), 3);
-  assert.match(await page.locator('#chat-title').innerText(), /Tehisintellekti/);
+  assert.match(await page.locator('#chat-title').innerText(), /Eia\s+Tehisintellekti/);
+  const settings = page.locator('#chat-settings'), chatModel = page.locator('#chat-model');
+  assert.equal(await settings.getAttribute('aria-label'), 'Vestluse seaded');
+  assert.equal(await page.locator('#chat-input').getAttribute('placeholder'), 'Küsi Eialt');
+  assert.ok(await chatModel.isHidden());
+  const historyButton = page.locator('#chat-history'), threads = page.locator('[data-chat-index]');
+  const chatPanel = page.locator('#chat-panel');
+  assert.equal(await historyButton.getAttribute('aria-label'), 'Vestluste ajalugu');
+  const checkChatSize = async (width, height) => {
+    await page.setViewportSize({ width, height });
+    const panel = await chatPanel.boundingBox();
+    assert.ok(panel.x >= 0 && panel.x + panel.width <= width && panel.y >= 0 && panel.y + panel.height <= height);
+    assert.ok(await chatPanel.evaluate(node => node.scrollWidth <= node.clientWidth));
+  };
+  await checkChatSize(390, 780);
+  await settings.click();
+  assert.equal(await settings.getAttribute('aria-expanded'), 'true');
+  assert.ok(await chatModel.isVisible());
+  await checkChatSize(390, 780);
+  await page.keyboard.press('Escape');
+  assert.ok(await chatModel.isHidden());
+  assert.ok(await settings.evaluate(node => node === document.activeElement));
+  await page.locator('#chat-input').fill('Kuidas leida analüüside tulemusi?');
+  const draftSaved = page.waitForResponse(response => response.url().endsWith('/profile/chat-history') && response.request().postDataJSON().action === 'draft');
+  await page.locator('#chat-clear').click();
+  assert.equal((await draftSaved).status(), 200);
+  await historyButton.click();
+  assert.match(await threads.innerText(), /Mustand/);
+  await threads.click();
+  assert.equal(await page.locator('#chat-input').inputValue(), 'Kuidas leida analüüside tulemusi?');
+  await chatPanel.screenshot({ path: 'artifacts/ehr-ai-chat-et.png' });
+  await checkChatSize(820, 1024);
+  await checkChatSize(1400, 1000);
   await page.locator('#chat-tuck').click();
   assert.ok((await page.locator('#chat-launcher').boundingBox()).width < 30);
   await page.evaluate(() => localStorage.setItem('ehis.language', 'en'));
@@ -156,11 +190,12 @@ try {
   // The AI summary heads the chart summary and is written only on request; it shows when it was written and can be updated.
   assert.equal(await page.locator('[data-action="patient-summary"]').count(), 0);
   assert.equal(await page.locator('.action-menu [data-ai-summary]').count(), 0, 'The summary is not also in the More menu');
+  assert.equal(requests.filter(item => item.kind === 'summary').length, 0, 'Opening a chart with no draft needs no separate AI request');
   await page.locator('#ai-summary [data-ai-summary]').click();
   await page.locator('#ai-summary .rich-text').waitFor();
   assert.equal(requests.filter(item => item.kind === 'summary' && !item.body.saved).length, 1, 'Opening the chart does not write a summary');
-  assert.match(await page.locator('#ai-summary').innerText(), /0?4 Dec · 10:30[\s\S]*Gallstones/);
-  assert.match(await page.locator('#ai-summary [data-ai-written]').getAttribute('title'), /Written 0?4 Dec · 10:30 · Claude Haiku 5\.5/);
+  assert.match(await page.locator('#ai-summary').innerText(), /0?4 Dec 2026 · 10:30[\s\S]*Gallstones/);
+  assert.match(await page.locator('#ai-summary [data-ai-written]').getAttribute('title'), /Written 0?4 Dec 2026 · 10:30 · Claude Haiku 5\.5/);
   assert.equal(requests.at(-1).body.patientId, 'DEMO-2048');
   assert.equal(requests.at(-1).body.refresh, false);
   await page.screenshot({ path: 'artifacts/ehr-ai-summary.png' });
@@ -191,10 +226,63 @@ try {
   holdSummary = null;
   // Reloaded, the chart shows the kept summary without writing a new one.
   const written = requests.filter(item => item.kind === 'summary' && !item.body.saved).length;
+  // Save the stubbed drafts in the disposable site so opening and background checks use the real API.
+  const workspace = await (await page.request.get(url + '/api/ehr/workspace')).json();
+  const db = new PostgresDatabase(path.join(directory, 'ehr'));
+  try {
+    let draft;
+    const ai = createAi(db, {
+      settings: () => ({ aiProvider: 'fake', aiModel: savedSummary.model }), providers: { fake: async () => draft.text },
+      currentTime: () => draft.createdAt, presentedWorkspace: () => workspace, canRead: () => true,
+      json: async req => req.body, seal: () => 'ab'.repeat(32), fields() {}, disclose() {}, event() {}, send() {},
+      fail(status, message) { throw new Error(message); },
+    });
+    for (const language of ['en', 'et']) {
+      if (language === 'et') {
+        // The earlier Estonian draft predates five measurements and a signed report.
+        const chart = workspace.records.find(record => record.patient.id === 'DEMO-2048');
+        const later = new Set(chart.observations.filter(row => row.encounterId === 'current').slice(-5));
+        chart.observations = chart.observations.filter(row => !later.has(row));
+        chart.imaging.splice(chart.imaging.findLastIndex(row => row.encounterId === 'current'), 1);
+      }
+      draft = language === 'en' ? savedSummary : { createdAt: '2025-11-12T08:30:00Z', text: 'Patsient taastub.' };
+      await ai.handle({ method: 'POST', body: { patientId: 'DEMO-2048', encounterId: 'current', language } }, {}, '/ai/summary', workspace.currentUser, {});
+    }
+  } finally { db.close(); }
   await openChart();
   await page.locator('#ai-summary .rich-text', { hasText: 'Gallstones, updated' }).waitFor();
   assert.equal(await page.locator('#ai-summary [data-ai-summary]').count(), 0);
+  const notice = page.locator('#ai-summary .ai-summary-changes');
+  assert.equal(await notice.count(), 0);
+  for (const body of ['New fictional finding.', 'Second fictional finding.']) {
+    const response = await page.request.post(url + '/api/ehr/notes', { headers: { 'X-Demo-Role': 'clinician' },
+      data: { patientId: 'DEMO-2048', encounterId: 'current', kind: 'clinical', body } });
+    assert.equal(response.status(), 200);
+  }
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await notice.filter({ hasText: '2 entries' }).waitFor();
+  assert.match(await notice.innerText(), /^New information · 2 entries$/);
+  for (const language of ['et', 'en']) {
+    await page.locator('.user-menu').click();
+    await page.locator('#profile-language').selectOption(language);
+    await page.locator('#detail-dialog .close-button').click();
+    const summary = page.locator('#ai-summary');
+    assert.match(await summary.innerText(), language === 'et' ? /2025[\s\S]*Patsient taastub/ : /2026[\s\S]*Gallstones, updated/);
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await notice.filter({ hasText: language === 'et' ? 'Uued andmed · 2 sissekannet' : 'New information · 2 entries' }).waitFor();
+    if (language === 'et') assert.match(await notice.innerText(), /5 analüüsitulemust, 1 radioloogiauuring/);
+    for (const width of [390, 820, 1400]) {
+      await page.setViewportSize({ width, height: 1000 });
+      assert.ok(await summary.evaluate(box => box.scrollWidth <= box.clientWidth + 1));
+      assert.ok(await summary.locator('[data-ai-refresh]').isVisible());
+      await summary.screenshot({ path: `artifacts/ehr-summary-changes-${language}-${width}.png` });
+    }
+  }
   assert.equal(requests.filter(item => item.kind === 'summary' && !item.body.saved).length, written);
+  assert.equal(requests.filter(item => item.kind === 'summary' && item.body.saved).length, 0, 'The saved summary arrives with the chart');
+  await page.locator('#ai-summary [data-ai-refresh]').click();
+  await notice.waitFor({ state: 'detached' });
+  assert.equal(requests.filter(item => item.kind === 'summary' && !item.body.saved).length, written + 1);
 
   // Formatting in the note editor, then undo.
   await page.locator('.care-nav [data-care="documentation"]').click();
@@ -300,15 +388,30 @@ try {
     await input.press('Enter');
     await page.locator('#chat-log:not([aria-busy]) .chat-answer').last().waitFor();
   };
-  await page.locator('#chat-model').selectOption('claude-opus-5-5');
+  const initialHeight = (await input.boundingBox()).height;
+  await input.fill('First\nSecond\nThird\nFourth\nFifth');
+  assert.ok((await input.boundingBox()).height > initialHeight, 'The question grows to fit several lines');
+  await input.clear();
+  const box = await input.boundingBox();
+  await page.mouse.move(box.x + box.width - 5, box.y + box.height - 5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width - 5, box.y + box.height + 25, { steps: 4 });
+  await page.mouse.up();
+  assert.ok((await input.boundingBox()).height > initialHeight, 'Dragging the resize handle expands the question');
+  assert.equal(await input.getAttribute('placeholder'), 'Ask Eia');
+  assert.ok(await chatModel.isHidden());
+  await settings.click();
+  await chatModel.selectOption('claude-opus-5-5');
   await page.locator('#chat-effort').selectOption('high');
   failNextChat = true;
   await input.fill('What changed?');
   await input.press('Enter');
   await page.locator('#chat-status', { hasText: 'busy' }).waitFor();
   assert.equal(await input.inputValue(), 'What changed?');
+  assert.ok(await chatModel.isHidden(), 'Sending collapses settings without changing the model');
   assert.ok(await page.locator('#chat-send').isEnabled());
   await ask('What changed?');
+  assert.equal(await page.locator('.chat-question').count(), 1, 'Retry shows the question once');
   await page.locator('.chat-sources summary').click();
   assert.match(await page.locator('.chat-sources').innerText(), /Penicillin/);
   assert.equal(requests.at(-1).body.model, 'claude-opus-5-5');
@@ -317,6 +420,15 @@ try {
   assert.equal(requests.at(-1).body.encounterId, 'current');
   assert.equal(await page.locator('[data-chat-action]').count(), 0);
   assert.ok(await page.locator('#chat-view').innerText());
+  await input.fill('Follow-up <draft>');
+  await page.locator('#chat-clear').click();
+  assert.equal(await input.inputValue(), '');
+  await historyButton.click();
+  assert.equal(await threads.count(), 1);
+  assert.match(await threads.innerText(), /Follow-up <draft>/);
+  await threads.click();
+  assert.equal(await input.inputValue(), 'Follow-up <draft>');
+  assert.equal(await page.locator('.chat-sources summary').count(), 1);
   await ask('Show lab results');
   assert.deepEqual(requests.at(-1).body.history, [{ question: 'What changed?', answer: 'Example answer' }]);
   await page.locator('[data-chat-action="show-view"]').click();
@@ -324,6 +436,9 @@ try {
   assert.ok(await input.isVisible(), 'A chat navigation action keeps the panel open');
   assert.equal(await page.locator('.chat-answer').count(), 2, 'Same chart keeps the conversation');
   await page.locator('#chat-chart').uncheck();
+  await historyButton.click();
+  assert.equal(await threads.count(), 0, 'Unattached chats cannot access chart conversations');
+  await page.keyboard.press('Escape');
   await ask('How do I find lab trends?');
   assert.match(requests.at(-1).body.view, /^lab /);
   assert.equal(requests.at(-1).body.patientId, undefined);
@@ -353,27 +468,48 @@ try {
   assert.equal(await page.locator('#transport-mode').inputValue(), 'Wheelchair');
   assert.equal(await page.locator('#transport-time').inputValue(), '05/12/2026 10:00');
   assert.equal(await page.locator('#transport-oxygen').isChecked(), true);
-  await page.keyboard.press('Escape');
+  await page.locator('#detail-dialog .close-button').click();
+  if (await page.locator('#detail-dialog[open]').count()) await page.locator('#detail-dialog .close-button').click();
   await page.locator('#detail-dialog[open]').waitFor({ state: 'detached' });
   assert.deepEqual(writes, [], 'Reviewing drafts does not save anything or open a chart');
   await launcher.click();
   await page.locator('#chat-clear').click();
   await page.screenshot({ path: 'artifacts/ehr-ai-chat.png' });
-  await page.setViewportSize({ width: 390, height: 780 });
+  await checkChatSize(390, 780);
   await page.screenshot({ path: 'artifacts/ehr-ai-chat-mobile.png' });
-  const panel = await page.locator('#chat-panel').boundingBox();
-  assert.ok(panel.x >= 0 && panel.x + panel.width <= 390 && panel.y >= 0 && panel.y + panel.height <= 780);
-  await page.setViewportSize({ width: 1400, height: 1000 });
+  await historyButton.click();
+  assert.equal(await threads.count(), 2);
+  await chatPanel.screenshot({ path: 'artifacts/ehr-ai-chat-history.png' });
+  await threads.filter({ hasText: 'Draft entry' }).click();
+  assert.equal(await page.locator('[data-chat-action]').count(), 0, 'Reopening a chat does not revive a used proposal');
+  await checkChatSize(820, 1024);
+  for (const question of ['First', 'Second', 'Third', 'Fourth']) await ask(question);
+  assert.equal(requests.at(-1).body.history.length, 4);
+  await page.locator('#chat-clear').click();
+  await historyButton.click();
+  await threads.filter({ hasText: 'Draft entry' }).click();
+  assert.equal(await page.locator('.chat-answer').count(), 6, 'The full transcript outlasts the model context');
+  await page.locator('#chat-clear').click();
+  await checkChatSize(1400, 1000);
   holdChat = new Promise(resolve => { release = resolve; });
-  await input.fill('Draft entry');
+  await input.fill('Background question');
   await input.press('Enter');
   await page.locator('#chat-log[aria-busy]').waitFor();
+  const status = page.locator('#chat-status');
+  assert.match(await status.innerText(), /Thinking/);
+  assert.ok(await status.evaluate(node => node.getAnimations({ subtree: true }).length > 0));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await status.evaluate(node => node.getAnimations({ subtree: true }).length), 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.locator('.workarea-nav [data-care="infection"]').click();
   assert.ok(await input.isVisible(), 'Leaving a chart for infection control keeps chat open');
   assert.equal(await page.locator('.chat-question').count(), 0);
   assert.equal(await page.locator('#chat-model').inputValue(), 'claude-opus-5-5');
   assert.equal(await page.locator('#chat-effort').inputValue(), 'high');
   assert.equal(await page.locator('#chat-chart').count(), 0, 'No stale chart on a list');
+  await historyButton.click();
+  assert.equal(await threads.filter({ hasText: 'Background question' }).count(), 0, 'The list has no access to chart history');
+  await page.locator('#chat-back').click();
   const response = page.waitForResponse('**/ai/chat');
   release();
   await response;
@@ -393,6 +529,33 @@ try {
   await page.locator('#chat-minimise').click();
   await page.locator('.workarea-nav [data-care="infection"]').click();
   assert.ok(await launcher.isVisible(), 'Manually minimised chat stays minimised');
+  // General conversations are private to the signed-in profile and hospital.
+  // The model route is stubbed here, but history requests go to PostgreSQL.
+  await launcher.click();
+  await historyButton.click();
+  const saved = page.locator('[data-chat-saved]');
+  await saved.filter({ hasText: 'Kuidas leida analüüside tulemusi?' }).click();
+  await input.waitFor();
+  assert.equal(await input.inputValue(), 'Kuidas leida analüüside tulemusi?', 'Reload keeps the Estonian draft');
+  await input.fill('My unfinished question');
+  await page.locator('#chat-minimise').click();
+  await page.locator('.user-menu').click();
+  await page.locator('[data-action="sign-out"]').click();
+  await page.locator('.signin-page').waitFor();
+  assert.equal((await page.request.post(url + '/api/ehr/session', { data: { userId: 'demo-andres', password: demoPassword } })).status(), 200);
+  await page.goto(url + '/?signed-in');
+  await launcher.click();
+  await historyButton.click();
+  await saved.filter({ hasText: 'My unfinished question' }).waitFor();
+  await chatPanel.screenshot({ path: 'artifacts/ehr-ai-chat-saved.png' });
+  await page.locator('#chat-delete').click();
+  await input.waitFor();
+  assert.equal(await input.inputValue(), '');
+  await page.reload();
+  await launcher.click();
+  await historyButton.click();
+  await page.locator('#chat-history-status', { hasText: 'No chats yet.' }).waitFor();
+  assert.equal(await saved.count(), 0, 'Manual clear survives reload');
   assert.deepEqual(errors, []);
   console.log('AI assistant browser check passed.');
 } finally {

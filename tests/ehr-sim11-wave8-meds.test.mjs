@@ -8,6 +8,31 @@ import { drugInfo, checkFormularyConfig } from '../ehr/medication-chart.js';
 import { openDuplicateReferrals, serviceConsultants, referralLabel } from '../ehr/referrals.js';
 import { staff } from '../ehr/care-teams.js';
 
+test('a prescription intervention completes only the selected pharmacy request and waits for the prescriber', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), pharmacist = await app.as('demo-apteek');
+    const medicationId = 'med-amlodipine';
+    for (const message of ['SIM15-A', 'SIM15-B']) {
+      assert.equal((await doctor('/medication/review-requests', 'POST', { patientId: maya, medicationId, message })).status, 200);
+    }
+    await pharmacist('/patients/' + maya + '/access', 'POST', { reason: { kind: 'treatment' } });
+    const [first, second] = (await pharmacist('/workspace')).data.tasks.filter(task => task.requestId && task.assignedTo === 'demo-apteek');
+    const path = '/medications/' + medicationId + '/intervene';
+    const body = { message: 'SIM15 review', requestId: first.requestId };
+    assert.equal((await pharmacist(path, 'POST', { ...body, requestId: 'PRR-unknown' })).status, 409);
+    const { status, data } = await pharmacist(path, 'POST', body);
+    assert.equal(status, 200);
+    const done = data.tasks.find(task => task.id === first.id);
+    assert.equal(done.status, 'done');
+    assert.equal(data.tasks.find(task => task.id === second.id).status, 'open');
+    const intervention = data.records.find(record => record.patient.id === maya).pharmacyInterventions.find(row => row.id === done.interventionId);
+    assert.equal(intervention.status, 'Pending');
+    assert.equal(intervention.requestId, first.requestId);
+    assert.equal((await pharmacist(path, 'POST', body)).status, 409);
+  } finally { await app.close(); }
+});
+
 const maya = 'DEMO-2048';
 const base = patientRecords.find(record => record.patient.id === maya);
 const record = { ...base, patient: { ...base.patient, allergies: [], allergyDetails: [], location: { setting: 'Outpatient' } }, medications: [], doseRecords: [], homeMedications: [], infusionEvents: [] };

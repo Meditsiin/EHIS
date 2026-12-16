@@ -7,7 +7,7 @@
 .ix-columns .source-details {grid-template-columns:minmax(0,1fr) max-content;gap:6px 12px}
 #ix-technical .stack {grid-template-columns:minmax(0,1fr)}
 #ix-technical .table-scroll {max-height:23rem;overflow:auto}
-#ix-technical th {position:sticky;top:0;background:#f4faff;z-index:1}
+#ix-technical th {position:sticky;top:0;background:var(--hover);z-index:1}
 #ix-technical td {overflow-wrap:anywhere;vertical-align:top}
 #ix-technical .segmented {width:fit-content;max-width:100%;flex-wrap:wrap}
 #ix-technical summary {cursor:pointer;color:var(--accent);font-weight:600}
@@ -15,7 +15,7 @@
 .ix-history-filters {align-items:end;grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr))}
 .ix-history-filters .field,.ix-history-filters select {min-width:0;max-width:100%}
 .ix-history-filters .text-button {padding:8px}
-.ix-metrics>div {padding:10px 12px;border-radius:8px;background:#f3f8fc}
+.ix-metrics>div {padding:10px 12px;border-radius:8px;background:var(--page)}
 .ix-metrics dt {font-size:.8rem;color:var(--muted)}
 .ix-metrics dd {margin:4px 0 0;font-size:1.1rem;font-weight:600}
 @media (max-width:680px) {
@@ -38,16 +38,16 @@
 .ix-hospital {display:grid;min-width:0;gap:6px;border-inline-start:3px solid var(--line);padding-inline-start:12px}
 .ix-hospital summary {color:var(--accent);cursor:pointer;font-weight:600}
 .ix-hospital .ix-list {max-height:24rem;overflow:auto;margin-top:8px}
-.ix-outside-warning {padding:8px 10px;background:#fff3d4;color:#633b00;border-radius:6px}
+.ix-outside-warning {padding:8px 10px;background:light-dark(#fff3d4,var(--amber-soft));color:light-dark(#633b00,var(--amber));border-radius:6px}
 .ix-actions {display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}
 .ix-actions button {display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:2px;min-width:0;max-width:100%}
 .ix-actions button span {font-size:.78rem;opacity:.75}
 .ix-files {display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
-.ix-file {display:flex;gap:10px;align-items:flex-start;text-align:left;padding:8px;border:1px solid var(--line);border-radius:10px;background:#fff;cursor:pointer;min-width:0}
+.ix-file {display:flex;gap:10px;align-items:flex-start;text-align:left;padding:8px;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer;min-width:0}
 .ix-file:hover, .ix-file:focus-visible {border-color:var(--accent)}
-.ix-file img, .ix-file .ix-file-type {width:56px;height:56px;flex:none;border-radius:6px;object-fit:cover;background:#edf4f9;display:grid;place-items:center;font-size:.75rem;font-weight:600;color:#3c5a70}
+.ix-file img, .ix-file .ix-file-type {width:56px;height:56px;flex:none;border-radius:6px;object-fit:cover;background:light-dark(#edf4f9,var(--surface-alt));display:grid;place-items:center;font-size:.75rem;font-weight:600;color:light-dark(#3c5a70,var(--strong))}
 .ix-file span {display:flex;flex-direction:column;gap:2px;min-width:0}
-.ix-file small {color:#526a7c;overflow-wrap:anywhere}
+.ix-file small {color:var(--secondary);overflow-wrap:anywhere}
 .ix-file.voided {opacity:.6}
 .ix-file.voided strong {text-decoration:line-through}
 .ix-preview {max-width:100%;max-height:60vh;border-radius:8px;display:block;margin:8px auto}
@@ -56,11 +56,11 @@
 .ix-file-choice .field {flex:1 1 200px;min-width:0}
 #ix-file {min-width:0}
 #ix-photo {max-height:28dvh;max-width:100%;border-radius:8px;justify-self:center}
-.ix-pre {white-space:pre-wrap;overflow-wrap:anywhere;font-family:ui-monospace,Consolas,monospace;font-size:.8rem;background:#f4faff;border-radius:8px;padding:8px;max-height:320px;overflow:auto;width:100%;box-sizing:border-box}
+.ix-pre {white-space:pre-wrap;overflow-wrap:anywhere;font-family:ui-monospace,Consolas,monospace;font-size:.8rem;background:var(--hover);border-radius:8px;padding:8px;max-height:320px;overflow:auto;width:100%;box-sizing:border-box}
 .ix-list {margin:0;padding-left:1.1rem;display:grid;gap:6px}
 .ix-thread {list-style:none;margin:0;padding:0;display:grid;gap:6px}
-.ix-thread li {padding:6px 10px;border-radius:10px;background:#edf4f9;max-width:85%}
-.ix-thread li.staff {justify-self:end;background:#e6f3ee}
+.ix-thread li {padding:6px 10px;border-radius:10px;background:light-dark(#edf4f9,var(--surface-alt));max-width:85%}
+.ix-thread li.staff {justify-self:end;background:var(--positive-soft)}
 .ix-thread p {margin:2px 0 0}
 .ix-search {max-width:320px}
 #ix-reply input {flex:1;min-width:180px}

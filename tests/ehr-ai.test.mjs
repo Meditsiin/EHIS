@@ -126,8 +126,8 @@ async function fixture() {
   const origin = `http://127.0.0.1:${server.address().port}`;
   async function as(userId) {
     let cookie;
-    const call = async (route, method = 'GET', body) => {
-      const response = await fetch(origin + '/api/ehr' + route, { method, headers: { 'Content-Type': 'application/json', 'X-Demo-Role': 'clinician', ...(cookie ? { Cookie: cookie } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
+    const call = async (route, method = 'GET', body, headers = {}) => {
+      const response = await fetch(origin + '/api/ehr' + route, { method, headers: { 'Content-Type': 'application/json', 'X-Demo-Role': 'clinician', ...headers, ...(cookie ? { Cookie: cookie } : {}) }, ...(body !== undefined ? { body: JSON.stringify(body) } : {}) });
       cookie = response.headers.get('set-cookie')?.split(';')[0] || cookie;
       return { status: response.status, data: await response.json() };
     };
@@ -254,17 +254,18 @@ test('AI requests are refused while the service is off, and patient data needs c
 });
 
 // The summary module alone, with a fake AI service that records each prompt.
-function summaryModule(record) {
+function summaryModule(record, respond, processingAllowed) {
   const prompts = [], sent = [];
   const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
   const ai = createAi(new PostgresDatabase(':memory:'), { localAllowed: () => true,
     fail, fields() {}, text: value => value, json: async req => req.body, send: (res, status, value) => sent.push(value),
     settings: () => ({ aiProvider: 'fake', aiModel: 'claude-haiku-5-5' }), seal: () => 'ab'.repeat(32), isAdmin: () => false, event() {},
     canRead: () => true, presentedWorkspace: () => ({ records: [record] }), disclose() {}, currentTime: () => new Date().toISOString(),
-    providers: { fake: async ({ prompt }) => { prompts.push(prompt); return `Summary ${prompts.length}`; } },
+    processingAllowed, providers: { fake: async ({ prompt }) => { prompts.push(prompt); return respond ? respond(prompt) : `Summary ${prompts.length}`; } },
   });
   const ask = async (user, extra = {}) => { await ai.handle({ method: 'POST', body: { patientId: record.patient.id, encounterId: 'current', language: 'en', ...extra } }, {}, '/ai/summary', user, {}); return sent.at(-1); };
-  return { ask, prompts };
+  const opening = user => ai.chartSummaries({ records: [record], currentUser: user, settings: { aiProvider: 'fake' } });
+  return { ask, prompts, opening };
 }
 
 test('exhausted Anthropic credit gives the user a clear message, not "try again"', async () => {
@@ -509,7 +510,7 @@ test('discharge section drafts use shareable evidence from the selected stay and
   await assert.rejects(ask(), { status: 502 });
 });
 
-test('an AI summary is kept for the day, updated on request, and never reused for a reader of fewer notes', async () => {
+test('a dated AI summary is updated on request and never reused for another reader', async () => {
   const base = patientRecords.find(item => item.patient.id === maya);
   const secret = { ...base.notes.find(note => note.encounterId === 'current' && note.body), id: 'note-private', audience: 'author-and-named', authorId: 'demo-andres', allowedUserIds: [], body: 'Private remark.' };
   const record = { ...base, notes: [...base.notes, secret] };
@@ -535,6 +536,100 @@ test('an AI summary is kept for the day, updated on request, and never reused fo
   assert.equal((await ask({ ...colleague, id: 'another-reader' }, { saved: true })).text, null, 'Identical chart access does not share drafts');
 });
 
+test('the chart carries the dated draft and original citations until manual refresh or loss of access', async () => {
+  const user = { id: 'demo-andres', baseRoles: ['doctor'] };
+  const note = { id: 'fictional-note', encounterId: 'current', kind: 'clinical', time: '2026-12-01T10:00:00Z', body: 'Initial fictional assessment.' };
+  const record = { patient: { id: maya }, encounters: [{ id: 'current', status: 'Active' }], notes: [note] };
+  let allowed = true;
+  const { ask, prompts, opening } = summaryModule(record, prompt => ({
+    statements: [{ text: 'Assessment recorded.', sources: [+prompt.match(/\[(\d+)\] [^\n]*Initial fictional assessment/)[1]], newParagraph: false }],
+  }), () => allowed);
+  assert.equal(opening(user)[0].en, null);
+  const original = await ask(user);
+  record.notes.unshift({ ...note, id: 'earlier', time: '2026-11-30T10:00:00Z', body: 'Earlier fictional assessment.' });
+  const saved = opening(user)[0];
+  assert.deepEqual(saved.en.changes, { entries: 1 }, 'A new note counts even if backdated');
+  assert.equal(saved.en.createdAt, original.createdAt);
+  assert.deepEqual(saved.en.sources, original.sources);
+  assert.equal(Object.values(saved.en.sources)[0].noteId, note.id);
+  assert.equal(saved.et, null);
+  assert.equal((await ask(user)).cached, true);
+  assert.equal(prompts.length, 1);
+  assert.equal((await ask(user, { refresh: true })).cached, false);
+  assert.deepEqual(opening(user)[0].en.changes, {});
+  assert.match(prompts[1], /Earlier fictional assessment/);
+  assert.equal(opening({ ...user, id: 'another-reader' })[0].en, null);
+  assert.equal(opening({ ...user, fieldAccess: { example: false } })[0].en, null);
+  allowed = false;
+  assert.equal(opening(user)[0].en, null);
+  allowed = true;
+  record.notes[0].audience = 'author-and-named';
+  assert.equal(opening(user)[0].en, null, 'Losing access to an uncited note also invalidates the draft');
+  assert.equal((await ask(user, { saved: true })).text, null);
+  record.restricted = true;
+  assert.deepEqual(opening(user), []);
+});
+
+test('summary counts clinical changes per visit and sample without sending the chart to AI again', async () => {
+  const user = { id: 'demo-andres', baseRoles: ['doctor'] };
+  const row = { encounterId: 'current', time: '2026-12-01T10:00:00Z' };
+  const record = {
+    patient: { id: maya }, encounters: [{ id: 'current', status: 'Active' }],
+    observations: [{ ...row, id: 'a', testId: 'hb', value: 130 }],
+    notes: [{ ...row, id: 'n', body: 'Fictional entry.', kind: 'clinical' }],
+    imaging: [{ ...row, id: 'scan', status: 'Draft', title: 'Ultrasound' }],
+    medications: [{ ...row, id: 'm', name: 'Fictional medicine', status: 'Active' }],
+  };
+  const { ask, prompts, opening } = summaryModule(record);
+  await ask(user);
+  record.patient.phone = '0000';
+  const normal = { respiratoryRate: 16, spo2: 99, heartRate: 84, temperature: 37, systolic: 120, oxygen: false, consciousness: 'A' };
+  record.vitals = [{ ...row, values: normal }];
+  record.encounters[0].responsibleUserId = 'new';
+  record.events = [{ ...row, type: 'laboratory', status: 'Ordered', label: 'Pending panel' }];
+  record.observations.push({ ...row, id: 'b', testId: 'hb', value: 133, status: 'Draft' });
+  record.notes.push({ ...row, id: 'other', encounterId: 'previous', body: 'Another visit.' },
+    { ...row, id: 'hidden', audience: 'author-and-named', body: 'Different reader.' });
+  assert.deepEqual(opening(user)[0].en.changes, {});
+  record.notes[0].body = 'Corrected fictional entry.';
+  record.observations[0].value = 132;
+  record.observations[1].status = 'Released';
+  record.imaging[0].status = 'Final';
+  record.medications[0].status = 'Stopped';
+  record.diagnoses = [{ ...row, code: 'R05', name: 'Cough' }];
+  record.events.push({ ...row, type: 'procedure', status: 'Done', label: 'ECG' },
+    { ...row, type: 'encounter', label: 'Transferred', wardFrom: 'A', wardTo: 'B', status: 'Done' });
+  record.vitals.push({ ...row, values: { ...normal, respiratoryRate: 30 } });
+  const expected = { entries: 1, labs: 2, imaging: 1, medicines: 1, diagnoses: 1, procedures: 1, transfers: 1, status: 1 };
+  assert.deepEqual(opening(user)[0].en.changes, expected);
+  assert.deepEqual((await ask(user, { saved: true })).changes, expected);
+  assert.equal(prompts.length, 1);
+  await ask(user, { refresh: true });
+  record.observations.reverse();
+  assert.deepEqual(opening(user)[0].en.changes, {});
+  record.imaging[0].impression = 'Corrected report.';
+  assert.deepEqual(opening(user)[0].en.changes, { imaging: 1 });
+});
+
+test('a panel amendment counts only changed readings and preserves the reporting limit', async () => {
+  const user = { id: 'demo-andres', baseRoles: ['doctor'] };
+  const row = { encounterId: 'current', time: '2026-12-01T10:00:00Z', resultId: 'panel', status: 'Released' };
+  const observations = [
+    { ...row, id: 'panel:hb', testId: 'hb', value: 130 },
+    { ...row, id: 'panel:crp', testId: 'crp', value: 5 },
+  ];
+  const { ask, prompts, opening } = summaryModule({
+    patient: { id: maya }, encounters: [{ id: 'current', status: 'Active' }], observations, notes: [],
+  });
+  await ask(user);
+  for (const sample of observations) sample.status = 'Amended';
+  observations[1].censored = '<';
+  assert.deepEqual(opening(user)[0].en.changes, { labs: 1 });
+  await ask(user, { refresh: true });
+  assert.match(prompts.at(-1), /<5/);
+  assert.deepEqual(opening(user)[0].en.changes, {});
+});
+
 test('chat scopes the record, grounds answers and only proposes validated draft fields', async () => {
   const sent = [], prompts = [], disclosures = [];
   let attachedAllowed = true, afterReply;
@@ -550,7 +645,7 @@ test('chat scopes the record, grounds answers and only proposes validated draft 
     orderConfig: () => defaultOrderConfig, presentedWorkspace: () => ({ records: patientRecords }), disclose(...args) { disclosures.push(args); }, currentTime: () => new Date().toISOString(),
     providers: { anthropic: async ({ prompt, schema, system }) => { prompts.push({ prompt, schema, system }); afterReply?.(); return reply; } },
   });
-  const user = { id: 'demo-andres', name: 'A', role: 'doctor', roles: ['doctor'], baseRoles: ['doctor'] };
+  const user = { id: 'demo-andres', name: 'A', role: 'doctor', roles: ['doctor'], baseRoles: ['doctor'], hospitalId: 'central' };
   const ask = extra => ai.handle({ method: 'POST', body: { text: 'telli transport Keila hooldekodusse', view: 'chart', patientId: maya, encounterId: 'current', model: 'claude-haiku-5-5', effort: 'medium', ...extra } }, {}, '/ai/chat', user, {});
   await ask({});
   assert.deepEqual(sent.at(-1).values, [{ field: 'transport-to', value: 'Keila Hooldekodu' }, { field: 'transport-oxygen', value: 'true' }]);
@@ -580,10 +675,13 @@ test('chat scopes the record, grounds answers and only proposes validated draft 
 
   // A how-to answer needs the current setting, not a results review or an order proposal.
   reply.action = 'book-transport';
-  const question = 'Kuidas ma tellin patsiendile ambulatoorselt analyyse?';
+  const question = 'Eia, kuidas ma tellin patsiendile ambulatoorselt analyyse?';
   await ask({ text: question, language: 'et' });
+  assert.match(prompts.at(-1).system, /You are Eia, the AI assistant.*EHIS Intelligent Assistant/);
   const labs = JSON.parse(prompts.at(-1).prompt);
   assert.equal(labs.workflow, true);
+  assert.equal(labs.request, question);
+  assert.equal(labs.ui.chat.headerButton, 'Vestluse seaded');
   assert.deepEqual(labs.context.selectedEncounter, { type: 'Inpatient', status: 'Active' });
   assert.match(labs.guide, /^## Ambulatoorsed/);
   assert.match(labs.guide, /Visiidita: seotakse proovi võtmisel/);
@@ -591,7 +689,7 @@ test('chat scopes the record, grounds answers and only proposes validated draft 
   assert.equal(labs.chart, '');
   assert.deepEqual(prompts.at(-1).schema.properties.action.enum, ['none']);
   assert.deepEqual(sent.at(-1), { message: 'Transport prepared.', sources: [] });
-  await ask({ text: 'Täpselt, ma tahan statsionaarsele patsiendile planeerida ambulatoorse telefonivisiidi (ilma ajata) ja vereanalüüsid',
+  await ask({ text: 'Eia, täpselt, ma tahan statsionaarsele patsiendile planeerida ambulatoorse telefonivisiidi (ilma ajata) ja vereanalüüsid',
     language: 'et', history: [{ question, answer: 'Kontrolli Abi → Kasutusjuhend. Kaalium 7,0.' }] });
   const followUp = JSON.parse(prompts.at(-1).prompt);
   assert.match(prompts.at(-1).system, /Never send the user to Help/);
@@ -670,6 +768,27 @@ test('chat scopes the record, grounds answers and only proposes validated draft 
   afterReply = () => { attachedAllowed = false; };
   await assert.rejects(ask({ text: 'Where do I find the form for a chest film?' }), { status: 403 });
   assert.equal(prompts.length, before + 4, 'Processing permission is checked again before sending another prompt');
+
+  attachedAllowed = true;
+  afterReply = null;
+  const chatId = 'c0ffee00-1111-4444-8888-222222222222';
+  const history = (body, reader = user) => ai.handle({ method: 'POST', body }, {}, '/profile/chat-history', reader, {});
+  const open = { action: 'open', patientId: maya, encounterId: 'current', id: chatId };
+  await ask({ chatId });
+  await history(open);
+  assert.equal(sent.at(-1).turns[0].result.sources[0].label, 'Background');
+  assert.equal(sent.at(-1).turns[0].result.action, undefined, 'A saved answer cannot restore an old form action');
+  await assert.rejects(history({ ...open, patientId: 'denied' }), { status: 403 });
+  await assert.rejects(history({ ...open, encounterId: null }), { status: 404 });
+  await assert.rejects(history(open, { ...user, documentAccess: { clinical: 'none' } }), { status: 404 });
+  attachedAllowed = false;
+  await assert.rejects(history(open), { status: 403 });
+  attachedAllowed = true;
+  let clearing;
+  afterReply = () => { clearing = history({ action: 'clear' }); };
+  await ask({ chatId });
+  await clearing;
+  await assert.rejects(history(open), { status: 404 }, 'A pending answer cannot undo a manual clear');
 });
 
 test('chat effort grants stay with their assigned model, including with multiple roles', () => {
@@ -758,9 +877,40 @@ test('only admins grant chat models, and the API checks fresh grants and the act
     const published = JSON.parse(calls.at(-1).input).ui.forms.find(item => item.name === form);
     assert.deepEqual(published.fields, [{ name: 'Mobility index', type: 'Number', required: true }]);
     assert.doesNotMatch(calls.at(-1).input, /LOCAL\|demo-index|Draft version/);
+    const id = '11111111-2222-4333-8444-555555555555';
+    const history = (as, body, hospital = 'central') => as('/profile/chat-history', 'POST', body, { 'X-EHR-Hospital': hospital });
+    const open = { action: 'open', id }, list = { action: 'list' }, clear = { action: 'clear' };
+    const draft = { action: 'draft', id, draft: '  Next question?\n' };
+    assert.equal((await history(admin, { ...draft, userId: 'demo-piret' })).status, 400);
+    assert.equal((await history(admin, { ...draft, draft: 'x'.repeat(3001) })).status, 400);
+    assert.equal((await history(admin, { ...draft, patientId: 'no-such-chart' })).status, 404);
+    assert.equal((await history(admin, { ...list, encounterId: 'current' })).status, 400);
+    assert.equal((await history(admin, list, 'unknown')).status, 400);
+    assert.equal((await ask(admin, { chatId: 'bad' })).status, 400);
+    const send = () => admin('/ai/chat', 'POST', { ...question, chatId: id }, { 'X-EHR-Hospital': 'central' });
+    assert.equal((await send()).status, 200);
+    assert.equal((await send()).status, 200);
+    assert.equal((await history(admin, draft)).status, 200);
     const count = calls.length;
-    assert.equal((await grant(admin, { chatModels: [] })).status, 200);
-    assert.equal((await ask(admin)).status, 403);
+    assert.equal((await history(admin, open, 'lakeside')).status, 404);
+    assert.equal((await history(nurse, open)).status, 404);
+    assert.equal((await history(nurse, draft)).status, 200);
+    assert.equal((await history(admin, draft, 'lakeside')).status, 200);
+    const again = await ehr.as('demo-andres');
+    assert.deepEqual((await history(again, list)).data.items, [{ id, title: question.text, preview: draft.draft }]);
+    const stored = (await history(again, open)).data;
+    assert.equal(stored.draft, draft.draft);
+    assert.equal(stored.turns.length, 2);
+    assert.deepEqual(stored.turns[0], { question: question.text, result: { message: 'Review first.', sources: [] } });
+    assert.equal((await history(again, { ...clear, hospitalId: 'lakeside' })).status, 400);
+    assert.equal((await history(again, clear)).status, 200);
+    assert.deepEqual((await history(again, list)).data.items, []);
+    assert.equal((await history(again, open)).status, 404);
+    assert.equal((await history(again, open, 'lakeside')).data.draft, draft.draft);
+    assert.equal((await history(nurse, open)).data.draft, draft.draft);
+    assert.equal((await grant(again, { chatModels: [] })).status, 200);
+    assert.equal((await history(again, list)).status, 403);
+    assert.equal((await ask(again)).status, 403);
     assert.equal(calls.length, count);
   } finally {
     if (previous === undefined) delete process.env.OPENAI_BASE_URL;

@@ -4,6 +4,8 @@ export default {
   'Open study order': 'Ava uuringutellimus',
   'Missing consent needs a reason to confirm or complete the operation.': 'Nõusoleku puudumisel tuleb operatsiooni kinnitamisel või lõpetamisel lisada põhjendus.',
   'Procedure preparation': 'Protseduuri ettevalmistus',
+  'Fasting not recorded': 'Paastumine märkimata',
+  'Fasting documented': 'Paastumine dokumenteeritud',
   'Confirm fasting': 'Kinnita paastumine',
   'Undo fasting confirmation': 'Tühista paastumise kinnitus',
   'Fasting confirmation is only available for endoscopy orders.': 'Paastumist saab kinnitada ainult endoskoopiatellimusel.',

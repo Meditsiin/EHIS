@@ -59,7 +59,7 @@ test('API: a medicine outside the formulary is changed in place; a restricted me
     let response = await doctor('/home-medications/other', 'POST', { patientId: maya, name: 'Cyanocobalamin 1000 mcg', category: 'Prescription medicine', route: 'Subcutaneous', dose: '1 tablet', frequency: 'Once weekly', indication: '', source: 'GP prescription' });
     assert.equal(response.status, 200, JSON.stringify(response.data));
     const entry = ofMaya(response).homeMedications.find(item => item.name === 'Cyanocobalamin 1000 mcg');
-    response = await doctor(`/home-medications/${entry.id}`, 'PUT', { patientId: maya, name: 'Cyanocobalamin 1000 mcg', category: 'Prescription medicine', route: 'Subcutaneous', dose: '2 tablets', frequency: 'Once weekly', indication: '', source: 'GP prescription', timing: 'Fridays at dialysis', givenElsewhere: true, changeReason: 'Level low' });
+    response = await doctor(`/home-medications/${entry.id}`, 'PUT', { expectedVersion: 1, patientId: maya, name: 'Cyanocobalamin 1000 mcg', category: 'Prescription medicine', route: 'Subcutaneous', dose: '2 tablets', frequency: 'Once weekly', indication: '', source: 'GP prescription', timing: 'Fridays at dialysis', givenElsewhere: true, changeReason: 'Level low' });
     assert.equal(response.status, 200, JSON.stringify(response.data));
     const changed = ofMaya(response).homeMedications.find(item => item.id === entry.id);
     assert.deepEqual([changed.dose, changed.timing, changed.givenElsewhere, changed.status, changed.changeReason], ['2 tablets', 'Fridays at dialysis', true, 'Taking', 'Level low'], 'N9: no stop and re-add');

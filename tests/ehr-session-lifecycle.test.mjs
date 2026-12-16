@@ -25,12 +25,13 @@ async function fixture(t) {
   });
   const browser = () => {
     const cookies = new Map();
-    return async (route, { body, method = body ? 'POST' : 'GET', label, chart, expected = 200 } = {}) => {
+    return async (route, { body, method = body ? 'POST' : 'GET', label, chart, summary, expected = 200 } = {}) => {
       const portal = route.startsWith('/portal/');
       const headers = { 'Content-Type': 'application/json', 'X-Demo-Role': 'clinician',
         Cookie: [...cookies].filter(([key]) => portal || key !== 'ehr_portal').map(([, value]) => value).join('; ') };
       if (label) headers['X-EHIS-Session'] = label;
       if (chart) headers['X-EHIS-Chart'] = chart;
+      if (summary) headers['X-EHIS-Summary'] = summary;
       const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/ehr' + route, {
         method, headers, ...(body ? { body: JSON.stringify(body) } : {}),
       });
@@ -59,6 +60,13 @@ test('staff status rechecks just the open chart and returns only a decision', as
   assert.equal((await status('TEST-UNASSIGNED')).chartAccess, false);
   const denied = await status(chart);
   assert.equal(denied.chartAccess, false);
+  const summary = encodeURIComponent(JSON.stringify(['en', 'current', '']));
+  assert.equal((await here('/session/status', { chart, summary })).summary, undefined);
+  await here('/session/status', { chart: 'DEMO-2048', summary: 'bad', expected: 400 });
+  const checked = await here('/session/status', { chart: 'DEMO-2048', summary });
+  assert.equal(checked.summary.changes, null);
+  assert.deepEqual(Object.keys(checked.summary).sort(), ['changes', 'version']);
+  assert.equal(checked.expiresAt, session.expiresAt);
   assert.equal(denied.expiresAt, session.expiresAt);
   assert.doesNotMatch(JSON.stringify(denied), /DEMO-2062|patient|records/);
   await here('/patients/' + chart + '/access', { body: { reason: { kind: 'treatment' } } });

@@ -49,7 +49,43 @@ try{
  async function admin(tab){await close(doctor);await doctor.reload();actions++;await signed(doctor);const target=doctor.locator('[data-action="administration"]');if(!await target.isVisible())await click(doctor.locator('[data-action="open-sidebar"]'));await click(target);await click(doctor.locator(`[data-admin-view="${tab}"]`));}
  // Dictation needs a speech model (OpenAI key and the AI assistant on); browser-ehr-dictation.mjs covers recording. Without one the note editor offers no Dictate button.
  await task(30,async()=>{await chart(second);await click(second.locator('[data-action="new-document"]').first());await second.locator('#note-body').waitFor({state:'attached'});assert.equal(await second.locator('[data-nu-dictate]').count(),0,'No dictation without a speech model');await close(second);});
- await task(31,async()=>{await observations(nurse,'DEMO-2051',{heartRate:'124',systolic:'88',diastolic:'52',respiratoryRate:'26',spo2:'90',temperature:'38,9',oxygen:'oxygen',consciousness:'C'});await chart(nurse,'DEMO-2051');await click(nurse.locator('[data-nu-met]').first());await fill(nurse.locator('#nu-response'),'MET meeskond voodi juures');await fill(nurse.locator('#nu-actions'),'Arstlik hindamine, hapnik ja raviplaani ulevaatus');await submit(nurse,'nu-escalation-form');assert.ok((await workspace()).nursing.entries.some(row=>row.kind==='escalation'&&row.patientId==='DEMO-2051'));await work(doctor,'tasks');assert.ok((await workspace()).tasks.some(row=>row.patientId==='DEMO-2051'&&row.kind==='deterioration'));});
+ await task(31,async()=>{await observations(nurse,'DEMO-2051',{heartRate:'124',systolic:'88',diastolic:'52',respiratoryRate:'26',spo2:'90',temperature:'38,9',oxygen:'oxygen',consciousness:'C'});await chart(nurse,'DEMO-2051');
+  const score = nurse.locator('.score-alert'), summary = score.locator('summary');
+  const met = score.locator('[data-nu-met]');
+  const viewport = nurse.viewportSize();
+  const compact = async () => {
+    assert.equal(await score.locator('details[open]').count(), 0);
+    assert.ok(await score.evaluate(banner => {
+      const label = banner.querySelector('summary'), actions = banner.querySelector('.inline-actions');
+      return label.offsetHeight <= actions.offsetHeight && banner.offsetHeight < actions.offsetHeight + 24;
+    }), 'The score, status and actions fit one desktop row');
+  };
+  await compact();
+  try {
+    for (const width of [viewport.width, 820, 390]) {
+      await nurse.setViewportSize({ ...viewport, width });
+      assert.ok(await met.evaluate(button => {
+        const banner = button.closest('.critical-banner'), label = document.createRange();
+        label.selectNodeContents(button);
+        return banner.scrollWidth <= banner.clientWidth && label.getClientRects().length === 1 &&
+          button.clientWidth >= label.getBoundingClientRect().width + 24;
+      }), 'Call MET has space around its label and fits the banner at ' + width + 'px');
+    }
+  } finally { await nurse.setViewportSize(viewport); }
+  await click(met);
+  const response = 'MET meeskond voodi juures. TEST ONLY - simulated ICU transfer without a real call.';
+  await fill(nurse.locator('#nu-response'),response);
+  await fill(nurse.locator('#nu-actions'),'Arstlik hindamine, hapnik ja raviplaani ulevaatus');
+  await submit(nurse,'nu-escalation-form');
+  assert.ok((await workspace()).nursing.entries.some(row=>row.kind==='escalation'&&row.patientId==='DEMO-2051'));
+  await compact();
+  assert.ok(!(await score.innerText()).includes(response));
+  await click(summary);
+  assert.ok((await score.innerText()).includes(response));
+  await click(summary);
+  await work(doctor,'tasks');
+  assert.ok((await workspace()).tasks.some(row=>row.patientId==='DEMO-2051'&&row.kind==='deterioration'));
+ });
  await task(32,async()=>{await chart(doctor,'DEMO-2051');await click(doctor.locator('[data-orders="new"]').first());const kit=(await workspace()).orderConfig.sets.find(row=>/Sepsis/i.test(row.label));assert.ok(kit);await click(doctor.locator('[data-order-section="sets"]'));await click(doctor.locator(`[data-order-set="${kit.id}"]`));await doctor.locator('[name="set-item"]').first().uncheck();actions++;await fill(doctor.locator('#set-deviation'),'Verekulvid on EMOs juba voetud; kordus ei ole vajalik.');const before=(await workspace()).orders.length;await submit(doctor,'set-form');assert.ok((await workspace()).orders.length>before);});
  await task(33,async()=>{await diagnosis(doctor,'J44.1',{},'DEMO-2051');await chart(doctor,'DEMO-2051');assert.ok(await doctor.locator('.dx-guidelines a').count());await work(doctor,'infection');await click(doctor.locator('[data-io-tab="hygiene"]'));await click(doctor.locator('[data-io-catalogue="guidelines"]'));const row=doctor.locator('[data-io-row]').first();await fill(row.locator('[data-io-field="label"]'),'Haigla ravijuhend B33');await submit(doctor,'io-catalogue-form');assert.ok((await workspace()).infectionOncology.config.guidelines.some(row=>row.label==='Haigla ravijuhend B33'));});
  await task(34,async()=>{await chart(nurse,'DEMO-2051');await click(nurse.locator('[data-adm-incident-new="chart"]'));await select(nurse.locator('#adm-report-type'),'inc-medication');await select(nurse.locator('#adm-report-related'),'medication:leo-med');await rich(nurse,'adm-report-description','Vale ravimiannus avastati enne manustamist.');await rich(nurse,'adm-report-action','Ravim eemaldatud, arst teavitatud.');await submit(nurse,'adm-report-form');const incident=(await workspace()).admin.incidents.at(-1);await admin('safety');for(const step of ['review','close']){await click(doctor.locator(`[data-adm-incident="${incident.id}"]`));await rich(doctor,'adm-incident-note','Juhtum analuusitud, parandusmeetmed kokku lepitud.');await submit(doctor,'adm-incident-form');}await click(doctor.locator(`[data-adm-incident="${incident.id}"]`));await change(doctor,doctor.locator('[data-adm-incident-send]'));assert.ok((await workspace()).admin.incidents.find(row=>row.id===incident.id).registry.messageId);});

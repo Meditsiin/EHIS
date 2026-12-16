@@ -444,9 +444,12 @@ export const patientRecords = [
       { id: 'leo-nursing', kind: 'nursing', title: 'Overnight nursing assessment', author: 'Jaana Ilves · Ward 4B', time: '2026-12-04T07:20:00+02:00', encounterId: 'current', body: 'Settled overnight. Call bell within reach. Patient reports no dizziness when mobilising to the bathroom this morning.' },
       { id: 'leo-pulmonology', kind: 'consultation', title: 'Pulmonology consultation', author: 'Katrin Saar · Pulmonology', time: '2026-12-01T15:00:00+02:00', encounterId: 'current', status: 'Signed',
         body: 'Suspected right upper lobe lung cancer. CT on 30 November showed a 34 mm mass and a suspicious right hilar node. Neither malignancy nor nodal involvement has been confirmed by biopsy. Provisional clinical stage cT2a cN1 cM0 (IIB, TNM 8) based on available imaging. Distant staging is incomplete. ECOG 1. Referred for thoracic tumour board review on 8 December to discuss tissue sampling and further staging.' },
+      { id: 'leo-er-history', kind: 'medical-history', historySetting: 'emergency', historyVisit: 'emergency:0', title: 'ER history', author: 'Eleri Raud', time: '2026-11-27T08:15:00+02:00', encounterId: 'current', status: 'Signed',
+        body: "Complaints: Dizziness on standing.\n\nHistory of present illness: This morning, on getting out of bed, he felt light-headed and had to sit down. The episode lasted a few minutes. He reports no fall or loss of consciousness. He has eaten and drunk less than usual over the past two days.\n\nPast medical history: Hypertension. He recalls taking two blood pressure medicines but is unsure of the doses.\n\nFamily history: Not yet discussed.\n\nSocial history: Lives alone and usually walks without assistance. His daughter can bring his medication list.\n\nObjective findings: Alert and able to describe the episode. No dizziness while seated.\n\nAssessment and plan: Admitted for observation after an episode of dizziness. Medication history to be clarified on the ward." },
     ],
     events: [
       { id: 'leo-admission', encounterId: 'current', time: '2026-11-27T08:00:00+02:00', label: 'Arrived at ER', type: 'encounter', status: 'Done', detail: 'Dizziness assessment · admitted to Ward 4B, Bed 14' },
+      { id: 'leo-er-history-event', encounterId: 'current', time: '2026-11-27T08:15:00+02:00', label: 'ER history', type: 'note', status: 'Done', detail: 'Medical history · Eleri Raud', noteId: 'leo-er-history' },
       { id: 'leo-chest-ct-event', encounterId: 'current', time: '2026-11-30T14:00:00+02:00', label: 'Chest CT', type: 'imaging', status: 'Done', detail: 'Final report available', reportId: 'leo-chest-ct', requestingClinician: 'Andres Mägi' },
       { id: 'leo-pulmonology-event', encounterId: 'current', time: '2026-12-01T15:00:00+02:00', label: 'Pulmonology consultation', type: 'note', status: 'Done', detail: 'Katrin Saar · Pulmonology', noteId: 'leo-pulmonology' },
       { id: 'leo-review-event', encounterId: 'current', time: '2026-12-04T09:30:00+02:00', label: 'Morning review', type: 'note', status: 'Done', detail: 'Clinical note · Andres Mägi', noteId: 'leo-review' },
@@ -2142,7 +2145,7 @@ export function parseCommand(input) {
 }
 
 // Seeded patients, or registered ones (W1/W7, e.g. emergency arrivals); the API checks that a registered record exists.
-const orderablePatient = id => patientRecords.some(record => record.patient.id === id) || /^REG-\d{6}$/.test(id);
+const orderablePatient = id => patientRecords.some(record => record.patient.id === id) || /^REG-(?:\d{6}|[1-9]\d{6,14})$/.test(id);
 export function draftOrder(command, patientId = command?.patientId || patient.id) {
   const requested = Array.isArray(command?.testIds) ? command.testIds : panels.find(panel => panel.id === command?.panelId)?.testIds;
   if (!requested) throw new Error('Choose a panel from the demo catalog.');

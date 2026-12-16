@@ -28,6 +28,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     assert.equal(await page.locator('html').getAttribute('lang'), language);
     await chart();
     await page.locator('[data-action="new-document"]').first().click();
+    await page.locator('#note-form').waitFor();
     assert.equal(await page.getByRole('dialog').getByRole('heading', { name: translate(language, 'New entry'), exact: true }).count(), 1);
     const host = page.locator('.rich-text-editor:has(#note-body)'), surface = host.locator('.rich-text-surface');
     const source = page.locator('#note-body');
@@ -131,6 +132,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     const toggle = page.locator(`[data-timeline-toggle="note-${note.id}"]`);
     if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
     await page.locator(`[data-care-event="note-${note.id}"]`).click();
+    await page.locator('.note-source-body').waitFor();
     assert.equal(await page.locator('.note-source-body h2').count(), 1);
     assert.equal(await page.locator('.note-source-body ul li,.note-source-body ol li').count(), 4);
     assert.equal(await page.locator('.note-source-body img').count(), 0);

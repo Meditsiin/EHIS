@@ -58,7 +58,18 @@ await withStaffPage(async ({ page, url, local, demoPassword }) => {
       await watch.dispose();
     };
   }
+  const initialSessions = [];
+  const trackSession = req => {
+    if (req.method() === 'GET' && req.url().endsWith('/api/ehr/session')) initialSessions.push(req);
+  };
+  page.on('request', trackSession);
   await open(page);
+  page.off('request', trackSession);
+  assert.equal(initialSessions.length, 1, 'The early session lookup is consumed once');
+  assert.equal(initialSessions[0].headers()['x-ehr-resume'], 'current');
+  assert.deepEqual(await page.evaluate(() => performance.getEntriesByType('mark')
+    .map(entry => entry.name).filter(name => name.startsWith('ehis-'))),
+    ['ehis-session-request', 'ehis-modules-ready', 'ehis-session-ready', 'ehis-workspace-received', 'ehis-screen-ready']);
   assert.doesNotMatch(await page.title(), /Maya|Bennett|2048/);
   assert.doesNotMatch(await page.evaluate(() => JSON.stringify(history.state)), /Maya|Bennett|2048/);
 

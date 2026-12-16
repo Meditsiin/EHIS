@@ -1,4 +1,5 @@
 // Named patient messaging, ISBAR duty handover and the department staff calendar.
+import { reminderPanel } from './reminder-view.js';
 import { consultantRoster, installConsultantRoster } from './consultant-roster.js';
 import { coverageView, installCoverage } from './coverage-view.js';
 import { t, recordText } from './i18n.js';
@@ -37,7 +38,7 @@ export function renderTeamwork() {
   const view = ui(), tabs = teamworkTabs(user());
   if (!tabs.some(([id]) => id === view.tab)) view.tab = tabs[0][0];
   const body = view.tab === 'messages' ? messages() : view.tab === 'handovers' ? handovers() : view.tab === 'stock' ? stock() : view.tab === 'report' ? report() : roster();
-  return `<div class="workspace-heading"><h1>${h(t('Teamwork'))}</h1></div><div class="segmented wrap">${tabs.map(([id, label]) => `<button data-tw-tab="${id}" aria-pressed="${view.tab === id}">${h(t(label))}</button>`).join('')}</div>${notes()}${body}`;
+  return `<div class="workspace-heading"><h1>${h(t('Teamwork'))}</h1></div><div class="segmented wrap">${tabs.map(([id, label]) => `<button data-tw-tab="${id}" aria-pressed="${view.tab === id}">${h(t(label))}</button>`).join('')}</div><div data-reminder-panel>${reminderPanel()}</div>${notes()}${body}`;
 }
 export function openTeamMessage(row) {
   if (!row) return;

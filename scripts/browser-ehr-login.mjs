@@ -122,6 +122,8 @@ await withEhrBrowser(async ({ browser, url }) => {
   assert.equal(await page.locator('[data-action="sign-out"]').count(), 1, 'The profile offers one sign-out action');
   assert.equal(await page.locator('[data-action="user-switch"]').count(), 0, 'Account switching uses sign-out');
   assert.equal(await page.locator('#profile-language').inputValue(), 'en');
+  assert.equal(await page.locator('#profile-theme').inputValue(), 'light');
+  await page.locator('#profile-theme').selectOption('dark');
   const otherHospital = await page.locator('#profile-hospital').evaluate(select => [...select.options].find(option => option.value !== select.value).value);
   await page.locator('#profile-hospital').selectOption(otherHospital);
   await page.locator('#profile-start-area').selectOption('ward');
@@ -142,6 +144,8 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator('#profile-language').selectOption(language);
     assert.equal(await page.locator('html').getAttribute('lang'), language);
     assert.equal(await page.locator('#profile-language').inputValue(), language);
+    assert.equal(await page.locator('#profile-theme').inputValue(), 'dark');
+    assert.equal(await page.locator('#profile-theme option:checked').innerText(), language === 'et' ? 'Tume' : 'Dark');
     assert.ok((await page.locator('#profile-language').boundingBox()).width <= 160);
     assert.equal(await page.locator('#profile-start-area').inputValue(), 'ward');
     assert.equal(await page.locator('#profile-ward').inputValue(), '4a');
@@ -188,6 +192,13 @@ await withEhrBrowser(async ({ browser, url }) => {
   await mobile.locator('[data-phone-confirm]').click();
   await signedIn(mobile, 'demo-piret');
   await mobile.locator('.user-menu').click();
+  assert.equal(await mobile.locator('#profile-theme').inputValue(), 'light', 'Signing out discards the unsaved theme');
+  const profileColors = () => mobile.locator('dialog[open]').evaluate(dialog => {
+    const style = getComputedStyle(dialog);
+    return [style.backgroundColor, style.color];
+  });
+  const lightColors = await profileColors();
+  await mobile.locator('#profile-theme').selectOption('dark');
   assert.notEqual(await mobile.locator('#profile-start-area').inputValue(), 'ward', 'Signing out discards unsaved defaults');
   assert.equal(await mobile.locator('.profile-phrase').count(), 0);
   await mobile.locator('#profile-start-area').selectOption('ward');
@@ -197,10 +208,15 @@ await withEhrBrowser(async ({ browser, url }) => {
   await mobile.locator('#profile-ward-mode').selectOption('list');
   await mobile.locator('button[form="profile-form"]').click();
   await mobile.locator('#profile-form').waitFor({ state: 'hidden' });
+  const scheme = page => page.locator('html').evaluate(root => getComputedStyle(root).colorScheme);
+  assert.equal(await scheme(mobile), 'dark');
   await mobile.locator('.workarea-nav [data-care="ward"]').click();
   assert.equal(await mobile.locator('#ward-filter').inputValue(), '4a');
   await mobile.locator('#ward-filter').selectOption('4b');
   await mobile.locator('.user-menu').click();
+  const darkColors = await profileColors();
+  assert.notEqual(darkColors[0], lightColors[0], 'The dialog background changes with the theme');
+  assert.notEqual(darkColors[1], lightColors[1], 'The dialog text changes with the theme');
   await mobile.locator('button[form="profile-form"]').click();
   await mobile.locator('#profile-form').waitFor({ state: 'hidden' });
   assert.equal(await mobile.locator('#ward-filter').inputValue(), '4b', 'Unchanged defaults keep a temporary ward selection');
@@ -208,10 +224,18 @@ await withEhrBrowser(async ({ browser, url }) => {
   await mobile.locator('.workarea-nav [data-care="ward"][aria-current="page"]').waitFor();
   assert.equal(await mobile.locator('#ward-filter').inputValue(), '4a');
   await mobile.locator('[data-ward="list"][aria-pressed="true"]').waitFor();
+  assert.equal(await scheme(mobile), 'dark', 'The saved theme survives a reload');
+  await mobile.emulateMedia({ media: 'print' });
+  assert.equal(await scheme(mobile), 'light');
+  await mobile.emulateMedia({ media: 'screen' });
   assert.equal(await mobile.locator('[data-action="administration"]').count(), 0);
   assert.equal(requests.at(-1).data.phone, '+37255550000');
   assert.equal('password' in requests.at(-1).data, false);
   assert.equal('userId' in requests.at(-1).data, false);
+  await mobile.locator('.user-menu').click();
+  await mobile.locator('[data-action="sign-out"]').click();
+  await mobile.locator('.signin-page').waitFor();
+  assert.equal(await scheme(mobile), 'light', 'The sign-in screen clears personal display preferences');
   await mobile.context().close();
 
   const password = await open();
@@ -229,7 +253,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   await password.screenshot({ path: path.join(profileScreenshots, 'et-doctor.png') });
   await password.locator('dialog .close-button').click();
   await password.locator('.user-menu').click();
-  for (const [key, value] of Object.entries({ patientScope: 'all', chartTab: 'lab', taskScope: 'ward', calendarRange: 'month', density: 'compact', textSize: 'large', messageDuration: 'brief' })) {
+  for (const [key, value] of Object.entries({ patientScope: 'all', chartTab: 'lab', taskScope: 'ward', calendarRange: 'month', theme: 'dark', density: 'compact', textSize: 'large', messageDuration: 'brief' })) {
     await password.locator('#profile-' + key).selectOption(value);
   }
   await password.locator('#profile-teamBadges').uncheck();
@@ -245,7 +269,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   };
   await save();
   await password.reload();
-  await password.locator('html[data-density="compact"][data-text-size="large"]').waitFor();
+  await password.locator('html[data-theme="dark"][data-density="compact"][data-text-size="large"]').waitFor();
   assert.equal(await password.locator('#patient-scope').inputValue(), 'all');
   await password.locator('#workspace [data-patient="DEMO-2048"]').first().click();
   await password.locator('.care-nav [data-care="lab"][aria-current="page"]').waitFor();
@@ -260,10 +284,13 @@ await withEhrBrowser(async ({ browser, url }) => {
   await password.locator('[data-scheduling-prefix="outpatient"] [data-scheduling-view="month"][aria-pressed="true"]').waitFor();
   await password.locator('.user-menu').click();
   assert.equal(await password.locator('#profile-teamBadges').isChecked(), false);
+  assert.equal(await password.locator('#profile-theme').inputValue(), 'dark');
+  await password.locator('#profile-theme').selectOption('light');
   await password.locator('#profile-phrases summary').click();
   assert.equal(await password.locator('.profile-phrase textarea').inputValue(), 'Fictional <visit>.');
   await password.locator('.profile-phrase textarea').fill('Updated fictional visit.');
   await save();
+  assert.equal(await scheme(password), 'light');
   await password.locator('.user-menu').click();
   await password.locator('#profile-phrases summary').click();
   assert.equal(await password.locator('.profile-phrase textarea').inputValue(), 'Updated fictional visit.');

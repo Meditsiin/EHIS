@@ -42,7 +42,7 @@ export function workspaceGuide(user, language, workspace, view) {
   const writable = new Set(writableTypes(user).map(item => item.id));
   const newEntry = writable.size && 'New entry';
   const controls = {
-    patients: [allows(user, 'register') && 'Register patient'],
+    patients: ['Open patient', allows(user, 'register') && 'Register patient'],
     chart: [newEntry, canOrderServices(user) && 'New order', allows(user, 'diagnose') && 'Add diagnosis',
       allows(user, 'admit') && 'Admit', 'More'],
     documentation: [newEntry],

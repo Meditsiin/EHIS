@@ -10,10 +10,9 @@ export default {
   'Total sessions': 'Seansse kokku',
   'Sessions per week: {count}': 'Seansse nädalas: {count}',
   'Books only the selected weekdays. Dialysis stations work on public holidays; a day that cannot be booked is listed below before you book.': 'Broneeritakse ainult valitud nädalapäevadele. Dialüüsikohad töötavad ka riigipühadel; päev, mida ei saa broneerida, kuvatakse enne broneerimist allpool.',
-  'For another location, open dialysis slots in Appointment times → Open slots → Dialysis outside the hospital.': 'Muu asukoha jaoks ava dialüüsiajad: Vastuvõtuajad → Ava vastuvõtuajad → Dialüüs väljaspool haiglat.',
-  'Dialysis outside the hospital': 'Dialüüs väljaspool haiglat',
+  'A department head or administrator can add a station in Appointment times → More → Open slots → Room → New external dialysis station.': 'Osakonnajuhataja või administraator saab lisada koha menüüs Vastuvõtuajad → Veel → Ava vastuvõtuajad → Ruum → Uus haiglaväline dialüüsikoht.',
   'External dialysis location': 'Haiglaväline dialüüsikoht',
-  'Enter the location, for example Keila dialysis centre. Leave blank to use the selected room.': 'Sisesta asukoht, näiteks Keila dialüüsikeskus. Valitud ruumi kasutamiseks jäta väli tühjaks.',
+
   'The permission end date must be on or after its start date.': 'Loa lõppkuupäev ei tohi olla enne alguskuupäeva.',
   'The patient already has a dialysis booking permission for these dates.': 'Patsiendil on nendeks kuupäevadeks juba dialüüsi broneerimisluba.',
   'Choose dialysis weekdays available on this calendar.': 'Vali selles kalendris avatud dialüüsi nädalapäevad.',

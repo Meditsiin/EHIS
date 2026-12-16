@@ -6,8 +6,13 @@ await withEhrBrowser(async ({ browser, url }) => {
   const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/Tallinn', viewport: { width: 1440, height: 900 } });
   await context.addInitScript(() => { if (!localStorage.getItem('ehis.language')) localStorage.setItem('ehis.language', 'en'); });
   const page = await context.newPage(), errors = [];
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(30000);
   page.on('pageerror', error => errors.push(error.message));
+  async function openFromList(id) {
+    const opening = page.waitForResponse(response => response.url().endsWith(`/patients/${id}/access`));
+    await page.locator(`.source-link[data-patient="${id}"]`).first().click();
+    assert.equal((await opening).status(), 200, 'Opening is saved before the next profile change or reload');
+  }
   assert.equal((await page.request.post(url + '/api/ehr/session', { data: { userId: 'demo-andres', password: demoPassword } })).status(), 200);
   const workspace = await (await page.request.get(url + '/api/ehr/workspace')).json();
   const restricted = workspace.records.find(record => record.restricted);
@@ -30,11 +35,16 @@ await withEhrBrowser(async ({ browser, url }) => {
   assert.equal(await page.locator('.favourites-nav').count(), 0, 'Legacy work-area pins do not create a sidebar section');
   assert.equal(await page.locator('[data-favourite^="view|"]').count(), 0, 'Work-area titles have no favourite toggle');
   assert.equal(await page.locator('h1').innerText(), 'Patient list', 'Work-area headings retain their navigation labels');
-  await page.locator('[data-patient="DEMO-2048"]').first().click();
+  await page.locator('.source-link[data-patient="DEMO-2048"]').first().click();
   await group.click();
   assert.equal(await page.locator('#dialog-title').innerText(), 'Recent patients');
   assert.deepEqual(await recentIds(), ['DEMO-2048'], 'History is available without favourites');
-  await close.click();
+  await recent.locator('[data-remove-shortcut="recent"]').click();
+  await group.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('#detail-dialog').isVisible(), false, 'Removing the final shortcut closes the chooser');
+  await page.locator('.workarea-nav [data-care="patients"]').click();
+  await openFromList('DEMO-2048');
+  await group.waitFor();
   assert.equal((await page.request.put(url + '/api/ehr/profile/preferences', { data: { favourites } })).status(), 200);
   await page.reload();
   await group.waitFor();
@@ -46,7 +56,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   const extra = workspace.records.find(record => !record.restricted && !patients.includes(record));
   assert.ok(extra, 'The fixture includes an unpinned patient');
   await page.locator('#patient-scope').selectOption('all');
-  await page.locator(`[data-patient="${extra.patient.id}"]`).first().click();
+  await page.locator(`.source-link[data-patient="${extra.patient.id}"]`).first().click();
   for (const count of [20, 19]) {
     const saved = page.waitForResponse(response => response.url().endsWith('/api/ehr/profile/preferences') && response.request().method() === 'PUT');
     await page.locator(`[data-favourite="patient|${extra.patient.id}"]`).click();
@@ -162,15 +172,19 @@ await withEhrBrowser(async ({ browser, url }) => {
   for (const id of visit) {
     await page.locator('.workarea-nav [data-care="patients"]').click();
     await page.locator('#patient-scope').selectOption('all');
-    await page.locator(`.source-link[data-patient="${id}"]`).click();
+    await openFromList(id);
     await page.locator(`[data-patient-context="${id}"]`).waitFor();
   }
+  // Exercise paging with the persisted hospital list, including all 21 distinct openings.
+  await page.reload();
+  await group.waitFor();
   await page.locator('.favourites-nav').screenshot({ path: 'artifacts/ehr-recent-sidebar-et.png' });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('[data-action="open-sidebar"]').click();
   await group.click();
   assert.equal(await page.locator('#dialog-title').innerText(), 'Patsientide otseteed');
   await page.getByRole('heading', { name: 'Viimati vaadatud' }).waitFor();
+  await page.locator('#detail-dialog').screenshot({ path: 'artifacts/ehr-recent-mobile-et.png' });
   const history = page.getByRole('region', { name: 'Viimati vaadatud' });
   const rows = history.locator('[data-patient]');
   assert.deepEqual(await rows.evaluateAll(items => items.map(item => item.dataset.patient)), visit.toReversed());
@@ -179,7 +193,6 @@ await withEhrBrowser(async ({ browser, url }) => {
   assert.ok(await previous.isDisabled());
   assert.equal(await history.getByRole('status').innerText(), '1–20 / 21');
   await checkFit();
-  await page.locator('#detail-dialog').screenshot({ path: 'artifacts/ehr-recent-mobile-et.png' });
   await next.click();
   assert.equal(await rows.count(), 1);
   assert.equal(await rows.first().getAttribute('data-patient'), 'DEMO-2048');
@@ -199,6 +212,20 @@ await withEhrBrowser(async ({ browser, url }) => {
   await page.locator('[data-patient-context="DEMO-2048"]').waitFor();
   await group.click();
   assert.equal(await rows.first().getAttribute('data-patient'), 'DEMO-2048', 'An older patient moves to the start when reopened');
+  const removePin = page.locator('[data-remove-shortcut="favourite"][data-id="DEMO-2048"]');
+  await removePin.click();
+  await removePin.waitFor({ state: 'detached' });
+  assert.equal(await rows.first().getAttribute('data-patient'), 'DEMO-2048', 'Removing a pin leaves the recent entry');
+  await next.click();
+  const last = await rows.first().getAttribute('data-patient');
+  await history.locator('[data-remove-shortcut="recent"]').click();
+  await next.waitFor({ state: 'detached' });
+  assert.equal(await rows.count(), 20, 'Removing the only item on page two returns to the first page');
+  await page.reload();
+  await group.click();
+  assert.equal(await removePin.count(), 0, 'Removing a pin survives reload');
+  assert.equal(await history.locator(`[data-patient="${last}"]`).count(), 0);
+  assert.equal(await next.count(), 0, 'Removing a recent entry survives reload');
   assert.deepEqual(errors, [], 'No browser errors');
   process.stdout.write('EHR favourites and recent charts: pins, notes, visit order, identity, chart access, desktop/icon rail/tablet/mobile, and Estonian PASS\n');
-});
+}, { startupTimeout: 120000 });

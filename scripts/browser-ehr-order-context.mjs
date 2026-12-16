@@ -37,7 +37,12 @@ await withEhrBrowser(async ({ browser, url }) => {
   const question = 'Demo chest study for comparison.';
   data = await doctor.call('imaging-orders', { patientId: 'DEMO-2048', encounterId: 'current', modality: 'xr', region: 'chest', contrast: false, priority: 'Routine', question, scheduledAt: '2026-12-04T12:00:00+02:00' });
   const xray = data.imagingOrders.find(order => order.question === question);
-  async function close(view = page) { if (await view.locator('dialog[open]').count()) await view.locator('dialog[open] .close-button').click(); }
+  async function close(view = page) {
+    const button = view.locator('dialog[open] .close-button');
+    if (!await button.count()) return;
+    await button.click();
+    if (await view.locator('dialog[open] .dialog-error[data-validation]:visible').count()) await button.click();
+  }
   async function navigate(view, selector) {
     await close(view);
     const target = view.locator(selector);
@@ -87,7 +92,9 @@ await withEhrBrowser(async ({ browser, url }) => {
   await page.locator(`[data-order-again="laboratory|${original.id}"]`).click();
   await back.click();
   assert.equal(await page.locator('#order-comment').inputValue(), 'Unsubmitted comment');
-  page.once('dialog', message => message.accept());
+  await back.click();
+  await page.locator('#detail-dialog .dialog-error[data-validation]:visible').first().waitFor();
+  assert.equal(await page.locator('#order-comment').inputValue(), 'Unsubmitted comment');
   await back.click();
   assert.equal(await back.count(), 0);
   assert.equal(await page.locator('#orders-kind').inputValue(), 'laboratory');
@@ -105,7 +112,11 @@ await withEhrBrowser(async ({ browser, url }) => {
   await snapshot(page, 'prior-order-review');
   await page.locator('#draft-timing').selectOption('tomorrow');
   await page.locator('#order-reuse-reviewed').check();
+  const orderResponse = page.waitForResponse(response => response.url().endsWith('/api/ehr/orders') && response.request().method() === 'POST');
   await page.locator('[data-action="confirm-order"]').click();
+  const scoped = await (await orderResponse).json();
+  assert.equal(scoped.record.patient.id, original.patientId);
+  assert(!scoped.records && scoped.orders.length && scoped.orders.every(item => item.patientId === original.patientId));
   await page.locator('#draft-components').waitFor({ state: 'hidden' });
   const copied = (await workspace()).orders.at(-1);
   assert.deepEqual(copied.reusedFrom, { kind: 'laboratory', id: original.id, label: original.label, at: original.createdAt, by: original.requester }, 'Saving clinical reuse keeps server-derived lineage');

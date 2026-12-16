@@ -6,7 +6,18 @@
 1. Ava õige patsient ja vali **Dokumentatsioon → Uus kanne**.
 2. Vali **Kande liik** ja **Ravijuht**. Kontrolli kuupäeva, täida vorm ja vaata tekst üle.
 3. Pooleli tööks vali **Salvesta mustand**. Valmis kande puhul vali **Allkirjasta ja salvesta**. Resident, üliõpilane või muu juhendatav kasutaja valib **Saada allkirjastamiseks**.
-4. Kontrolli dokumentatsioonis kande olekut. Juhendaja kinnitust ootav kanne vajab veel tema allkirja.
+4. Kui keegi salvestas vahepeal uue versiooni, jääb sinu tekst vormile. Võrdle tekste, ühenda vajalikud muudatused ning kontrolli enne uuesti salvestamist kande aega ja lugejaid.
+5. Kontrolli dokumentatsioonis kande olekut. Juhendaja kinnitust ootav kanne vajab veel tema allkirja.
+6. Pikas haigusloos näed esmalt viimaseid kirjeid. Varasemate vaatamiseks vali haigusloos **Laadi kogu ajalugu** või dokumentatsioonis **Laadi vanemad sissekanded**. Otsing hõlmab ka varasemaid kandeid, mida sul on õigus lugeda.
+
+### Arstlik anamnees
+<!-- 24 | medical history anamnesis history of present illness anamnees lisa anamnees jätka anamneesi vali jaotis -->
+
+1. Vali ravijuht paneelil **Visiidid ja haiglaravi**. Epikriisi kohal vali **Lisa anamnees** või **Jätka anamneesi**. Iga osakonnas viibimise kohta saab koostada ühe anamneesi. Uue saab lisada raviosakonna vahetumisel, näiteks EMOst sisehaiguste osakonda üleviimisel.
+2. Sama haiglaravi ajal täidetakse kõik jaotised viimase allkirjastatud anamneesi põhjal, sh seotud EMO visiidilt. Eelmisest haiglaravist kanduvad üle **Varasemad haigused**, **Perekonna anamnees** ja **Sotsiaalne anamnees**.
+3. Märge **Üle kantud** tähistab muutmata teksti. Vajadusel vali **Alusta tühjalt**. Jaotiste vahel liigu loendi, menüü **Vali jaotis** või klahvidega **Alt + ↑** ja **Alt + ↓**. Vormindusriba ja **Markdown** toimivad aktiivsel väljal.
+4. Vali **Võrdle eelmise anamneesiga** või **Eelvaade**. Kontrolli teksti ja kinnita ülevaatamine. Muudatused säilivad samal vahelehel 30 minutit. Hiljem jätkamiseks vali **Salvesta mustand**.
+5. Vali **Allkirjasta ja salvesta** või **Saada allkirjastamiseks**. EMO ja osakonna eraldi kandeid saad võrrelda ka jaotises **Haiguse anamnees**.
 
 ### Vastuvõtukanne ja ravijuhu valik
 <!-- 24 | admission documentation medical history anamnesis hospitalisation vastuvõtt sissekanne anamnees haiguslugu ravijuht -->
@@ -49,6 +60,16 @@
 3. Salvesta protokoll oma rolli lubatud viisil. Kontrolli, et kande kellaaeg vastaks toimunud protseduurile, eriti hilisema dokumenteerimise korral.
 4. Faili lisamiseks ava **Andmevahetus → Lisa dokument või foto** ja seo manus sobiva protseduuriga, kui seoseväli on pakutud. Kohalik manus ei tõenda pildi saatmist päris PACS-i.
 
+### Vestlusest anamneesini
+<!-- 24,30,189 | visit draft voice assistant transcription history social family tehisintellekti abiline anamnees vestlus patsiendiga -->
+
+1. Vali ravijuht ja ava **Eia**. Kasuta ainult väljamõeldud andmeid. Suulise küsimuse jaoks vali **Küsi häälega**, kontrolli teksti ja saada sõnum.
+2. Vali **Visiidi mustand**. Uue osakonnas viibimise alguses on vaikimisi valitud **Arstlik anamnees**, pärast anamneesi lisamist **Arsti sissekanne**. Konsulteerival arstil on vaikimisi valitud **Konsultatsioonikanne**, ambulatoorsel visiidil **Ambulatoorse visiidi kanne**. Vajadusel muuda kande liiki. Vali **Vestlus patsiendiga** ja kinnita nõusolek või vali **Dikteeri ise**.
+3. **Lõpeta ja ava mustand** saadab teksti tehisintellekti teenusele, salvestab üleskirjutuse ja soovitused vestluste ajalukku ning avab kande. Teksti eelnevaks muutmiseks vali **Ainult üleskirjutus**, seejärel **Ava mustand**.
+4. Kontrolli märgitud kohti ja varasemast anamneesist üle toodud andmeid. Nupuga **Täienda häälega** saad dikteerida parandusi või lisada teavet. Kontrolli ettepanekut ja vali **Rakenda muudatused** või **Loobu**.
+5. Salvesta kanne. Kontrolli ja salvesta Eia pakutud kodused ravimid ning diagnoosid eraldi.
+6. Haigusloos on allergiate all **Haiguse anamnees** ja **Perekonna ja sotsiaalne anamnees**. Kuupäev avab algkande.
+
 ### Dikteerimine ja teksti vormistamine
 <!-- 30,189 | dictation speech ambient AI draft format voice dikteerimine kõnetuvastus salvestus tehisintellekt mustand -->
 
@@ -61,7 +82,7 @@
 <!-- 190,191,192 | AI summary coding prediction source evidence accept reject tehisintellekt kokkuvõte diagnoosisoovitus riskiennustus allikas -->
 
 1. Ava patsiendi **Kokkuvõte**. Kui tehisintellekti teenus on seadistatud, käivita kokkuvõtte loomine selle jaotise nupust või vali olemasoleval kokkuvõttel **Uuenda kokkuvõtet**.
-2. Ava lausete juures olevad allikaviited ja kontrolli väiteid algkannete ning tulemuste vastu. Jälgi kokkuvõtte loomisaega ja valitud ravijuhtu.
+2. Kontrolli kokkuvõtte kuupäeva ja ravijuhtu. **Uued andmed** näitab, mitu kannet, analüüsitulemust või muud kliinilist muutust on pärast kokkuvõtte koostamist lisandunud. Kokkuvõtte tekst muutub alles siis, kui valid **Uuenda kokkuvõtet**. Ava lausete juures olevad viited ja võrdle väiteid algkannete ning tulemustega.
 3. Diagnooside juures kasuta vajadusel **Soovita puuduvaid diagnoose tehisintellektiga**. Ava pakutud diagnoosi lisamisvorm, kontrolli koodi ning määra episood ja diagnoosi liik ise.
 4. Nupu **Soovita kande põhjal** märksõnasoovituste korral vali lähtekanne ja kasuta **Nõustu ja vaata üle** või **Lükka soovitus tagasi**. Nõustumine avab ülevaatuse ega asenda lõplikku salvestamist.
 5. Kasuta riskihindamiseks eraldi skoorivormi ja selle lähteandmeid. Tehisintellekti kokkuvõtet ega märksõnasoovitust ei esitata valideeritud riskiennustusena. Ülesannete 189–192 algses demoseadistuses puudus mudeliühendus, praegused nupud sõltuvad teenuse aktiveerimisest.
@@ -72,7 +93,8 @@
 1. Ava patsiendi **Kokkuvõte → Diagnoosid** ja vali diagnoosi lisamine. Vali esmalt ravijuht, mille kohta diagnoosi dokumenteerid.
 2. Otsi RHK-10 koodi, nimetuse osa või seotud märksõna järgi. Ava tulemus ja kontrolli täpset nimetust. Demokataloogi puuduvat diagnoosi ei tohi asendada juhusliku sarnase koodiga.
 3. Määra põhi- või kaasuv diagnoos ning vormis pakutud esmasuse, kindluse ja kroonilisuse tunnused. Salvesta ja kontrolli diagnoosiloendis selle episoodi seost.
-4. Uue episoodi korral kontrolli üle kantud kroonilisi probleeme ja nende kehtivust. Paranda aegunud kirje vastava diagnoosi muutmise kaudu. Täielik RHK-10 ja RHK-11 kataloog ei ole kohaliku demo põhjal tõendatud.
+4. Kui sama diagnoosi muudeti samal ajal, vali kattuvate muudatuste puhul sobiv väärtus. Vali **Rakenda ülevaadatud muudatused**, kontrolli vormi ja salvesta uuesti.
+5. Uue episoodi korral kontrolli üle kantud kroonilisi probleeme ja nende kehtivust. Paranda aegunud kirje vastava diagnoosi muutmise kaudu. Täielik RHK-10 ja RHK-11 kataloog ei ole kohaliku demo põhjal tõendatud.
 
 ### Patsiendi lisaandmed ja päise hoiatused
 <!-- 37,39,41,76 | patient details header allergy language interpreter weight height alert patsiendi andmed päis allergia tõlk kehakaal pikkus hoiatus -->
@@ -128,7 +150,7 @@
 ### NEWS2 ja sepsise hoiatuse eskaleerimine
 <!-- 31,33,35 | NEWS2 sepsis deterioration MET acknowledge escalation guideline NEWS seisundi halvenemine sepsis hoiatus eskaleerimine ravijuhend -->
 
-1. Ava patsiendi hoiatus ja selle aluseks olevad elulised näitajad. Kontrolli mõõtmisaega ja üksikväärtusi.
+1. Klõpsa NEWS2 skooriga hoiatusreal, et näha tegutsemisjuhist, vastutajat ja eskaleerimise üksikasju. Kontrolli mõõtmisaega ja eluliste näitajate üksikväärtusi.
 2. Vali **Kinnita tutvumine**, seejärel **Dokumenteeri eskaleerimine** või **Kutsu MET**. Märgi kutsutu, aeg, vastus, toimingud ja uus jälgimissagedus. **Teavita valvearsti** annab valvearstile tööülesande; helista siiski eraldi.
 3. Rasedal vererõhk alates 160/110 ja vastsündinul glükoos alla 2,6 mmol/l annavad punase teate **Teavita arsti**. See kaob, kui eskaleerimine on dokumenteeritud. **Jälgimine hilineb** hoiatab NEWS2 miinimumsageduse järgi.
 4. Arsti hindamiseks vali **Registreeri arsti reageering**. Põhjendatud sulgemisel vali **Sulge hoiatus** ja sisesta põhjus.
@@ -160,7 +182,7 @@
 3. Jälgimislehelt saab ka **Lisa sissevõtt või väljutus**, **Teavita arsti**, sünnitanul **Sünnitusjärgne kontroll** ning **Muuda hingamistoetust**.
 4. Paranduseks ava salvestatud mõõtmise detailid ja vali parandamise või eksliku sisestuse toiming.
 5. Arst muudab sihtvahemikke valikuga **Veel → Jälgimise sihtväärtused**. ↑ ja ↓ tähistavad sihtvahemikust väljas väärtust, ravimireal ! registreerimata annust.
-6. Ajas liikumiseks lohista graafikut külgsuunas või keri tõstuklahviga. Ravimi nimi avab korralduse, annus manustamiskande.
+6. Ajas liikumiseks lohista graafikut külgsuunas või keri tõstuklahviga. Kui leht mahub kõrguselt ekraanile, saad tabelit külgsuunas kerida ka hiirerattaga. Ravimi nimi avab korralduse, annus manustamiskande.
 
 ### Jälgimissageduse ülevaatus
 <!-- - | monitoring review observation frequency vital signs urine output repeated tests jälgimissagedus mõõtmisajad tunnidiurees -->
@@ -181,8 +203,8 @@
 ### Õendusanamnees ja õendusplaani kinnitamine
 <!-- 77,84 | nursing assessment NANDA care plan intervention outcome pressure prevention õendusanamnees õendusplaan sekkumine tulemus lamatis -->
 
-1. Ava **Õendusabi → Õendusplaan → Uus õendushindamine**. Täida hinnatud valdkonnad ja jäta teadmata info hindamata.
-2. Salvesta hindamine ja vali **Lisa õendusdiagnoos**. Kontrolli pakutud diagnoose ning vali sobiv kirje. Kataloog on demo alamhulk.
+1. Ava **Õendusabi → Õendusplaan → Uus õendusanamnees**. Vali vastused ja lisa vajaduse korral täpsustused samasse vormi. Ava **Varasem anamnees**, kontrolli allikat ja täida tühjad väljad. Vaata kopeeritud andmed üle ning hinda praegust seisundit uuesti. Pooleli töö salvesta mustandina.
+2. Allkirjasta anamnees ja vali **Lisa õendusdiagnoos**. Kontrolli pakutud diagnoose ning vali sobiv kirje. Kataloog on demo alamhulk.
 3. Märgi sekkumised, sagedus ja oodatud tulemused. Lisa plaan ning kontrolli ajastatud toiminguid. Fototeraapia korralduseks vali diagnoos **Vastsündinu kollasus, vajab fototeraapiat**, sobiv fototeraapia sekkumine (ühekordne, kahekordne või vahelduv valgus) ja **Mõõda ja dokumenteeri kehatemperatuur** näiteks iga 2 tunni järel.
 4. Registreeri tehtud tegevus selle ajamärgise kaudu. Hinda tulemust nupuga **Hinda** ning lahendatud probleem sulge plaanis.
 5. Hilinenud toimingu puhul vali **Anna hilinenud toiming üle**, määra saaja ja kontrolli üleandmist. Ära märgi tegemata toimingut tehtuks vahetuse lõpetamiseks.
@@ -215,8 +237,8 @@
 ### Õendusvahetuse üleandmine ja lõplik õenduskokkuvõte
 <!-- 82,84 | nursing handover SBAR discharge summary draft final õendus üleandmine vahetus õendusepikriis mustand lõplik -->
 
-1. Ava **Õendusabi → Üleandmine**. Kontrolli vahetuse andmeid, lõpetamata toiminguid, vahendeid, õpetust ja viimaseid hinnanguid.
-2. Vali kokkuvõtte õenduskandena salvestamine või SBAR üleandmine. Vali lisatavad haigusloo andmed ning täienda tekst.
+1. Ava **Õendusabi → Üleandmine**. Kontrolli vahetust, ravipiiranguid, mõõtmisi, ravimite manustamist, vahendeid ja tegemata sekkumiste tähtaegu. Kande avamiseks vali selle väljavõte.
+2. Vali kokkuvõtte õenduskandena salvestamine või SBAR üleandmine. Vali lisatavad jaotised ja täienda teksti. SBAR-i puhul vali vastuvõttev töötaja, sisesta üksus ja lisa soovitus.
 3. Pooleli tekst salvesta mustandina. Valmis tekst kinnita nupuga **Salvesta lõpliku õenduskandena**, sest edastatav kokkuvõte kasutab lõplikke õenduskandeid.
 4. Ava **Õendusplaan → Eelvaade, prindi või saada**. Kontrolli episoodi ja adressaati ning pärast saatmist edastuse olekut. Demo saatmine ei kinnita päris TIS-i vastuvõttu.
 
@@ -301,6 +323,14 @@
 2. Vali **Saada kutsed** ning kontrolli salvestatud konsiiliumi. Vajadusel laadi kalendrikutse oma kalendrisse.
 3. Osalejad avavad kutsed oma kontodel ja salvestavad vastused. Korraldaja kontrollib puuduvaid vastuseid.
 4. Kui otsusevorm on avatud, sisesta MDT raviplaan ja struktureeritud väljad. Vali **Salvesta konsiiliumi otsus** ning kontrolli autorit ja aega.
+
+### Isiklik järelkontrolli meeldetuletus
+<!-- - | reminder follow-up snooze consultation discharge meeldetuletus järelkontroll konsultatsioon -->
+
+1. Arsti või residendina vali konsultatsiooniaknas või vastuse koostamisel **Tuleta mulle meelde**. Haigusloo kokkuvõttes leiad sama valiku menüüst **Veel**.
+2. Vali päev (vaikimisi kell 09.00 Tallinna aja järgi) või sisesta kuupäev ja kellaaeg. Soovi korral lisa märkus ja vali **Salvesta meeldetuletus**. Pooleli jäänud vastus jääb alles.
+3. Vaata meeldetuletusi jaotises **Töökorraldus → Minu meeldetuletused**. Tähtaja saabudes või patsiendi varasemal väljakirjutamisel ilmub EHISes teavitus. Vali **Ava haiguslugu**, **Lükka edasi** või **Tehtud**.
+4. Meeldetuletus on isiklik ja nähtav haigusloo lugemisõiguse ajal. Kolleegile tegevuse määramiseks kasuta raviülesannet.
 
 ### Kliinilise ülesande määramine ja täitmise kontroll
 <!-- 141,144 | task assign colleague due time repeat complete handover ülesanne kolleeg tähtaeg kordus täitmine üleandmine -->

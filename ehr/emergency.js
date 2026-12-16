@@ -271,14 +271,13 @@ function showRemoveBed(id) {
 }
 // The chosen patient's age and sex, shown in place of the unknown patient's fields (unknown for a chart this user cannot read yet).
 const patientSummary = id => { const patient = app.records().find(record => record.patient.id === id)?.patient; return patient?.age != null ? h(t('{age} years · {sex}', { age: patient.age, sex: recordText(patient.sex) })) : ''; };
-// selected: a patient just registered from this form ("Register new patient" returns here).
-function showArrival(expected, selected = 'unknown') {
-  const available = app.records().filter(record => !hasRecordedDeath(record) && !record.encounters.some(item => item.status === 'Active' && ['Emergency', 'Inpatient'].includes(item.type)));
-  const unknown = selected === 'unknown';
+const arrivalPatients = () => app.records().filter(record => !hasRecordedDeath(record) && !record.encounters.some(item => item.status === 'Active' && ['Emergency', 'Inpatient'].includes(item.type)));
+function showArrival(expected) {
+  const available = arrivalPatients();
   app.openDialog(expected ? 'Expected arrival' : 'Register arrival', `<form id="ed-arrival-form" class="stack" data-expected="${expected}">
-    ${patientPicker('ed-patient', 'Patient', available, selected, { extraOptions: [['unknown', 'Unknown patient']] })}
-    <div class="row wrap spread"><span class="small muted" id="ed-patient-summary" aria-live="polite">${patientSummary(selected)}</span>${canRegister(app.state.currentUser) ? `<button type="button" class="text-button" data-ed-register="${expected}">${app.icon('plus')}${h(t('Register new patient'))}</button>` : ''}</div>
-    <div class="field-grid" id="ed-unknown-fields" ${unknown ? '' : 'hidden'}>${field('Sex', select('ed-sex', 'Sex', [['', h(t('Choose'))], ['Male', r('Male')], ['Female', r('Female')]], '', unknown ? 'required' : ''))}${field('Estimated age', `<input id="ed-age" type="number" min="0" max="120" step="1" aria-label="${h(t('Estimated age'))}" ${unknown ? 'required' : ''}/>`)}</div>
+    ${patientPicker('ed-patient', 'Patient', available, 'unknown', { extraOptions: [['unknown', 'Unknown patient']] })}
+    <div class="row wrap spread"><span class="small muted" id="ed-patient-summary" aria-live="polite"></span>${canRegister(app.state.currentUser) ? `<button type="button" class="text-button" data-ed-register>${app.icon('plus')}${h(t('Register new patient'))}</button>` : ''}</div>
+    <div class="field-grid" id="ed-unknown-fields">${field('Sex', select('ed-sex', 'Sex', [['', h(t('Choose'))], ['Male', r('Male')], ['Female', r('Female')]], '', 'required'))}${field('Estimated age', `<input id="ed-age" type="number" min="0" max="120" step="1" aria-label="${h(t('Estimated age'))}" required/>`)}</div>
     <div class="field-grid">${field('Arrival mode', select('ed-mode', 'Arrival mode', arrivalModes.map(item => [item, h(caseType(item))]), expected ? 'Ambulance' : 'Self-presented'))}${field('Case type', select('ed-level', 'Case type', careLevels.map(item => [item, h(caseType(item))]), 'General'))}</div>
     <p class="small muted">${h(t('Preselected: General ward care. Change it when the patient needs intensive or ambulatory care.'))}</p>
     <details class="reversal-preview"><summary>${h(t('Transfer or referral letter (optional)'))}</summary><p class="small muted">${h(t('Recorded once here: the visit shows it and the arrival and admission notes start from it.'))}</p>${transferLetterFields.map(([key, label, max]) => field(label, max > 120 ? `<textarea id="ed-letter-${key}" maxlength="${max}" rows="2" aria-label="${h(t(label))}"></textarea>` : `<input id="ed-letter-${key}" maxlength="${max}" aria-label="${h(t(label))}"/>`)).join('')}</details>
@@ -439,7 +438,7 @@ export function installEmergency(context) {
     if (dataset.edRemoveBed) return showRemoveBed(dataset.edRemoveBed);
     if (dataset.edArrival) { showArrival(dataset.edArrival === 'expected'); return; }
     // The registration dialog replaces this one and returns to the arrival form with the new patient chosen.
-    if (dataset.edRegister) { const expected = dataset.edRegister === 'true'; showRegister(patientId => showArrival(expected, patientId)); return; }
+    if (dataset.edRegister !== undefined) { showRegister({ pickerId: 'ed-patient', eligible: arrivalPatients }); return; }
     if (dataset.edVisit) { showVisit(dataset.edVisit); return; }
     if (dataset.edCancelTransfer) { showCancelTransfer(dataset.edCancelTransfer); return; }
     if (dataset.edMode) { app.state.edMode = dataset.edMode; localStorage.setItem(filterKey(), JSON.stringify({ ...boardFilters(), mode: dataset.edMode })); app.render(); return; }

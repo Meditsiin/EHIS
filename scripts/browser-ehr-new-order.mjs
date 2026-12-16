@@ -16,7 +16,12 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator('.workarea-nav [data-care="patients"]').first().click();
     await findPatient(page, 'DEMO-2048');
     const open = () => clickChartControl(page.locator('[data-orders="new"]').first());
-    const close = () => page.locator('dialog[open] .close-button').first().click();
+    const close = async () => {
+      const button = page.locator('dialog[open] .close-button').first();
+      await button.click();
+      if (await page.locator('dialog[open] .dialog-error[data-validation]:visible').count()) await button.click();
+      await page.locator('dialog[open]').waitFor({ state: 'hidden' });
+    };
     const dialog = page.locator('dialog[open]'), search = page.locator('#catalogue-search');
     const back = dialog.locator('.dialog-header [data-action="dialog-back"]');
     const section = name => page.locator('[data-order-section="' + name + '"]').click();
@@ -108,10 +113,9 @@ await withEhrBrowser(async ({ browser, url }) => {
     await item('consultation:cardiology').click();
     assert.equal(await page.locator('#referral-target').inputValue(), 'specialty:cardiology');
     await page.locator('.rich-text-editor:has(#referral-question) .rich-text-surface').fill('Demo question');
-    page.once('dialog', message => message.dismiss());
     await back.click();
+    await dialog.locator('.dialog-error[data-validation]:visible').first().waitFor();
     assert.equal(await page.locator('#referral-question').inputValue(), 'Demo question');
-    page.once('dialog', message => message.accept());
     await back.click();
     await section('laboratory');
     assert.equal(await page.locator('#draft-indication').inputValue(), 'Routine review');

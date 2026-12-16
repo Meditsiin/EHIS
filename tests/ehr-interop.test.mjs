@@ -36,6 +36,8 @@ async function fixture() {
   const directory = await mkdtemp(path.join(tmpdir(), 'ehis-ehr-interop-'));
   const api = createEhrApi({ databasePath: path.join(directory, 'ehr') });
   const server = http.createServer(async (req, res) => { if (!await api.handle(req, res)) res.writeHead(404).end(); });
+  // Match scripts/serve.mjs when a long workflow reuses an idle connection.
+  server.keepAliveTimeout = 65000;
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -242,6 +244,8 @@ test('chart attachments check type and size, are searchable by keyword and extra
     const item = saved.data.interop.attachments.at(-1);
     assert.deepEqual([item.keywords, item.size, item.status], [['wound', 'abdomen'], png.length, 'Current']);
     assert.ok(saved.data.records.find(record => record.patient.id === maya).events.some(event => event.attachmentId === item.id), 'The attachment is a chart event');
+    const found = async () => (await alex('/search?q=woun%20abdo')).data.results.some(hit => hit.attachmentId === item.id);
+    assert(await found(), 'Match word prefixes across the title and keywords');
     const content = await alex(`/attachments/${item.id}/content`);
     assert.match(content.headers.get('content-disposition'), /^attachment/);
     assert.match(content.headers.get('content-security-policy'), /sandbox/);
@@ -249,6 +253,7 @@ test('chart attachments check type and size, are searchable by keyword and extra
     assert.deepEqual([content.status, content.headers.get('content-type'), content.data.equals(png)], [200, 'image/png', true]);
     assert.equal((await alex(`/attachments/${item.id}/void`, 'POST', { reason: 'Wrong patient' })).status, 200, 'Administrators may mark entered in error');
     assert.equal((await jamie(`/attachments/${item.id}/void`, 'POST', { reason: 'Again' })).status, 409);
+    assert.equal(await found(), false, 'A voided attachment leaves the search index');
 
     const pdf = await jamie('/attachments', 'POST', { ...base, title: 'Echo report', category: 'Device report', keywords: 'echo', fileName: 'echo.pdf', mime: 'application/pdf', data: devicePdf(['LVEF: 55 %', 'E/A: 1,2']).toString('base64') });
     const report = pdf.data.interop.attachments.at(-1);
@@ -658,7 +663,7 @@ test('patient portal: own data, access log, consents, messages, measurements, qu
     assert.match(procedure.description, /two small stones/);
     // SIM13 5P2, 5P3: a home medicine stopped during the stay reaches the patient with its reason.
     assert.deepEqual(mayaView.stoppedMedications, []);
-    assert.equal((await alex('/home-medications/home-maya-ibuprofen/stop', 'POST', { reason: 'Kidney function' })).status, 200);
+    assert.equal((await alex('/home-medications/home-maya-ibuprofen/stop', 'POST', { expectedVersion: 1, reason: 'Kidney function' })).status, 200);
     const afterStop = (await app.request('/portal/me', { cookie: mayaLogin.cookie })).data;
     assert.deepEqual(afterStop.stoppedMedications.map(item => [item.name, item.reason]), [['Ibuprofen', 'Kidney function']]);
 

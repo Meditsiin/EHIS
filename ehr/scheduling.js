@@ -12,7 +12,7 @@ if (globalThis.document?.head && !document.querySelector('[data-scheduling-style
 export function shiftCalendarDate(date, step, unit = 'day') {
   const day = parseDateInput(date);
   if (!day) return date;
-  if (unit !== 'month') return addDays(day, step * (unit === 'week' || unit === 'resources' ? 7 : 1));
+  if (unit !== 'month') return addDays(day, step * (unit === 'week' ? 7 : 1));
   const target = new Date(`${day.slice(0, 7)}-01T12:00:00Z`);
   target.setUTCMonth(target.getUTCMonth() + step);
   const last = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
@@ -27,7 +27,7 @@ export function calendarDays(date, range = 'day') {
     const count = new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0)).getUTCDate();
     return Array.from({ length: count }, (_, index) => addDays(first, index));
   }
-  if (range === 'week' || range === 'resources') {
+  if (range === 'week') {
     const weekday = new Date(`${day}T12:00:00Z`).getUTCDay() || 7;
     return Array.from({ length: 7 }, (_, index) => addDays(day, index + 1 - weekday));
   }
@@ -36,14 +36,13 @@ export function calendarDays(date, range = 'day') {
 
 const boundedDate = (date, min, max) => min && date < min ? min : max && date > max ? max : date;
 export function calendarNavigation({ prefix, date, range = 'day', ranges = [['day', 'Day'], ['week', 'Week'], ['month', 'Month']], dateId = `${prefix}-day`, today = tallinnDate(getDemoNow()), min = '', max = '', availableDates } = {}) {
-  const unit = range === 'resources' ? 'week' : range;
-  const labels = unit === 'month' ? ['Previous month', 'Next month'] : unit === 'week' ? ['Previous week', 'Next week'] : ['Previous day', 'Next day'];
+  const labels = range === 'month' ? ['Previous month', 'Next month'] : range === 'week' ? ['Previous week', 'Next week'] : ['Previous day', 'Next day'];
   const button = (step, buttonUnit, label, content) => `<button type="button" class="secondary-button" data-scheduling-shift="${step}" data-scheduling-unit="${buttonUnit}" aria-label="${h(t(label))}" title="${h(t(label))}" ${boundedDate(shiftCalendarDate(date, step, buttonUnit), min, max) === date ? 'disabled' : ''}>${content}</button>`;
   const attributes = `type="date" ${min ? `min="${h(min)}"` : ''} ${max ? `max="${h(max)}"` : ''} ${availableDates ? `data-available-dates="${h(JSON.stringify(availableDates))}"` : ''} required`;
   return `<div class="scheduling-navigation" data-scheduling-prefix="${h(prefix)}" data-scheduling-date="${h(date)}" data-scheduling-range="${h(range)}" data-scheduling-today-date="${h(today)}" data-scheduling-min="${h(min)}" data-scheduling-max="${h(max)}">
     ${ranges.length ? `<div class="segmented" role="group" aria-label="${h(t('Calendar range'))}">${ranges.map(([id, label]) => `<button type="button" data-scheduling-view="${h(id)}" aria-pressed="${id === range}">${h(t(label))}</button>`).join('')}</div>` : ''}
-    ${range === 'all' ? '' : `<div class="scheduling-date-navigation">${button(-1, unit, labels[0], '‹')}${field('Date', input(dateId, 'Date', date, attributes))}${button(1, unit, labels[1], '›')}<button type="button" class="secondary-button" data-scheduling-today>${h(t('Today'))}</button></div>
-    ${unit === 'month' ? '' : `<div class="scheduling-month-navigation">${button(-1, 'month', 'Previous month', `− ${h(t('Month'))}`)}${button(1, 'month', 'Next month', `+ ${h(t('Month'))}`)}</div>`}`}
+    ${range === 'all' ? '' : `<div class="scheduling-date-navigation">${button(-1, range, labels[0], '‹')}${field('Date', input(dateId, 'Date', date, attributes))}${button(1, range, labels[1], '›')}<button type="button" class="secondary-button" data-scheduling-today>${h(t('Today'))}</button></div>
+    ${range === 'month' ? '' : `<div class="scheduling-month-navigation">${button(-1, 'month', 'Previous month', `− ${h(t('Month'))}`)}${button(1, 'month', 'Next month', `+ ${h(t('Month'))}`)}</div>`}`}
   </div>`;
 }
 
@@ -109,7 +108,7 @@ export function schedulingTimetable({ prefix, className = '', columns = [], entr
   }).join('')}</tbody></table></div>`;
 }
 
-function monthCalendar({ day, min, max, availableDates }) {
+function monthCalendar({ day, min, max, availableDates, highlightedDates }) {
   const month = day.slice(0, 7), days = calendarDays(day, 'month');
   if (!days.length) return '';
   const first = days[0], offset = (new Date(`${first}T12:00:00Z`).getUTCDay() + 6) % 7, available = availableDates && new Set(availableDates);
@@ -119,18 +118,19 @@ function monthCalendar({ day, min, max, availableDates }) {
     const date = days[row * 7 + index - offset];
     if (!date) return '<td></td>';
     const disabled = min && date < min || max && date > max || available && !available.has(date);
-    return `<td><button type="button" data-scheduling-date-choice="${date}" aria-label="${h(dateLabel(date))}" aria-pressed="${date === day}" ${date === tallinnDate(getDemoNow()) ? 'aria-current="date"' : ''} ${disabled ? 'disabled' : ''}>${Number(date.slice(8))}</button></td>`;
+    const free = highlightedDates?.has(date);
+    return `<td><button type="button" data-scheduling-date-choice="${date}" ${free ? 'class="has-free-times"' : ''} aria-label="${h(dateLabel(date) + (free ? ' · ' + t('Available appointments') : ''))}" aria-pressed="${date === day}" ${date === tallinnDate(getDemoNow()) ? 'aria-current="date"' : ''} ${disabled ? 'disabled' : ''}>${Number(date.slice(8))}</button></td>`;
   }).join('')}</tr>`).join('')}</tbody></table></section>`;
 }
 
 const selectedAppointment = (day, choice, allowUntimed) => t('Selected appointment: {appointment}', { appointment: choice ? `${dateLabel(day)} · ${choice.label}${choice.resourceLabel && !choice.label.includes(choice.resourceLabel) ? ` · ${choice.resourceLabel}` : ''}` : t(allowUntimed ? 'Without a time' : 'Choose…') });
-export function appointmentTimeFields({ prefix, day, choices = [], selected, timeId = `${prefix}-time`, min = '', max = '', availableDates, allowUntimed = false, emptyMessage = 'No free times on this day.', className = '', columns, busyEntries = [], timeGrid } = {}) {
+export function appointmentTimeFields({ prefix, day, choices = [], selected, timeId = `${prefix}-time`, min = '', max = '', availableDates, highlightedDates, allowUntimed = false, emptyMessage = 'No free times on this day.', className = '', columns, busyEntries = [], timeGrid } = {}) {
   // SIM14 5N6: nothing is chosen until the user picks a time (callers pass the time to keep, e.g. a moved booking's).
   const selectedValue = choices.some(choice => choice.value === selected) ? selected : '';
   const choice = choices.find(entry => entry.value === selectedValue);
   const resources = columns || [...new Map([...choices, ...busyEntries].map(entry => [entry.resourceId || entry.columnId || day, { id: entry.resourceId || entry.columnId || day, label: entry.resourceLabel || dateLabel(day) }])).values()];
   const entries = [...choices.map(entry => ({ ...entry, id: entry.value, columnId: entry.resourceId || day, label: t('Available'), choiceLabel: entry.label, kind: 'free' })), ...busyEntries];
-  return `<div class="scheduling-time-fields ${h(className)}" data-scheduling-time-id="${h(timeId)}" data-scheduling-allow-untimed="${allowUntimed}"><input type="hidden" id="${h(timeId)}" value="${h(selectedValue)}"/>${calendarNavigation({ prefix, date: day, ranges: [], min, max, availableDates })}<p class="scheduling-selected-time" data-scheduling-selected role="status">${h(selectedAppointment(day, choice, allowUntimed))}</p><div class="scheduling-appointment-layout">${monthCalendar({ day, min, max, availableDates })}<div class="scheduling-appointment-times">${timeGrid ?? (resources.length ? schedulingTimetable({ prefix, columns: resources, entries, selected: selectedValue }) : '')}${choices.length ? '' : `<p class="small muted">${h(t(emptyMessage))}</p>`}</div></div>${allowUntimed ? `<button type="button" class="secondary-button scheduling-untimed" data-scheduling-choice="" aria-pressed="${selectedValue === ''}">${h(t('Without a time'))}</button>` : ''}</div>`;
+  return `<div class="scheduling-time-fields ${h(className)}" data-scheduling-time-id="${h(timeId)}" data-scheduling-allow-untimed="${allowUntimed}"><input type="hidden" id="${h(timeId)}" value="${h(selectedValue)}"/>${calendarNavigation({ prefix, date: day, ranges: [], min, max, availableDates })}<p class="scheduling-selected-time" data-scheduling-selected role="status">${h(selectedAppointment(day, choice, allowUntimed))}</p><div class="scheduling-appointment-layout">${monthCalendar({ day, min, max, availableDates, highlightedDates })}<div class="scheduling-appointment-times">${timeGrid ?? (resources.length ? schedulingTimetable({ prefix, columns: resources, entries, selected: selectedValue }) : '')}${choices.length ? '' : `<p class="small muted">${h(t(emptyMessage))}</p>`}</div></div>${allowUntimed ? `<button type="button" class="secondary-button scheduling-untimed" data-scheduling-choice="" aria-pressed="${selectedValue === ''}">${h(t('Without a time'))}</button>` : ''}</div>`;
 }
 
 export function syncAppointmentTime(input) {

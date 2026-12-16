@@ -32,11 +32,12 @@
 ### Epikriis, vahekokkuvõte ja haigusloo sulgemine
 <!-- 26,138 | discharge summary epicrisis interim compile sign close case epikriis vahekokkuvõte sulge saatmine -->
 
-1. Vali **Haiguslugu** ja ravijuht. Jaotises **Epikriis** ava dokument või vali **Koosta epikriis**. Käimasoleva ravi kirjeldamiseks vali **Vahekokkuvõte**.
-2. Kontrolli diagnoose ja piltdiagnostikat. Puuduva diagnoosi lisab **Lisa diagnoos**; mustand salvestatakse ja avaneb uuesti. Vahekaardil **Analüüsitulemused** märgi paneel (nt CBC-5Diff), proovi veerg, analüüsi rida või üksikväärtus.
-3. Vahekaardil **Dokumentatsioon** kontrolli anamneesi allikat või lisa varasem anamnees valikuga **Koosta haigusloo andmetest**. Jaotises **Haiguse kulg ja protseduurid** saad valida **Koosta tehisaruga**. Kontrolli mustandi viiteid, protseduure ja ravimiloendit. Lisa juhised, järelkontroll ja oodatavate vastuste vastutajad.
-4. **Salvesta mustand** jätab epikriisi lahti samal vahekaardil. Lõpus kontrolli vahekaardil **Kokkuvõte** dokumenti ja vali **Allkirjasta ja märgi saatmiseks**. Väljatrükiks vali **Prindi** või **Prindi lühivorm**. Allkirjastamine ei registreeri lahkumist.
-5. Pärast lahkumist vali lõpetatud episood ja **Sulge haiguslugu**. Statsionaarne juht nõuab allkirjastatud epikriisi. Kontrolli dokumentide eelvaadet ja kinnita demos saatmine.
+1. Vali **Haiguslugu** ja ravijuht. Jaotises **Epikriis** ava dokument või vali **Koosta epikriis**. Käimasoleva ravi jaoks vali **Vahekokkuvõte**.
+2. Kontrolli diagnoose ja piltdiagnostikat. **Lisa diagnoos** salvestab ja taasavab mustandi. Vahekaardil **Analüüsitulemused** märgi paneel, proovi veerg, analüüsi rida või üksikväärtus.
+3. Vahekaardil **Dokumentatsioon** kontrolli anamneesi allikat või vali **Koosta haigusloo andmetest**. Jaotises **Haiguse kulg ja protseduurid** saad valida **Koosta tehisaruga**. Kontrolli viiteid, protseduure ja ravimiloendit. Lisa juhised, järelkontroll ja oodatavate vastuste vastutajad.
+4. **Salvesta mustand** jätab vahekaardi avatuks. Võrdle versioone ja vali kattuvate muudatustega jaotistes säilitatav sisu. Vali **Rakenda ülevaadatud muudatused**, kontrolli ühendatud mustandit ja salvesta uuesti.
+5. Kontrolli dokumenti vahekaardil **Kokkuvõte** ja vali **Allkirjasta ja märgi saatmiseks**. Väljatrükiks vali **Prindi** või **Prindi lühivorm**. Allkirjastamine ei registreeri lahkumist.
+6. Pärast lahkumist vali lõpetatud episood ja **Sulge haiguslugu**. Statsionaarne juht nõuab allkirjastatud epikriisi. Kontrolli eelvaadet ja kinnita demos saatmine.
 
 ### Tegelik väljakirjutamine ja patsiendi soovil lahkumine
 <!-- 138,139 | discharge patient home leave against advice refusal discharge medication reconciliation koju kirjutada lahkub keeldumine omal soovil -->
@@ -49,8 +50,8 @@
 ### Transport, korduvad sõidud ja tühistamine
 <!-- 137 | transport ambulance wheelchair recurring stretcher calendar internal transport telli transport sõit kiirabi ratastool kanderaam -->
 
-1. Ava **Üleviimised ja järelkontroll → Veel → Transpordikalender → Telli transport**. Vali patsient, lähtekoht, sihtkoht, aeg ja sõiduliik. Märgi vajadusel hapnik, isolatsioon, saatja ja saatedokument.
-2. Korduvsõitudel märgi nädalapäevad ja sõitude arv. Kontrolli kalendrist iga kuupäeva. Transporditellimus ei broneeri dialüüsiseanssi ega vastuvõttu.
+1. Ava **Üleviimised ja järelkontroll → Veel → Transpordikalender → Telli transport**. Vali patsient, lähtekoht, sihtkoht, aeg ja sõiduliik. Märgi vajadusel hapnik, isolatsioon, saatja ja saatedokument. Osakonna assistendina vali patsient osakonna nimekirjast. Kontrolli uuringu aega ja vali samal kaardil **Telli transport**.
+2. Korduvsõitudel märgi nädalapäevad ja sõitude arv. Kontrolli kalendrist iga kuupäeva. Transporditellimus ei broneeri dialüüsiseanssi ega vastuvõttu. Kellaaja muutmisel ava broneeritud sõidu ajamuudatus. Kontrolli muudetud aega ja telli tagasisõit eraldi.
 3. Ava ekslik sõit ja vali **Tühista transport**. Kontrolli ka ülejäänud sarja. Surnud patsiendi jaoks kasuta surma registreerimise järel surnuveo valikut.
 
 ### Töövõimetuslehe avamine ja lõpetamine

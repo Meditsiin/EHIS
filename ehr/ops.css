@@ -1,18 +1,18 @@
 /* r2 Operations: System, Reports and Help views, banner, character counters. */
 .ops-tiles {display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;padding:12px 16px}
-.ops-tile {border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:grid;gap:2px;background:#fff}
+.ops-tile {border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:grid;gap:2px;background:var(--surface)}
 .ops-tile span {font-size:.75rem;color:var(--muted)}
 .ops-tile strong {font-size:1rem}
 .ops-tile.good strong {color:var(--teal)}
-.ops-tile.bad strong {color:#b4442b}
+.ops-tile.bad strong {color:light-dark(#b4442b,var(--danger))}
 .ops-endpoints {padding:0 16px 12px;margin:0}
-.ops-result {margin:8px 0;padding:8px 12px;border-radius:8px;background:#eef7f4;color:#1d6049}
+.ops-result {margin:8px 0;padding:8px 12px;border-radius:8px;background:light-dark(#eef7f4,var(--positive-soft));color:var(--positive)}
 .ops-pass {color:var(--teal);font-weight:600}
-.ops-fail {color:#b4442b;font-weight:600}
+.ops-fail {color:light-dark(#b4442b,var(--danger));font-weight:600}
 .exchange-monitor {display:grid;min-width:0;gap:14px}
 .exchange-monitor .panel {min-width:0;margin:0}
 .exchange-monitor td, .exchange-case, .exchange-evidence {overflow-wrap:anywhere;white-space:normal}
-.exchange-case {display:grid;gap:10px;padding:14px 16px;border-inline-start:4px solid #b4442b;min-width:0}
+.exchange-case {display:grid;gap:10px;padding:14px 16px;border-inline-start:4px solid light-dark(#b4442b,var(--danger));min-width:0}
 .exchange-case+.exchange-case {border-top:1px solid var(--line)}
 .exchange-case h3,.exchange-case p {margin:0}
 .exchange-evidence {font-size:.875rem}
@@ -22,16 +22,16 @@
 .ops-rules {border:1px solid var(--line);border-radius:8px;padding:8px 12px;display:grid;gap:8px}
 .ops-list {list-style:none;margin:0;padding:0 16px 12px;display:grid;gap:10px}
 .ops-list li {display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline;border-bottom:1px solid var(--line);padding-bottom:8px}
-.ops-snippet {flex-basis:100%;margin:0;color:#3c475b}
-.ops-snippet mark {background:#fbeecf;border-radius:2px}
+.ops-snippet {flex-basis:100%;margin:0;color:light-dark(#3c475b,var(--strong))}
+.ops-snippet mark {color:inherit;background:light-dark(#fbeecf,var(--amber-soft));border-radius:2px}
 .ops-series td {white-space:nowrap}
 .ops-bar {display:inline-block;height:8px;background:var(--accent);border-radius:2px;margin-right:6px;vertical-align:middle;opacity:.6}
 .ops-save {align-items:end}
 .ops-help {display:grid;grid-template-columns:220px minmax(0,1fr);gap:12px;align-items:start}
 .ops-help>* {min-width:0}
 .ops-doc-list {display:grid;gap:6px;position:sticky;top:12px}
-.ops-doc-link {display:grid;text-align:left;border:1px solid var(--line);background:#fff;border-radius:8px;padding:8px 10px}
-.ops-doc-link[aria-pressed=true] {border-color:var(--accent);background:#f4faff}
+.ops-doc-link {display:grid;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 10px}
+.ops-doc-link[aria-pressed=true] {border-color:var(--accent);background:var(--hover)}
 .ops-doc-link small {color:var(--muted)}
 .ops-help-search {flex:1 1 220px;min-width:0;max-width:100%}
 .ops-help-search input {min-width:0}
@@ -47,17 +47,17 @@
 .ops-doc details h4 {margin:1rem 0 .25rem}
 .ops-doc details ol {margin-top:.25rem}
 .ops-doc details li {margin-block:.35rem}
-.ops-doc pre {background:#f4f6fa;border-radius:8px;padding:10px;overflow-x:auto}
+.ops-doc pre {background:light-dark(#f4f6fa,var(--surface-alt));border-radius:8px;padding:10px;overflow-x:auto}
 .ops-doc table {display:block;max-width:100%;overflow-x:auto;overflow-wrap:normal}
 .ops-doc code {font-size:.85em}
-.ops-archived {margin-left:6px;font-size:.7rem;padding:1px 6px;border-radius:9px;background:#edf4f9;color:#3c5a70;font-weight:500}
+.ops-archived {margin-left:6px;font-size:.7rem;padding:1px 6px;border-radius:9px;background:light-dark(#edf4f9,var(--surface-alt));color:light-dark(#3c5a70,var(--strong));font-weight:500}
 .ops-banner {position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:50;max-width:min(720px,calc(100vw - 24px));padding:6px 14px;border-radius:18px;background:#7a5410;color:#fff;font-size:.8rem;box-shadow:0 4px 16px #0003}
 .ops-banner-env {background:#8a2c17}
 /* Keep the environment visible in the margin without masking chart cells. */
 body:has(.flowsheet-panel) .ops-banner-env.ops-environment-only {left:0;bottom:12px;writing-mode:vertical-rl;transform:rotate(180deg);padding:7px 0;border-radius:4px 0 0 4px;font-size:.6875rem;line-height:1.2;box-shadow:none;pointer-events:none}
 .ops-banner[hidden] {display:none}
 .char-count {display:block;text-align:right;font-size:.7rem;color:var(--muted);margin-top:2px}
-.char-count.full {color:#b4442b}
+.char-count.full {color:light-dark(#b4442b,var(--danger))}
 /* A counter added on focus must not create another grid row or resize the dialog. */
 .field>input+.char-count {display:none}
 @supports (anchor-scope: --counted-field) {

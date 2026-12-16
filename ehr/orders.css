@@ -1,24 +1,24 @@
 /* r5 orders, beds, labels and forms. */
 .setting-badge {display:inline-block;padding:0 6px;border-radius:999px;font-weight:600;font-size:.85em}
-.setting-inpatient {background:#dbeafe;color:#1e3a8a}
-.setting-outpatient {background:#dcfce7;color:#14532d}
-.setting-emergency {background:#fee2e2;color:#7f1d1d}
+.setting-inpatient {background:light-dark(#dbeafe,var(--accent-soft));color:light-dark(#1e3a8a,var(--accent))}
+.setting-outpatient {background:var(--positive-soft);color:var(--positive)}
+.setting-emergency {background:var(--danger-soft);color:var(--danger)}
 .bed-extra {display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;font-size:.8em}
 .bed-extra small {flex-basis:100%}
-.bed-profile, .bed-mark {padding:0 6px;border-radius:6px;background:#eef2f7;color:#334155}
-.bed-mark.isolation {background:#fde68a;color:#78350f}
-.bed-alert {color:#9a3412}
+.bed-profile, .bed-mark {padding:0 6px;border-radius:6px;background:light-dark(#eef2f7,#2b3b50);color:light-dark(#334155,var(--strong))}
+.bed-mark.isolation {background:light-dark(#fde68a,#614414);color:var(--amber)}
+.bed-alert {color:var(--warning)}
 .bed[data-bed-drop].drag-over {outline:2px dashed #2563eb}
 .bed-chips {display:flex;flex-wrap:wrap;gap:4px}
-.bed-chip {min-width:34px;padding:2px 6px;border-radius:6px;text-align:center;font-size:.85em;background:#e2e8f0}
-.bed-chip.available {background:#ccfbf1;color:#134e4a}
-.bed-chip.occupied {background:#dbeafe;color:#1e3a8a}
-.bed-chip.closed {background:#e5e7eb;color:#6b7280;text-decoration:line-through}
-.bed-chip.cleaning, .bed-chip.reserved {background:#fef3c7;color:#78350f}
+.bed-chip {min-width:34px;padding:2px 6px;border-radius:6px;text-align:center;font-size:.85em;background:light-dark(#e2e8f0,#2b3b50)}
+.bed-chip.available {background:light-dark(#ccfbf1,var(--positive-soft));color:light-dark(#134e4a,var(--positive))}
+.bed-chip.occupied {background:light-dark(#dbeafe,var(--accent-soft));color:light-dark(#1e3a8a,var(--accent))}
+.bed-chip.closed {background:light-dark(#e5e7eb,#2b3b50);color:light-dark(#6b7280,var(--muted));text-decoration:line-through}
+.bed-chip.cleaning, .bed-chip.reserved {background:var(--amber-soft);color:var(--amber)}
 .bed-calendar td, .bed-calendar th {text-align:center;min-width:56px;font-size:.85em}
-.bed-day.occupied {background:#dbeafe}
-.bed-day.booked {background:#fef3c7}
-.bed-day.closed {background:#f1f5f9;color:#94a3b8}
+.bed-day.occupied {background:light-dark(#dbeafe,var(--accent-soft))}
+.bed-day.booked {background:var(--amber-soft)}
+.bed-day.closed {background:light-dark(#f1f5f9,var(--surface-alt));color:#94a3b8}
 .form-list {list-style:none;padding-left:12px;margin:4px 0}
 dialog:has(.order-picker) {width:min(1100px,calc(100vw - 32px));height:min(710px,calc(100dvh - 40px));overflow:hidden}
 dialog[open]:has(.order-picker) {display:flex;flex-direction:column}
@@ -31,10 +31,10 @@ dialog:has(.order-picker) .dialog-body {flex:1;min-height:0;display:flex;flex-di
 .order-find .icon {position:absolute;left:32px;top:19px;color:var(--muted);pointer-events:none}
 .order-find .char-count {display:none}
 .order-find input {height:42px;padding-left:40px;font-size:.95rem}
-.order-picker nav {display:flex;flex-direction:column;gap:4px;overflow:auto;background:#f7f9fc;padding:14px 10px;border-right:1px solid var(--line)}
+.order-picker nav {display:flex;flex-direction:column;gap:4px;overflow:auto;background:light-dark(#f7f9fc,var(--surface-alt));padding:14px 10px;border-right:1px solid var(--line)}
 .order-picker nav button {display:flex;flex:none;gap:10px;align-items:center;text-align:left;border-radius:8px;min-height:42px;padding:8px 10px;font-weight:550}
 .order-picker nav .icon {flex:none;color:var(--muted)}
-.order-picker nav button:hover,.catalogue-choice:hover {background:#f3f8fc}
+.order-picker nav button:hover,.catalogue-choice:hover {background:var(--page)}
 .order-picker nav button[aria-pressed=true],.order-highlight {background:var(--accent-soft);color:var(--accent);font-weight:650}
 .order-picker nav [aria-pressed=true] .icon {color:inherit}
 .order-picker [data-order-section=sets] {margin-top:12px}
@@ -142,10 +142,10 @@ dialog:has(.imaging-order-detail) {width:min(980px,calc(100vw - 32px))}
 .label-sheet {display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
 .label-sticker {display:flex;flex-direction:column;gap:2px;padding:6px;border:1px dashed #94a3b8;border-radius:4px;font-size:.8em;overflow:hidden}
 .label-sticker svg, .wristband svg {max-width:100%;height:auto}
-.label-alert {color:#b91c1c}
+.label-alert {color:light-dark(#b91c1c,var(--danger))}
 .signature-pad {width:100%;max-width:480px;height:140px;border:1px solid #94a3b8;border-radius:6px;background:#fff;touch-action:none}
-.signature-image {max-width:320px;border-bottom:1px solid #000}
-.scan-image {max-width:100%;border:1px solid #cbd5e1}
+.signature-image {background:#fff;max-width:320px;border-bottom:1px solid #000}
+.scan-image {max-width:100%;border:1px solid light-dark(#cbd5e1,var(--control-border))}
 .form-text p {margin:0 0 8px}
 @media print {
   body.printing-document .label-sheet {grid-template-columns:repeat(3,63mm);gap:3mm}

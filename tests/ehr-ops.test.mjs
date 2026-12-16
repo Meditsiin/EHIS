@@ -71,6 +71,8 @@ test('health check and Prometheus metrics for monitoring tools', async () => {
     assert.match(metrics.data, /^ehr_up\{version="[^"]+",environment="development"\} 1$/m);
     assert.match(metrics.data, /^ehr_http_requests_total\{method="POST",route="notes",status="2xx"\} 1$/m);
     assert.match(metrics.data, /^ehr_http_request_duration_ms_count \d+$/m);
+    assert.match(metrics.data, /^ehr_request_calls_total\{method="POST",route="notes"\} [1-9]\d*$/m);
+    assert(!metrics.data.includes('Metrics note.'));
     process.env.EHR_METRICS_TOKEN = 'monitoring-secret-token';
     try {
       assert.equal((await fetch(app.origin + '/api/ehr/metrics', { headers: { Authorization: 'Bearer monitoring-secret-token' } })).status, 200);
@@ -211,6 +213,7 @@ test('configuration is validated; archiving rules and retention periods are appl
     const db = new PostgresDatabase(app.databasePath);
     openSecurity(db, app.databasePath);
     db.prepare('INSERT INTO sessions (token_hash,user_id,expires_at) VALUES (?,?,?)').run('f'.repeat(64), 'demo-siim', Date.now() - 400 * 864e5);
+    db.prepare('INSERT INTO ai_summaries (id,data) VALUES (?,?)').run('dated-draft', JSON.stringify({ savedAt: Date.now() - 7 * 864e5, noteIds: [] }));
     db.appendLog('chart_access', 'DEMO-2048', JSON.stringify({ action: 'chart.opened', seenAt: Date.now() }));
     db.close();
     const run = await admin('/ops/jobs/maintenance/run', 'POST', {});

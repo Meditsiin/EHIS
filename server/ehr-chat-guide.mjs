@@ -182,7 +182,11 @@ function orderHelp(config, request, ui, label) {
 }
 
 export function chatGuide(user, language, request, conversation, view, scoreConfig, orderConfig, publishedFields, workspace = 'clinician') {
-  const previous = conversation.at(-1)?.question || '';
+  // Ignore a greeting when ranking instructions, especially follow-ups like “Eia, what next?”.
+  // The actual chat request and saved history keep the user's wording.
+  const withoutGreeting = text => text.replace(/^Eia[,!:]\s*/iu, '');
+  request = withoutGreeting(request);
+  const previous = withoutGreeting(conversation.at(-1)?.question || '');
   const candidates = findProcedures(request, previous, view, language);
   const workflow = workflowQuestion(fold(request), fold(previous), candidates.length);
   const workflows = workflow ? candidates : [];

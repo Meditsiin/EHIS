@@ -26,7 +26,7 @@ Portaal peidab taustale jääva vahekaardi sisu. Naasmisel, jaotise vahetamisel 
 
 ## Patsiendi leidmine ja haigusloo avamine
 
-1. Vali külgribal **Patsiendiloend**.
+1. Vali külgribal **Patsiendiloend**. Vaikimisi on valitud **Käimasolev ravi**. Kõigi ravistaatuste nägemiseks vali **Kõik olekud**. Vaates **Välja kirjutatud** näed iga patsiendi viimast haiglaravi. Valik **Varasemad haiglaravid** avab vanemad ravijuhud samas loendis.
 2. Vali ulatus: **Minu patsiendid**, **Minu meeskonnad**, **Kõik patsiendid** või kolleegi patsiendid.
 3. Kirjuta otsinguväljale nimi, isikukood või haigusloo number. Nimekiri kitseneb kirjutamise ajal.
 4. Klõpsa patsiendi nimel. Kui patsient ei ole sinu raviteamis ega osakonnas, küsitakse juurdepääsu põhjust; põhjus salvestatakse juurdepääsulogisse.
@@ -62,7 +62,7 @@ Arst, resident või õde valib statsionaarse patsiendi andmetes **Raviprofiil �
 ### Dialüüsi kalender ja broneerimisluba
 
 - Vali **Erialakirjed → Sirvi erialasid → Dialüüs**. Seerial määra nädalapäevad, algus ja seansside arv. Kontrolli kattuvusi. Dialüüsikohad töötavad ka riigipühadel.
-- Välise koha jaoks vali **Vastuvõtuajad → Ava vastuvõtuajad → Dialüüs väljaspool haiglat**. Sisesta asukoht, päevad, kellaaeg ja kestus. Töötajad vali broneerimisel. Demo ei võta teise asutusega ühendust.
+- Välise koha lisamiseks vali **Vastuvõtuajad → Veel → Ava vastuvõtuajad → Ruum → Uus haiglaväline dialüüsikoht**. Sisesta igale kohale eraldi nimi ja määra ajad. Koht ilmub ruumide kalendrisse ja dialüüsiseeria broneerimise valikusse. Demo ei võta teise asutusega ühendust.
 - Arst või resident määrab broneerimisloa kehtivuse ja seansside arvu nädalas. Portaalis broneerimiseks märgi **Luba patsiendil aegu broneerida**. Piirang hõlmab kõiki kohti ja dokumenteeritud seansse. Päevas on lubatud üks seanss.
 - Loa lõpetamisel säilivad varasemad broneeringud. Vabasta aeg eraldi valikuga **Tühista vastuvõtt**.
 ### Haigusjuhu eksport
@@ -160,7 +160,9 @@ Kui soovid hiljem aja broneerida, vali **Vastuvõtuajad → Broneerimata saateki
 ## Osakond, vastuvõtuajad ja raviülesanded
 
 - **Voodikohad** näitab voodite seisu ja patsientide nimekirja osakonna ligipääsuõiguste järgi. Üksiku haigusloo avamise õigus, näiteks konsultatsiooniks, ei anna automaatselt ligipääsu kogu osakonna patsientidele ega nende toitmisandmetele. Osakonnajuhataja saab muuta vabade voodite olekut.
-- **Vastuvõtuajad** näitab ambulatoorseid vastuvõtte päeva, nädala või kuu kaupa ning ressursside kasutust. Seal saab aegu broneerida, avada ja blokeerida.
+- **Vastuvõtuajad → Vastuvõtud** näitab ambulatoorseid vastuvõtte päeva, nädala või kuu kaupa. Seal saab aegu broneerida, avada ja blokeerida. Nädalavaates saad külgsuunas kerides liikuda ka eelmisse ja järgmisse nädalasse. Kuuvaates saad kerida valitud kuu piires ning kuud vahetada nooltega. Kuuvaates ava kuupäeval klõpsates kõik selle päeva vastuvõtud. Aknas **Broneeri vastuvõtt** on vabade aegadega kuupäevad alla joonitud.
+- **Vastuvõtuajad → Ressursikasutus** näitab töötajate, ruumide ja seadmete hõivatust nädala kaupa. Aruandes nädalat vahetades jäävad vastuvõtukalendri kuupäev ja filtrid alles.
+- **Vastuvõtuajad → Ootenimekiri** võimaldab patsiendi nõusolekul broneerida uute aegade avamisel esimese sobiva plaanilise vastuvõtu valitud erialal või kindla arsti juures. SMS või e-kiri salvestatakse demo väljundkausta.
 - **Raviülesanded** koondab sulle määratud tööd, õdedel ka ravimiringid ja mõõtmised.
 - Arsti **Minu töö ülevaade** patsientide avalehel koondab lõpetamata kanded, konsultatsioonid ning ülevaatamata ja ootel vastused. **Õendustöö ülevaade** ülesannetes koondab valitud osakonna ja ulatuse saabumised, proovivõtu, ravimite manustamise, mõõtmised ja määratud ülesanded. Igal real on järgmine tegevus, vastutaja, ooteaeg ja dokumenteeritud tähtaeg. Tegevusnupp avab õige patsiendi ning lähteülesande.
 - **EMO** avab jälgimistahvli. **Operatsioonid** avab operatsiooniploki vaate.
@@ -179,9 +181,9 @@ Ava **Abi → Töövood** ja vali teema ning tegevus. Otsing hõlmab kõiki doku
 
 ## Tehisintellekti abiline
 
-Ava vestlus paremas alanurgas olevast nupust või klahviga `/`. Esc minimeerib vestluse. Nupp **Peida abiline ekraani servale** jätab paremale servale väikese saki.
+EHIS-e tehisintellekti abiline on **Eia** (EHIS Intelligent Assistant). Ava vestlus parema alanurga nupust või klahviga `/`. Mudeli või arutlustaseme muutmiseks vali päises liuguritega nupp **Vestluse seaded**. Esc sulgeb avatud seaded või minimeerib vestluse. **Peida Eia ekraani servale** jätab paremale servale väikese saki.
 
-Küsi näiteks „Mida ma siin teha saan?“, „Kus tellida kopsuröntgenit?“ või „Kuidas lisan Child–Pugh skoori?“. Vestlus jääb vaate vahetamisel avatuks.
+Küsi näiteks „Eia, mida ma siin teha saan?“, „Kus tellida kopsuröntgenit?“ või „Kuidas lisan Child–Pugh skoori?“. Vestlus jääb vaate vahetamisel avatuks.
 
 Abiline võrdleb küsimust juhendite, sinu õiguste, vormide väljade, tellimuste kataloogi ja asutuse seadetega. Vajadusel küsib ta ühe lisapäringuga täpsemaid tööjuhiseid. Abiline ei näe salvestamata sisestusi ega kõiki ekraanil olevaid nuppe.
 
@@ -254,4 +256,4 @@ Kui rakendus ei tööta toodangukeskkonnas, näidatakse ekraani allservas keskko
 | Päis | Kasutaja nimi | Profiil, keel, parool ja väljalogimine |
 | Päis | Patsiendi nimi | Patsiendi andmed ja juurdepääsulogi |
 | Patsiendi andmed | Ajutine ligipääs | Töötaja otsing, enda määratud kestus tundides või päevades ning ligipääsu andmine |
-| Parem alanurk | Tehisintellekti abiline | Vestlus avatud vaate, haigusloo ja kliiniliste küsimuste kohta |
+| Parem alanurk | Tehisintellekti abiline Eia | Vestlus avatud vaate, haigusloo ja kliiniliste küsimuste kohta |

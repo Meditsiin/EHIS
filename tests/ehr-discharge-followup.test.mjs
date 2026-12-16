@@ -49,10 +49,10 @@ test('a doctor confirms a home medicine for after discharge (a withheld one rest
   const app = await fixture();
   try {
     const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana');
-    let response = await doctor('/home-medications/home-maya-ibuprofen/hold', 'POST', { reason: 'Kidney function' });
+    let response = await doctor('/home-medications/home-maya-ibuprofen/hold', 'POST', { expectedVersion: 1, reason: 'Kidney function' });
     assert.equal(response.status, 200, JSON.stringify(response.data));
-    assert.equal((await nurse('/home-medications/home-maya-ibuprofen/confirm', 'POST', {})).status, 403);
-    response = await doctor('/home-medications/home-maya-ibuprofen/confirm', 'POST', {});
+    assert.equal((await nurse('/home-medications/home-maya-ibuprofen/confirm', 'POST', { expectedVersion: 2 })).status, 403);
+    response = await doctor('/home-medications/home-maya-ibuprofen/confirm', 'POST', { expectedVersion: 2 });
     assert.equal(response.status, 200, JSON.stringify(response.data));
     const record = recordOf(response.data), item = record.homeMedications.find(entry => entry.id === 'home-maya-ibuprofen');
     assert.equal(item.hold, undefined);

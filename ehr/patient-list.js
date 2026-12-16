@@ -3,7 +3,35 @@ import { departments } from './wards.js';
 import { bookedTodayFor } from './outpatient.js';
 import { isReferralRecipient } from './referrals.js';
 
-export const localDischargeSummary = (record, encounter) => (record.dischargeDocuments || []).find(item => !item.external && item.kind === 'epicrisis' && item.encounterId === encounter.id);
+// Use the same order and summary rules for the first row and subsequent pages.
+export function hospitalStays(record, status = 'discharged') {
+  if (record.restricted) return [];
+  const summaries = new Map((record.dischargeDocuments || [])
+    .filter(item => !item.external && item.kind === 'epicrisis')
+    .map(item => [item.encounterId, item.status]));
+  // An existing workspace may still carry older stay references from before paging.
+  const visits = record.deferredStays ? record.encounters.concat(record.deferredStays) : record.encounters;
+  return visits.filter(item => item.type === 'Inpatient' && item.status === 'Completed' && item.end)
+    .map(({ id, start, end, location, dischargedBy }) => ({
+      id, start, end, location, summaryStatus: summaries.get(id) || (dischargedBy ? 'Not started' : 'Not recorded'),
+    }))
+    // Imported stays without local documentation do not create an unfinished backlog.
+    .filter(item => status !== 'unfinished' || !['Signed', 'Not recorded'].includes(item.summaryStatus))
+    .sort((a, b) => Date.parse(b.end) - Date.parse(a.end));
+}
+
+export function stayPreview(record, status = 'discharged') {
+  if (record.restricted) return null;
+  if (record.stayPreviews) return record.stayPreviews[status];
+  const stays = hospitalStays(record, status);
+  return stays.length ? { encounter: stays[0], count: stays.length } : null;
+}
+
+export function lastDischarge(record) {
+  if (record.restricted || record.patient.location?.setting === 'Inpatient' ||
+      record.encounters.some(item => item.type === 'Inpatient' && item.status === 'Active')) return null;
+  return stayPreview(record)?.encounter.end || null;
+}
 
 // The unit a patient is in (a ward or the emergency department), by its label on the patient's location.
 export const patientWardId = patient => departments.flatMap(department => department.wards).find(ward => ward.label === patient.location?.ward)?.id || null;
@@ -34,13 +62,8 @@ export function patientListRows(records, { scope = 'mine', status = 'all', staff
     const eligible = scope === 'all' || (scope === 'team' ? teamPatients.has(record.patient.id) : scope === 'ward' ? Boolean(wardId) && patientWardId(record.patient) === wardId : scope === 'previous' ? previous : current.has(record.patient.id) || discharged && previous);
     if (!eligible) return [];
     if (!discharged) return status !== 'current' || record.encounters.some(item => ['Active', 'Scheduled', 'Planned'].includes(item.status)) ? [{ record }] : [];
-    return record.encounters.filter(encounter => {
-      if (encounter.type !== 'Inpatient' || encounter.status !== 'Completed' || !encounter.end) return false;
-      if (status !== 'unfinished') return true;
-      const summary = localDischargeSummary(record, encounter);
-      // Imported completed stays without local documentation do not create an unfinished backlog.
-      return !record.restricted && Boolean(encounter.dischargedBy || summary) && summary?.status !== 'Signed';
-    }).map(encounter => ({ record, encounter }));
+    const preview = stayPreview(record, status);
+    return preview ? [{ record, ...preview }] : [];
   }).sort((a, b) => discharged ? Date.parse(b.encounter.end) - Date.parse(a.encounter.end) : 0);
 }
 

@@ -2,7 +2,7 @@
 // Answers are drafts: the person reads, edits and saves them like any other text.
 import { t, getLanguage, recordText, localeTag } from './i18n.js';
 import { h, icon, richText, sectionHeader, editorToolButton } from './views.js';
-import { audioBase64 } from './audio.js';
+import { audioBase64, speechLevel, voiceLevel } from './audio.js';
 import { jsonLines } from './ai-stream.js';
 
 let app;
@@ -48,21 +48,75 @@ export function offerVisitDraft(target, anchor, draft, onInserted = () => {}) {
   consent.focus();
 }
 
-// The chart summary's AI section: written only on request. The server keeps a summary for the day; Update summary revises it
-// with what changed in the record. A summary still being written keeps going when the chart changes, and one that is not on
-// screen when it is ready announces itself.
+// Saved drafts are private to the reader, visit and language. Keep pending generation
+// across navigation, but take visible text only from the latest authorized workspace.
 const summaries = new Map();
-// On a workspace change ask the server to recheck the evidence before showing a saved draft.
-// No generation runs automatically. Keep in-flight requests so they cannot be submitted twice.
-export function recheckSummaries() {
+const summaryKey = (userId, patientId, encounterId, language) => JSON.stringify([userId, patientId, encounterId, language]);
+export function recheckSummaries(data) {
   for (const [key, entry] of summaries) {
-    if (entry.pending) entry.recheck = true;
+    if (entry.pending) summaries.set(key, { pending: true, refresh: entry.refresh, recheck: true });
     else summaries.delete(key);
+  }
+  for (const row of data.aiSummaries || []) {
+    for (const lang of ['en', 'et']) {
+      if (!Object.hasOwn(row, lang)) continue;
+      const key = summaryKey(data.currentUser.id, row.patientId, row.encounterId, lang);
+      summaries.set(key, { ...row[lang], ...summaries.get(key) });
+    }
   }
 }
 function summaryRequest() {
   const body = { patientId: app.record().patient.id, encounterId: app.state.encounterId && app.state.encounterId !== 'all' ? app.state.encounterId : null, language: getLanguage() };
-  return { body, key: [app.state.currentUser?.id, body.patientId, body.encounterId, body.language].join('|') };
+  return { body, key: summaryKey(app.state.currentUser?.id, body.patientId, body.encounterId, body.language) };
+}
+// A note save can return just the patient chart. Keep the dated draft on screen
+// while checking its counts, including when returning from Documentation.
+export function summaryChartChanged(patientId) {
+  for (const [key, entry] of summaries) {
+    if (JSON.parse(key)[1] !== patientId) continue;
+    if (entry.pending) entry.recheck = true;
+    else if (entry.text) summaries.set(key, { ...entry, changed: true });
+  }
+}
+export function summaryProbe() {
+  const key = app.root.querySelector('#ai-summary')?.dataset.aiKey;
+  const current = summaries.get(key);
+  if (!current?.text || current.pending || current.checking) return;
+  const { body } = summaryRequest();
+  return {
+    header: encodeURIComponent(JSON.stringify([body.language, body.encounterId, current.version || ''])),
+    receive({ version, changes }) {
+      if (summaries.get(key) !== current) return;
+      if (!changes) {
+        summaries.set(key, {});
+        updateSummary(key);
+        return;
+      }
+      const box = app.root.querySelector('#ai-summary');
+      summaries.set(key, { ...current, changes, version });
+      if (box?.dataset.aiKey !== key || JSON.stringify(current.changes) === JSON.stringify(changes)) return;
+      box.querySelector('.ai-summary-changes')?.remove();
+      box.querySelector('[data-ai-written]')?.insertAdjacentHTML('afterend', changeNotice(changes));
+    },
+  };
+}
+function changeNotice(changes) {
+  if (!changes || !Object.keys(changes).length) return '';
+  const groups = [
+    ['entries', '1 entry', '{count} entries'], ['labs', '1 lab result', '{count} lab results'],
+    ['imaging', '1 imaging report', '{count} imaging reports'], ['diagnoses', '1 diagnosis', '{count} diagnoses'],
+    ['medicines', '1 medication change', '{count} medication changes'], ['procedures', '1 procedure', '{count} procedures'],
+    ['transfers', '1 transfer', '{count} transfers'], ['status', '1 status change', '{count} status changes'],
+  ];
+  const items = groups.flatMap(([key, one, many]) => changes[key] ? [t(changes[key] === 1 ? one : many, { count: changes[key] })] : []);
+  return `<p class="ai-summary-changes small" role="status"><strong>${h(t('New information'))}</strong> · ${items.map(item => `<span>${h(item)}</span>`).join(', ')}</p>`;
+}
+function updateSummary(key) {
+  const box = app.root.querySelector('#ai-summary');
+  if (box?.dataset.aiKey !== key) return false;
+  const visible = box.checkVisibility();
+  box.outerHTML = aiSummaryBlock();
+  return visible;
 }
 export function summaryText(entry, attribute = 'data-ai-reference') {
   if (!entry.statements?.length) return richText(entry.text);
@@ -99,7 +153,7 @@ export function sourceCard(source, interactive = true) {
     : source.eventId ? `<button class="text-button" type="button" data-care-event="${h(source.eventId)}">${h(t('Open report'))}</button>` : '';
   const content = source.trend ? `<ul class="ai-trend">${source.trend.map(row => {
     const range = row.range.replace(/(in range|high|low)$/, flag => t({ high: 'High', low: 'Low', 'in range': 'Within reference range' }[flag]));
-    const reading = `${sourceValue(row.time)} · ${sourceValue(row.value)} ${h(source.unit)}`;
+    const reading = `${sourceValue(row.time)} · ${h(row.sign || '')}${sourceValue(row.value)} ${h(source.unit)}`;
     return `<li>${interactive ? `<button type="button" class="text-button" data-source="${h(row.id)}">${reading}</button>` : reading} ${h(range)} ${row.amended ? h(t('Amended')) : ''}</li>`;
   }).join('')}</ul>` : sourceDetails(source.fields);
   return `<section class="ai-evidence"><div class="spread wrap"><h3>${h(recordText(source.label))}</h3>${open}</div>${content}</section>`;
@@ -116,35 +170,34 @@ function showSources(button) {
 export function aiSummaryBlock() {
   if (!aiEnabled(app?.state)) return '';
   const { body, key } = summaryRequest();
-  // The first view of a chart reads the summary the server keeps; until then no button shows.
-  if (!summaries.has(key)) {
-    const check = { checking: true };
+  // Other visits and older workspaces load on demand without replacing the chart.
+  if (!summaries.has(key) || summaries.get(key).changed) {
+    const check = { ...summaries.get(key), changed: false, checking: true };
     summaries.set(key, check);
-    app.api('ai/summary', { ...body, saved: true }).then(entry => entry.text ? entry : {}, () => ({}))
-      .then(entry => { if (summaries.get(key) === check) { summaries.set(key, entry); app.render(); } });
+    app.api('ai/summary', { ...body, saved: true }).then(entry => entry.text ? entry : {}, error => error.status === 403 ? {} : { ...check, checking: false, error: error.message })
+      .then(entry => { if (summaries.get(key) === check) { summaries.set(key, entry); updateSummary(key); } });
   }
   const entry = summaries.get(key);
   // Once written, Update summary is an icon beside the heading, disabled while the update runs.
   const header = entry.text ? `<div class="panel-header ai-summary-header"><h2>${h(t('AI summary'))}</h2><button class="icon-button" data-ai-refresh aria-label="${h(t('Update summary'))}" title="${h(t('Update summary'))}" ${entry.pending ? 'disabled' : ''}>${icon('refresh')}</button></div>`
     : sectionHeader('AI summary', entry.pending || entry.checking ? '' : `<button class="text-button" data-ai-summary>${h(t('Generate summary'))}</button>`);
   const status = entry.pending ? `<p class="small muted" role="status">${h(t(entry.refresh ? 'Updating the summary…' : 'Writing the summary…'))}</p>` : entry.error ? `<p class="dialog-error" role="alert">${h(t(entry.error))}</p>` : '';
-  const text = entry.text ? `<p class="small muted" data-ai-written title="${h(t('Written {time} · {model}', { time: app.stamp(entry.createdAt), model: entry.modelName }))}">${app.stamp(entry.createdAt)}</p>${summaryText(entry)}<div class="row wrap"><button type="button" class="text-button" data-ai-copy>${h(t('Copy'))}</button><span class="small muted" role="status" data-ai-copied></span></div>` : '';
+  const text = entry.text ? `<p class="small muted" data-ai-written title="${h(t('Written {time} · {model}', { time: app.stamp(entry.createdAt), model: entry.modelName }))}">${app.stamp(entry.createdAt)}</p>${changeNotice(entry.changes)}${summaryText(entry)}<div class="row wrap"><button type="button" class="text-button" data-ai-copy>${h(t('Copy'))}</button><span class="small muted" role="status" data-ai-copied></span></div>` : '';
   return `<div id="ai-summary" data-ai-key="${h(key)}" ${entry.pending ? 'aria-busy="true"' : ''}>${header}${status || text ? `<div class="panel-body">${status}${text}</div>` : ''}</div>`;
 }
 async function generate(refresh) {
   const { body, key } = summaryRequest(), previous = summaries.get(key) || {}, name = app.record().patient.name;
   if (previous.pending) return;
   summaries.set(key, { ...previous, error: null, pending: true, refresh });
-  app.render();
+  updateSummary(key);
   try {
     const entry = await app.api('ai/summary', { ...body, refresh });
     if (summaries.get(key)?.recheck) summaries.delete(key);
     else summaries.set(key, entry);
-    app.render();
-    if (!app.root.querySelector(`[data-ai-key="${CSS.escape(key)}"]`)?.checkVisibility()) app.notify(t('The AI summary for {name} is ready.', { name }));
+    if (!updateSummary(key)) app.notify(t('The AI summary for {name} is ready.', { name }));
   } catch (error) {
     summaries.set(key, { ...(summaries.get(key)?.recheck ? {} : previous), error: error.message });
-    app.render();
+    updateSummary(key);
   }
 }
 
@@ -184,7 +237,6 @@ function undoFormat(button) {
 // ---- Live translation: each utterance is cut at the speaker's pause, written down and translated (server/ehr-ai.mjs ai/interpret). ----
 // At the end the whole conversation is formatted as the field's document, after the clinician confirms the patient agreed.
 const patientLanguages = [['auto', 'Detect automatically'], ['ru', 'Russian'], ['en', 'English'], ['uk', 'Ukrainian']];
-const speechLevel = 0.02;
 async function readTurn(response, preview) {
   if (!response.headers.get('content-type')?.includes('application/x-ndjson')) return response.json();
   for await (const update of jsonLines(response.body)) {
@@ -290,8 +342,7 @@ function openInterpreter(button) {
       record();
       session.timer = setInterval(() => {
         const segment = session.segment, now = performance.now();
-        analyser.getFloatTimeDomainData(samples);
-        const level = Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+        const level = voiceLevel(analyser, samples);
         if (level > speechLevel) { segment.speechStart ||= now; segment.lastSound = now; }
         // Prefer natural pauses. Shorten the gap for longer phrases and bound continuous speech.
         // Rotate silent clips locally so the first word after a wait gets a full phrase window.
