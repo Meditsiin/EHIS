@@ -62,10 +62,11 @@
 ### Arve koostamine, omaosalus, ettemaks ja võlgnevus
 <!-- 155 | invoice payer insurance copay prepayment estimate debt arve maksja omaosalus ettemaks võlgnevus -->
 
-1. Arst, resident, õde, arveldaja või administraator valib **Teenused ja arveldus → Alusta arve koostamist**. Kontrolli maksjat, arveldamata ridu, hindu, koguseid ja eelnevaid arveid. Uuringu sponsori kulud kontrolli eraldi. Õde saab raviarve ja omaosaluse arve väljastada ka õhtusel või nädalavahetuse väljakirjutamisel.
-2. Päises kuvatakse praegune kindlustus, arvel ravi alguse demoandmed. Kontrolli maksjat ka siis, kui valitud on patsient. Kui Eesti kindlustust pole tuvastatud, vali vajaduse korral erakindlustus või Tervisekassa ja kinnita **Rahastamise alus**. Euroopa ravikindlustuskaardi, asendussertifikaadi või S2 korral sisesta kontrollitud dokumendi number. Kindlustamata inimese vältimatu abi märgi eraldi.
-3. Vajaduse korral vali patsiendi omaosaluse arve. Voodipäevatasu on kuni 5 eurot päevas kuni kümne tasulise päeva eest. Kontrolli erandeid. Euroopa ravikindlustuskaardi või S2 korral vormista esmalt raviarve. Plaanilise teenuse ettemaksuks sisesta planeeritud teenused, salvesta plaan ja vali **Küsi ettemaksuarvet**. Olemasoleva võla päringuks vali **Kontrolli võlgnevust**.
-4. Vaata eelkalkulatsioon üle. Blokeeriva vea korral paranda alusandmed. Kinnita saatmine nupuga **Saada arveldussüsteemi** ja kontrolli arve olekut. Tegemist on demoliidesega.
+1. Arst, resident, õde, arveldaja või administraator valib **Teenused ja arveldus → Alusta arve koostamist**. Kontrolli arveldamata ridu, hindu, koguseid, varasemaid arveid ja sponsori kulusid. Õde võib arveid väljastada ka õhtuti ja nädalavahetustel.
+2. Päises näed praegust kindlustust, arvel ravi alguse andmeid. Kontrolli maksjat. Eesti kindlustuse puudumisel vali vajadusel erakindlustus või Tervisekassa ja kinnita **Rahastamise alus**. Euroopa ravikindlustuskaardi, asendussertifikaadi või S2 puhul sisesta kontrollitud dokumendinumber. Märgi kindlustamata inimese vältimatu abi eraldi.
+3. Omaosaluse arvel kontrolli voodipäevatasu ja erandeid. Piir on 5 eurot päevas kuni kümne tasulise päeva eest. Euroopa ravikindlustuskaardi või S2 korral vormista esmalt raviarve.
+4. Ettemaksuks salvesta teenuste plaan ja vali **Küsi ettemaksuarvet**. Võlapäringuks vali **Kontrolli võlgnevust**.
+5. Kontrolli eelkalkulatsiooni ja paranda vead. Vali **Saada arveldussüsteemi** ning kontrolli arve olekut demoliideses.
 
 ### Tagasi lükatud arve, kreeditarve ja ravimaht
 <!-- 157 | rejected invoice correction credit rebill budget volumes contract parandus kreeditarve ravimaht arveldus tagasilükatud -->

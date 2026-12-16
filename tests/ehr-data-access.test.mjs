@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { accessLevels, builtInRoles, documentAccessDefinitions, documentAccessLevel, fieldAccessLevel, patientFieldDefinitions, resolveAccess } from '../ehr/permissions.js';
+import { accessLevels, builtInRoles, clinicalRoles, documentAccessDefinitions, documentAccessLevel, fieldAccessLevel, patientFieldDefinitions, resolveAccess } from '../ehr/permissions.js';
 import { documentationTypes } from '../ehr/documents.js';
 import { PostgresDatabase } from '../server/ehr-postgres.mjs';
 import { createSecurity } from '../server/ehr-security.mjs';
 
 test('granular access preserves existing clinical roles and static fixtures', () => {
   assert.deepEqual(accessLevels, ['none', 'read', 'write']);
-  for (const role of builtInRoles.filter(role => role.basedOn)) {
+  for (const role of builtInRoles.filter(role => clinicalRoles.includes(role.basedOn))) {
     const user = resolveAccess([role.id], builtInRoles);
     assert.ok(Object.values(user.fieldAccess).every(level => level === 'write'));
     assert.ok(Object.values(user.documentAccess).every(level => level === 'write'));

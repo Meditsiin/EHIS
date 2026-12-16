@@ -3931,7 +3931,8 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
           task.escalation = escalationFor(record, task.assignedTo, task.dueAt, settings(), allStaff());
           saveTask.run(task.id, JSON.stringify(task));
         }
-        if (route === '/patients') registeredPatientId = changes.find(entry => entry.action === 'patient.registered')?.patientId;
+        // Birth registration also creates a patient, alongside changes to the mother's existing chart.
+        registeredPatientId = changes.find(entry => entry.action === 'patient.registered')?.patientId;
         // Imports and secondary modules must respect the same structured-field policy.
         for (const entry of changes) {
           if (patientDetailTypes.includes(entry.entityType)) checkFieldChange(user, entry.entityType, entry.before, entry.after);

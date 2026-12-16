@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { staff } from '../ehr/care-teams.js';
+import { builtInRoles, resolveAccess } from '../ehr/permissions.js';
 import { translate } from '../ehr/i18n.js';
 import { workspacesFor, canUseWorkspace, navigationFor, defaultDestination, signInDestination, workingRolesFor, workingRoleFor, showsReports, recentChartIds } from '../ehr/navigation.js';
 
@@ -30,6 +31,9 @@ test('recent charts retain 100 distinct patients in visit order and drop missing
 test('staff roles determine available workspaces and starting destination', () => {
   const ward = ['patients', 'ward', 'schedule', 'tasks', 'teamwork'];
   const expected = {
+    'demo-registrar': { support: ['support'] },
+    'demo-assistant': { support: ['support'] },
+    'demo-billing': { support: ['support'] },
     'demo-andres': { clinician: ['patients', 'ward', 'schedule', 'tasks', 'theatre', 'infection', 'oncology', 'medicines', 'teamwork'] }, // administrator
     'demo-siim': { clinician: ['patients', 'ward', 'schedule', 'tasks', 'infection', 'medicines', 'teamwork'] }, // infectious diseases, head of medicine
     'demo-sirje': { clinician: ['patients', 'ward', 'schedule', 'tasks', 'oncology', 'teamwork'] }, // oncologist
@@ -52,13 +56,14 @@ test('staff roles determine available workspaces and starting destination', () =
     'demo-renal-nurse': { clinician: ['tasks', 'patients', 'ward', 'medicines', 'teamwork'] },
     'demo-kertu': { clinician: ['tasks', 'patients', 'ward', 'medicines', 'teamwork'] },
   };
-  for (const user of staff) {
+  for (const person of staff) {
+    const user = { ...person, ...resolveAccess(person.roles ?? [person.role], builtInRoles) };
     // Other ward doctors work in the ward and its clinics.
     const allowed = expected[user.id] || { clinician: ward };
     if (allowed.clinician?.includes('teamwork') && user.role !== 'physiotherapist') allowed.clinician = allowed.clinician.flatMap(id => id === 'teamwork' ? ['consultants', 'teamwork'] : [id]);
     assert.deepEqual(workspacesFor(user).map(item => item.id), Object.keys(allowed), user.name);
     assert.equal(defaultDestination(user), Object.values(allowed)[0][0], user.name);
-    for (const workspace of ['clinician', 'laboratory', 'radiology']) {
+    for (const workspace of ['clinician', 'laboratory', 'radiology', 'support']) {
       assert.equal(canUseWorkspace(user, workspace), Boolean(allowed[workspace]), `${user.role}/${workspace}`);
       assert.deepEqual(navigationFor(user, workspace).map(item => item.id), allowed[workspace] || [], `${user.name}/${workspace}`);
       assert.equal(defaultDestination(user, workspace), allowed[workspace]?.[0] ?? null);

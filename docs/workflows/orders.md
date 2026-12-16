@@ -337,10 +337,10 @@
 <!-- 68,69 | pharmacist verification intervention restricted antibiotic approval 72 hour review proviisor kontroll sekkumine piiratud antibiootikum kinnitus ülevaatus -->
 
 1. Ava proviisorina **Ravimihaldus → Apteegitellimused** või ülevaatamist vajavad ravimikorraldused. Kontrolli annust, koostoimeid ja patsiendi värskeid andmeid.
-2. Vali sekkumise või ravimiloendi ülevaatuse juures sobiv **Ülevaatamistaotlus**. Kui soovitus ei vasta ühelegi taotlusele, vali **Eraldiseisev soovitus**. Saatmine lõpetab valitud taotluse apteegis. Soovitus jääb arsti vastust ootama. Arst valib **Vasta** ja muudab vajadusel korraldust eraldi.
-3. Infektsionist saab vaates **Ravimid → Eelluba** anda teisele arstile ühekordse loa. Vali ravim ja manustamisviis, määra ravi hiliseim alguskuupäev ning põhjenda. Kasutamata loa saad siin tühistada.
-4. Määrav arst sisestab näidustuse ja ravi kestuse. Haigla ravikorraldustesse importimisel kehtib lõppaeg ainult valitud piiratud kasutusega ravimitele. Sobiva eelloaga korraldus läheb kohe apteeki. Eelloata täida **Piiratud kasutusega ravimi põhjendus**. Infektsionist saab tööülesande. Infektsionist või proviisor valib **Kinnita** või **Lükka tagasi**. Enda korraldust kinnitada ei saa.
-5. Kontrolli kinnitajat ja ülevaatusaega. 72 tunni ülevaatuseks ava **Antibiootikumravi ülevaatus** ja dokumenteeri otsus.
+2. Vali sekkumisel **Ülevaatamistaotlus** või **Eraldiseisev soovitus**. Saatmine lõpetab valitud taotluse apteegis. Soovitus ootab arsti vastust. Arst valib **Vasta** ja muudab vajadusel korraldust eraldi.
+3. Infektsionistina anna teisele arstile ühekordne luba vaates **Ravimid → Eelluba**. Vali ravim ja manustamisviis, määra ravi hiliseim alguskuupäev ning põhjenda. Kasutamata loa saad siin tühistada.
+4. Määrav arst sisestab näidustuse ja ravi kestuse. Importimisel kehtib lõppaeg ainult valitud piiratud ravimitele. Eelloaga korraldus läheb apteeki. Eelloata täida **Piiratud kasutusega ravimi põhjendus**. Infektsionist saab tööülesande. Infektsionist või proviisor valib **Kinnita** või **Lükka tagasi**. Enda korraldust kinnitada ei saa.
+5. Kontrolli kinnitajat ja ülevaatusaega. 72 tunni järel ava **Antibiootikumravi ülevaatus** ja dokumenteeri otsus.
 6. Vajadusel uuenda ravikorraldust. Kliiniline kontroll, piiratud kasutuse luba ja väljastamine on eraldi tegevused.
 
 ## Ravimi manustamine ja apteegi arvestus

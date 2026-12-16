@@ -56,7 +56,11 @@ async function registerNewborn(doctor, reserve = false) {
   let { data, status } = await doctor('/specialties', { patientId: nora, encounterId: 'current', kind: 'birth', values });
   assert.equal(status, 200, data.error);
   const birth = latest(data, nora, 'birth');
-  for (const [action, version] of [['sign', 1], ['request-code', 2], ['confirm-code', 3], ['newborn', 4]]) ({ data } = await doctor(`/specialties/${birth.id}/${action}`, { expectedVersion: version }));
+  for (const [action, version] of [['sign', 1], ['request-code', 2], ['confirm-code', 3], ['newborn', 4]]) {
+    ({ status, data } = await doctor(`/specialties/${birth.id}/${action}`, { expectedVersion: version }));
+    assert.equal(status, 200, `${action}: ${data.error}`);
+  }
+  assert.equal(data.registeredPatientId, latest(data, nora, 'birth').newbornId);
   return { data, babyId: latest(data, nora, 'birth').newbornId, birthTime: values.birthTime };
 }
 

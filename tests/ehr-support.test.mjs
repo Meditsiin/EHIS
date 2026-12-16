@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './ehr-fixture.mjs';
-import { builtInRoles, resolveAccess } from '../ehr/permissions.js';
+import { builtInRoles, patientFieldDefinitions, resolveAccess } from '../ehr/permissions.js';
 import { canInitiateInvoice, canRetryInvoice, canCreditInvoice, canCode } from '../ehr/billing.js';
 import { workspacesFor } from '../ehr/navigation.js';
 import { directoryAccess } from '../server/ehr-support.mjs';
@@ -17,6 +17,11 @@ test('support roles have independent workspaces and billing rights', () => {
     assert.deepEqual(user.baseRoles, []);
     assert.deepEqual(workspacesFor(user).map(area => area.id), ['support']);
     assert.ok(Object.values(user.documentAccess).every(level => level === 'none'));
+    for (const field of Object.keys(patientFieldDefinitions)) {
+      const contact = ['contact.phone', 'contact.email', 'contact.address'].includes(field);
+      const expected = field === 'personalCode' ? 'read' : contact && id === 'registrar' ? 'write' : 'none';
+      assert.equal(user.fieldAccess[field], expected, `${id}/${field}`);
+    }
   }
   const bare = resolveAccess(['desk'], [{ id: 'desk', basedOn: null, permissions: ['register', 'book'] }]);
   assert.equal(bare.supportRole, 'registrar');

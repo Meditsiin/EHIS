@@ -64,9 +64,9 @@
 <!-- 24,30,189 | visit draft voice assistant transcription history social family tehisintellekti abiline anamnees vestlus patsiendiga -->
 
 1. Vali ravijuht ja ava **Eia**. Kasuta ainult väljamõeldud andmeid. Suulise küsimuse jaoks vali **Küsi häälega**, kontrolli teksti ja saada sõnum.
-2. Vali **Visiidi mustand**. Uue osakonnas viibimise alguses on vaikimisi valitud **Arstlik anamnees**, pärast anamneesi lisamist **Arsti sissekanne**. Konsulteerival arstil on vaikimisi valitud **Konsultatsioonikanne**, ambulatoorsel visiidil **Ambulatoorse visiidi kanne**. Vajadusel muuda kande liiki. Vali **Vestlus patsiendiga** ja kinnita nõusolek või vali **Dikteeri ise**.
+2. Vali **Visiidi mustand**. Osakonda saabumisel on vaikevalik **Arstlik anamnees**, seejärel **Arsti sissekanne**. Konsultandil avaneb **Konsultatsioonikanne**, ambulatoorsel visiidil **Ambulatoorse visiidi kanne**. Vajadusel muuda kande liiki. Vali **Vestlus patsiendiga** ja kinnita nõusolek või vali **Dikteeri ise**.
 3. **Lõpeta ja ava mustand** saadab teksti tehisintellekti teenusele, salvestab üleskirjutuse ja soovitused vestluste ajalukku ning avab kande. Teksti eelnevaks muutmiseks vali **Ainult üleskirjutus**, seejärel **Ava mustand**.
-4. Kontrolli märgitud kohti ja varasemast anamneesist üle toodud andmeid. Nupuga **Täienda häälega** saad dikteerida parandusi või lisada teavet. Kontrolli ettepanekut ja vali **Rakenda muudatused** või **Loobu**.
+4. Kontrolli märgitud kohti ja varasemast anamneesist üle toodud andmeid. Paranduste dikteerimiseks vali **Täienda häälega**. Kontrolli ettepanekut ja vali **Rakenda muudatused** või **Loobu**.
 5. Salvesta kanne. Kontrolli ja salvesta Eia pakutud kodused ravimid ning diagnoosid eraldi.
 6. Haigusloos on allergiate all **Haiguse anamnees** ja **Perekonna ja sotsiaalne anamnees**. Kuupäev avab algkande.
 
