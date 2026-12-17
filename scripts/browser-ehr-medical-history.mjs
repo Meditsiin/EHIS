@@ -1,6 +1,7 @@
 import { withEhrBrowser } from './browser-ehr-fixture.mjs';
 import assert from 'node:assert/strict';
 import { demoPassword } from '../server/ehr-security.mjs';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 await withEhrBrowser(async site => {
   await checkHistory(site, 'en', 'DEMO-2048');
@@ -38,7 +39,7 @@ async function checkHistory({ browser, url }, language, patientId) {
     await nurse.close();
   }
   await chart();
-  const add = page.locator('.encounter-panel [data-new-note="medical-history"]');
+  const add = page.locator('.visit-anamnesis [data-new-note="medical-history"]');
   assert.equal(await page.locator('.summary-panel [data-new-note="medical-history"]').count(), 0);
   const dialog = page.locator('#detail-dialog'), form = dialog.locator('#note-form');
   const field = index => form.locator('[data-history-field="' + index + '"]');
@@ -48,18 +49,17 @@ async function checkHistory({ browser, url }, language, patientId) {
   const mode = name => bar.locator('[data-rich-mode="' + name + '"]').click();
   const section = index => form.locator('[data-history-jump="' + index + '"]');
   const jump = dialog.locator('#history-jump');
-  await page.locator('.encounter-overview').click();
-  await page.locator('.encounter-overview[aria-pressed="true"]').waitFor();
+  await clickChartControl(page.locator('.encounter-overview'));
+  await page.locator('.encounter-overview[aria-pressed="true"]').waitFor({ state: 'attached' });
   assert.equal(await add.count(), 0, 'All encounters is not a single visit');
-  await page.locator('.encounter-item[data-encounter="current"]').first().click();
+  await clickChartControl(page.locator('.encounter-item[data-encounter="current"]').first());
   await add.waitFor();
   assert.match(await add.innerText(), language === 'et' ? /Lisa anamnees/ : /Add medical history/);
-  const summary = page.locator('.encounter-panel [data-epi-new="epicrisis"]');
   for (const width of [1440, 820, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
-    const panel = page.locator('.encounter-panel');
+    const panel = page.locator('.chart-actions');
     assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-    assert.ok((await add.boundingBox()).y < (await summary.boundingBox()).y);
+    assert.ok(await add.isVisible(), 'Adding a history takes one click');
     if (width === 1440 || width === 320) await panel.screenshot({ path: 'artifacts/history-visit-' + language + '-' + width + '.png' });
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -229,7 +229,7 @@ async function checkHistory({ browser, url }, language, patientId) {
   await form.locator('#note-copy-reviewed').check();
   await page.locator('[data-note-save-draft]').click();
   await form.waitFor({ state: 'detached' });
-  const resume = page.locator('.encounter-panel .visit-anamnesis [data-edit-note]');
+  const resume = page.locator('.visit-anamnesis [data-edit-note]');
   await resume.waitFor();
   assert.equal(await page.locator('.care-nav [data-care="chart"]').getAttribute('aria-current'), 'page');
   assert.equal(await page.evaluate(() => Object.keys(sessionStorage).filter(key => key.startsWith('ehr.noteDraft.')).length), 0);
@@ -257,6 +257,17 @@ async function checkHistory({ browser, url }, language, patientId) {
   assert.equal(await histories.count(), language === 'et' ? 2 : 1);
   assert.match(await histories.first().innerText(), language === 'et' ? /Osakonna anamnees · Sisehaigused/ : /Ward history · Internal medicine/);
   await histories.first().click();
+  const sections = dialog.locator('.note-source-body .note-sections section');
+  const headings = language === 'et' ? ['Kaebused', 'Haiguse anamnees'] : ['Complaints', 'History of present illness'];
+  assert.deepEqual((await sections.locator('h3').allInnerTexts()).slice(0, 2), headings);
+  for (const width of [1440, 820, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const title = await sections.first().locator('h3').boundingBox(), text = await sections.first().locator('.rich-text').boundingBox();
+    assert.ok(width === 390 ? text.y > title.y : text.x > title.x + 100, 'Section names sit beside the text, or above it on a phone');
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await dialog.screenshot({ path: 'artifacts/history-entry-' + language + '-' + width + '.png' });
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await dialog.locator('.history-saved-comparison summary').click();
   assert.match(await dialog.locator('.history-saved-comparison').innerText(), /Fictional/);
   await page.keyboard.press('Escape');
@@ -269,12 +280,23 @@ async function checkHistory({ browser, url }, language, patientId) {
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
   }
-  await page.locator('.summary-panel [data-action="new-document"]').first().click();
+  await page.locator('.care-nav [data-care="documentation"]').click();
+  await page.locator('.document-body .note-sections').first().waitFor();
+  assert.deepEqual((await page.locator('.document-body .note-sections').first().locator('h3').allInnerTexts()).slice(0, 2), headings);
+  for (const width of [1440, 820, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    assert.ok(await page.locator('.documentation-panel').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    const entry = page.locator('.document-entry').filter({ has: page.locator('.note-sections') });
+    await entry.last().screenshot({ path: 'artifacts/history-documentation-' + language + '-' + width + '.png' });
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.locator('.care-nav [data-care="chart"]').click();
+  await page.locator('.chart-actions [data-action="new-document"]').click();
   assert.equal(await form.locator('#note-kind option[value="medical-history"]').evaluate(option => option.disabled), true);
   assert.notEqual(await form.locator('#note-kind').inputValue(), 'medical-history');
   await page.keyboard.press('Escape');
   await dialog.waitFor({ state: 'hidden' });
-  await page.locator('.encounter-panel [data-adt="ward-transfer"]').first().click();
+  await clickChartControl(page.locator('[data-adt="ward-transfer"]').first());
   await dialog.locator('#treating-unit').selectOption('surgery', { force: true });
   await dialog.locator('#adt-reason').fill('New department on the same admission');
   await dialog.locator('button[form="adt-transfer-form"]').click();

@@ -5,7 +5,7 @@ import { staff, isAdmin } from './care-teams.js';
 import { canAdmit, hasRecordedDeath } from './adt.js';
 import { referralSpecialties, openReferrals, referralPriorities } from './referrals.js';
 import { allows } from './permissions.js';
-import { addButton, h, r, field, input, inputValue, select, searchableSelect, footer, errorBox, showError, actionMenu } from './views.js';
+import { badge, addButton, h, r, field, input, inputValue, select, searchableSelect, footer, errorBox, showError, actionMenu } from './views.js';
 import { patientPicker } from './patient-search.js';
 import { shiftCalendarDate, calendarNavigation, handleCalendarNavigation, appointmentTimeFields, calendarDays, schedulingTimetable, handleAppointmentTimeClick } from './scheduling.js';
 import { installWeekScroll } from './week-scroll.js';
@@ -58,6 +58,9 @@ export const seedTemplates = [
   // R8: haemodialysis sessions (Mon/Wed/Fri, four hours; morning on station 1, afternoon on station 2), booked singly or as a series.
   { ...validity, id: 'TPL-RILEY-HD1', userId: null, clinic: 'Dialysis', room: 'Dialysis station 1', deviceId: 'hd-1', weekdays: [1, 3, 5], from: '07:30', to: '11:30', slotMinutes: 240 },
   { ...validity, id: 'TPL-RILEY-HD2', userId: null, clinic: 'Dialysis', room: 'Dialysis station 2', deviceId: 'hd-2', weekdays: [1, 3, 5], from: '12:00', to: '16:00', slotMinutes: 240 },
+  // The same calendar also accepts any external station published by a scheduler.
+  ...[['UKU', 'Uku General Hospital'], ['PARNU', 'Pärnu · Ranniku dialysis centre'], ['NARVA', 'Narva · Jõe dialysis centre']].map(([id, room]) =>
+    ({ ...validity, id: 'TPL-HD-' + id, userId: null, clinic: 'Dialysis', room, weekdays: [1, 2, 3, 4, 5, 6], from: '07:30', to: '15:30', slotMinutes: 240 })),
   // Treatment machines: 15-minute radiotherapy fractions on weekdays, booked as a series from the tumour board decision.
   { ...validity, id: 'TPL-RT-LINAC1', userId: 'demo-mari', clinic: 'Radiotherapy', room: 'Linac 1', deviceId: 'linac-1', weekdays: [1, 2, 3, 4, 5], from: '08:00', to: '16:00', slotMinutes: 15 },
   { ...validity, id: 'TPL-RT-LINAC2', userId: 'demo-mari', clinic: 'Radiotherapy', room: 'Linac 2', deviceId: 'linac-2', weekdays: [1, 2, 3, 4, 5], from: '08:00', to: '16:00', slotMinutes: 15 },
@@ -498,6 +501,26 @@ function queueDisplay() {
   return `<section class="panel"><div class="panel-header"><h2>${h(t('Waiting room display'))}</h2></div><div class="panel-body stack">${calls.map(item => `<p class="op-call"><strong>${h(item.queueNumber)}</strong> → ${r(item.room)}</p>`).join('') || `<p class="small">${h(t('No one has been called in yet.'))}</p>`}<p class="small">${h(t('Waiting: {count}', { count: waiting }))}</p></div></section>`;
 }
 
+function reservationQueue() {
+  const requests = app.state.interop?.rows?.filter(row => row.kind === 'reservation' && ['Reported', 'Waiting', 'Offered'].includes(row.status)) || [];
+  if (!requests.length || !canBook(app.state.currentUser)) return '';
+  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  return `<section class="panel"><div class="panel-header"><h2>${h(t('Reservation requests'))}</h2></div><div class="panel-body stack">
+    ${requests.sort((a, b) => Number(b.status === 'Reported') - Number(a.status === 'Reported')).map(row => {
+      const patient = app.records().find(item => item.patient.id === row.patientId)?.patient;
+      if (!patient) return '';
+      const visit = calendar().appointments.find(item => item.id === row.bookingId);
+      return `<article class="stack"><div class="row wrap"><button class="source-link" data-patient="${h(row.patientId)}">${h(patient.name)}</button>
+        ${badge(row.status === 'Reported' ? 'Cannot attend' : row.status === 'Offered' ? 'New time offered' : 'Requested', row.status === 'Reported' ? 'red' : 'amber')}</div>
+        <p>${r(row.label)} · ${r(row.clinic)} · ${app.stamp(row.start)}</p>
+        ${row.location ? `<p>${r(row.location)}</p>` : ''}
+        ${row.reason ? `<p>${h(row.reason)}</p>` : row.windows.map(w => `<p class="small">${app.date(noonOf(w.from))} – ${app.date(noonOf(w.to))} · ${w.days.map(day => h(t(weekdays[day - 1]))).join(', ')} · ${w.after}–${w.before}</p>`).join('')}
+        ${row.offer ? `<p>${app.stamp(row.offer)} · ${h(t('Accept by {time}', { time: app.stamp(row.until) }))}</p>` : ''}
+        <div class="row wrap">${visit ? `<button class="text-button" data-op-show="${h(visit.id)}">${h(t('Appointment details'))}</button>` : ''}
+        <button class="text-button" data-resolve-request="${h(row.id)}">${h(t('Mark resolved'))}</button></div></article>`;
+    }).join('')}</div></section>`;
+}
+
 export function renderSchedule() {
   const settings = view();
   if (app.state.scheduleMode === 'resources') {
@@ -550,7 +573,7 @@ export function renderSchedule() {
     });
   }
   return `<div class="workspace-grid op-workspace"><section class="panel op-main-calendar"><div class="panel-header wrap"><div><h2>${h(title)}</h2><p>${options.find(([value]) => value === settings.id)?.[1] || ''}</p></div></div><div class="panel-body">${filters}</div>${body}<p class="patient-list-note">${h(t('Appointments open the same patient chart used throughout the workspace.'))}</p></section>
-    <aside class="context-rail">${queueDisplay()}<section class="panel"><div class="panel-header"><h2>${h(t('Referrals to book'))}</h2></div><div class="panel-body stack">${waitingList(settings)}</div></section></aside></div>`;
+    <aside class="context-rail">${reservationQueue()}${queueDisplay()}<section class="panel"><div class="panel-header"><h2>${h(t('Referrals to book'))}</h2></div><div class="panel-body stack">${waitingList(settings)}</div></section></aside></div>`;
 }
 const canOpenSlots = user => canAdmit(user) || canManageCalendar(user, null);
 // F192: free slots come only from slot templates; say who opens them and, for those allowed, open the form.
@@ -898,6 +921,17 @@ export function installOutpatient(context) {
       const slot = freeSlots(current, { ...bookingContext.filters, from: addDays(day, 1), limit: 1 })[0];
       if (slot) refreshBookingPicker(tallinnDate(slot.start));
       else if (showError(t('No free slots in the next 60 days for this calendar.'))) app.dialog.querySelector('#dialog-error').insertAdjacentHTML('beforeend', noSlotsHint(app.state.currentUser));
+      return;
+    }
+    const resolve = event.target.closest('[data-resolve-request]');
+    if (resolve) {
+      const row = app.state.interop.rows.find(item => item.id === resolve.dataset.resolveRequest);
+      const { patientId, bookingId, revision } = row;
+      app.openDialog('Mark resolved', `<form id="resolve-request">${app.patientIdentity(app.records().find(item => item.patient.id === patientId).patient)}<p>${r(row.label)} · ${app.stamp(row.start)}</p><p>${h(t('Close the request and keep the current booking?'))}</p>${errorBox()}</form>`, footer('resolve-request', 'Mark resolved'), 'Reservation requests');
+      app.dialog.querySelector('#resolve-request').addEventListener('submit', event => {
+        event.preventDefault();
+        app.saveChange('reservations/resolve', { patientId, bookingId, revision }, 'Request resolved.', { errorId: 'dialog-error' });
+      });
       return;
     }
     const target = event.target.closest('[data-op-day], [data-op-week-day], [data-op-book], [data-op-referral], [data-op-rebook], [data-op-open], [data-op-action], [data-op-cancel], [data-op-move], [data-op-noshow], [data-op-remove], [data-op-show], [data-queue-priority], [data-queue-remove]');

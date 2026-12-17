@@ -111,7 +111,7 @@ export function clinicalWorkItems({ records = [], state = {}, user = state.curre
         for (const dose of doses) if (!dose.prn && openDoseStatuses.includes(dose.status)) add('dose', { id: dose.id, patientId: record.patient.id, encounterId: encounter.id, label: `${medication.name} ${dose.prescribedDose || medication.dose}`, status: dose.status },
           { actionLabel: 'Record dose', startedAt: dose.effectiveAt, dueAt: dose.effectiveAt, action: { medicationId: medication.id } });
       }
-      for (const round of observationRounds(scoped, today)) if (!round.set) add('observation', { id: round.at, patientId: record.patient.id, encounterId: encounter.id, label: 'Scheduled observations' },
+      for (const round of observationRounds(scoped, today)) if (!round.set && !round.notDone) add('observation', { id: round.at, patientId: record.patient.id, encounterId: encounter.id, label: 'Scheduled observations' },
         { actionLabel: 'Record observations', startedAt: round.at, dueAt: round.at });
     }
     for (const work of getStaffItems({ role: 'laboratory', records: nursesPatients, orders: state.orders || [], staffUpdates: state.staffUpdates || [] })) {

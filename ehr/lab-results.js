@@ -183,6 +183,12 @@ export const resultDoctors = (row, context) => criticalImagingRecipients(row, { 
 // One acknowledgement per source version: an amendment asks for a new one. Sources: { sourceType, sourceId, version }.
 export const isAcknowledged = (source, acknowledgements = []) => acknowledgements.some(item => item.sourceType === source.sourceType && item.sourceId === source.sourceId && item.sourceVersion === source.version);
 const criticalValues = row => Object.entries(row?.values || {}).filter(([id, value]) => criticalFlag(id, value, row));
+// The values one chart entry names. No abnormal value is ever cut and critical ones lead; normal values fill the rest of the limit.
+export function entryValues(values, limit = 12) {
+  const critical = item => Boolean(criticalFlag(item.testId, item.value, item.row || item));
+  const flagged = values.filter(item => item.flag).toSorted((a, b) => Number(critical(b)) - Number(critical(a)));
+  return [...flagged, ...values.filter(item => !item.flag).slice(0, Math.max(0, limit - flagged.length))];
+}
 // Results the laboratory phones through: critical values, values outside the stored reference range or a positive antibody screen.
 export function resultReference(id, row) {
   const ref = referenceOf(id, row);
@@ -208,15 +214,31 @@ const akiText = (ctx, aki) => ctx.h(t('Acute kidney injury warning: creatinine {
 // Lab results plus W9 imaging reports (ctx.imagingSources: the same shape, with critical and detail()).
 const allSources = ctx => [...labSources(ctx.labResults), ...(ctx.imagingSources || [])];
 export const resultForEvent = (event, patientId, labResults = []) => labResults.find(row => row.patientId === patientId && (event.orderId ? row.orderId === event.orderId : row.sourceEventId === event.id));
-// F155: the chart's review summary: the latest and previous value of each key analyte, and the latest recorded 12-lead ECG.
+// The latest values of these tests are loaded with every chart, however many newer panels it has.
 export const keyResultTests = ['hb', 'creatinine', 'egfr', 'potassium', 'sodium', 'crp', 'glucose'];
-export function reviewSummary(record, now = getDemoNow(), encounterId = 'all') {
+// F155: the chart's review summary: which results are abnormal and whether they move towards or away from the reference range,
+// and the latest recorded 12-lead ECG. Covers the three days up to the latest sample.
+const reviewOrder = ['troponin', 'lactate', 'potassium', 'sodium', 'glucose', 'hb', 'creatinine', 'crp', 'pct', 'wbc', 'neut', 'plt', 'inr', 'alt', 'ast', 'bilirubin', 'alp', 'ggt'];
+export function resultTrend(latest, previous, rowOf = () => null) {
+  const flag = resultFlag(latest.testId, latest.value, rowOf(latest.resultId));
+  if (!flag) return 'normal';
+  if (!previous || latest.censored || previous.censored) return 'abnormal';
+  const [low, high] = resultReference(latest.testId, rowOf(latest.resultId)), moved = latest.value - previous.value;
+  // shortcut: one rule for every test, a tenth of the range plus the distance outside it, until the laboratory supplies reference change values.
+  const distance = Math.max(previous.value - high, low - previous.value, 0);
+  if (Math.abs(moved) < (high - low + distance) / 10) return 'abnormal';
+  return (moved > 0) === (flag === 'high') ? 'worsening' : 'improving';
+}
+export function reviewSummary(record, now = getDemoNow(), encounterId = 'all', rowOf = () => null) {
   const past = time => Date.parse(time) <= Date.parse(now);
-  const observations = encounterRows(record?.observations || [], encounterId);
-  const labs = keyResultTests.flatMap(testId => {
-    const rows = observations.filter(item => item.testId === testId && Number.isFinite(item.value) && past(item.time)).sort((a, b) => Date.parse(a.time) - Date.parse(b.time));
-    return rows.length ? [{ testId, latest: rows.at(-1), previous: rows.at(-2) || null }] : [];
-  });
+  const observations = encounterRows(record?.observations || [], encounterId).filter(item => tests[item.testId] && Number.isFinite(item.value) && past(item.time))
+    .toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time));
+  const since = Date.parse(observations.at(-1)?.time) - 3 * 864e5, rank = list => id => (list.indexOf(id) + 1) || 99;
+  const labs = [...Map.groupBy(observations, item => item.testId)].flatMap(([testId, rows]) => {
+    const latest = rows.at(-1), previous = rows.at(-2) || null, trend = resultTrend(latest, previous, rowOf);
+    // The header shows the eGFR.
+    return testId !== 'egfr' && Date.parse(latest.time) > since ? [{ testId, latest, previous, trend }] : [];
+  }).toSorted((a, b) => rank(reviewOrder)(a.testId) - rank(reviewOrder)(b.testId));
   // An ECG event carries its interpretation as `result` once the recording is saved (server/ehr-orders.mjs).
   const ecg = encounterRows(record?.events || [], encounterId).filter(event => event.label === 'ECG' && event.status === 'Done' && event.result && past(event.doneAt || event.time))
     .toSorted((a, b) => Date.parse(b.doneAt || b.time) - Date.parse(a.doneAt || a.time))[0] || null;

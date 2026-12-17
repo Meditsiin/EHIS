@@ -128,8 +128,9 @@ export function doseFlag(item) {
   if (!isCurrentMedication(item)) return null;
   if (isSingleBag(item)) return !infusionState(record, item).last && Date.parse(item.start) < now ? [t('Not started · due {time}', { time: app.stamp(item.start) }), 'red'] : null;
   const missed = unrecordedDoses({ ...record, medications: [item] }).length;
-  return missed ? [t('{count} doses not recorded', { count: missed }), 'red'] : null;
+  return missed ? [missedDoseLabel(missed), 'amber', t('{count} not recorded', { count: missed })] : null;
 }
+const missedDoseLabel = count => count === 1 ? t('1 dose not recorded') : t('{count} doses not recorded', { count });
 // Plain-text details of a prescription beyond dose, frequency and times: weekdays, first dose, oxygen target, hold parameter and
 // correction scale. Shown on the order row and in the dose dialog.
 const weekdayName = day => new Intl.DateTimeFormat(localeTag(), { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2026, 0, 4 + day)));
@@ -227,7 +228,7 @@ export function withheldHomeMedicines(record) {
 // Record a repeat of a one-time dose while its rule allows one (today's column only).
 export function repeatDoseButton(record, medication, day) {
   const due = day === tallinnDate(getDemoNow()) && canAdminister(user()) ? repeatDue(record, medication) : null;
-  return due ? `<button class="dose-chip record" data-prn-med="${h(medication.id)}" title="${h(repeatRule(medication))}">+ ${h(t('Repeat dose ({count} left)', { count: due.left }))}</button>` : '';
+  return due ? `<button class="dose-chip record" data-prn-med="${h(medication.id)}" title="${h(repeatRule(medication))}">+&nbsp;${h(t('Repeat dose ({count} left)', { count: due.left }))}</button>` : '';
 }
 const repeatRule = medication => t('Repeat up to {count}× at least {minutes} min after the previous dose if: {criterion}', { count: medication.repeat.count, minutes: medication.repeat.afterMinutes, criterion: medication.repeat.criterion });
 // The prescribing checks for the whole current list (interactions, renal, hepatic and age dosing, allergies), and patient-level pharmacist reviews.
@@ -245,7 +246,7 @@ export function interactionsPanel(medications) {
 // Planned doses past their time without an entry: a count that opens the day of the first one.
 export function missedDosesButton(record) {
   const missed = unrecordedDoses(record);
-  return missed.length ? `<button class="dose-chip missed" data-missed-doses="${h(record.patient.id)}" data-missed-date="${h(missed[0].date)}">${h(t('{count} doses not recorded', { count: missed.length }))}</button>` : '';
+  return missed.length ? `<button class="dose-chip missed" data-missed-doses="${h(record.patient.id)}" data-missed-date="${h(missed[0].date)}">${h(missedDoseLabel(missed.length))}</button>` : '';
 }
 function requestField(record, medicationId = '') {
   const requests = app.state.tasks.filter(task => task.id.startsWith('TASK-PRR-') && task.assignedTo === user().id &&

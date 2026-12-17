@@ -102,7 +102,14 @@ export function draftDiagnosis(input, record, current = null, catalogue) {
 let app = null;
 const name = (code, item) => (typeof item?.name === 'string' ? getLanguage() === 'et' ? item.et : item.name : item?.name?.[getLanguage()]) || icd10Name(code, getLanguage(), app?.state.admin?.config?.diagnosisCodes, tallinnDate(getDemoNow()));
 const writer = () => app.state.role === 'clinician' && canDiagnose(app.state.currentUser);
-const row = (item, record) => `<button class="encounter-item" data-dx-open="${h(item.id)}"><span class="encounter-heading"><strong>${h(item.code)} · ${h(name(item.code, item))}${h(sideSuffix(item))}</strong></span><span class="encounter-dates">${[item.kind, item.certainty, item.occurrence || diagnosisOccurrence(record, item.code, item.encounterId), ...(item.status === 'Active' ? [] : [item.status])].map(value => h(t(value))).join(' / ')}</span></button>`;
+function row(item, record, problem = false) {
+  const main = !problem && item.kind === 'Main';
+  const metadata = [item.kind, item.certainty, item.occurrence || diagnosisOccurrence(record, item.code, item.encounterId), item.status].map(value => t(value)).join(' · ');
+  const flags = [!problem && item.kind !== 'Secondary' && item.kind, item.certainty === 'Suspected' && item.certainty, item.status !== 'Active' && item.status].filter(Boolean);
+  return `<button class="encounter-item chart-diagnosis${main ? ' chart-main-diagnosis' : ''}" data-dx-open="${h(item.id)}" title="${h(metadata)}">
+    <span class="chart-diagnosis-code">${h(item.code)}</span><span>${h(name(item.code, item))}${h(sideSuffix(item))}${flags.length ? ` <span class="chart-diagnosis-flags">${flags.map(value => h(t(value))).join(' · ')}</span>` : ''}</span>
+  </button>`;
+}
 
 export function diagnosesBlock() {
   const record = app.record(), encounterId = app.state.encounterId;
@@ -110,10 +117,18 @@ export function diagnosesBlock() {
   const shown = encounter ? encounterDiagnoses(record, encounterId) : [];
   // An admission from the ED shows the visit's diagnoses too (such as the working diagnosis of an alert), so none is hidden.
   const earlier = encounter ? (record.emergency || []).filter(visit => visit.transfer?.admissionId === encounterId && !visit.transfer.cancelledAt).map(visit => visit.encounterId).flatMap(id => encounterDiagnoses(record, id)).filter(item => !shown.some(other => other.code === item.code)) : [];
-  const problems = problemList(record).filter(item => !shown.some(other => other.code === item.code)).map(item => `<button class="encounter-item" data-dx-open="${h(item.id)}"><span class="encounter-heading"><strong>${h(item.code)} · ${h(name(item.code, item))}${h(sideSuffix(item))}</strong></span></button>`).join('');
-  const diagnoses = encounter ? sectionHeader('Diagnoses', writer() ? `${addButton('Add diagnosis', `data-dx-new="${h(encounterId)}"`)}${actionMenu(`<button class="text-button" data-dx-suggest="${h(encounterId)}">${h(t('Suggest from note'))}</button>${aiEnabled(app.state) ? `<button class="text-button" data-dx-ai="${h(encounterId)}">${h(t('Suggest missing diagnoses with AI'))}</button>` : ''}`)}` : '') + `<div class="encounter-list">${encounterDiagnoses(record, encounterId).map(item => row(item, record)).join('') || `<p class="empty">${h(t('No diagnoses recorded for this encounter.'))}</p>`}</div>${earlier.length ? `<p class="small muted">${h(t('From the emergency visit before this admission'))}</p><div class="encounter-list">${earlier.map(item => row(item, record)).join('')}</div>` : ''}` : '';
+  const otherProblems = problemList(record).filter(item => !shown.some(other => other.code === item.code));
+  const problems = otherProblems.map(item => row(item, record, true)).join('');
+  const resolved = shown.filter(item => item.kind !== 'Main' && item.status === 'Resolved');
+  const visible = shown.filter(item => !resolved.includes(item));
+  const actions = encounter && writer() ? `${addButton('Add diagnosis', `data-dx-new="${h(encounterId)}"`)}${actionMenu(`<button class="text-button" data-dx-suggest="${h(encounterId)}">${h(t('Suggest from note'))}</button>${aiEnabled(app.state) ? `<button class="text-button" data-dx-ai="${h(encounterId)}">${h(t('Suggest missing diagnoses with AI'))}</button>` : ''}`)}` : '';
+  const list = items => items.length ? `<div class="encounter-list">${items.map(item => row(item, record)).join('')}</div>` : '';
+  const diagnoses = encounter ? sectionHeader('Diagnoses', actions)
+    + (shown.length ? list(visible) : `<p class="empty">${h(t('No diagnoses recorded for this encounter.'))}</p>`)
+    + (resolved.length ? `<p class="small chart-resolved">${h(t('Resolved'))}: ${resolved.map(item => `<button type="button" class="source-link" data-dx-open="${h(item.id)}">${h(item.code)} ${h(name(item.code, item))}${h(sideSuffix(item))}</button>`).join(', ')}</p>` : '')
+    + (earlier.length ? `<p class="small muted">${h(t('From the emergency visit before this admission'))}</p>${list(earlier)}` : '') : '';
   // A new case can take over the problem list as repeated secondary diagnoses.
-  const carry = encounter?.status === 'Active' && writer() ? problemList(record).filter(item => !encounterDiagnoses(record, encounterId).some(other => other.code === item.code)) : [];
+  const carry = encounter?.status === 'Active' && writer() ? otherProblems : [];
   // Guideline links whose ICD-10 prefixes match a shown diagnosis or problem (Administration → treatment guidelines).
   const guidelines = app.state.infectionOncology?.config.guidelines || ioSeed.guidelines;
   const codes = [...new Set([...shown, ...problemList(record)].map(item => item.code))];

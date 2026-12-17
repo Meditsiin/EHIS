@@ -8,7 +8,7 @@ import path from 'node:path';
 import { createEhrApi } from '../server/ehr-api.mjs';
 import { demoPassword } from '../server/ehr-security.mjs';
 import { checkValues, specialtyTasks, specialtyBadges } from '../ehr/specialties.js';
-import { dialysisReport, drugLevel, followUpState, nephrologyVisitWithin } from '../ehr/nephrology.js';
+import { dialysisReport, drugLevel, followUpState, nephrologyVisitWithin, receivingPD } from '../ehr/nephrology.js';
 import { renderHeaderMeasurements } from '../ehr/patient-context.js';
 import { inboundSample } from '../ehr/interop.js';
 import { latestSpecialtySummary } from '../ehr/discharge.js';
@@ -17,6 +17,19 @@ import { getDemoNow, tallinnDate } from '../ehr/model.js';
 const now = '2026-12-09T10:00:00+02:00';
 const chart = (specialties = [], observations = [], extra = {}) => ({ patient: { id: 'P1', name: 'Test Patient', sex: 'Male', age: 60 }, specialties, observations, medications: [], doseRecords: [], encounters: [], events: [], ...extra });
 const spc = (id, kind, values, extra = {}) => ({ id, patientId: 'P1', kind, status: 'Recorded', values, entries: [], ...extra });
+
+test('home exchanges require active peritoneal dialysis, including after changes to therapy', () => {
+  const active = { dialysisStart: '2025-01-01', dialysisMethod: 'Peritoneal dialysis (APD)' };
+  const eligible = (values, events = [], status = 'Active') => receivingPD(chart([spc('PD', 'kidneyReplacement', values,
+    { status, entries: events.map((event, i) => ({ event, time: '2026-01-0' + (i + 1) })) })]));
+  assert.ok(eligible(active));
+  assert.ok(eligible(active, ['Paused', 'Resumed']));
+  assert.equal(eligible(active, ['Therapy stopped']), false);
+  assert.equal(eligible(active, [], 'Closed'), false);
+  assert.equal(eligible({ plan: 'Peritoneal dialysis', predialysis: true }), false);
+  assert.equal(eligible({ ...active, dialysisMethod: 'Haemodialysis' }), false);
+  assert.equal(eligible({ ...active, dialysisStart: '2099-12-01' }), false);
+});
 const egfr = value => ({ testId: 'egfr', value, time: '2026-12-01T08:00:00+02:00' });
 
 test('kidney replacement therapy: dialysis start with method, predialysis only below eGFR 20, no future dates', () => {

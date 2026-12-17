@@ -44,7 +44,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.goto(url + '/');
     await page.locator('.workarea-nav [data-care="patients"]').click();
     await findPatient(page, 'DEMO-2048');
-    await clickChartControl(page.locator('.summary-panel [data-remind]'));
+    await clickChartControl(page.locator('.chart-actions [data-remind]'));
     await page.locator('#reminder-time').waitFor();
     await fits('#detail-dialog .dialog-body');
     await page.locator('#detail-dialog .close-button').click();

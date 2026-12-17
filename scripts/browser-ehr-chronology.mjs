@@ -1,6 +1,7 @@
 import { withEhrBrowser } from './browser-ehr-fixture.mjs';
 import assert from 'node:assert/strict';
 import { demoPassword } from '../server/ehr-security.mjs';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 await withEhrBrowser(async ({ browser, url }) => {
   const errors = [];
@@ -42,8 +43,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   assert.ok(!(await doctor.locator('#detail-dialog').innerText()).includes(draftText));
   await close(doctor);
   await discarded.locator('[data-timeline-toggle]').click();
-  await doctor.locator('#chart-visit-history > summary').click();
-  await doctor.locator('[data-encounter="previous"]').click();
+  await clickChartControl(doctor.locator('[data-encounter="previous"]'));
   const visit = await doctor.locator('.chart-selected-visit').innerText();
   assert.match(visit, /September/);
   const sources = await doctor.locator('.chart-key-result').evaluateAll(buttons => buttons.map(button => button.dataset.keyResult));
@@ -61,27 +61,62 @@ await withEhrBrowser(async ({ browser, url }) => {
     await doctor.locator('.care-nav [data-care="chart"]').click();
     assert.equal(await doctor.locator('.chart-selected-visit').innerText(), visit);
   }
-  await doctor.locator('[data-encounter="current"]').click();
+  await clickChartControl(doctor.locator('[data-encounter="current"]'));
   const eventId = data.records.find(record => record.patient.id === 'DEMO-2048').events.find(event => event.noteId === note.id).id;
   const filterLabels = {
-    en: ['All events', 'Notes', 'Orders', 'Results', 'Procedures', 'Medications', 'Visits and transfers'],
-    et: ['Kõik sündmused', 'Kanded', 'Tellimused', 'Tulemused', 'Protseduurid', 'Ravimid', 'Visiidid ja üleviimised'],
+    en: ['All', 'Notes', 'Orders', 'Results', 'Procedures', 'Medications', 'Visits and transfers'],
+    et: ['Kõik', 'Kanded', 'Tellimused', 'Tulemused', 'Protseduurid', 'Ravimid', 'Visiidid ja üleviimised'],
   };
   for (const language of ['en', 'et']) {
     await doctor.locator('.user-menu').click();
     await doctor.locator('#profile-language').selectOption(language);
     await close(doctor);
     assert.equal(await doctor.locator('html').getAttribute('lang'), language);
-    const history = observations.filter(item => item.testId === (language === 'en' ? 'hb' : 'creatinine')).sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
+    const main = doctor.locator('.chart-main-diagnosis');
+    assert.match(await main.innerText(), /K80\.2/);
+    const resolved = doctor.locator('.chart-resolved');
+    assert.match(await resolved.innerText(), language === 'et' ? /^Lahenenud: / : /^Resolved: /);
+    assert.equal(await resolved.locator('[data-dx-open]').count(), 3);
+    await resolved.locator('[data-dx-open="dx-maya-sepsis"]').click();
+    assert.equal(await doctor.locator('#dx-status').inputValue(), 'Resolved');
+    await close(doctor);
+    const medicines = doctor.locator('.chart-medicines');
+    assert.ok(await medicines.locator('.chart-medication strong').first().isVisible());
+    assert.ok(await medicines.locator('.badge').first().isVisible(), 'The dose warning is visible beside the medicine');
+    assert.match(await medicines.locator('li', { hasText: language === 'et' ? 'Ibuprofeen' : 'Ibuprofen' }).innerText(), language === 'et' ? /Lõpetatud/ : /Stopped/, 'A home medicine stopped in hospital says so');
+    const history = observations.filter(item => item.testId === 'alt').sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
     const [latest, previous] = history.filter(item => item.encounterId === 'current');
-    for (const width of [1440, 1024, 390]) {
+    for (const width of [1440, 1024, 820, 390]) {
       await doctor.setViewportSize({ width, height: 1000 });
-      const key = doctor.locator(`[data-key-result="${latest.id}"]`);
-      const visits = doctor.locator('#chart-visit-history');
-      if (!await visits.evaluate(node => node.open)) await visits.locator('summary').first().click();
-      const inset = await visits.evaluate(node => node.querySelector('[data-action="encounter-filters"]').getBoundingClientRect().left - node.getBoundingClientRect().left);
-      assert.ok(inset >= 15 && inset <= 17, `${language}/${width}: visit filters align with the panel inset`);
-      assert.equal((await key.innerText()).replace(/\s/g, ''), language === 'en' ? 'Hb120↗' : 'Kreatiniin72↘');
+      const overview = doctor.locator('.chart-summary');
+      assert.ok(await overview.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `${language}/${width}: summary fits`);
+      const diagnoses = await overview.locator('.chart-diagnoses').boundingBox();
+      const course = await doctor.locator('.events-panel').boundingBox();
+      if (width > 780) assert.ok(diagnoses.x > course.x + course.width, 'Diagnoses and medicines sit beside the clinical course, on a tablet too');
+      else assert.ok(course.y > diagnoses.y + diagnoses.height, 'The columns stack on phones');
+      if (width === 820) {
+        const toggle = doctor.locator('[data-action="toggle-sidebar"]');
+        assert.equal(await doctor.locator('.sidebar-collapsed').count(), 1, 'A patient record starts with the narrow sidebar on a tablet');
+        await toggle.click();
+        assert.ok((await doctor.locator('.events-panel').boundingBox()).y > (await overview.boundingBox()).y + 100, 'The columns stack while the sidebar is open');
+        await toggle.click();
+        assert.equal(await doctor.evaluate(() => localStorage.getItem('ehr.sidebarCollapsed')), null, 'The desktop sidebar choice is kept');
+      }
+      await doctor.evaluate(() => window.scrollTo(0, 0));
+      await doctor.mouse.move(0, 0);
+      await doctor.locator('.summary-panel').screenshot({ path: `artifacts/ehr-overview-${language}-${width}.png` });
+      await doctor.locator('.chart-selected-visit').click();
+      await doctor.locator('.encounter-overview').waitFor();
+      await doctor.keyboard.press('Escape');
+      const strip = doctor.locator('.chart-results'), key = doctor.locator(`[data-key-result="${latest.id}"]`);
+      assert.equal(await key.innerText(), 'ALT 185', 'An improving result keeps its value, without an arrow');
+      assert.equal(await strip.locator('.improving').locator(key).count(), 1, 'A falling high value is improving');
+      assert.ok((await key.getAttribute('title')).includes('185'));
+      assert.match(await strip.innerText(), language === 'et' ? /^Analüüsid/ : /^Lab results/, 'The strip says what it shows');
+      const normal = strip.locator('.chart-key-normal');
+      assert.match(await normal.innerText(), /\d+$/, 'Normal results are counted');
+      assert.match(await normal.getAttribute('title'), /Hb 120/);
+      if (width === 1440) assert.ok(await strip.evaluate(el => el.clientHeight) < 66, 'The results take two lines on a desktop');
       assert.ok((await key.getAttribute('title')).includes((language === 'en' ? 'Previous: ' : 'Eelmine: ') + previous.value));
       await key.click();
       const trend = doctor.locator('#detail-dialog .trend-svg');
@@ -97,11 +132,11 @@ await withEhrBrowser(async ({ browser, url }) => {
         assert.ok((await doctor.locator('.source-details').innerText()).includes(history.at(-1).id));
       }
       await close(doctor);
-      await doctor.locator('.chart-key-results').screenshot({ path: `artifacts/ehr-key-results-${language}-${width}.png` });
+      await doctor.locator('.chart-results').screenshot({ path: `artifacts/ehr-key-results-${language}-${width}.png` });
       const filters = doctor.locator('.timeline-filters [data-event-filter]');
       assert.deepEqual(await filters.allTextContents(), filterLabels[language], `${language}/${width}: every category label follows the selected language`);
       assert.equal(await doctor.locator('#timeline-specialty').count(), 0, 'The redundant specialty/location filter is removed');
-      const layout = await doctor.locator('.timeline-filters .event-filters').evaluate(element => {
+      const layout = await doctor.locator('.events-panel > .panel-header').evaluate(element => {
         const bounds = element.getBoundingClientRect();
         return { width: element.clientWidth, contentWidth: element.scrollWidth, left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom,
           buttons: [...element.querySelectorAll('button')].map(button => { const item = button.getBoundingClientRect(); return { left: item.left, right: item.right, top: item.top, bottom: item.bottom, clipped: button.scrollWidth > button.clientWidth + 1 }; }) };
@@ -121,15 +156,15 @@ await withEhrBrowser(async ({ browser, url }) => {
         width: button.getBoundingClientRect().width, height: button.getBoundingClientRect().height,
         cardWidth: button.parentElement.getBoundingClientRect().width,
       }));
-      assert.ok(Math.abs(bounds.width - bounds.cardWidth) <= 1 && bounds.height >= 44, `${language}/${width}: the full header is a touch-sized expansion target ${JSON.stringify(bounds)}`);
+      assert.ok(Math.abs(bounds.width - bounds.cardWidth) <= 1 && bounds.height >= (width === 390 ? 44 : 32), `${language}/${width}: the full header is the expansion target ${JSON.stringify(bounds)}`);
       assert.equal(await row.locator('.chronology-toggle').count(), 0, 'There is no separate plus/close toggle');
-      assert.equal(await toggle.locator('.event-description').isVisible(), true, 'Collapsed rows show a useful summary');
-      const summary = await toggle.locator('.event-description').innerText();
+      if (await toggle.getAttribute('aria-expanded') === 'true') await toggle.click();
+      assert.equal(await row.locator('.event-description').isVisible(), true, 'Collapsed rows show the recorded text');
+      const summary = await row.innerText();
       assert.ok(summary.includes(note.author) && summary.includes(source), 'Note summaries identify the author and preview the recorded text');
-      assert.equal(await toggle.locator('.badge').isVisible(), true, 'Status remains visible without expanding');
+      assert.equal(await toggle.locator('.badge').count(), 0, 'A finished entry needs no status badge');
       assert.equal(await toggle.evaluate(button => button.scrollWidth <= button.clientWidth), true, 'Header content fits without horizontal scrolling');
       const header = await toggle.innerText();
-      if (await toggle.getAttribute('aria-expanded') === 'true') await toggle.click();
       const chevron = await toggle.evaluate(button => ({ content: getComputedStyle(button, '::after').content, transform: getComputedStyle(button, '::after').transform }));
       assert.notEqual(chevron.content, 'none', 'The header has a visible expansion indicator');
       assert.equal(await row.locator('.chronology-metadata').isVisible(), false);
@@ -140,7 +175,7 @@ await withEhrBrowser(async ({ browser, url }) => {
       assert.equal(await row.locator('.chronology-detail').getAttribute('id'), await toggle.getAttribute('aria-controls'));
       assert.ok((await row.locator('.chronology-metadata').innerText()).includes(note.author), 'Expansion preserves the author');
       assert.notEqual(await toggle.evaluate(button => getComputedStyle(button, '::after').transform), chevron.transform, 'The chevron changes direction on expansion');
-      assert.equal(await toggle.locator('.badge').isVisible(), true, 'Expansion preserves the status');
+      assert.equal(await row.locator('.event-description').isVisible(), false, 'The full entry replaces its preview');
       assert.equal(await toggle.innerText(), header, 'Expansion preserves the header and its accessible name');
       assert.equal(await doctor.locator('dialog[open]').count(), 0, 'Clicking the title expands inline');
       await row.locator('.chronology-metadata').click();
@@ -268,7 +303,10 @@ await withEhrBrowser(async ({ browser, url }) => {
   await chart(doctor);
   const hbSource = `[data-source="${hbWork}:hb"]`;
   const keyResult = doctor.locator(`[data-key-result="${hbWork}:hb"]`);
-  assert.match(await keyResult.innerText(), /155\s*↗\s*High/);
+  assert.match(await keyResult.innerText(), /155\s*↗/);
+  assert.equal(await doctor.locator('.chart-results .worsening').locator(keyResult).count(), 1, 'A value that rose above the range is worsening');
+  await doctor.setViewportSize({ width: 1440, height: 1000 });
+  assert.ok(await doctor.locator('.chart-results').evaluate(el => el.clientHeight) < 66, 'One more worsening result still fits two lines');
   await keyResult.click();
   await doctor.locator('#detail-dialog circle' + hbSource).press('Enter');
   assert.match(await doctor.locator('.source-details').innerText(), /117–153 g\/L/);

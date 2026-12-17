@@ -116,7 +116,7 @@ try {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
       await chart(leo);
       assert.equal(await page.locator('.header-patient [data-spc-hub="screening"]').count(), 0, 'No screening alert appears when nothing is due');
-      const screening = page.locator('.encounter-panel [data-spc-hub="screening"]');
+      const screening = page.locator('.chart-actions [data-spc-hub="screening"]');
       assert.equal(await screening.count(), 1, 'Screening records remain available as patient navigation');
       assert.equal(await screening.textContent(), language === 'et' ? 'Sõeluuringute andmed' : 'Screening records');
       await clickChartControl(screening);
@@ -165,7 +165,7 @@ try {
 
       await page.locator('.care-nav [data-care="nursing-care"]').click();
       await page.locator('[data-nu-tab="plan"]').click();
-      await page.locator(`[data-pc-observation-times="${leo}"]`).click();
+      await page.locator(`[data-pc-observation-times="${leo}"]:visible`).click();
       const time = width === 1440 ? '08:00' : '09:00';
       await dialog.locator('[data-col="time"]').first().fill(time);
       await shot(`monitoring-${width}`);
@@ -191,7 +191,7 @@ try {
       await close();
 
       await chart(maya);
-      assert.match(await page.locator('.header-patient [data-spc-hub="screening"]').getAttribute('class'), /amber/, 'Due screening remains visually distinct');
+      assert.match(await page.locator('.header-patient [data-spc-hub="screening"]').getAttribute('class'), /neutral/, 'Due screening is a reminder, not a warning');
       await nutrition();
       await specialtyPage.locator('[data-spc-home]').click();
       assert.equal(await dialog.locator(`[data-spc-record="${homeId}"]`).count(), 1, 'The selected patient’s home service is reachable');

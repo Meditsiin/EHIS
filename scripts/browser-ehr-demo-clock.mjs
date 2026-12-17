@@ -113,8 +113,7 @@ try {
     const timePopup = admin.locator('#' + await timeButton.getAttribute('aria-controls'));
     assert.equal(await timePopup.evaluate(node => node.matches(':popover-open')), true, 'The shared button opens its localized date/time popup');
     await timePopup.locator('[data-calendar-day="2027-07-15"]').click();
-    await timePopup.locator('[data-picker-hour]').fill('12');
-    await timePopup.locator('[data-picker-minute]').fill('15');
+    await timePopup.locator('[data-picker-time]').fill('1215');
     await timePopup.locator('[data-picker-apply]').click();
     assert.equal(parseDateTimeInput(await time.inputValue()), '2027-07-15T12:15');
     const summer = await save(admin);
@@ -212,7 +211,10 @@ try {
     for (const page of [notePage, orderPage]) await refreshClock(page, changed.now);
     assert.ok((await notePage.locator('#note-body').inputValue()).includes(noteText), 'A changed clock received from another session preserves the note');
     assert.equal(await orderPage.locator('#img-question').inputValue(), question, 'A changed clock received from another session preserves the order');
-    await orderPage.locator('dialog[open] .dialog-header .close-button').click();
+    // The test intentionally left a question unfinished. Confirm discarding the draft.
+    const closeOrder = orderPage.locator('dialog[open] .dialog-header .close-button');
+    await closeOrder.click();
+    await closeOrder.click();
     await orderPage.locator('[data-img-new]').click();
     assert.equal(await orderPage.locator('#img-slot-day').getAttribute('min'), '2026-12-06', 'A newly opened calendar follows the changed shared day');
     assert.equal(await orderPage.locator('[data-scheduling-date-choice="2026-12-05"]').isDisabled(), true, 'The previous day is disabled in the appointment calendar');

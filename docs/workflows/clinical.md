@@ -13,7 +13,7 @@
 ### Arstlik anamnees
 <!-- 24 | medical history anamnesis history of present illness anamnees lisa anamnees jätka anamneesi vali jaotis -->
 
-1. Vali ravijuht paneelil **Visiidid ja haiglaravi**. Epikriisi kohal vali **Lisa anamnees** või **Jätka anamneesi**. Iga osakonnas viibimise kohta saab koostada ühe anamneesi. Uue saab lisada raviosakonna vahetumisel, näiteks EMOst sisehaiguste osakonda üleviimisel.
+1. Vali ravijuht haigusloo ülaservas oleva ravijuhu nime alt. Selle kõrval vali **Lisa anamnees** või **Jätka anamneesi**. Iga osakonnas viibimise kohta saab koostada ühe anamneesi. Uue saab lisada raviosakonna vahetumisel, näiteks EMOst sisehaiguste osakonda üleviimisel.
 2. Sama haiglaravi ajal täidetakse kõik jaotised viimase allkirjastatud anamneesi põhjal, sh seotud EMO visiidilt. Eelmisest haiglaravist kanduvad üle **Varasemad haigused**, **Perekonna anamnees** ja **Sotsiaalne anamnees**.
 3. Märge **Üle kantud** tähistab muutmata teksti. Vajadusel vali **Alusta tühjalt**. Jaotiste vahel liigu loendi, menüü **Vali jaotis** või klahvidega **Alt + ↑** ja **Alt + ↓**. Vormindusriba ja **Markdown** toimivad aktiivsel väljal.
 4. Vali **Võrdle eelmise anamneesiga** või **Eelvaade**. Kontrolli teksti ja kinnita ülevaatamine. Muudatused säilivad samal vahelehel 30 minutit. Hiljem jätkamiseks vali **Salvesta mustand**.
@@ -81,7 +81,7 @@
 ### Tehisintellekti kokkuvõte ja diagnoosisoovitused
 <!-- 190,191,192 | AI summary coding prediction source evidence accept reject tehisintellekt kokkuvõte diagnoosisoovitus riskiennustus allikas -->
 
-1. Ava patsiendi **Kokkuvõte**. Kui tehisintellekti teenus on seadistatud, käivita kokkuvõtte loomine selle jaotise nupust või vali olemasoleval kokkuvõttel **Uuenda kokkuvõtet**.
+1. Ava patsiendi **Haiguslugu**. Kui tehisintellekti teenus on seadistatud, käivita kokkuvõtte loomine selle jaotise nupust või vali olemasoleval kokkuvõttel **Uuenda kokkuvõtet**.
 2. Kontrolli kokkuvõtte kuupäeva ja ravijuhtu. **Uued andmed** näitab, mitu kannet, analüüsitulemust või muud kliinilist muutust on pärast kokkuvõtte koostamist lisandunud. Kokkuvõtte tekst muutub alles siis, kui valid **Uuenda kokkuvõtet**. Ava lausete juures olevad viited ja võrdle väiteid algkannete ning tulemustega.
 3. Diagnooside juures kasuta vajadusel **Soovita puuduvaid diagnoose tehisintellektiga**. Ava pakutud diagnoosi lisamisvorm, kontrolli koodi ning määra episood ja diagnoosi liik ise.
 4. Nupu **Soovita kande põhjal** märksõnasoovituste korral vali lähtekanne ja kasuta **Nõustu ja vaata üle** või **Lükka soovitus tagasi**. Nõustumine avab ülevaatuse ega asenda lõplikku salvestamist.
@@ -90,7 +90,7 @@
 ### Diagnoos ja probleemiloend
 <!-- 37,192 | diagnosis ICD10 ICD11 problem list chronic main concomitant diagnoos RHK põhi kaasuv krooniline probleemiloend -->
 
-1. Ava patsiendi **Kokkuvõte → Diagnoosid** ja vali diagnoosi lisamine. Vali esmalt ravijuht, mille kohta diagnoosi dokumenteerid.
+1. Ava patsiendi **Haiguslugu → Diagnoosid** ja vali diagnoosi lisamine. Vali esmalt ravijuht, mille kohta diagnoosi dokumenteerid.
 2. Otsi RHK-10 koodi, nimetuse osa või seotud märksõna järgi. Ava tulemus ja kontrolli täpset nimetust. Demokataloogi puuduvat diagnoosi ei tohi asendada juhusliku sarnase koodiga.
 3. Määra põhi- või kaasuv diagnoos ning vormis pakutud esmasuse, kindluse ja kroonilisuse tunnused. Salvesta ja kontrolli diagnoosiloendis selle episoodi seost.
 4. Kui sama diagnoosi muudeti samal ajal, vali kattuvate muudatuste puhul sobiv väärtus. Vali **Rakenda ülevaadatud muudatused**, kontrolli vormi ja salvesta uuesti.
@@ -125,7 +125,7 @@
 ### Skoori lisamine patsiendile ja andmete parandamine
 <!-- 36,80,114 | Child Pugh add score scale prefill CHA2DS2 VASc Braden Morse NRS GUSS EEK MADRS skoor skaala eeltäitmine riskihindamine parandus -->
 
-1. Vali **Haiguslugu → Kokkuvõte → Veel → Skoorid** ja otsi väljal **Otsi skoori** nime või lühendi järgi, näiteks „Pugh“. Õendusplaanist saab avada ka seal pakutud riskiskoori otsetee.
+1. Vali **Haiguslugu → Veel → Skoorid** ja otsi väljal **Otsi skoori** nime või lühendi järgi, näiteks „Pugh“. Õendusplaanist saab avada ka seal pakutud riskiskoori otsetee.
 2. Vaata eelmist hindamist ja iga eeltäidetud vastuse juures näidatud allikat. Kontrolli mõõtmise aega, patsiendi vanust, diagnoose ja muid kasutatud lähteandmeid.
 3. Paranda vale automaatne vastus küsimuse enda väljal. Kui põhjendatult tuleb muuta arvutatud lõpptulemust, märgi arvutatud tulemuse parandamine ning sisesta parandatud tulemus ja põhjus.
 4. Vali **Salvesta haigusloosse** ja ava tulemus patsiendi ajaloost. Kontrolli hindaja nime, aega ning trendi. Osakonna vahetuse järel kasuta sama patsiendi hindamisajalugu, kuid tee uus hindamine õiges episoodis.
@@ -152,7 +152,7 @@
 
 1. Klõpsa NEWS2 skooriga hoiatusreal, et näha tegutsemisjuhist, vastutajat ja eskaleerimise üksikasju. Kontrolli mõõtmisaega ja eluliste näitajate üksikväärtusi.
 2. Vali **Kinnita tutvumine**, seejärel **Dokumenteeri eskaleerimine** või **Kutsu MET**. Märgi kutsutu, aeg, vastus, toimingud ja uus jälgimissagedus. **Teavita valvearsti** annab valvearstile tööülesande; helista siiski eraldi.
-3. Rasedal vererõhk alates 160/110 ja vastsündinul glükoos alla 2,6 mmol/l annavad punase teate **Teavita arsti**. See kaob, kui eskaleerimine on dokumenteeritud. **Jälgimine hilineb** hoiatab NEWS2 miinimumsageduse järgi.
+3. Rasedal vererõhk alates 160/110 ja vastsündinul glükoos alla 2,6 mmol/l annavad punase teate **Teavita arsti**. See kaob, kui eskaleerimine on dokumenteeritud. **Jälgimine hilinenud** hoiatab tegemata plaaniliste mõõtmiste või NEWS2 miinimumsageduse järgi. Vali **Registreeri näitajad** või, kui mõõta ei saanud, **Märgi tegemata** ja sisesta põhjus. Järgmise mõõtmise hilinemisel ilmub hoiatus uuesti.
 4. Arsti hindamiseks vali **Registreeri arsti reageering**. Põhjendatud sulgemisel vali **Sulge hoiatus** ja sisesta põhjus.
 5. Järelkontrolliks loo tähtajaga ülesanne.
 
@@ -167,7 +167,7 @@
 ### Haigusloo väljavõte, PDF ja välise dokumendi lisamine
 <!-- 38 | print export PDF anonymise attachment scan keyword search väljatrükk eksport anonüümne manus skann dokument otsing -->
 
-1. Ava patsiendi **Kokkuvõte** vaate toimingute menüüst **Ekspordi ravijuht**. Vali ravijuht ning vajalikud jaotised.
+1. Ava **Haiguslugu → Veel → Ekspordi ravijuht**. Vali ravijuht ning vajalikud jaotised.
 2. Vali väljatrükk või JSON-andmefail, vajadusel märgi pseudonüümimine ja vali **Ekspordi**. PDF-i saab valida brauseri printimisaknas. Kontrolli vabateksti ja kuupäevi, sest pseudonüümimine ei taga täielikku anonüümsust.
 3. Ava **Andmevahetus → Lisa dokument või foto**. Vali fail või **Tee foto**. Kontrolli eelvaadet, kategooriat ja ravijuhtu ning sisesta pealkiri ja märksõnad. Vajadusel vali **Pildista uuesti**.
 4. Salvesta, ava manus uuesti ja kontrolli sisu ning leidmist. Skannimiseks kasuta oma seadme tarkvara ja lisa tekkinud fail.
@@ -327,7 +327,7 @@
 ### Isiklik järelkontrolli meeldetuletus
 <!-- - | reminder follow-up snooze consultation discharge meeldetuletus järelkontroll konsultatsioon -->
 
-1. Arsti või residendina vali konsultatsiooniaknas või vastuse koostamisel **Tuleta mulle meelde**. Haigusloo kokkuvõttes leiad sama valiku menüüst **Veel**.
+1. Arsti või residendina vali konsultatsiooniaknas või vastuse koostamisel **Tuleta mulle meelde**. Haigusloos leiad sama valiku menüüst **Veel**.
 2. Vali päev (vaikimisi kell 09.00 Tallinna aja järgi) või sisesta kuupäev ja kellaaeg. Soovi korral lisa märkus ja vali **Salvesta meeldetuletus**. Pooleli jäänud vastus jääb alles.
 3. Vaata meeldetuletusi jaotises **Töökorraldus → Minu meeldetuletused**. Tähtaja saabudes või patsiendi varasemal väljakirjutamisel ilmub EHISes teavitus. Vali **Ava haiguslugu**, **Lükka edasi** või **Tehtud**.
 4. Meeldetuletus on isiklik ja nähtav haigusloo lugemisõiguse ajal. Kolleegile tegevuse määramiseks kasuta raviülesannet.
@@ -335,7 +335,7 @@
 ### Kliinilise ülesande määramine ja täitmise kontroll
 <!-- 141,144 | task assign colleague due time repeat complete handover ülesanne kolleeg tähtaeg kordus täitmine üleandmine -->
 
-1. Ava **Raviülesanded → Uus ülesanne** või haigusloo kokkuvõttes **Veel → Uus ülesanne**. Vali patsient ja saaja, ka iseennast meeldetuletuseks.
+1. Ava **Raviülesanded → Uus ülesanne** või haigusloos **Veel → Uus ülesanne**. Vali patsient ja saaja, ka iseennast meeldetuletuseks.
 2. Sisesta tegevus, detailid, tähtaeg ja prioriteet. Korduva tegevuse puhul määra esinemiste arv ning intervall. Arsti ülesanne kuvatakse tähtpäevast patsiendi haigusloos kõigile, nt tingimuslik plaan nädalavahetuse arstile.
 3. Hindamise ülesande puhul vali skoor. Salvesta ja kontrolli iga korduse aega ning saajat.
 4. Saaja täidab tegevuse oma tööloendist. Skooriülesanne lõpetatakse hindamise salvestamisega, tavaline ülesanne märgitakse lõpetatuks pärast tegevust. Kõrge kiireloomulisusega arsti ülesande lõpetamisel kirjuta lühidalt tulemus; tellija näeb seda ülesandes.

@@ -4,9 +4,21 @@ import { templateSlots, slotProblem, weekdayOf, isBooked } from './outpatient.js
 export const dialysisPlanFor = (record, date) => (record.specialties || []).find(item => item.kind === 'dialysisPlan' && item.status === 'Active' && item.values.from <= date && item.values.to >= date) || null;
 
 // Completed external sessions also consume the permission; a linked appointment is counted once.
+// A staff-booked session without a plan may change stations or days within
+// its existing week. It never grants permission to add a session.
+export function dialysisMoveProblem(record, appointments, booking, start) {
+  const hasPlan = (record.specialties || []).some(row => row.kind === 'dialysisPlan' && row.status !== 'Entered in error');
+  const monday = time => addDays(tallinnDate(time), 1 - weekdayOf(tallinnDate(time)));
+  if (!hasPlan && monday(start) !== monday(booking.start)) return 'Keep this dialysis session in its booked week.';
+  return checkDialysisLimit(record, appointments, start, booking.id, !hasPlan);
+}
+
 export function dialysisBookingProblem(record, appointments, start, { excludeAppointmentId } = {}) {
+  return checkDialysisLimit(record, appointments, start, excludeAppointmentId, false);
+}
+function checkDialysisLimit(record, appointments, start, excludeAppointmentId, existingWeek) {
   const date = tallinnDate(start), plan = dialysisPlanFor(record, date);
-  if (!plan?.values.allowPatientBooking) return 'A doctor must permit patient dialysis booking for this date.';
+  if (!existingWeek && !plan?.values.allowPatientBooking) return 'A doctor must permit patient dialysis booking for this date.';
   const weekday = new Date(date + 'T12:00:00Z').getUTCDay() || 7;
   const monday = addDays(date, 1 - weekday), sunday = addDays(monday, 6);
   const booked = appointments.filter(item => item.patientId === record.patient.id && item.clinic === 'Dialysis' && item.id !== excludeAppointmentId && !['Cancelled', 'No-show'].includes(item.status));
@@ -16,7 +28,7 @@ export function dialysisBookingProblem(record, appointments, start, { excludeApp
     if (!booked.some(appointment => appointment.id === item.values.appointmentId)) dates.push(tallinnDate(item.values.start));
   }
   if (dates.includes(date)) return 'The patient already has a dialysis session on this day.';
-  if (dates.filter(value => value >= monday && value <= sunday).length >= plan.values.sessionsPerWeek) return 'The permitted number of dialysis sessions for this week is already booked or recorded.';
+  if (!existingWeek && dates.filter(value => value >= monday && value <= sunday).length >= plan.values.sessionsPerWeek) return 'The permitted number of dialysis sessions for this week is already booked or recorded.';
   return null;
 }
 

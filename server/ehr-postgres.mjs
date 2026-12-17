@@ -211,6 +211,14 @@ export class PostgresDatabase {
     };
     return { all, get: (...args) => all(...args)[0] };
   }
+  #plans = [];
+  // A new backend first loads the catalogue entries of each table it plans for,
+  // which takes seconds for the workspace reads. Plan them before the first user.
+  async warmUp() {
+    for (const plan of this.#plans) {
+      try { await plan(); } catch { /* The first request plans it instead. */ }
+    }
+  }
   // One PostgreSQL snapshot for a fixed set of read-only inputs. Keep the
   // high-volume data column as text to avoid another JSON encoding pass.
   inputReader(keys, { single = false, whole = false, watermark, projections = {}, label = 'scope', asOf } = {}) {
@@ -230,6 +238,7 @@ export class PostgresDatabase {
     });
     if (watermark) branches.push(`SELECT 'watermark', NULL::text, row_to_json(r), 0 FROM (${watermark.text}) r`);
     const sql = '/* ehr:' + identifier(label) + ' */ ' + branches.join(' UNION ALL ') + ' ORDER BY source, ordinal';
+    this.#plans.push(() => this.query('EXPLAIN ' + sql, params(null), 'read'));
     const decode = result => {
       const rows = new Map(keys.map(key => [key, []]));
       let version;

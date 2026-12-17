@@ -23,6 +23,10 @@ export function tickDemoClock() {
 export const getDemoNow = () => demoNowProvider?.() ?? tickDemoClock();
 export const today = () => tallinnDate(getDemoNow());
 
+const tallinnWallTime = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Tallinn', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
 export function tallinnTimeToISO(value) {
   const match = typeof value === 'string' && value.match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/);
   if (!match) throw new Error('Choose a valid local date and time.');
@@ -37,11 +41,7 @@ export function tallinnTimeToISO(value) {
   const wall = asUTC(wanted);
   const normalized = new Date(wall);
   if (wanted.year < 1 || normalized.getUTCFullYear() !== wanted.year || normalized.getUTCMonth() + 1 !== wanted.month || normalized.getUTCDate() !== wanted.day || normalized.getUTCHours() !== wanted.hour || normalized.getUTCMinutes() !== wanted.minute || normalized.getUTCSeconds() !== wanted.second) throw new Error('Choose a valid local date and time.');
-  const formatter = new Intl.DateTimeFormat('en-GB', {
-    timeZone: 'Europe/Tallinn', year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
-  });
-  const localParts = instant => Object.fromEntries(formatter.formatToParts(new Date(instant)).filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)]));
+  const localParts = instant => Object.fromEntries(tallinnWallTime.formatToParts(new Date(instant)).filter(part => part.type !== 'literal').map(part => [part.type, Number(part.value)]));
   const offsets = new Set([-86400000, 0, 86400000].map(distance => {
     const probe = wall + distance;
     return asUTC(localParts(probe)) - probe;
@@ -1850,6 +1850,8 @@ export const activeObservationPlan = (record, at = getDemoNow()) => (record?.obs
 // Monitoring changes apply from their documented time; completed rounds remain in the chart.
 export function observationRounds(record, date) {
   const sets = (record.vitals || []).filter(item => item.status !== 'Entered in error' && item.round);
+  // Marked not done with a reason: the rounds already over 30 minutes late at that time, never a later one.
+  const notDone = at => (record.observationsNotDone || []).some(item => Date.parse(at) >= Date.parse(item.since) && Date.parse(at) < Date.parse(item.time) - 1800000);
   const routine = record.patient.observationTimes || [];
   const slots = [...new Set([...routine.map(slot => slot.time), ...(record.observationPlans || []).flatMap(plan => {
     const interval = observationIntervals[plan.frequency];
@@ -1867,24 +1869,30 @@ export function observationRounds(record, date) {
     if (interval ? (minutes - 360 + 1440) % interval !== 0 : !(plan?.times || routine).some(item => item.time === slot)) return [];
     return [at];
   });
-  return [...new Set([...rounds, ...sets.filter(item => tallinnDate(item.round) === date).map(item => new Date(item.round).toISOString())])].toSorted().map(at => ({ at, set: sets.find(item => Date.parse(item.round) === Date.parse(at)) || null }));
+  return [...new Set([...rounds, ...sets.filter(item => tallinnDate(item.round) === date).map(item => new Date(item.round).toISOString())])].toSorted().map(at => {
+    const set = sets.find(item => Date.parse(item.round) === Date.parse(at)) || null;
+    return { at, set, ...(!set && notDone(at) ? { notDone: true } : {}) };
+  });
 }
-// Planned rounds of the last 24 hours, due over 30 minutes ago, with no observations recorded since (from an hour before
-// each round): { since: first missed round, count } or null.
+// Planned rounds of the last 24 hours, due over 30 minutes ago, not marked not done and with no vital signs recorded since
+// (from an hour before each round; a weight, pain or glucose entry alone does not count): { since: first missed round, count } or null.
 export function overdueObservations(record, now = getDemoNow()) {
   // Rounds are owed only while the patient is in hospital (inpatient stay or emergency visit), never after discharge.
   if (!['Inpatient', 'Emergency'].includes(record.patient?.location?.setting)) return null;
-  const at = Date.parse(now), vitals = (record.vitals || []).filter(item => item.status !== 'Entered in error' && Date.parse(item.time) <= at);
+  const at = Date.parse(now), vitals = (record.vitals || []).filter(item => item.status !== 'Entered in error' && Date.parse(item.time) <= at && hasVitalSigns(item.values));
   const last = Math.max(-Infinity, ...vitals.map(item => Date.parse(item.time)));
   // A new observation frequency or a transfer to another ward starts the count again: rounds missed before belong to the old plan.
   const plan = activeObservationPlan(record, now), moved = (record.events || []).filter(event => event.type === 'encounter' && event.label === 'Transferred' && Date.parse(event.time) <= at).map(event => Date.parse(event.time));
   // SIM14 2N1: with no planned times the NEWS2 minimum frequency applies from the last set (not before admission):
   // hourly from a score of 5 or a single 3, every 4 hours from 1, else every 12 hours (also without a score).
   if (!plan && !(record.patient.observationTimes || []).length) {
-    const latest = vitals.filter(item => hasVitalSigns(item.values)).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
+    const latest = vitals.toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
     if (!latest) return null;
     const news = earlyWarningScore(latest.values, record.patient, latest.time), hours = !news ? 12 : news.name === 'Bedside PEWS' ? (news.risk === 'High' ? 1 : 4) : news.score >= 5 || Object.values(news.parts).includes(3) ? 1 : news.score ? 4 : 12;
-    const due = Math.max(Date.parse(latest.time), Date.parse(record.patient.admission) || -Infinity) + hours * 3600000;
+    let due = Math.max(Date.parse(latest.time), Date.parse(record.patient.admission) || -Infinity) + hours * 3600000;
+    // Measurements marked not done move the due time to the next one.
+    const marked = Math.max(-Infinity, ...(record.observationsNotDone || []).map(item => Date.parse(item.time)).filter(time => time <= at)) - 1800000;
+    if (marked >= due) due += (Math.floor((marked - due) / (hours * 3600000)) + 1) * hours * 3600000;
     return at - due >= 1800000 ? { since: new Date(due).toISOString(), count: Math.floor((at - due) / (hours * 3600000)) + 1, hours, last: latest.time } : null;
   }
   const reset = Math.max(-Infinity, plan?.at ? Date.parse(plan.at) : -Infinity, ...moved);
@@ -1892,7 +1900,7 @@ export function overdueObservations(record, now = getDemoNow()) {
   const dates = [], today = tallinnDate(now);
   for (let date = tallinnDate(at - 86400000); date <= today; date = addDays(date, 1)) dates.push(date);
   const missed = dates.flatMap(date => observationRounds({ ...record, vitals }, date))
-    .filter(round => !round.set && Date.parse(round.at) > at - 86400000 && Date.parse(round.at) >= reset && Date.parse(round.at) < at - 1800000 && Date.parse(round.at) - 3600000 > last);
+    .filter(round => !round.set && !round.notDone && Date.parse(round.at) > at - 86400000 && Date.parse(round.at) >= reset && Date.parse(round.at) < at - 1800000 && Date.parse(round.at) - 3600000 > last);
   return missed.length ? { since: missed[0].at, count: missed.length } : null;
 }
 // Validates one set of observations, for a planned round or (round null) unscheduled.

@@ -761,6 +761,8 @@ export default {
   "Pharmacist review sent.": "Proviisori ülevaatus saadetud.",
   "Interactions and dosing checks": "Koostoimed ja annustamise kontroll",
   "Prescribing checks for every current prescription": "Määramise kontrollid kõigi kehtivate ravimite kohta",
+  "1 dose not recorded": "1 annus registreerimata",
+  "{count} not recorded": "{count} märkimata",
   "{count} doses not recorded": "{count} annust registreerimata",
   "Addressee": "Adressaat",
   "Changed in hospital: {dose}": "Haiglas muudetud: {dose}",

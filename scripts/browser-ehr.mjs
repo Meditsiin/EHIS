@@ -42,6 +42,13 @@ await withEhrBrowser(async ({ browser, url: baseURL, directory: testDirectory })
   assert.match(await page.locator('.encounter-item[data-encounter="current"]').textContent(), /0?9 Nov 2026/);
   await page.locator('.care-nav [data-care="lab"]').click();
   assert.equal(await page.locator('#date-range').inputValue(), 'admission');
+  const labGroup = page.locator('.lab-table [data-lab-group][aria-expanded="true"]').first();
+  const groupButton = await labGroup.elementHandle();
+  const resultRow = await labGroup.locator('xpath=ancestor::tbody/tr[2]').elementHandle();
+  await groupButton.click();
+  assert.equal(await resultRow.isVisible(), false);
+  await groupButton.click();
+  assert.equal(await resultRow.isVisible(), true, 'Lab groups toggle in place without replacing the table');
   assert.equal(await page.locator('.lab-table [data-source="current-2026-11-09T08:20-alt"]').count(), 1, 'This admission includes results from the first week');
   assert.equal(await page.locator('.lab-table [data-source="current-2026-11-24T07:00-alt"]').count(), 1, 'This admission includes the middle of the ongoing stay');
   assert.equal(await page.locator('.lab-table [data-source="current-2026-12-04T08:00-alt"]').count(), 1, 'This admission includes the latest results');
@@ -49,7 +56,7 @@ await withEhrBrowser(async ({ browser, url: baseURL, directory: testDirectory })
   // More actions draw above the cards, stay inside a phone viewport, and are reachable by keyboard.
   await page.locator('.care-nav [data-care="chart"]').click();
   await page.locator('[data-event-filter="procedures"]').click();
-  const more = page.locator('.summary-panel>.panel-header .action-menu>button');
+  const more = page.locator('.chart-actions .action-menu>button').last();
   const menu = page.locator('.action-menu-list:popover-open');
   await more.focus();
   await more.press('Enter');
@@ -294,7 +301,7 @@ await withEhrBrowser(async ({ browser, url: baseURL, directory: testDirectory })
   await page.reload();
   await openDocumentation();
   await page.locator('.care-nav [data-care="chart"]').click();
-  await clickChartControl(page.locator('[data-spc-hub="all"]').first());
+  await page.locator('.care-nav [data-care="specialties"]').click();
   await clickChartControl(page.locator('[data-spc-hub="research"]'));
   await clickChartControl(page.locator('[data-spc-studies]'));
   await page.locator('#spc-q-include').fill('');

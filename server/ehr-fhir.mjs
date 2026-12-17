@@ -5,7 +5,7 @@ import { qualitativeObservations } from '../ehr/lab-results.js';
 import { tests } from '../ehr/model.js';
 import { icd10Name, rhkVersion } from '../ehr/icd10.js';
 import { labLoinc, labQuantity } from '../ehr/lab-codes.js';
-import { documentSections, documentTitles, medicationTitles, diagnosisLine, labLine, imagingLine, labAnalyses, medicationLine } from '../ehr/discharge.js';
+import { documentSections, documentTitles, medicationTitles, diagnosisLine, labLine, imagingLine, labAnalyses, medicationLine, procedureLine, procedureTitle } from '../ehr/discharge.js';
 import { defaultDeviceInterfaces } from '../ehr/interop.js';
 import { plainText } from '../ehr/rich-text.js';
 import { hospitals } from '../ehr/wards.js';
@@ -192,7 +192,9 @@ export function cdaDocument(record, doc, { addressee = null } = {}) {
   // Medicines are rows from the medication list; summaries saved before that kept them as text.
   const after = documentSections[doc.kind].findIndex(([key]) => key === 'recommendations') + 1 || narrative.length;
   const medicines = medicationTitles[doc.kind] ? [section(medicationTitles[doc.kind], doc.medications ? lines(doc.medications.map(medicationLine)) : paragraphs(doc.sections?.medications || ''))] : [];
-  const sections = [section('Diagnoses', lines(diagnoses.map(diagnosisLine)), diagnoses.map(item => `<entry><observation classCode="OBS" moodCode="EVN"><code code="282291009" codeSystem="2.16.840.1.113883.6.96" displayName="Diagnosis"/><value xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="CD" code="${xml(item.code)}" codeSystem="2.16.840.1.113883.6.3" codeSystemName="ICD-10" displayName="${xml(icd10Name(item.code))}"/></observation></entry>`).join('')), ...narrative.slice(0, 2), section('Imaging', lines((doc.imaging || []).map(imagingLine))), labSection, ...narrative.slice(2, after), ...medicines, ...narrative.slice(after)].join('');
+  // Procedures are rows chosen from the stay; summaries saved before that kept them as text.
+  const procedures = section(procedureTitle, doc.procedures ? lines(doc.procedures.map(procedureLine)) : paragraphs(doc.sections?.procedures || ''));
+  const sections = [section('Diagnoses', lines(diagnoses.map(diagnosisLine)), diagnoses.map(item => `<entry><observation classCode="OBS" moodCode="EVN"><code code="282291009" codeSystem="2.16.840.1.113883.6.96" displayName="Diagnosis"/><value xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="CD" code="${xml(item.code)}" codeSystem="2.16.840.1.113883.6.3" codeSystemName="ICD-10" displayName="${xml(icd10Name(item.code))}"/></observation></entry>`).join('')), narrative[0], procedures, section('Imaging', lines((doc.imaging || []).map(imagingLine))), labSection, ...narrative.slice(1, after), ...medicines, ...narrative.slice(after)].join('');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!-- Demo: fictional patient, generated locally by the EHIS demo; not a validated national CDA profile. -->
 <ClinicalDocument xmlns="urn:hl7-org:v3">

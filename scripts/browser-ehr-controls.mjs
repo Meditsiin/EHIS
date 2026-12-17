@@ -39,6 +39,7 @@ export async function selectOnlyChoice(page, id, value, onAction = () => {}) {
 // Patients outside the current unit only appear after an explicit search.
 export async function findPatient(page, id, onAction = () => {}) {
   await page.locator('#patient-scope').selectOption('all'); onAction();
+  await page.locator('#patient-status').selectOption('all'); onAction();
   await page.locator('#patient-search').fill(id); onAction();
   await page.locator(`[data-patient="${id}"]`).first().click(); onAction();
   await page.locator('#access-form, .care-nav').first().waitFor();

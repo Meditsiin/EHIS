@@ -235,8 +235,8 @@ export default {
   'No cath-lab or echocardiography bookings.': 'Angiograafia- ega ehhokardiograafiabroneeringuid pole.', 'Patient name': 'Patsiendi nimi', 'Patient ID': 'Patsiendi ID', 'Birth date': 'Sünnikuupäev',
   'Scheduled station': 'Planeeritud seade', 'Scheduled start date': 'Planeeritud alguskuupäev', 'Scheduled start time': 'Planeeritud algusaeg', 'Procedure description': 'Protseduuri kirjeldus',
   // Shared record UI
-  'Specialty records': 'Erialakirjed', 'No open specialty records.': 'Avatud erialade kirjeid pole.', 'Specialty work items': 'Erialade tööülesanded', 'Open record': 'Ava kirje', 'Obstetrics': 'Sünnitusabi',
-  'Browse specialties': 'Sirvi erialasid', 'All specialty records': 'Kõik erialade kirjed', 'Records: {count}': 'Kirjeid: {count}',
+  'Specialty records': 'Erialakirjed', 'Specialty work items': 'Erialade tööülesanded', 'Open record': 'Ava kirje', 'Obstetrics': 'Sünnitusabi',
+  'All specialty records': 'Kõik erialade kirjed', 'Records: {count}': 'Kirjeid: {count}',
   'Patient records': 'Patsiendi kirjed',
   'Choose the records you want to view or add for this patient.': 'Vali, milliseid selle patsiendi kirjeid soovid vaadata või lisada.',
   'No records for this patient.': 'Selle patsiendi kirjeid pole.', 'Shared tools': 'Ühised töövahendid',

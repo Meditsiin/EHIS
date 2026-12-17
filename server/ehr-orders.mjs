@@ -32,6 +32,11 @@ export function createOrders(db, { fail, fields, text, change, currentTime, next
   function config() {
     const saved = rows('order_config'), result = { nationalStudies: defaultOrderConfig.nationalStudies, versions: {} };
     for (const key of orderConfigKeys) { const row = saved.find(item => item.id === key); result[key] = row?.items || defaultOrderConfig[key]; result.versions[key] = row?.version || 0; }
+    // Older saved demo sites predate partner hours. An explicitly empty
+    // value disables self-service at that site, even after a restart.
+    if (result.versions.imagingSites) result.imagingSites = result.imagingSites.map(site => ({
+      ...site, portalHours: site.portalHours ?? defaultOrderConfig.imagingSites.find(seed => seed.id === site.id && seed.label === site.label)?.portalHours ?? '',
+    }));
     // Saved catalogues can still contain the former combined seed. Keep the
     // study ID, hours and linked preparation fields intact for port insertion.
     const oldPort = 'Implanted port or central venous catheter insertion';
@@ -70,8 +75,8 @@ export function createOrders(db, { fail, fields, text, change, currentTime, next
     const orders = Map.groupBy(serviceOrders(), item => item.patientId), meetings = Map.groupBy(consilia(), item => item.patientId);
     for (const record of records) {
       const own = list => list.get(record.patient.id) || [];
-      record.events.push(...own(orders).map(item => ({ id: `service-${item.id}`, patientId: item.patientId, encounterId: item.encounterId, time: item.doneAt || item.plannedAt || item.createdAt, type: 'procedure', serviceOrderId: item.id, serviceId: item.serviceId, ...(item.serviceId.startsWith('tk-') ? { tariffId: item.serviceId } : {}), doneAt: item.doneAt || null, label: item.label, status: item.status === 'Done' ? 'Done' : closedServiceStatuses.includes(item.status) ? 'Cancelled' : 'Ordered', detail: item.ecg ? `${item.ecg.rhythm} · ${item.ecg.rate}/min · ${item.ecg.by}` : item.echo ? `LVEF ${item.echo.lvef} % · ${item.echo.by}` : `${item.status} · ${item.priority} · ${item.requester}${item.room ? ` · ${item.room}` : ''}`, ...(item.ecg ? { result: item.ecg.interpretation } : item.echo ? { result: item.echo.conclusion } : item.findings ? { result: item.findings } : {}) })));
-      record.events.push(...own(meetings).map(item => ({ id: `consilium-${item.id}`, patientId: item.patientId, encounterId: item.encounterId, time: item.at, type: 'procedure', consiliumId: item.id, label: 'Consilium or tumour board', status: item.status === 'Completed' ? 'Done' : item.status === 'Cancelled' ? 'Cancelled' : 'Ordered', detail: `${item.status} · ${item.requester}` })));
+      record.events.push(...own(orders).map(item => ({ id: `service-${item.id}`, patientId: item.patientId, encounterId: item.encounterId, time: item.doneAt || item.plannedAt || item.createdAt, type: 'procedure', serviceOrderId: item.id, serviceId: item.serviceId, ...(item.serviceId.startsWith('tk-') ? { tariffId: item.serviceId } : {}), doneAt: item.doneAt || null, orderedAt: item.createdAt, plannedAt: item.plannedAt || null, label: item.label, status: item.status === 'Done' ? 'Done' : closedServiceStatuses.includes(item.status) ? 'Cancelled' : 'Ordered', detail: item.ecg ? `${item.ecg.rhythm} · ${item.ecg.rate}/min · ${item.ecg.by}` : item.echo ? `LVEF ${item.echo.lvef} % · ${item.echo.by}` : `${item.status} · ${item.priority} · ${item.requester}${item.room ? ` · ${item.room}` : ''}`, ...(item.ecg ? { result: item.ecg.interpretation } : item.echo ? { result: item.echo.conclusion } : item.findings ? { result: item.findings } : {}) })));
+      record.events.push(...own(meetings).map(item => ({ id: `consilium-${item.id}`, patientId: item.patientId, encounterId: item.encounterId, time: item.at, type: 'procedure', consiliumId: item.id, orderedAt: item.createdAt, plannedAt: item.at, label: 'Consilium or tumour board', status: item.status === 'Completed' ? 'Done' : item.status === 'Cancelled' ? 'Cancelled' : 'Ordered', detail: `${item.status} · ${item.requester}` })));
     }
   }
 
@@ -126,7 +131,8 @@ export function createOrders(db, { fail, fields, text, change, currentTime, next
       for (const before of current[key]) {
         const after = checked.find(item => item.id === before.id);
         const study = studiesOf(current).find(item => item.id === before.id);
-        if ((!after || ['label', 'minutes', 'modality', 'specialty'].some(field => before[field] !== after[field])) && studyOrders(study, book()).length) fail(409, 'Keep studies with open orders unchanged. Complete or cancel their orders first.');
+        if ((!after || ['label', 'minutes', 'modality', 'specialty'].some(field => before[field] !== after[field])) && (studyOrders(study, book()).length ||
+            (key === 'imaging' && book().imagingOrders.some(order => order.portalOrigin && order.status === 'ordered' && order.studyId === before.id)))) fail(409, 'Keep studies with open orders unchanged. Complete or cancel their orders first.');
         if ((!after || after.label !== before.label) && current.fields.some(item => item.form === before.label)) fail(409, 'Update the prerequisites of this study before renaming or removing it.');
         if (key === 'services' && (!after || after.label !== before.label) && current.sets.some(set => orderSetPlan(set, current).some(item => item.kind === 'service' && item.serviceId === before.id))) fail(409, 'Update the order sets of this study before renaming or removing it.');
       }
@@ -271,6 +277,9 @@ export function createOrders(db, { fail, fields, text, change, currentTime, next
         changes = { plannedAt, scheduledBy: user.name, ...(order.fasting ? { fasting: null } : {}) };
       }
     }
+    return saveServiceChange(order, changes, user, snapshot, action, extra, service);
+  }
+  function saveServiceChange(order, changes, user, snapshot, action, extra = [], service) {
     const after = { ...order, ...changes, history: [...(order.history || []), { status: changes.status || order.status, by: user.name, at: currentTime(), ...(changes.reason ? { reason: changes.reason } : {}) }], version: order.version + 1, updatedAt: currentTime() };
     store('service_orders', after);
     const record = recordOf(snapshot, order.patientId), values = { patientId: order.patientId, orderId: order.id, orderKind: 'service', patient: record.patient.name, service: order.label, time: after.plannedAt };
@@ -558,5 +567,5 @@ export function createOrders(db, { fail, fields, text, change, currentTime, next
   // Configured extra fields of the consultation request, checked by the referral handler.
   const consultationFields = (input, form = 'Consultation') => checkFieldValues(input, formFields(config(), form));
   const reset = () => db.exec('DELETE FROM service_orders; DELETE FROM consilia; DELETE FROM patient_forms; DELETE FROM order_comments; DELETE FROM notification_outbox; DELETE FROM study_slots;');
-  return { config, book, payload, attach, mutate, renameBed, afterDischarge, afterAdmissionCancel, consultationFields, notify, notifyOrder, queueMessage, reset, serviceStatuses: () => serviceStatuses(config()) };
+  return { config, book, saveServiceChange, payload, attach, mutate, renameBed, afterDischarge, afterAdmissionCancel, consultationFields, notify, notifyOrder, queueMessage, reset, serviceStatuses: () => serviceStatuses(config()) };
 }

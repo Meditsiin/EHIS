@@ -171,7 +171,7 @@ function orderHelp(config, request, ui, label) {
   const choices = found.slice(0, 3).filter(row => row.score === found[0].score);
   const imaging = choices.some(({ item }) => item.type === 'imaging');
   return {
-    cataloguePath: ui.canUseOrderCatalogue ? ['Chart', 'Summary', 'New order', 'Search the order catalogue'].map(label) : undefined,
+    cataloguePath: ui.canUseOrderCatalogue ? ['Chart', 'New order', 'Search the order catalogue'].map(label) : undefined,
     imagingPath: imaging ? ['Imaging', 'New imaging order', 'Study'].map(label) : undefined,
     bodyRegions: imaging ? imagingRegions.map(region => label(region.label)) : undefined,
     matches: choices.map(({ item }) => ({ type: item.type, name: label(item.label),
@@ -237,7 +237,7 @@ export function chatGuide(user, language, request, conversation, view, scoreConf
     const config = scoreConfig(), disabled = new Set(config.disabled), custom = new Set(config.custom?.map(item => item.id));
     ui.scores = {
       canRecord: canScore(user), canConfigure: isAdmin(user),
-      chartPath: ['Chart', 'Summary', 'More', 'Scores', 'Find a score', 'Save to chart'].map(label),
+      chartPath: ['Chart', 'More', 'Scores', 'Find a score', 'Save to chart'].map(label),
       settingsPath: ['Administration', 'Settings', 'Scores and scales'].map(label),
       editor: ['Add a score', 'Score name', 'Short name', 'Items, one per line', 'Bands, one per line', 'Advanced editor · formulas and chart data', 'Edit', 'Duplicate', 'Save draft', 'Test score', 'Publish score'].map(label),
       availability: ['Enabled', 'Save enabled scores'].map(label),

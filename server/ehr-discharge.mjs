@@ -31,7 +31,7 @@ export function createDischarge({ db, fail, fields, change, currentTime, nextId,
 
   function events(record, documents, closures, certificates, transports) {
     return [
-      ...documents.filter(item => item.status === 'Signed').map(item => ({ id: `document-${item.id}`, encounterId: item.encounterId, time: item.signedAt, type: 'discharge', label: `${documentTitles[item.kind]} signed`, status: 'Done', detail: item.amendedAt ? `${item.signedBy || item.author} · Amended` : item.signedBy || item.author })),
+      ...documents.filter(item => item.status === 'Signed').map(item => ({ id: `document-${item.id}`, encounterId: item.encounterId, time: item.signedAt, type: 'discharge', category: 'notes', documentId: item.id, label: `${documentTitles[item.kind]} signed`, status: 'Done', detail: item.amendedAt ? `${item.signedBy || item.author} · Amended` : item.signedBy || item.author })),
       ...closures.map(item => ({ id: `case-${item.id}`, encounterId: item.encounterId, time: item.closedAt, type: 'discharge', label: 'Case closed', status: 'Done', detail: [item.closedBy, ...item.submissions.map(entry => entry.messageId)].join(' · ') })),
       ...certificates.map(item => ({ id: `certificate-${item.id}`, encounterId: item.encounterId, time: item.createdAt, type: 'discharge', label: item.type, status: eventStatus[item.status], detail: `${item.status} · ${item.start}${item.end ? ' – ' + item.end : ''} · ${item.messageId}` })),
       ...transports.map(item => ({ id: `transport-${item.id}`, encounterId: item.encounterId, time: item.time, type: 'discharge', label: item.mode === 'Mortuary vehicle' ? 'Mortuary transport' : 'Patient transport', status: eventStatus[item.status], detail: `${item.mode} · ${item.from} → ${item.to}` })),
@@ -63,7 +63,7 @@ export function createDischarge({ db, fail, fields, change, currentTime, nextId,
     mutate(method, route, body, role, user, snapshot) {
       if (method === 'POST' && route === '/discharge-documents') {
         roleRequired(role, 'clinician'); writer(user);
-        fields(body, ['patientId', 'encounterId', 'kind', 'sections', 'sign', 'diagnosisIds', 'labIds', 'imagingIds']);
+        fields(body, ['patientId', 'encounterId', 'kind', 'sections', 'sign', 'diagnosisIds', 'procedureIds', 'labIds', 'imagingIds']);
         const record = patientOf(snapshot, body.patientId), values = draft(() => draftDocument(body, record)), time = currentTime();
         const doc = { id: id('EPI', 'discharge-document'), patientId: record.patient.id, encounterId: body.encounterId, kind: body.kind, ...values, status: body.sign ? 'Signed' : 'Draft', authorId: user.id, author: user.name, createdAt: time, signedAt: body.sign ? time : null, ...(body.sign ? { signedById: user.id, signedBy: user.name } : {}), version: 1 };
         // An autopsy referral goes to the pathology department when it is signed.
@@ -74,7 +74,7 @@ export function createDischarge({ db, fail, fields, change, currentTime, nextId,
       let match = route.match(/^\/discharge-documents\/([^/]+)$/);
       if (method === 'PUT' && match) {
         roleRequired(role, 'clinician'); writer(user);
-        fields(body, ['sections', 'sign', 'expectedVersion', 'diagnosisIds', 'labIds', 'imagingIds']);
+        fields(body, ['sections', 'sign', 'expectedVersion', 'diagnosisIds', 'procedureIds', 'labIds', 'imagingIds']);
         const record = snapshot.records.find(item => item.dischargeDocuments.some(doc => doc.id === match[1] && !doc.external));
         const current = record?.dischargeDocuments.find(doc => doc.id === match[1]);
         if (!current) fail(404, 'The document was not found.');

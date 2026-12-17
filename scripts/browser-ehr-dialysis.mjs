@@ -23,7 +23,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await context.addInitScript(value => localStorage.setItem('ehis.language', value), language);
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
-    page.on('pageerror', error => errors.push(`${label}: ${error.message}`));
+    page.on('pageerror', error => errors.push(`${label}: ${error.stack}`));
     const call = async (route, data, method = 'POST') => {
       const response = await page.request.fetch(url + '/api/ehr/' + route, { method, headers: { 'X-Demo-Role': 'clinician' }, ...(data === undefined ? {} : { data }) });
       const body = await response.json();
@@ -186,8 +186,9 @@ await withEhrBrowser(async ({ browser, url }) => {
     await portal.locator('#portal-dialysis-booking').waitFor();
     await fits(portal, 'patient-booking');
     for (let count = 0; count < 2; count++) {
+      await portal.locator('#portal-dialysis-booking [data-hd-search]').fill(externalLocation);
       const slot = portal.locator('#portal-dialysis-booking [name="slot"]');
-      const candidates = await slot.evaluateAll(nodes => nodes.map((node, index) => ({ index, value: node.value, label: node.closest('label').textContent })));
+      const candidates = await slot.evaluateAll(nodes => nodes.map((node, index) => ({ index, value: node.value, label: node.getAttribute('aria-label') })));
       const chosen = candidates.find(item => item.label.includes(externalLocation) && tallinnDate(JSON.parse(item.value)[1]) < '2026-12-14');
       assert.ok(chosen, 'An external dialysis slot is available within the approved weekly allowance');
       await slot.nth(chosen.index).check();

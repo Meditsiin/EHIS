@@ -127,6 +127,9 @@ test('a specimen row is removed before transfer; an implant outside the catalogu
     assert.equal((await andres('/operations', 'POST', { ...request, desiredTime: '25:00' })).status, 400);
     response = await andres('/operations', 'POST', request);
     assert.equal(response.status, 200, response.data.error);
-    assert.equal(response.data.orIcu.operations.at(-1).desiredTime, '13:30');
+    const requested = response.data.orIcu.operations.at(-1);
+    assert.equal(requested.desiredTime, '13:30');
+    const { orderedAt, plannedAt, desiredAt } = response.data.records.find(item => item.patient.id === leo).events.find(item => item.id === `operation-${requested.id}`);
+    assert.deepEqual([orderedAt, plannedAt, Date.parse(desiredAt)], [requested.requestedAt, null, Date.parse('2026-12-05T13:30:00+02:00')], 'The chart tells the requested time from a plan');
   } finally { await app.close(); }
 });

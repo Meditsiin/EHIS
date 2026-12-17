@@ -4,6 +4,7 @@ import { PostgresDatabase } from '../server/ehr-postgres.mjs';
 import assert from 'node:assert/strict';
 import { demoPassword } from '../server/ehr-security.mjs';
 import { defaultSelection, documentSections, epicrisisCandidates } from '../ehr/discharge.js';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 await withEhrBrowser(async ({ browser, url, directory }) => {
   const errors = [];
@@ -48,7 +49,7 @@ await withEhrBrowser(async ({ browser, url, directory }) => {
   await doctor.locator('.user-menu').waitFor();
   await patients(doctor);
   const status = doctor.locator('#patient-status');
-  const dischargedPatient = doctor.locator('.patient-list-toolbar ~ .table-scroll [data-patient="DEMO-2048"]');
+  const dischargedPatient = doctor.locator('#patient-results [data-patient="DEMO-2048"]');
   assert.equal(await status.locator('option:checked').textContent(), 'Current care');
   assert.equal(await dischargedPatient.count(), 0, 'Discharged patients still assigned to the team are hidden by default');
   await status.selectOption('all');
@@ -95,8 +96,7 @@ await withEhrBrowser(async ({ browser, url, directory }) => {
   assert.equal(await dischargedPatient.count(), 1);
   await leo(doctor).click();
   assert.equal(await doctor.locator('[data-encounter="current"]').getAttribute('aria-pressed'), 'true', 'The link opens the old stay, not the readmission');
-  assert.equal(await doctor.locator('#chart-care-planning').getAttribute('open'), '');
-  await doctor.locator(`[data-epi-open="${summary.id}"]`).click();
+  await clickChartControl(doctor.locator(`[data-epi-open="${summary.id}"]`));
   assert.equal(await doctor.getByRole('button', { name: 'Edit draft', exact: true }).isVisible(), true);
   await doctor.locator('#detail-dialog .close-button').click();
   await patients(doctor);
@@ -114,7 +114,7 @@ await withEhrBrowser(async ({ browser, url, directory }) => {
   await doctor.locator('#patient-scope').selectOption('previous');
   await doctor.locator('#patient-status').selectOption('discharged');
   await leo(doctor).click();
-  await doctor.locator(`[data-epi-open="${summary.id}"]`).click();
+  await clickChartControl(doctor.locator(`[data-epi-open="${summary.id}"]`));
   assert.equal(await doctor.getByRole('button', { name: 'Amend', exact: true }).isVisible(), true, 'Signed summary can be corrected later');
 
   const student = await person('demo-kai');
@@ -147,7 +147,6 @@ await withEhrBrowser(async ({ browser, url, directory }) => {
   await student.locator('#patient-status').selectOption('discharged');
   await leo(student).click();
   assert.equal(await student.locator('[data-encounter="current"]').getAttribute('aria-pressed'), 'true', 'The discharged stay opens after reasoned access');
-  assert.equal(await student.locator('#chart-care-planning').getAttribute('open'), '');
   await student.setViewportSize({ width: 390, height: 844 });
   await student.locator('[data-action="open-sidebar"]').click();
   await patients(student);
@@ -199,7 +198,7 @@ await withEhrBrowser(async ({ browser, url, directory }) => {
   assert.equal(await dischargedPatient.count(), 37);
   assert.equal(await doctor.locator('[data-more-stays]').count(), 0);
   await doctor.locator('[data-patient-encounter="HIST-35"]').click();
-  await doctor.locator('[data-encounter="HIST-35"][aria-pressed="true"]').waitFor();
+  await doctor.locator('[data-encounter="HIST-35"][aria-pressed="true"]').waitFor({ state: 'attached' });
   await doctor.evaluate(() => localStorage.setItem('ehis.language', 'en'));
   // The target registration predates the initial working set.
   const db = new PostgresDatabase(path.join(directory, 'ehr'));

@@ -70,7 +70,7 @@ try {
   }
   async function chooseEncounter(page, encounterId, tab) {
     await page.locator('.care-nav [data-care="chart"]').click();
-    const encounter = page.locator(`.encounter-panel [data-encounter="${encounterId}"]`).first();
+    const encounter = page.locator(`#chart-visits [data-encounter="${encounterId}"]`).first();
     await clickChartControl(encounter);
     assert.equal(await encounter.getAttribute('aria-pressed'), 'true', 'The main chart encounter panel owns the selection');
     await page.locator(`.care-nav [data-care="${tab}"]`).click();
@@ -225,14 +225,20 @@ try {
     const original = allergyEntries(recordOf(await workspace(page)).patient, { includeRefuted: true });
     const allergies = ['Penicillin · hives', 'Diclofenac (ATC M01AB05)', 'Ibuprofen', 'Paracetamol'];
     const entries = allergyEntries({ allergies }).map((entry, index) => ({ ...entry, reaction: index === 0 ? 'Anaphylaxis' : 'Rash', severity: index === 0 ? 'Unknown' : 'Severe', certainty: 'Confirmed' }));
-    const label = language === 'et' ? 'Allergiad' : 'Allergies', severeLabel = language === 'et' ? 'Raske' : 'Severe';
-    const badgeText = (count, severe) => `${label} (${count})` + (severe ? width <= 780 ? ` · ⚠ ${severe}` : ` · ⚠ ${severeLabel} (${severe})` : '');
+    const severeLabel = language === 'et' ? 'Raske' : 'Severe', shown = width <= 780 ? 1 : 2;
+    // Substances by name, the rest as a count; wide headers add the severity.
+    const checkBadge = (text, count) => {
+      assert.match(text, language === 'et' ? /^⚠ Allergia(d)?: / : /^⚠ Allerg(y|ies): /);
+      assert.equal(text.match(/ \+(\d+)/)?.[1], count > shown ? String(count - shown) : undefined);
+      assert.equal(text.includes(severeLabel), width > 780);
+    };
     for (const count of [1, 2, 3, 4]) {
       await call(page, `/patients/${maya}/details/allergies`, { value: { entries: entries.slice(0, count) } }, 'PUT');
       await ready(page); await chart(page);
       const badge = page.locator('.header-patient .pc-alert-allergy');
       const text = await badge.innerText();
-      assert.equal(text, badgeText(count, count));
+      checkBadge(text, count);
+      assert.match(text, language === 'et' ? /Penitsilliin/ : /Penicillin/, 'The header names the substance');
       assert.equal(await badge.evaluate(element => element.classList.contains('pc-alert-severe')), true, 'Severe reactions strengthen the same allergy badge');
       const bounds = await badge.evaluate(element => {
         const box = element.getBoundingClientRect(), row = element.closest('.header-patient-context'), clip = row.getBoundingClientRect();
@@ -240,15 +246,15 @@ try {
       });
       assert.equal(bounds.scroll, 0, 'Severe reaction warnings need no horizontal scrolling');
       assert.ok(bounds.left >= bounds.min - 1 && bounds.right <= bounds.max + 1, `Severe warning is fully visible at ${width}px: ${JSON.stringify(bounds)}`);
-      assert.doesNotMatch(text, /hives|nõgestõbi|ATC/i, 'The header keeps full details behind the compact count');
+      assert.doesNotMatch(text, /hives|nõgestõbi|ATC/i, 'The header keeps full details behind the badge');
       assert.ok((await badge.getAttribute('aria-label')).includes(`${severeLabel} (${count})`), 'The accessible label states the severe reaction count');
-      assert.deepEqual(await page.locator('.chart-allergy-list li > button').allTextContents(), entries.slice(0, count).map(entry => entry.allergen), 'The main overview names every recorded allergy');
+      assert.equal(await page.locator('.chart-summary [data-action="manage-allergies"]').count(), 0, 'The summary does not duplicate the header alert');
       for (const entry of entries.slice(0, count)) {
         assert.ok((await badge.getAttribute('aria-label')).includes(entry.allergen), 'Full substance remains accessible');
         assert.ok((await badge.getAttribute('title')).includes(entry.allergen), 'Hover summary retains every substance');
         if (entry.reactionDetails) assert.ok((await badge.getAttribute('title')).includes(entry.reactionDetails), 'Hover summary retains the reaction description');
       }
-      await badge.focus(); await page.keyboard.press('Enter');
+      await badge.press('Enter');
       const popover = page.locator('#pc-pop-allergy:popover-open');
       await popover.waitFor();
       assert.equal(await popover.locator('li').count(), count);
@@ -327,13 +333,12 @@ try {
     assert.equal(saved.allergyDetails.length, 5);
     assert.equal(saved.allergyDetails.at(-1).allergen, 'Latex');
     assert.equal(saved.allergies.length, 5, 'Projection and structured fields do not duplicate warnings');
-    assert.equal(await page.locator('.pc-alert-allergy').innerText(), badgeText(5, 3), 'The badge keeps both total allergies and severe reactions visible');
-    assert.deepEqual(await page.locator('.chart-allergy-list li > button').allTextContents(), saved.allergyDetails.map(entry => entry.allergen), 'The main overview retains mild and unknown reactions alongside severe ones');
-    assert.equal(await page.locator('.chart-allergy-list .badge.red').count(), 3);
+    checkBadge(await page.locator('.pc-alert-allergy').innerText(), 5);
     await page.locator('.pc-alert-allergy').click();
     const details = page.locator('#pc-pop-allergy:popover-open');
     await details.waitFor({ state: 'visible' });
     assert.equal(await details.locator('li').count(), 5);
+    for (const entry of saved.allergyDetails) assert.ok((await details.innerText()).includes(entry.allergen), 'The header retains mild and unknown reactions alongside severe ones');
     assert.equal(await details.locator('.pc-allergy-severe-entry').count(), 3);
     assert.match(await details.locator('li').first().innerText(), /Rash after the first dose/);
     assert.match(await details.locator('li').last().innerText(), /Latex/);
@@ -452,14 +457,14 @@ try {
     const measurements = context.locator('.header-patient-measurements');
     assert.equal(await measurements.count(), 1, 'Physical and renal measurements appear once on the second row');
     assert.match(await measurements.innerText(), /kg/);
-    assert.match(await measurements.innerText(), /cm/);
+    assert.doesNotMatch(await measurements.innerText(), /— cm/, 'A height that was never measured takes no space');
     assert.match(await measurements.locator('.header-patient-renal').getAttribute('class'), /\brenal-(green|yellow|amber|orange|red|darkred|unknown)\b/, 'The renal indicator carries the value colour');
     assert.equal(await header.locator('.clinical-context-team').isVisible(), false, 'Team details stay in the existing More popover');
     assert.equal(await header.locator('.clinical-context-vitals').isVisible(), false, 'Observation details stay in the existing More popover');
     const safety = await header.locator('.header-patient-context').innerText();
     const allergy = header.locator('.pc-alert-allergy');
     assert.equal(await allergy.count(), 1, 'Non-severe allergies retain a compact presence in the header');
-    assert.match(await allergy.innerText(), /Allergies \(1\)|Allergiad \(1\)/);
+    assert.match(await allergy.innerText(), /^Allerg(y|ia): \S/);
     assert.equal(await allergy.evaluate(element => element.classList.contains('pc-alert-severe')), false, 'A non-severe allergy does not receive severe warning styling');
     assert.match(safety, /DNR/); assert.match(safety, /DNI/);
     const directive = header.locator('.pc-alert-directives');
@@ -467,7 +472,7 @@ try {
     const layout = await context.evaluate(row => {
       const first = row.querySelector('.header-patient-vitals, .header-patient-measurements').getBoundingClientRect();
       const kidney = row.querySelector('.header-patient-renal').getBoundingClientRect();
-      const alerts = [...row.querySelectorAll('.pc-alert-directives, .pc-alert-allergy')];
+      const alerts = [...row.querySelectorAll('.pc-alert-directives, .pc-alert-allergy, .pc-alert-isolation, .io-badge')];
       const trailing = [...row.querySelectorAll('.pc-header-strip > *, .header-patient-spill > *, :scope > .badge')]
         .filter(item => !item.matches('[popover]') && item.getClientRects().length);
       const items = [...row.querySelectorAll('.header-patient-vitals > *, .header-patient-measurements > *'),
@@ -483,7 +488,12 @@ try {
     for (const gap of layout.gaps) assert.ok(Math.abs(gap - 8) < 0.5, `Expected 8px between clinical header items at ${width}px, got ${gap}px`);
     assert.ok(layout.alertsVisible, 'Treatment limits and allergies stay visible without scrolling');
     if (width === 1440) assert.ok(Math.abs(layout.start) <= 1, 'Vitals or, when absent, measurements start at the left edge of the clinical row');
-    for (const name of layout.beforeKidney) assert.match(name, /\bpc-alert-(directives|allergy)\b/, 'Only safety alerts may precede the kidney indicator on narrow screens');
+    // Narrow headers pin insurance for billing. Safety alerts move ahead
+    // of measurements only when they would otherwise be off screen.
+    for (const name of layout.beforeKidney) {
+      if (width <= 1100 && /\bpc-insurance\b/.test(name)) continue;
+      assert.match(name, /\b(pc-alert-(directives|allergy|isolation)|io-badge)\b/, 'Only safety alerts and pinned insurance may precede the kidney indicator');
+    }
     const safetyBounds = await directive.evaluate(element => {
       const box = element.getBoundingClientRect(), row = element.closest('.header-patient-context'), bounds = row.getBoundingClientRect();
       return { left: box.left, right: box.right, clipLeft: Math.max(0, bounds.left), clipRight: Math.min(innerWidth, bounds.right), clippedText: element.scrollWidth > element.clientWidth + 1, scroll: row.scrollLeft };

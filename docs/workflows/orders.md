@@ -3,7 +3,7 @@
 ### Uuringu, konsultatsiooni või tellimuste komplekti valimine
 <!-- - | new order catalogue search favourites consultations procedures tellimus otsing kiirvalik konsultatsioon uuring protseduur komplekt -->
 
-1. Ava **Haiguslugu → Kokkuvõte → Uus tellimus**. **Kiirvalik** näitab lemmikuid, analüüsipaneele, protseduure ja konsultatsioonierialasid.
+1. Ava **Haiguslugu → Uus tellimus**. **Kiirvalik** näitab lemmikuid, analüüsipaneele, protseduure ja konsultatsioonierialasid.
 2. Otsi nime, eriala või koodi järgi. Jaotise valimine piirab otsingut. **Kõik tulemused** taastab otsingu kogu kataloogis.
 3. Ava **Radioloogia**, **Endoskoopia**, **Uuringud ja teenused** või **Operatsioonid** ja vali sobiv rühm. Haigla ja riikliku kataloogi valikud on samas loendis.
 4. Paneeli sisu nägemiseks vali analüüside arv. **Juhised** avab ettevalmistusjuhised, mida saab printida või lisada demo saatmisjärjekorda.
@@ -15,7 +15,7 @@
 ### Analüüside tellimine, paneelid ja cito
 <!-- 44 | order labs tellin analüüsid laboratory panel order set cito urgent renal chest pain analüüsipaneel neerupaneel rindkerevalu kiire tellimus -->
 
-1. Vali **Haiguslugu → Kokkuvõte → Uus tellimus → Labor**. **Analüüsid → Uus analüüsitellimus** avab sama vaate otse.
+1. Vali **Haiguslugu → Uus tellimus → Labor**. **Analüüsid → Uus analüüsitellimus** avab sama vaate otse.
 2. Ava analüüsirühm või otsi analüüsi või paketti. Hinna vaatamiseks hoia kursorit analüüsil. Kontrolli valitud analüüse, ravijuhtu ja proovivõtu aega. Teise jaotise vaatamisel jäävad valikud alles.
 3. Üksiku kiire analüüsi puhul vali **Kiireloomulisus → Osaliselt kiire** ja märgi analüüsi juures **CITO**. Kontrolli, milliseid paneeli liikmeid valik hõlmab. Eri proovimaterjaliga analüüsid (nt uriin ja veri) saavad igaüks oma tellimuse ja kleebise.
 4. Vaata valikud üle, vali **Esita tellimus** ning kontrolli tellimuse aega ja prioriteeti.
@@ -72,7 +72,7 @@
 ### Analüüsitrendid ja haiglavälised väärtused
 <!-- 46 | laboratory trend graph external results national query kreatiniin kaalium trend graafik haiglavälised tulemused -->
 
-1. Vali **Haiguslugu → Olulised tulemused** ja klõpsa analüüsil, et näha kõigi ravijuhtude tulemusi graafikul. ↗ ja ↘ näitavad muutust võrreldes eelmise tulemusega. Kellaikoon tähistab üle 24 tunni vanust tulemust.
+1. Vali **Haiguslugu**. Ülaserva ribal on viimaste päevade kõrvalekalded: **Halveneb** liigub referentsvahemikust eemale, **Paraneb** selle poole ning **Muud kõrvalekalded** on ilma selge muutuse või varasema tulemuseta. ↗ ja ↘ näitavad väärtuse suunda. Normis tulemustest on näha arv. Klõpsa tulemusel, et näha kõigi ravijuhtude tulemusi graafikul.
 2. Mitme näitaja võrdlemiseks ava **Analüüsid**, vali ajavahemik ning klõpsa näiteks kreatiniini ja kaaliumi nimel. Graafikul ja tabelis on vaikimisi uusim proov vasakul.
 3. Käivita haiglaväliste laboriandmete päring ning kontrolli lisatud väärtuste allikat.
 4. Ava ebaselge trendipunkti algne vastus. Riikliku päringu andmed on simulaatoris näidisandmed.
@@ -113,7 +113,7 @@
 ### Korduvad analüüsid ja jälgimistegevused
 <!-- 49 | standing recurring order repetition weight diuresis blood gas korduvtellimus kaalumine diurees Astrup kordused -->
 
-1. Ava **Haiguslugu → Kokkuvõte → Uus tellimus** ja vali analüüs või jälgimisteenus. Kaalumine ning diureesi jälgimine on eraldi tegevused.
+1. Ava **Haiguslugu → Uus tellimus** ja vali analüüs või jälgimisteenus. Kaalumine ning diureesi jälgimine on eraldi tegevused.
 2. Määra esimene aeg ja vali **Kordus**. Diureesi jälgimisel saab valida ka 1-, 2- või 4-tunnise vahe. Jälgimisteenuse puhul sisaldab **Tellimusi kokku** ka esimest korda. Näiteks kolmeks päevaks kaks korda päevas vali **Iga 12 tunni järel** ja **6**.
 3. Kontrolli loodud kordade kuupäevi ja iga korra ülesannet. Ühe korra lõpetamine ei lõpeta kogu seeriat.
 4. Ülejäänud proovivõttude lõpetamiseks kasuta seeria allesjäänud kogumiste tühistamist. Juba dokumenteeritud korrad peavad jääma ajalukku.
@@ -143,15 +143,22 @@
 3. Kontrolli välju **Ravijuht** ja **Kiireloomulisus**. Sisesta **Kliiniline küsimus**, täida uuringu eeltingimused ja vaata hoiatused üle.
 4. Vali **Saada radioloogiatellimus** alles siis, kui soovid tellimuse esitada. Kontrolli tellimuse olekut vahekaardil **Piltdiagnostika**.
 
+### Uuringu aja või haigla vahetamine patsiendiportaalis
+<!-- - | reschedule patient portal imaging transfer CT X-ray ultrasound haigla vahetus uuringu aeg KT röntgen ultraheli -->
+
+1. Ava **Vastuvõtud** ja vali plaanilise röntgen-, KT- või ultraheliuuringu juures **Muuda aega või asukohta**. Vali päev, haigla ja vaba algusaeg. Haiglat võib vahetada ka sama kellaaega säilitades.
+2. Vali **Kinnita haigla vahetus**. Sama uuringutellimus liigub valitud haiglasse ja senine aeg vabaneb. Kui sobivat aega pole, vali **Soovin uut aega** ning määra haigla ja ajavahemik. Automaatne vahetus kasutab ainult valitud haiglat.
+3. Partnerhaigla pakutavad uuringuliigid ja broneerimisajad määrab haldur haiglate piltdiagnostika loendis. Tühi ajavahemik lülitab partnerhaigla iseteeninduse välja. Demos on igal partneril üks kalender uuringuliigi kohta tööpäevadel, v.a riigipühadel. MRT puhul jääb seade samaks.
+
 ### Kontrastainega KT tellimine
 <!-- 47 | radiology CT contrast clinical question renal allergy imaging KT kontrastaine kliiniline küsimus neerufunktsioon allergia -->
 
-1. Ava määramisõigusega kasutajana **Haiguslugu → Kokkuvõte → Uus tellimus → Radioloogia**. Ava **KT**, vali kehapiirkond ja klõpsa uuringu nimel.
+1. Ava määramisõigusega kasutajana **Haiguslugu → Uus tellimus → Radioloogia**. Ava **KT**, vali kehapiirkond ja klõpsa uuringu nimel.
 2. Vali uuringupiirkond, vajaduse korral pool, kontrastaine, teostaja ja prioriteet. Sisesta kliiniline küsimus.
 3. Vaata neerufunktsiooni tulemust ja selle aega ning dokumenteeritud kontrastaineallergiat. Täida nõutavad ohutuse andmed.
 4. Lahenda puudused enne tellimist. Lubatud erandi puhul salvesta põhjendus ning kontrolli seda tellimuse detailis.
 5. Salvesta ja kontrolli aega või esimesel võimalusel teostamise märget. Näidispõhine näidustuse tugi ei asenda kliinilist otsust.
-6. Täienduse lisamiseks ava **Sündmused** all uuringu tellimus ja vali **Vaata üksikasju**. Sisesta täpsustus jaotises **Tellija ja täitja kommentaarid** ja vali **Lisa kommentaar**. Sama vaade avaneb ka loendist **Veel → Tellimused** ja vahekaardilt **Piltdiagnostika**.
+6. Täienduse lisamiseks ava jaotises **Ootel ja tegemata** või **Ravi kulg** uuringu tellimus ja vali **Vaata üksikasju**. Sisesta täpsustus jaotises **Tellija ja täitja kommentaarid** ja vali **Lisa kommentaar**. Sama vaade avaneb ka loendist **Veel → Tellimused** ja vahekaardilt **Piltdiagnostika**.
 
 ### MRT ohutusküsimused, implantaadid ja rasedus
 <!-- 58 | MRI implant safety pregnancy contraindication communication MRT implantaat ohutusküsimustik rasedus vastunäidustus -->
@@ -164,7 +171,7 @@
 ### PET-KT ja kinnitust nõudvad uuringud
 <!-- 54 | complex diagnostics PET CT EEG approval chain specialist keerukas uuring kinnitusahel eriarst kinnitamine -->
 
-1. Ava **Haiguslugu → Kokkuvõte → Uus tellimus**, vali kinnitust nõudev uuring ja täida kohustuslikud eeldused.
+1. Ava **Haiguslugu → Uus tellimus**, vali kinnitust nõudev uuring ja täida kohustuslikud eeldused.
 2. Salvesta ja kontrolli olekut **Ootab kinnitamist** ning kuvatud kinnitusahelat.
 3. Nõutud eriala kinnitaja avab **Raviülesanded → Kinnita tellimus** ning kinnitab oma etapi.
 4. Kontrolli iga etapi kinnitajat. Radioloogia saab ajastada pärast nõutud kinnitusi.
@@ -189,14 +196,14 @@
 ### Tsentraalveenikateetri paigaldamise tellimine
 <!-- - | central venous catheter insertion CVC CVK TVK tsentraalveenikateeter operatsioon veeniport -->
 
-1. Ava **Haiguslugu → Kokkuvõte → Uus tellimus → Operatsioonid**.
+1. Ava **Haiguslugu → Uus tellimus → Operatsioonid**.
 2. Otsi **CVC** ja vali **Tsentraalveenikateetri paigaldus**. Kontrolli patsienti ja ravijuhtu.
 3. Täida operatsioonitaotluse andmed ja salvesta. Veenipordi paigaldamine on eraldi valik jaotises **Radioloogia → Menetlusradioloogia**.
 
 ### Kiire radioloogiline protseduur ja protokoll
 <!-- 96 | interventional radiology urgent cito protocol pleural puncture embolization menetlusradioloogia protseduur punktsioon embolisatsioon kiire -->
 
-1. Ava **Haiguslugu → Kokkuvõte → Uus tellimus**. Kui pleurapunktsiooni või biopsia teeb radioloogia, vali uuring jaotisest **Radioloogia → Menetlusradioloogia** ning sisesta kliiniline küsimus. Plaanilise uuringu jaoks vali kalendrist algusaeg. Kontrolli valitud aja juures algus- ja lõpukellaaega. Kiire uuringu puhul määra kiire prioriteet.
+1. Ava **Haiguslugu → Uus tellimus**. Kui pleurapunktsiooni või biopsia teeb radioloogia, vali uuring jaotisest **Radioloogia → Menetlusradioloogia** ning sisesta kliiniline küsimus. Plaanilise uuringu jaoks vali kalendrist algusaeg. Kontrolli valitud aja juures algus- ja lõpukellaaega. Kiire uuringu puhul määra kiire prioriteet.
 2. Kontrolli tellimust radioloogia täitmise tööloendis ning esimesel võimalusel või kokkulepitud aega.
 3. Teostaja avab sama töö ning dokumenteerib teostamise ja protseduuri protokolli olemasolevates väljades.
 4. Ava lõpetatud vastus ja sama uuringu pildid. Puuduva protokollivälja korral dokumenteeri asjakohane protseduuridokument ning säilita viide tellimusele.
@@ -213,7 +220,7 @@
 ### Teenus või endoskoopia tellimusest täitmiseni
 <!-- 49,97,121 | service order endoscopy gastroscopy colonoscopy protocol cancellation teenusetellimus endoskoopia gastroskoopia koloskoopia protokoll -->
 
-1. Ava **Haiguslugu → Kokkuvõte → Uus tellimus**. Vali **Endoskoopia → Seedetrakti endoskoopia**. Vaata gastroskoopia või koloskoopia juhiseid, klõpsa uuringu nimel ja täida ettevalmistuse andmed.
+1. Ava **Haiguslugu → Uus tellimus**. Vali **Endoskoopia → Seedetrakti endoskoopia**. Vaata gastroskoopia või koloskoopia juhiseid, klõpsa uuringu nimel ja täida ettevalmistuse andmed.
 2. Kontrolli antikoagulandi või antiagregandi kasutamist. Ravimiloendi vaste eeltäidab vastuse „Jah“. Vajadusel lisa patsiendi teatatud ravim ja viimase annuse aeg. Vali vaba kellaaeg ja **Esita tellimus**.
 3. Osakonnaõde saab paastumise kinnitada vaates **Õendusabi → Õendusplaan → Protseduuri ettevalmistus** või uuringupäeval vaates **Ülesanded**. Aja muutmisel tuleb paastumine uuesti kinnitada.
 4. Protseduuri tegija näeb teenusetellimusel või radioloogia töövaates viimast dokumenteeritud annust ja patsiendi teatatud aega eraldi. Sisesta tegelikud ajad ja tulemus, endoskoopial **Protseduuri protokoll**.
@@ -223,7 +230,7 @@
 ### EKG, spirograafia, ENMG ja ehhokardiograafia
 <!-- 121 | functional tests ECG EKG spirometry ENMG echocardiography device measurements funktsionaaluuring spirograafia ehhokardiograafia seadmeandmed -->
 
-1. Ava **Haiguslugu → Kokkuvõte → Uus tellimus** ja klõpsa uuringu nimel. Broneeri aeg ning kontrolli ettevalmistusjuhiseid.
+1. Ava **Haiguslugu → Uus tellimus** ja klõpsa uuringu nimel. Broneeri aeg ning kontrolli ettevalmistusjuhiseid.
 2. Täitja avab broneeritud teenuse. Kasuta **Seadme mõõtmised (demo)** andmeid või sisesta lubatud mõõtmised käsitsi.
 3. EKG korral täida rütm, sagedus ning tõlgendus, ehhokardiograafias LVEF, leid ja järeldus. Salvesta ning lõpeta tellimus.
 4. Ava tulemus patsiendi andmetest ja kasuta mõõtmisi haigusloos. Kiirabi konsultatsiooni vaates kontrolli sama patsiendi EKG-d.
@@ -242,7 +249,7 @@
 ### Ravikomplekt ja kõrvalekalle standardist
 <!-- 32,44,177 | order set treatment pathway kit favourites deviation sepsis ACS tellimuste komplekt raviteekond lemmikud kõrvalekalle -->
 
-1. Ava aktiivses ravijuhus **Haiguslugu → Kokkuvõte → Uus tellimus → Tellimuste komplektid**. Klõpsa komplekti nimel.
+1. Ava aktiivses ravijuhus **Haiguslugu → Uus tellimus → Tellimuste komplektid**. Klõpsa komplekti nimel.
 2. Kontrolli uuringuid, ravimeid, õenduskorraldusi ning nende aegu. Muuda patsiendile vajalikud annused ja eelduste vastused.
 3. Välja jäetud rea korral täida **Tellimuste välja jätmise põhjus (kõrvalekalle komplektist)**. Ravimikomplekt vajab aktiivset ravijuhtu ja õenduskorraldused määratud õde.
 4. Vali **Rakenda komplekt** ja kontrolli loodud tellimusi ning ülesandeid. Komplekt ei hõlma automaatselt kõiki ajas kulgeva raviteekonna etappe, eriti väljaspool onkoloogiat.
@@ -290,7 +297,7 @@
 ### Ravimiallergia ja kõrvaltoime
 <!-- 61,71 | allergy adverse drug reaction penicillin amoxicillin severity reporting allergia penitsilliin kõrvaltoime raskus Ravimiamet -->
 
-1. Ava patsiendi allergiate lisamine ning sisesta aine, reaktsioon ja raskusaste. Kontrolli allergia ilmumist patsiendi üldvaates.
+1. Ava patsiendi nime kaudu patsiendi andmed ja lisa allergia. Sisesta aine, reaktsioon ja raskusaste. Kontrolli patsiendi päises tähist **Allergiad** ning ava see reaktsioonide vaatamiseks.
 2. Määramisel kontrolli allergiahoiatuse seost valitud ravimiga. Näiteks penitsilliiniallergia kontroll peab rakenduma ka asjakohase amoksitsilliinikorralduse juures.
 3. Uue kõrvaltoime korral ava **Ravimid → Dokumenteeri kõrvaltoime**, vali ravim ning täida reaktsioon, raskus, algusaeg ja tehtud tegevus.
 4. Vajaduse korral märgi **Lisa allergiate loendisse**. Kontrolli kõrvaltoime ja allergia kuvamist.

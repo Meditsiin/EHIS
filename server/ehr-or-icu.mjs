@@ -62,14 +62,17 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
   const rows = read => read.all().map(row => JSON.parse(row.data));
 
   // Seeded catalogues and cases with saved rows over them.
-  function data() {
+  function configuration() {
     const saved = rows(readConfig), config = { versions: {} };
     for (const key of Object.keys(catalogues)) { const row = saved.find(item => item.id === key); config[key] = row?.items || seedConfig[key]; config.versions[key] = row?.version || 0; }
     // Upgrade the former default service in saved catalogues without touching historical cases.
     if (config.versions.services) config.services = config.services.map(item =>
       item.id === 'cvc' && item.label === 'Central venous catheter insertion' && item.category === 'Anaesthesia procedure'
         ? { ...item, category: 'Operation' } : item);
-    return { config, operations: overlay(seedOperations, rows(readOperations)).map(op => autoSamples(op, getDemoNow())), icu: rows(readIcu) };
+    return config;
+  }
+  function data() {
+    return { config: configuration(), operations: overlay(seedOperations, rows(readOperations)).map(op => autoSamples(op, getDemoNow())), icu: rows(readIcu) };
   }
 
   // Cases become procedure events (with their service codes); monitor imports join the shared observation chart.
@@ -80,7 +83,7 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
       for (const op of cases.get(record.patient.id) || []) {
         // SIM13 2C2: before a plan exists, the chart shows the requested time, not when the request was sent.
         const room = config.theatres.find(item => item.id === op.theatreId)?.label;
-        record.events.push({ id: `operation-${op.id}`, patientId: op.patientId, encounterId: op.encounterId, time: eventTime(op, 'incision') || op.start || (op.desiredTime ? tallinnTimeToISO(`${op.desiredDate}T${op.desiredTime}`) : op.requestedAt), type: 'procedure', label: op.label, status: chartStatus(op), operationId: op.id, detail: [op.priority, op.urgency, room, op.status === 'In progress' ? phaseLabels[phaseOf(op)] : op.status].filter(Boolean).join(' · '), ...(op.note?.signedAt ? { result: op.note.description } : {}), ...(op.note ? { procedureCodes: [...new Set([op.note.primary || op.ncsp, ...(op.note.secondary || [])].filter(Boolean))] } : {}) });
+        record.events.push({ id: `operation-${op.id}`, patientId: op.patientId, encounterId: op.encounterId, time: eventTime(op, 'incision') || op.start || (op.desiredTime ? tallinnTimeToISO(`${op.desiredDate}T${op.desiredTime}`) : op.requestedAt), type: 'procedure', label: op.label, status: chartStatus(op), operationId: op.id, orderedAt: op.requestedAt, plannedAt: op.start || null, desiredAt: op.desiredTime ? tallinnTimeToISO(`${op.desiredDate}T${op.desiredTime}`) : op.desiredDate, detail: [op.priority, op.urgency, room, op.status === 'In progress' ? phaseLabels[phaseOf(op)] : op.status].filter(Boolean).join(' · '), ...(op.note?.signedAt ? { result: op.note.description } : {}), ...(op.note ? { procedureCodes: [...new Set([op.note.primary || op.ncsp, ...(op.note.secondary || [])].filter(Boolean))] } : {}) });
         record.events.push(...op.services.map((service, index) => ({ id: `operation-${op.id}-service-${index}`, patientId: op.patientId, encounterId: op.encounterId, time: service.at, type: 'workflow', label: `Service ${service.code} · ${service.label}`, status: 'Done', operationId: op.id, detail: service.trigger })));
       }
       for (const row of monitors.get(record.patient.id) || []) {
@@ -522,5 +525,5 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
     return null;
   }
 
-  return { data, applyTo, mutate, unlinkMonitors, reset: () => db.exec('DELETE FROM operations; DELETE FROM icu_entries;') };
+  return { data, configuration, applyTo, mutate, unlinkMonitors, reset: () => db.exec('DELETE FROM operations; DELETE FROM icu_entries;') };
 }

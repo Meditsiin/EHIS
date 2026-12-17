@@ -490,13 +490,15 @@ test('discharge section drafts use shareable evidence from the selected stay and
   await assert.rejects(ask({ kind: 'autopsy', section: 'clinical' }), { status: 400 });
   await assert.rejects(ask({ section: 'labs' }), { status: 400 });
   for (const kind of ['epicrisis', 'interim']) await assert.rejects(ask({ kind, section: 'anamnesis' }), { status: 400 });
+  // Record-compiled lists are not drafted.
+  for (const section of ['procedures', 'treatment', 'incapacity']) await assert.rejects(ask({ section }), { status: 400 });
   allowed = false;
   await assert.rejects(ask(), { status: 403 });
   assert.equal(disclosures.length, 0);
   allowed = true;
   await ask();
   assert.equal(prompts.length, 1);
-  assert.match(prompts[0].system, /Course and procedures.*Estonian/);
+  assert.match(prompts[0].system, /Hospital course.*Estonian/);
   assert.match(prompts[0].system, /hospital course.*treatment response and unresolved problems/);
   assert.match(prompts[0].prompt, /ED history/);
   assert.doesNotMatch(prompts[0].prompt, /Excluded note/);
@@ -528,6 +530,7 @@ test('a dated AI summary is updated on request and never reused for another read
 
   assert.equal((await ask(author, { refresh: true })).text, 'Summary 2');
   assert.match(prompts[1], /Update the previous summary[\s\S]*Summary 1/, 'A refresh revises the previous summary');
+  for (const prompt of prompts) assert.match(prompt, /one paragraph of 2–4 short sentences.*40–60 words.*unresolved problems/, 'New and refreshed chart overviews stay concise');
 
   // Same access profile, but the private note is not theirs: a new summary, without the author's as its basis.
   assert.equal((await ask(colleague)).cached, false);
@@ -845,7 +848,7 @@ test('only admins grant chat models, and the API checks fresh grants and the act
       const { workflow, guide, ui } = JSON.parse(calls.at(-1).input);
       assert.equal(workflow, true);
       assert.match(guide, /^## Skoorid ja skaalad/);
-      assert.match(guide, /Kokkuvõte → Veel → Skoorid/);
+      assert.match(guide, /Haiguslugu → Veel → Skoorid/);
       assert.match(guide, /Haldus → Seaded → Skoorid ja skaalad/);
       assert.match(guide, /Küsimus: A = 0; B = 2/);
       assert.equal(ui.scores.canConfigure, true);

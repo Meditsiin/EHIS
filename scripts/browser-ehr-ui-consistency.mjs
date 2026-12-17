@@ -3,12 +3,17 @@ import { withEhrBrowser } from './browser-ehr-fixture.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { clickChartControl, findPatient, selectStaff } from './browser-ehr-controls.mjs';
+import { clickChartControl, findPatient, revealChartControl, selectStaff } from './browser-ehr-controls.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 await withEhrBrowser(async ({ browser, url }) => {
   const errors = [];
-  const close = page => page.locator('#detail-dialog .dialog-header .close-button').first().click();
+  const close = async page => {
+    const button = page.locator('#detail-dialog .dialog-header .close-button').first();
+    await button.click();
+    // A changed entry warns once; closing again discards it.
+    if (await page.locator('#detail-dialog[open]').count()) await button.click();
+  };
   const workspace = async page => (await page.request.get(url + '/api/ehr/workspace')).json();
   async function signIn(user, language) {
     const context = await browser.newContext({ locale: language === 'et' ? 'et-EE' : 'en-GB', viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
@@ -88,10 +93,13 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator('#patient-scope').selectOption('all');
     await page.locator('[data-patient="DEMO-2048"]').first().click();
     await page.locator('.care-nav [data-care="chart"]').click();
-    const history=page.locator('#chart-visit-history'), list=history.locator('.visit-history-list');
-    assert.equal(await page.locator('[data-bed-plan]').isVisible(),true,'Planned discharge stays directly editable');
-    assert.ok(await page.locator('.chart-medication summary').count()>0,'Medicine names and doses stay visible');
-    if (!await history.evaluate(element=>element.open)) await history.locator(':scope > summary').click();
+    const visits=page.locator('#chart-visits'), opener=page.locator('[popovertarget="chart-visits"]');
+    await revealChartControl(page.locator('[data-bed-plan]'));
+    // Every row of a chart menu shares one look: label and icon on one line, the same text edge and no link style.
+    const rows=await page.locator('#chart-discharge>button').evaluateAll(buttons=>buttons.map(button=>{const range=document.createRange();range.selectNodeContents(button.querySelector('span')||button.lastChild);const text=range.getClientRects()[0],icon=button.querySelector('svg')?.getBoundingClientRect();return {left:Math.round(text.left),inline:!icon||icon.top<text.bottom&&icon.bottom>text.top,size:getComputedStyle(button).fontSize+getComputedStyle(button).color+getComputedStyle(button).textDecorationLine};}));
+    assert.equal(new Set(rows.map(row=>row.left+row.size)).size,1,'Menu rows align and look the same: '+JSON.stringify(rows));
+    assert.ok(rows.every(row=>row.inline),'Icons stay on the line of their label');
+    assert.ok(await page.locator('.chart-medication strong').count()>0,'Medicine names and doses stay visible');
     await page.locator('[data-bed-plan]').click();
     const dialog = page.locator('#detail-dialog');
     assert.equal(await dialog.locator('.dialog-header [data-action="close-dialog"]').count(), 1);
@@ -100,44 +108,34 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator('#bed-plan-discharge').fill('07/12/2026 14:00');
     await page.locator('button[form="bed-plan-form"]').click();
     await page.locator('#bed-plan-form').waitFor({state:'hidden'});
-    assert.equal(await history.evaluate(element=>element.open),true,'Saving a patient change retains the expanded history');
-    const before=await page.evaluate(()=>{const list=document.querySelector('.visit-history-list');return {height:document.documentElement.scrollHeight,panel:document.querySelector('.encounter-panel').getBoundingClientRect().height,list:list.clientHeight,cap:parseFloat(getComputedStyle(list).maxHeight)};});
+    await opener.click();
+    const height=await page.evaluate(()=>document.documentElement.scrollHeight);
     // Synthetic DOM rows test layout capacity only; they never create or change clinical records.
-    await list.evaluate(element=>{
-      const source=element.querySelector('.encounter-item');
+    await visits.evaluate(element=>{
+      const source=element.querySelector('[data-encounter="previous"]');
       for(let index=0;index<200;index++){
         const row=source.cloneNode(true);row.dataset.layoutFixture=String(index);row.setAttribute('aria-pressed','false');
         row.querySelector('strong').textContent='Synthetic layout-only visit '+index;element.append(row);
       }
+      dispatchEvent(new Event('resize')); // Menus are placed when they open; place this one again at its new size.
     });
-    const after=await page.evaluate(()=>({height:document.documentElement.scrollHeight,panel:document.querySelector('.encounter-panel').getBoundingClientRect().height,list:document.querySelector('.visit-history-list').clientHeight}));
-    const allowedGrowth=Math.max(0,before.cap-before.list);
-    assert.ok(after.height-before.height<=allowedGrowth+1,'Two hundred history rows add at most the bounded history viewport');
-    assert.ok(after.panel-before.panel<=allowedGrowth+1,'History expansion stays inside its capped scroll area');
-    assert.ok(after.list<=before.cap+1,'Few visits use natural height; large histories stop at the cap');
-    const active=page.locator('.chart-active-visits');
-    await active.evaluate(element=>{
-      const source=element.querySelector('.encounter-item');
-      for(let index=0;index<200;index++){const row=source.cloneNode(true);row.dataset.layoutActive=String(index);row.setAttribute('aria-pressed','false');row.querySelector('strong').textContent='Synthetic scheduled layout-only visit '+index;element.append(row);}
-    });
-    assert.ok(await active.evaluate(element=>element.clientHeight<=parseFloat(getComputedStyle(element).maxHeight)+1),'Active and scheduled visits share the height cap');
-    assert.equal(await active.locator('.encounter-item').first().isVisible(),true,'The current visit remains easy to find');
-    const late=list.locator('[data-layout-fixture="199"]');await late.scrollIntoViewIfNeeded();
-    const bounds=await list.boundingBox(), last=await late.boundingBox();
-    assert.ok(last.y>=bounds.y-1&&last.y+last.height<=bounds.y+bounds.height+1,'The last history row remains reachable by scrolling');
-    assert.ok(await list.evaluate(element=>element.scrollTop)>0);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollHeight),height,'Two hundred visits scroll inside the menu');
+    assert.ok(await visits.evaluate(element=>element.getBoundingClientRect().bottom<=innerHeight),'The menu stays on the screen');
+    const late=visits.locator('[data-layout-fixture="199"]');await late.scrollIntoViewIfNeeded();
+    const bounds=await visits.boundingBox(), last=await late.boundingBox();
+    assert.ok(last.y>=bounds.y-1&&last.y+last.height<=bounds.y+bounds.height+1,'The last visit remains reachable by scrolling');
     await page.locator('[data-encounter="previous"]').first().click();
-    assert.equal(await history.evaluate(element=>element.open),true,'Selecting an earlier visit preserves expanded history');
     assert.equal(await page.locator('[data-encounter="previous"]').getAttribute('aria-pressed'),'true');
-    assert.match(await page.locator('.chart-selected-visit').innerText(),/September|september/i,'The events name the selected historical case');
+    assert.match(await page.locator('.chart-selected-visit').innerText(),/September|september/i,'The menu button names the selected historical case');
+    await opener.click();
     await page.locator('[data-action="encounter-filters"]').click();
     assert.equal(await page.locator('#encounter-type').isVisible(),true,'Filters remain open after the chart rerenders');
-    await history.locator(':scope > summary').click();
+    await page.keyboard.press('Escape');
     await page.setViewportSize({width:390,height:844});
-    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'The compact sidebar fits the mobile viewport');
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'The chart fits the mobile viewport');
     await page.screenshot({path:path.join(repository,'artifacts/ehr-chart-summary-mobile.png')});
     await page.setViewportSize({width:1440,height:1000});
-    process.stdout.write(`EHR chart hierarchy: capped 200-row history (${after.list}px), selected case, disclosure state and mobile width PASS\n`);
+    process.stdout.write(`EHR chart hierarchy: 200 visits in the menu, aligned menu rows, selected case, filters and mobile width PASS\n`);
   }
   // The native select holds one page. Check every choice available through the popup.
   async function patientChoices(page, id) {
@@ -211,6 +209,14 @@ await withEhrBrowser(async ({ browser, url }) => {
     assert.ok((await page.locator('#io-staging-form .dialog-patient').textContent()).includes('Maya Bennett'));
     await close(page);
 
+    // A bed can be booked only for a patient whose chart the person may read.
+    await page.locator('.workarea-nav [data-care="patients"]').click();
+    await findPatient(page, 'DEMO-2062');
+    if (await page.locator('#access-form').count()) {
+      await page.locator('[name="access-reason"][value="treatment"]').check();
+      await page.locator('button[form="access-form"]').click();
+      await page.locator('.care-nav').waitFor();
+    }
     await page.locator('.workarea-nav [data-care="ward"]').click();
     await page.locator('[data-ward="calendar"]').click();
     await page.locator('[data-bed-book="4b-11"]').first().click();
@@ -296,7 +302,10 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator('.workarea-nav [data-care="ward"]').click();
     await page.locator('[data-action="choose-unit"]').click();
     await page.locator('#unit-ward').selectOption('ed');
+    // Working in another unit asks the person to confirm the cover.
+    page.once('dialog', prompt => prompt.accept());
     await page.locator('[data-action="apply-unit"]').click();
+    await page.locator('#unit-form').waitFor({ state: 'detached' });
     await page.locator('[data-ed-arrival="arrived"]').click();
     assert.equal(await page.locator('#ed-patient').inputValue(), 'unknown');
     assert.equal(await page.locator('#ed-age').getAttribute('required'), '');

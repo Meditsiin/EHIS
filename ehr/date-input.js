@@ -4,7 +4,7 @@ import { getDemoNow, tallinnMinute, today } from './model.js';
 
 export const dateInputPattern = (language = getLanguage()) => language === 'et' ? 'pp.kk.aaaa' : 'DD/MM/YYYY';
 export function parseDateInput(value) {
-  const text = String(value ?? '').trim();
+  const text = String(value ?? '').trim().replace(/^(\d{2})(\d{2})(\d{4})$/, '$1.$2.$3');
   if (!text) return '';
   const iso = text.match(/^(\d{4})-(\d{2})-(\d{2})$/), dayFirst = text.match(/^(\d{1,2})([./])(\d{1,2})\2(\d{4})$/);
   if (!iso && !dayFirst) return null;
@@ -21,10 +21,11 @@ export function formatDateInput(value, language = getLanguage()) {
 export function parseDateTimeInput(value) {
   const text = String(value ?? '').trim();
   if (!text) return '';
-  const match = text.match(/^(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4})[ ,T]+(\d{1,2})[:.](\d{2})$/);
+  const match = text.match(/^(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{8})[ ,T]+(\d[\d:.]*)$/);
   if (!match) return null;
   const date = parseDateInput(match[1].replace(/^(\d{1,2})-(\d{1,2})-(\d{4})$/, '$1.$2.$3'));
-  return date && Number(match[2]) < 24 && Number(match[3]) < 60 ? `${date}T${match[2].padStart(2, '0')}:${match[3]}` : null;
+  const time = parseTimeInput(match[2]);
+  return date && time ? `${date}T${time}` : null;
 }
 export function formatDateTimeInput(value, language = getLanguage()) {
   const canonical = parseDateTimeInput(value);
@@ -35,8 +36,9 @@ export function formatDateTimeInput(value, language = getLanguage()) {
 export function parseTimeInput(value) {
   const text = String(value ?? '').trim();
   if (!text) return '';
-  const match = text.match(/^([01]?\d|2[0-3])[:.]([0-5]\d)$/);
-  return match ? `${match[1].padStart(2, '0')}:${match[2]}` : null;
+  // One or two digits name the hour. If minutes are supplied, require both digits.
+  const match = text.match(/^([01]?\d|2[0-3])(?:[:.]?([0-5]\d))?$/);
+  return match ? `${match[1].padStart(2, '0')}:${match[2] ?? '00'}` : null;
 }
 export function dateInputError(value, { min, max, required = false } = {}) {
   const iso = parseDateInput(value);
@@ -50,17 +52,21 @@ export function dateInputError(value, { min, max, required = false } = {}) {
 export const inputValue = input => input?.matches?.('input[data-clock-time]') ? parseTimeInput(input.value) ?? input.value : input?.matches?.('input[data-calendar-date], input[type="date"]') ? parseDateInput(input.value) ?? input.value : input?.value;
 
 let calendarId = 0;
-function calendarPicker(input, button, wrapper, type, picker) {
+function calendarPicker(input, button, wrapper, type) {
   const withClock = type !== 'date', withDate = type !== 'time';
+  // Validate choices without changing the form field or firing invalid events while browsing.
+  const probe = document.createElement('input');
+  probe.type = type;
   const popup = document.createElement('span');
   popup.id = `date-picker-${++calendarId}`;
   popup.className = 'date-picker-popover';
   popup.setAttribute('popover', 'auto');
   popup.setAttribute('role', 'dialog');
+  popup.tabIndex = -1;
   button.setAttribute('aria-haspopup', 'dialog');
   button.setAttribute('aria-controls', popup.id);
   wrapper.append(popup);
-  let dates = null, month = '', focused = '', selected = '', hour = '00', minute = '00';
+  let dates = null, month = '', focused = '', selected = '', clock = '', expanded = false;
   const dateOf = day => new Date(`${day}T12:00:00Z`);
   const monthOf = (value, delta) => {
     const date = dateOf(`${value}-01`);
@@ -75,6 +81,41 @@ function calendarPicker(input, button, wrapper, type, picker) {
     popup.style.top = `${Math.max(12, Math.min(anchor.bottom + 4, innerHeight - box.height - 12))}px`;
   };
   popup.positionDatePicker = position;
+  const twoDigits = n => String(n).padStart(2, '0');
+  const syncLimits = () => {
+    for (const name of ['min', 'max', 'step']) probe[name] = input.getAttribute(name) || '';
+  };
+  const validTime = time => {
+    probe.value = (withDate ? selected + 'T' : '') + time;
+    return Boolean(probe.value) && probe.validity.valid;
+  };
+  const clockButtons = (key, label, count, step) => {
+    const buttons = Array.from({ length: count }, (_, index) => {
+      const value = twoDigits(index * step);
+      return `<button type="button" tabindex="-1" data-clock-${key}="${value}" aria-label="${label} ${value}">${value}</button>`;
+    });
+    return `<span class="clock-options" role="group" aria-label="${label}"><span>${label}</span>${buttons.join('')}</span>`;
+  };
+  const clockParts = () => (parseTimeInput(clock) || (/^([01]\d|2[0-3]):$/.test(clock) ? clock : ':')).split(':');
+  const updateClock = (checkHours = false) => {
+    if (!expanded) return;
+    const [hour, minute] = clockParts();
+    for (const button of popup.querySelectorAll('[data-clock-hour]')) {
+      const hh = button.dataset.clockHour;
+      button.setAttribute('aria-pressed', String(hour === hh));
+      if (checkHours) {
+        // A boundary hour can have only a few available minutes, including off-grid ones.
+        let m = 0;
+        while (m < 60 && !validTime(hh + ':' + twoDigits(m))) m++;
+        button.disabled = m === 60;
+      }
+    }
+    for (const button of popup.querySelectorAll('[data-clock-minute]')) {
+      const mm = button.dataset.clockMinute;
+      button.setAttribute('aria-pressed', String(minute === mm));
+      button.disabled = !hour || !validTime(hour + ':' + mm);
+    }
+  };
   const render = () => {
     const first = dateOf(`${month}-01`), offset = (first.getUTCDay() + 6) % 7;
     const count = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
@@ -88,16 +129,22 @@ function calendarPicker(input, button, wrapper, type, picker) {
       return `<td><button type="button" data-calendar-day="${day}" aria-label="${new Intl.DateTimeFormat(localeTag(), { dateStyle: 'full', timeZone: 'UTC' }).format(dateOf(day))}" aria-pressed="${day === selected}" tabindex="${day === focused ? '0' : '-1'}" ${allowed(day) ? '' : 'disabled'}>${number}</button></td>`;
     });
     popup.setAttribute('aria-label', t(withClock ? withDate ? 'Choose date and time' : 'Choose time' : 'Choose date'));
-    const part = (key, label, value, less, more) => `<span class="clock-part"><span>${label}</span>
-      <button type="button" data-clock-step="-1" aria-label="${less}">−</button>
-      <input type="text" inputmode="numeric" maxlength="2" form="" autocomplete="off" data-picker-${key} aria-label="${label}" value="${value}"/>
-      <button type="button" data-clock-step="1" aria-label="${more}">+</button></span>`;
     popup.innerHTML = (withDate ? `<span class="date-picker-heading"><button type="button" class="icon-button" data-calendar-month="-1" aria-label="${t('Previous month')}" ${input.min && month <= input.min.slice(0, 7) ? 'disabled' : ''}>‹</button><strong class="date-picker-month" id="${popup.id}-month">${new Intl.DateTimeFormat(localeTag(), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(first)}</strong><button type="button" class="icon-button" data-calendar-month="1" aria-label="${t('Next month')}" ${input.max && month >= input.max.slice(0, 7) ? 'disabled' : ''}>›</button></span><table role="grid" aria-labelledby="${popup.id}-month"><thead><tr>${weekdays.map(day => `<th scope="col">${day}</th>`).join('')}</tr></thead><tbody>${Array.from({ length: cells.length / 7 }, (_, row) => `<tr>${cells.slice(row * 7, row * 7 + 7).join('')}</tr>`).join('')}</tbody></table>` : '')
       + (withClock ? `<span class="date-picker-clock">
-          ${part('hour', t('Hour'), hour, t('Decrease hour'), t('Increase hour'))}<span aria-hidden="true">:</span>
-          ${part('minute', t('Minute'), minute, t('Decrease minute'), t('Increase minute'))}
-        </span><span class="date-picker-actions"><button type="button" class="text-button" data-picker-now>${t('Now')}</button><button type="button" class="secondary-button" data-picker-cancel>${t('Cancel')}</button><button type="button" class="secondary-button" data-picker-apply>${t('Save')}</button></span><span class="date-picker-error" data-picker-error role="alert" hidden></span>` : '')
+          <span class="clock-part">
+            <input type="text" inputmode="numeric" form="" autocomplete="off" data-picker-time aria-label="${t('Choose time')}" placeholder="HH:MM"/>
+            <button type="button" class="secondary-button" data-clock-toggle aria-expanded="${expanded}" aria-controls="${popup.id}-choices">${t('Time options')}<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+            <button type="button" class="text-button" data-picker-now>${t('Now')}</button></span>
+        </span><span class="clock-choices" id="${popup.id}-choices" ${expanded ? '' : 'hidden'}>
+          ${clockButtons('hour', t('Hour'), 24, 1)}
+          ${clockButtons('minute', t('Minute'), 12, 5)}
+        </span><span class="date-picker-actions"><span class="date-picker-error" data-picker-error role="alert" hidden></span><button type="button" class="secondary-button" data-picker-cancel>${t('Cancel')}</button><button type="button" class="primary-button" data-picker-apply>${t('Save')}</button></span>` : '')
       + (dates ? `<span class="small muted" role="status">${t(dates.length ? 'Only dates with free times can be selected.' : 'No free times in the next 90 days.')}</span>` : '');
+    if (withClock) {
+      popup.querySelector('[data-picker-time]').value = clock;
+      syncLimits();
+      updateClock(true);
+    }
     position();
   };
   const focusDay = () => popup.querySelector('[data-calendar-day][tabindex="0"]')?.focus();
@@ -107,56 +154,65 @@ function calendarPicker(input, button, wrapper, type, picker) {
   };
   const commit = () => {
     if (input.disabled || input.readOnly) return cancel();
-    const value = withDate ? withClock ? `${selected}T${hour}:${minute}` : selected : `${hour}:${minute}`;
+    const time = parseTimeInput(clock);
+    const value = withDate ? withClock ? `${selected}T${time}` : selected : time;
     if (withClock) {
-      picker.value = value;
-      for (const attribute of ['min', 'max', 'step']) picker[attribute] = input.getAttribute(attribute) || '';
-      if (!picker.value || (withDate && !allowed(selected)) || !picker.checkValidity()) {
+      syncLimits();
+      if (!time || (withDate && !allowed(selected)) || !validTime(time)) {
         const error = popup.querySelector('[data-picker-error]');
         error.textContent = t(withDate ? 'Choose a valid local date and time.' : 'Choose a valid time.'); error.hidden = false;
         return;
       }
     }
-    input.value = withDate ? withClock ? formatDateTimeInput(value) : formatDateInput(value) : value;
+    input.value = input.type === 'datetime-local' ? value : withDate ? withClock ? formatDateTimeInput(value) : formatDateInput(value) : value;
     popup.hidePopover(); input.focus();
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
     input.dispatchEvent(new CustomEvent('date-picker-commit', { bubbles: true }));
   };
-  const clockPart = '[data-picker-hour],[data-picker-minute]';
-  const updatePart = (field, delta = 0) => {
-    const hours = field.hasAttribute('data-picker-hour'), count = hours ? 24 : 60;
-    const digits = field.value.replace(/\D/g, '').slice(0, 2);
-    field.value = delta ? String((Number(digits) + count + delta) % count).padStart(2, '0') : digits;
-    if (hours) hour = field.value;
-    else minute = field.value;
+  const clockField = '[data-picker-time]';
+  const setClock = value => {
+    clock = value;
+    popup.querySelector(clockField).value = value;
+    updateClock();
     popup.querySelector('[data-picker-error]').hidden = true;
   };
   popup.addEventListener('focusin', event => {
-    if (event.target.matches(clockPart)) event.target.select();
+    if (event.target.matches(clockField)) event.target.select();
   });
   popup.addEventListener('input', event => {
-    if (!event.target.matches(clockPart)) return;
+    if (!event.target.matches(clockField)) return;
     event.stopPropagation();
-    updatePart(event.target);
-    if (event.target.hasAttribute('data-picker-hour') && hour.length === 2 && Number(hour) < 24) popup.querySelector('[data-picker-minute]').focus();
+    setClock(event.target.value);
   });
   popup.addEventListener('change', event => {
-    if (!event.target.matches(clockPart)) return;
+    if (!event.target.matches(clockField)) return;
     event.stopPropagation();
-    if (event.target.value) event.target.value = event.target.value.padStart(2, '0');
-    updatePart(event.target);
+    setClock(parseTimeInput(clock) || clock);
   });
   popup.addEventListener('click', event => {
     const target = event.target.closest('button');
     if (!target || target.disabled) return;
     if (target.hasAttribute('data-picker-cancel')) return cancel();
     if (target.hasAttribute('data-picker-apply')) return commit();
-    if (target.dataset.clockStep) return updatePart(target.parentElement.querySelector('input'), Number(target.dataset.clockStep));
+    if (target.hasAttribute('data-clock-toggle')) {
+      expanded = !expanded;
+      target.setAttribute('aria-expanded', String(expanded));
+      popup.querySelector('.clock-choices').hidden = !expanded;
+      syncLimits();
+      updateClock(true);
+      position();
+      return;
+    }
+    if (target.matches('[data-clock-hour],[data-clock-minute]')) {
+      const [hour, minute] = clockParts();
+      setClock((target.dataset.clockHour || hour) + ':' + (target.dataset.clockMinute || minute));
+      return;
+    }
     if (target.hasAttribute('data-picker-now')) {
       const now = tallinnMinute(getDemoNow());
       if (withDate) { focused = selected = now.slice(0, 10); month = selected.slice(0, 7); }
-      [hour, minute] = now.slice(-5).split(':');
+      clock = now.slice(-5);
       render();
       return commit();
     }
@@ -174,13 +230,30 @@ function calendarPicker(input, button, wrapper, type, picker) {
   });
   popup.addEventListener('keydown', event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); return; }
-    if (event.target.matches(clockPart) && ['Enter', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+    // Type HHMM immediately after choosing a day or opening a standalone clock.
+    const day = event.target.dataset.calendarDay;
+    if (withClock && (day || event.target === popup) && /^\d$/.test(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey) {
       event.preventDefault(); event.stopPropagation();
-      if (event.key === 'Enter') { event.target.blur(); commit(); }
-      else updatePart(event.target, event.key === 'ArrowUp' ? 1 : -1);
+      if (day && selected !== day) {
+        selected = focused = day;
+        render();
+      }
+      const field = popup.querySelector(clockField);
+      field.focus();
+      setClock(event.key);
       return;
     }
-    const day = event.target.dataset.calendarDay;
+    if (event.target.matches(clockField) && ['Enter', 'ArrowUp', 'ArrowDown'].includes(event.key)) {
+      event.preventDefault(); event.stopPropagation();
+      if (event.key === 'Enter') return commit();
+      if (!parseTimeInput(clock)) return;
+      const [hour, minute] = clockParts(), delta = event.key === 'ArrowUp' ? 1 : -1;
+      const adjustHour = event.shiftKey || event.target.selectionEnd <= 2;
+      setClock(adjustHour ? twoDigits((Number(hour) + delta + 24) % 24) + ':' + minute
+        : hour + ':' + twoDigits((Number(minute) + delta + 60) % 60));
+      event.target.setSelectionRange(adjustHour ? 0 : 3, adjustHour ? 2 : 5);
+      return;
+    }
     if (!day || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key)) return;
     event.preventDefault();
     if (event.key === 'PageUp' || event.key === 'PageDown') {
@@ -205,23 +278,26 @@ function calendarPicker(input, button, wrapper, type, picker) {
     const value = withClock ? withDate ? parseDateTimeInput(input.value) : parseTimeInput(input.value) : parseDateInput(input.value);
     if (!value) return;
     if (withDate) { selected = focused = value.slice(0, 10); month = selected.slice(0, 7); }
-    if (withClock) [hour, minute] = value.slice(-5).split(':');
+    if (withClock) clock = value.slice(-5);
     render();
   });
   popup.addEventListener('toggle', event => {
     button.setAttribute('aria-expanded', String(event.newState === 'open'));
     if (event.newState === 'open') position();
   });
-  return () => {
+  return event => {
     if (popup.matches(':popover-open')) return popup.hidePopover();
     dates = input.hasAttribute('data-available-dates') ? JSON.parse(input.dataset.availableDates).filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day)).sort() : null;
     const value = withClock ? withDate ? parseDateTimeInput(input.value) : parseTimeInput(input.value) : parseDateInput(input.value);
     selected = withDate ? withClock ? (value || input.min || today()).slice(0, 10) : value || '' : today();
     focused = selected;
-    [hour, minute] = (withClock && value ? value.slice(-5) : input.hasAttribute('data-default-now') ? tallinnMinute(getDemoNow()).slice(-5) : '00:00').split(':');
+    expanded = false;
+    clock = withClock && value ? value.slice(-5) : input.hasAttribute('data-default-now') ? tallinnMinute(getDemoNow()).slice(-5) : '00:00';
     month = (selected || dates?.[0] || input.min || today()).slice(0, 7);
     render(); popup.showPopover(); position();
-    if (withDate) focusDay(); else popup.querySelector('[data-picker-hour]').focus();
+    if (withDate) focusDay();
+    else if (event.detail) popup.focus({ preventScroll: true });
+    else popup.querySelector(clockField).focus();
   };
 }
 
@@ -230,8 +306,6 @@ export function installDateInputs() {
   if (installed) return;
   installed = true;
   const selector = 'input[data-calendar-date],input[data-clock-time]';
-  // SIM14 3I6: Enter in a date or time field finishes the value; it does not submit the form (e.g. save a dose).
-  document.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target.matches?.(`${selector},input[data-calendar-datetime]`)) event.preventDefault(); });
   const validate = input => {
     if (input.hasAttribute('data-clock-time')) {
       const clock = parseTimeInput(input.value);
@@ -248,10 +322,23 @@ export function installDateInputs() {
     return !error;
   };
   const format = input => {
+    if (input.hasAttribute('data-calendar-datetime')) {
+      input.value = formatDateTimeInput(input.value);
+      return;
+    }
     const clock = input.hasAttribute('data-clock-time');
     if (validate(input)) input.value = clock ? parseTimeInput(input.value) : formatDateInput(input.value);
     input.placeholder = clock ? 'HH:MM' : dateInputPattern();
   };
+  // SIM14 3I6: Enter finishes the entry without submitting its form (e.g. saving a dose).
+  document.addEventListener('keydown', event => {
+    const input = event.target;
+    if (event.key !== 'Enter' || event.defaultPrevented || event.isComposing || !input.matches?.(`${selector},input[data-calendar-datetime]`)) return;
+    event.preventDefault();
+    const previous = input.value;
+    format(input);
+    if (input.value !== previous) input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
   const addPicker = input => {
     if (input.parentElement?.classList.contains('date-time-control')) return;
     const type = input.hasAttribute('data-calendar-date') ? 'date' : input.hasAttribute('data-calendar-datetime') ? 'datetime-local' : input.hasAttribute('data-clock-time') ? 'time' : input.type;
@@ -289,9 +376,9 @@ export function installDateInputs() {
         input.dispatchEvent(new Event('change', { bubbles: true }));
       });
     }
-    const openCalendar = input.hasAttribute('data-available-dates') || type !== 'date' ? calendarPicker(input, button, wrapper, type, picker) : null;
-    button.addEventListener('click', () => {
-      if (openCalendar) return openCalendar();
+    const openCalendar = input.hasAttribute('data-available-dates') || type !== 'date' ? calendarPicker(input, button, wrapper, type) : null;
+    button.addEventListener('click', event => {
+      if (openCalendar) return openCalendar(event);
       if (picker !== input) {
         picker.value = (type === 'date' ? parseDateInput(input.value) : type === 'time' ? parseTimeInput(input.value) : parseDateTimeInput(input.value)) || '';
         for (const attribute of ['min', 'max', 'step']) picker[attribute] = input.getAttribute(attribute) || '';
@@ -347,6 +434,7 @@ export function installDateInputs() {
   }, true);
   document.addEventListener('blur', event => { if (event.target.matches(selector)) format(event.target); }, true);
   document.addEventListener('change', event => {
+    if (event.target.matches('input[data-calendar-datetime]')) return format(event.target);
     if (!event.target.matches(selector)) return;
     if (!validate(event.target)) { event.stopImmediatePropagation(); event.target.reportValidity(); return; }
     format(event.target);

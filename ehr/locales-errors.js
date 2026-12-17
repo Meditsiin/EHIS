@@ -218,6 +218,8 @@ export default {
   'Enter a number from {min} to {max}.': 'Sisesta arv vahemikus {min} kuni {max}.',
   'Only notes created in this demo can be moved.': 'Teisaldada saab ainult selles demos loodud sissekandeid.',
   'Only the note author or an administrator can move this note.': 'Seda sissekannet saab teisaldada ainult selle autor või administraator.',
+  'Only the note author or an administrator can mark this note as entered in error.': 'Sissekande saab ekslikuks märkida ainult selle autor või administraator.',
+  'Delete the draft instead.': 'Kustuta selle asemel mustand.',
   'Move the original note; its addenda move with it.': 'Teisalda algne sissekanne; selle täiendused liiguvad koos sellega.',
   'Choose another patient.': 'Vali teine patsient.',
   'A moved entry is corrected by moving it again.': 'Teisaldatud sissekannet parandatakse uuesti teisaldades.',

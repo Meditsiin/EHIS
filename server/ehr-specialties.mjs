@@ -4,7 +4,7 @@ import { tallinnDate } from '../ehr/model.js';
 import { gestation } from '../ehr/perinatal.js';
 import { dialysisSeriesPlan } from '../ehr/dialysis.js';
 import { simulatedIdentity } from './ehr-adt.mjs';
-import { kinds, singleOpenKinds, canAddEntry, checkEntry, seedCatalogues, checkCatalogue, canEditCatalogues, canWrite, checkValues, checkFields, newbornCode, parsePersonalCode, involuntaryState, brainDeathTests, addDays } from '../ehr/specialties.js';
+import { kinds, singleOpenKinds, canAddEntry, checkEntry, seedCatalogues, checkCatalogue, canEditCatalogues, canWrite, checkValues, checkFields, newbornCode, parsePersonalCode, involuntaryState, brainDeathTests, addDays, nrsScore, restrictions } from '../ehr/specialties.js';
 
 // Fields each workflow step accepts besides expectedVersion.
 const actionFields = { update: ['values'], entry: ['entry'], 'entry-done': ['index'], sign: [], status: ['to', 'reason', 'at'], send: ['message'], 'request-code': [], 'confirm-code': [], newborn: ['name'], extend: ['courtOrder', 'until'], end: ['time', 'reason'] };
@@ -243,12 +243,17 @@ export function createSpecialties(db, { fail, fields, change, currentTime, nextI
     return act(item, action, rest, user, snapshot);
   }
 
+  // What the chart event says: the score or the diet where there is one, else the record's status.
+  const eventDetail = ({ kind, values, status }, age) => {
+    const finding = kind === 'nutritionScreening' ? `NRS-2002 score ${nrsScore(values, age).score}` : kind === 'dietOrder' ? restrictions.filter(([id]) => values.restrictions?.includes(id)).map(([, label]) => label).join(' · ') : '';
+    return [finding, finding && ['Recorded', 'Active'].includes(status) ? '' : status].filter(Boolean).join(' · ');
+  };
   // Records join the patient's chart; each record is also a chart event.
   function attach(records) {
     const rows = Map.groupBy(list(), item => item.patientId);
     for (const record of records) {
       record.specialties = rows.get(record.patient.id) || [];
-      record.events.push(...record.specialties.filter(item => item.encounterId).map(item => ({ id: `specialty-${item.id}`, patientId: item.patientId, encounterId: item.encounterId, time: item.createdAt, type: 'workflow', label: kinds[item.kind].title, status: 'Done', detail: item.status, specialtyId: item.id })));
+      record.events.push(...record.specialties.filter(item => item.encounterId).map(item => ({ id: `specialty-${item.id}`, patientId: item.patientId, encounterId: item.encounterId, time: item.createdAt, type: 'workflow', label: kinds[item.kind].title, status: 'Done', detail: eventDetail(item, record.patient.age), specialtyId: item.id })));
     }
   }
   const stopRespiratoryOnDeath = (patientId, at, user) => list().filter(item => item.patientId === patientId && item.kind === 'respiratorySupport' && item.status === 'Active').map(item => update(item, 'stopped-on-death', { status: 'Stopped', stoppedAt: at, stoppedBy: user.name, stopReason: 'Patient died' }));

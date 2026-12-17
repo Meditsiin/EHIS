@@ -97,7 +97,7 @@ try {
     await timed('Save documentation entry', () => submit('note-form'));
     await timed('Open medication page', async () => { await click(page.locator('.care-nav [data-care="medications"]')); await page.locator('[data-action="new-prescription"]').waitFor(); });
     await page.setViewportSize({ width: 390, height: 844 });
-    await click(page.locator('.care-nav [data-care="documentation"]')); assert.match(await page.locator('#workspace').innerText(), /Configuration review entry/);
+    await click(page.locator('.care-nav [data-care="documentation"]')); await page.locator('#workspace').getByText('Configuration review entry').first().waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     await page.setViewportSize({ width: 1440, height: 1000 });
   });
@@ -131,7 +131,7 @@ try {
     await catalogue('fields'); await appendRow({ label: 'Review date', form: 'Review nurse assessment', type: 'Date', required: 'Yes', shownWhen: 'Always' }); await submit('adm-catalogue');
     await publishFields();
     const fields = (await workspace()).admin.config.fields.filter(item => item.form === 'Review nurse assessment'); assert.equal(fields.length, 3);
-    await chart(); await click(page.locator('.care-nav [data-care="chart"]')); await click(page.locator('[data-adm-form="Review nurse assessment"]'));
+    await chart(); await click(page.locator('.care-nav [data-care="specialties"]')); await click(page.locator('[data-adm-form="Review nurse assessment"]'));
     const byLabel = label => fields.find(item => item.label === label);
     await fill(page.locator('#adm-form-' + byLabel('Review temperature').id), '99'); await select(page.locator('#adm-form-' + byLabel('Review category').id), 'Low'); await fill(page.locator('#adm-form-' + byLabel('Review date').id), '2026-12-04');
     await click(page.locator('button[form="adm-form"]')); await page.locator('#dialog-error:not([hidden])').waitFor(); assert.ok((await page.locator('#dialog-error').innerText()).length > 15);
@@ -141,13 +141,13 @@ try {
   await check([168, 169], 'Study enrolment shows contact and restrictions; treatment and the built-in EF field select the candidate cohort', async () => {
     const ef = (await workspace()).admin.config.fields.find(item => item.id === 'fld-ef');
     assert.ok(ef, 'EF is available without an administrator creating a custom field');
-    await chart(); await click(page.locator('.care-nav [data-care="chart"]')); await click(page.locator('[data-adm-form="Echocardiography"]')); await fill(page.locator('#adm-form-' + ef.id), '35'); await submit('adm-form');
-    await click(page.locator('[data-spc-hub="all"]').first()); await click(page.locator('[data-spc-hub="research"]')); await click(page.locator('[data-spc-new="studyEnrolment"]'));
+    await chart(); await click(page.locator('.care-nav [data-care="specialties"]')); await click(page.locator('[data-adm-form="Echocardiography"]')); await fill(page.locator('#adm-form-' + ef.id), '35'); await submit('adm-form');
+    await click(page.locator('.care-nav [data-care="specialties"]')); await click(page.locator('[data-spc-hub="research"]')); await click(page.locator('[data-spc-new="studyEnrolment"]'));
     await select(page.locator('#spc-studyId'), 'HEART-EE'); await select(page.locator('#spc-arm'), 'Blinded'); await fill(page.locator('#spc-consentDate'), '2026-12-03'); await fill(page.locator('#spc-subjectId'), 'UI-I168'); await submit('spc-form');
     const entry = (await workspace()).records.find(item => item.patient.id === 'DEMO-2048').specialties.find(item => item.values.subjectId === 'UI-I168');
     await click(page.locator(`#workspace [data-spc-record="${entry.id}"]`)); await click(page.locator('[data-spc-status="Enrolled"]')); await page.locator('[data-spc-status="Enrolled"]').waitFor({ state: 'hidden' });
     const detail = await page.locator('dialog[open]').innerText(); assert.match(detail, /HEART-EE/); assert.ok(detail.includes('+000 5550 0900')); await close();
-    await click(page.locator('[data-spc-hub="all"]').first()); await click(page.locator('[data-spc-hub="research"]')); await click(page.locator('[data-spc-studies]'));
+    await click(page.locator('.care-nav [data-care="specialties"]')); await click(page.locator('[data-spc-hub="research"]')); await click(page.locator('[data-spc-studies]'));
     await fill(page.locator('#spc-q-include'), ''); await fill(page.locator('#spc-q-exclude'), ''); await select(page.locator('#spc-q-test'), ''); await fill(page.locator('#spc-q-medication'), 'amlodipine'); await select(page.locator('#spc-q-field'), ef.id); await select(page.locator('#spc-q-field-op'), '<='); await fill(page.locator('#spc-q-field-value'), '40'); await click(page.locator('#spc-search-form [type="submit"]'));
     await page.locator('dialog table').last().getByText(/Väljutusfraktsioon \(EF, %\) 35/).waitFor();
     const cohort = await page.locator('dialog table').last().innerText(); assert.match(cohort, /Maya Bennett/); assert.match(cohort, /Väljutusfraktsioon \(EF, %\) 35/); assert.doesNotMatch(cohort, /Leo Anders/);

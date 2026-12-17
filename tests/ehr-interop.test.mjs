@@ -208,7 +208,7 @@ test('FHIR R4 facade and CDA export are read-only, need a staff session and map 
     assert.equal((await alex('/fhir/Basic?patient=x')).status, 404);
 
     // A signed discharge summary is exported as HL7 CDA R2 and listed as a DocumentReference.
-    const sections = { course: 'Observed and treated.', recommendations: 'Surgical review.', anamnesis: 'Admitted with abdominal pain.', procedures: 'None recorded.', treatment: 'IV fluids.', condition: 'Stable, walking independently.', incapacity: 'None recorded.' };
+    const sections = { course: 'Observed and treated.', recommendations: 'Surgical review.', anamnesis: 'Admitted with abdominal pain.', treatment: 'IV fluids.', condition: 'Stable, walking independently.', incapacity: 'None recorded.' };
     const signed = await alex('/discharge-documents', 'POST', { patientId: maya, encounterId: 'current', kind: 'epicrisis', sections, ...defaultSelection(epicrisisCandidates((await alex('/workspace')).data.records.find(record => record.patient.id === maya), 'current')), sign: true });
     assert.equal(signed.status, 200, JSON.stringify(signed.data));
     const doc = signed.data.records.find(record => record.patient.id === maya).dischargeDocuments.find(item => !item.external);
@@ -741,8 +741,35 @@ test('patient portal: earlier readings keep their time, PD exchanges, appointmen
     assert.equal(view.measurements[0].at, earlier);
     assert.equal((await portal('/measurements', { type: 'weight', values: { weight: 81.5 }, at: new Date(Date.parse(demoNow) + 3600000).toISOString() })).status, 400, 'Not in the future');
     assert.equal((await portal('/measurements', { type: 'weight', values: { weight: 81.5 }, at: new Date(Date.parse(demoNow) - 40 * 86400000).toISOString() })).status, 400, 'Not older than 30 days');
-    view = (await portal('/measurements', { type: 'pdExchange', values: { bagStrength: 1.36, drainVolume: 2300, ultrafiltration: -150 } })).data;
+    const pd = { type: 'pdExchange', values: { bagStrength: 1.36, drainVolume: 2300, ultrafiltration: -150 } };
+    const offersPD = view => view.selfMeasurements.some(type => type.id === 'pdExchange');
+    assert.equal(offersPD(view), false);
+    assert.equal((await portal('/measurements', pd)).status, 409);
+    const therapy = await alex('/specialties', 'POST', { patientId: nora, encounterId: null, kind: 'kidneyReplacement',
+      values: { plan: 'Peritoneal dialysis', responsibleId: 'demo-andres', dialysisStart: '2026-11-30', dialysisMethod: 'Peritoneal dialysis (CAPD)' } });
+    assert.equal(therapy.status, 200, therapy.data.error);
+    const item = therapy.data.records.find(record => record.patient.id === nora).specialties.find(row => row.kind === 'kidneyReplacement');
+    assert.ok(offersPD((await portal('/me')).data));
+    view = (await portal('/measurements', pd)).data;
     assert.equal(view.measurements.at(-1).summary, 'Bag strength 1.36 % · Drain volume 2300 mL · Ultrafiltration -150 mL');
+    const pause = await alex('/specialties/' + item.id + '/entry', 'POST', { expectedVersion: item.version, entry: { event: 'Paused', time: at } });
+    assert.equal(pause.status, 200, pause.data.error);
+    view = (await portal('/me')).data;
+    assert.equal(offersPD(view), false);
+    assert.equal(view.measurements.at(-1).type, 'pdExchange', 'History survives a pause');
+    assert.equal((await portal('/measurements', pd)).status, 409, 'An already-open portal must recheck the programme');
+    const sync = '/measurements/demo-cgm';
+    assert.equal((await app.request('/portal' + sync, { method: 'POST', body: {} })).status, 401);
+    assert.equal((await portal(sync, { patientId: maya })).status, 400);
+    assert.equal((await portal('/measurements', { type: 'glucose', values: { glucose: 3.8 }, source: 'demoCGM' })).status, 400);
+    assert.equal((await portal('/measurements', { type: 'glucose', values: { glucose: 3.8 } })).status, 200);
+    const synced = (await portal(sync, {})).data.measurements;
+    assert.equal(synced.filter(row => row.source === 'demoCGM').length, 12);
+    assert.equal(synced.filter(row => row.type === 'glucose' && row.source === 'manual').length, 1);
+    assert.deepEqual((await portal(sync, {})).data.measurements, synced, 'Re-syncing the same hour is idempotent');
+    const staffView = (await alex('/workspace')).data.records.find(record => record.patient.id === nora);
+    assert.equal(staffView.events.filter(event => event.label === 'Sensor glucose (demo CGM)').length, 1);
+    assert.ok(!staffView.vitals.some(row => synced.some(home => home.id === row.id)));
     assert.ok(view.appointments.find(item => item.id === 'APT-NORA').hasOwnProperty('doctor'));
     assert.ok(Array.isArray(view.holidays));
     await portal('/messages', { text: 'Is my next visit still on?' });

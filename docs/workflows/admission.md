@@ -47,14 +47,14 @@
 ### Käepael, kleebised ja isikusamasus
 <!-- 6 | wristband barcode labels stickers print identity scan käepael kleebis vöötkood -->
 
-1. Ava õige haiguslugu ja vali **Kokkuvõte → Veel → Käepael ja kleebised**. Võrdle eelvaates nime, isikukoodi ja käepaela koodi ning prindi vajalik väljatrükk.
+1. Ava õige haiguslugu ja vali **Haiguslugu → Veel → Käepael ja kleebised**. Võrdle eelvaates nime, isikukoodi ja käepaela koodi ning prindi vajalik väljatrükk.
 2. Proovi või ravimi juures võrdle skannitud koodi avatud patsiendiga. Vastuolu korral katkesta toiming ja kontrolli patsiendi ning proovi või ravimi valikut. Patsiendi kleebis ei asenda proovi silti.
 3. Enne järgmise patsiendi väljatrükki ava tema haiguslugu ja kontrolli uut eelvaadet. Ära kasuta eelmise patsiendi avatud prindiakent.
 
 ### Varasemad ravijuhud, ajajoon ja muudatuste võrdlus
 <!-- 2,4,188 | timeline previous history compare legacy migrated events encounter trend ajalugu ajajoon sündmus arhiiv varasem -->
 
-1. Kontrolli päises hoiatusi, allergiaid, ravipiiranguid ja asukohta. Ava **Haiguslugu**, vali ravijuht ning vaata **Kokkuvõte** ja **Sündmused**. Kitsenda liigi järgi või eemalda sündmuste filter.
+1. Kontrolli päises hoiatusi, allergiaid, ravipiiranguid ja asukohta. Märge **Allergiad küsimata** tähendab, et allergiate kohta pole midagi kirja pandud. Ava **Haiguslugu**, ning vali ravijuht ülaservas oleva ravijuhu nime alt. Analüüside ribal on kõrvalekalded rühmitatud suuna järgi: **Halveneb**, **Muud kõrvalekalded** ja **Paraneb**. **Ootel ja tegemata** näitab lõpetamata tellimusi ja sinu ülesandeid. Kitsenda jaotist **Ravi kulg** liigi järgi või eemalda filter. Möödunud diagnoosid on real **Lahenenud**. Loendis **Ravimid** tähistab majake kodust ravimit; kodune annus on kirjas, kui see erineb haigla omast.
 2. Puuduva tulemuse või kande puhul vali kõik ravijuhud ja laiendatud ajavahemik. Ava algne sündmus ning kontrolli aega, autorit ja olekut. Kasuta analüüsides või piltdiagnostikas varasema episoodi võrdlust, kui see on saadaval.
 3. Varasema süsteemi andmetel kontrolli allikat ja kuupäeva. Arhiivikirje on lugemiseks. Teise haigla andmed ava **Andmevahetus** alt. Uue dokumendi koostamisel kontrolli valitud kohalikku ravijuhtu.
 
@@ -81,6 +81,15 @@
 2. Vali kalender, kuupäev ja vaba aeg. Vabade aegadega kuupäevad on alla joonitud. Kontrolli ruumi, seadet ning osalejaid. Kinnita ja ava kalendrist broneeringu andmed. Eelregistreerimine ei alusta visiiti.
 3. Muutmiseks ava broneering ja vali **Muuda vastuvõtu aega**, vali uus vaba aeg ning kinnita. Ärajäämisel vali **Tühista vastuvõtt** ja põhjenda. Kontrolli vana ning uue aja olekut.
 
+### Aja muutmine patsiendiportaalis
+<!-- 8,14 | patient portal change time exchange late cancellation ajavahetus uus aeg etteteatamine -->
+
+1. Vali **Vastuvõtud → Muuda aega** ja kinnita vaba aeg. Uuringu aja tühistamisel jääb tellimus avatuks. Vana aeg kehtib uue aja kinnitamiseni.
+2. Kui sobivat aega pole, vali **Soovin uut aega**. Määra kuupäevad, nädalapäevad, kellavahemik ja etteteatamisaeg. Kogu visiit peab ajavahemikku mahtuma. Pakkumine kinnita portaalis enne tähtaja lõppu. Soovi saab muuta ja tagasi võtta.
+3. Automaatse muutmise korral võib süsteem võtta vabanenud aja. Eraldi nõusolekul saab vahetada aegu kahe või kolme patsiendi vahel. Kõigile peab sobima sama tüüpi ja sama pikkusega aeg. Etteteatamistähtaeg kehtib nii algsele kui ka uuele ajale.
+4. Kui tühistamistähtaeg on möödas, vali **Teata, et ei saa tulla**. Broneering jääb kehtima. Töötaja vaatab teated üle jaotises **Vastuvõtuajad → Broneerimissoovid**, muudab vajadusel broneeringut või märgib soovi lahendatuks.
+5. Administraator muudab üldreegleid ja teenuse erandeid jaotises **Haldus → Seaded → Broneerimisreeglid**. Kontrolli näidisbroneeringu tähtaegu enne salvestamist.
+
 ### Ootejärjekord, vaba aja puudumine ja kalendri sulgemine
 <!-- 10,12 | waiting list referral queue no free slots template block room device resources overbook slot restrictions järjekord broneerimata mall blokeeri seade -->
 
@@ -102,7 +111,7 @@
 <!-- 11,27 | start outpatient visit walk in without booking new appointment ambulatoorne visiit alusta eelregistreerimata broneeringuta -->
 
 1. Kontrolli patsiendi tänaseid broneeringuid ja avatud visiite. Olemasoleva vastuvõtu korral jätka selle kaudu.
-2. Uue visiidi alustamiseks vali **Haiguslugu → Visiidid ja haiglaravi → Veel → Uus ambulatoorne visiit**. Vajad vastavat õigust ja patsiendil ei tohi olla avatud ambulatoorset visiiti.
+2. Uue visiidi alustamiseks vali **Haiguslugu → Veel → Uus ambulatoorne visiit**. Vajad vastavat õigust ja patsiendil ei tohi olla avatud ambulatoorset visiiti.
 3. Vali **Vastuvõtukabinet**, sisesta **Visiidi põhjus** ning kontrolli välja **Raviarst**. **Alusta visiiti** avab ravijuhu kohe. Tulevase aja jaoks kasuta vastuvõtukalendrit.
 4. Vali loodud episood ja ava **Dokumentatsioon → Uus kanne**. Pärast dokumenteerimist kontrolli tellimusi ja vali **Lõpeta visiit**.
 
@@ -134,7 +143,7 @@
 <!-- 129,133 | inpatient admission admit preadmission bed reservation vacancy assign ward hospitaliseeri võta ravile voodikoht palat -->
 
 1. Vali **Voodikohad**, osakond ja kuupäev. Vaata profiili, hõivatust, broneeringuid ja koristuse olekut. Plaanilise saabumise jaoks vali **Broneeri voodi** ning kontrolli patsiendi ja ajavahemiku andmeid.
-2. Broneeringuta hospitaliseerimiseks ava **Patsiendiloend → patsiendi haiguslugu → Haiguslugu**. Leia ploki **Visiidid ja haiglaravi** päisest **Võta ravile**. Arst või resident valib osakonna ja vaba voodikoha, sisestab hospitaliseerimise põhjuse ja vastutava raviarsti ning kinnitab **Võta ravile**.
+2. Broneeringuta hospitaliseerimiseks ava **Patsiendiloend → patsiendi haiguslugu → Haiguslugu**. Vali ülaservast **Võta ravile**. Arst või resident valib osakonna ja vaba voodikoha, sisestab hospitaliseerimise põhjuse ja vastutava raviarsti ning kinnitab **Võta ravile**.
 3. Aktiivse EMO-visiidi korral kasuta **EMO lahkumine või hospitaliseerimine**. Jätkuva ambulatoorse visiidi korral kontrolli võimalust **Muuda statsionaarseks**.
 4. Kui voodikoht jäi määramata, leia patsient osakonna plaani või loendi ülaosast jaotisest **Voodikohta ootavad patsiendid**. Üle kolme ootaja korral vali **Näita kõiki**. Kontrolli voodikoha nõudeid, vali **Vali voodikoht** ja kinnita paigutus.
 

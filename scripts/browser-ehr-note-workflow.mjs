@@ -61,35 +61,33 @@ await withEhrBrowser(async ({ browser, url }) => {
   for (const page of [doctor, doctorEt]) {
     await chart(page);
     await page.locator('.care-nav [data-care="chart"]').click();
-    for (const id of ['event-admission', 'event-initial-lab', 'event-ultrasound', 'event-gastroscopy', 'event-review']) {
+    const opener = page.locator('.chart-pending [data-care-event="event-gastroscopy"]');
+    await opener.click();
+    const detail = await dialogActions(page, ['[data-history]', '[data-action="save-event"]']);
+    const cancel = detail.locator('.dialog-footer').getByRole('button', { name: /^(Cancel|Loobu)$/ });
+    assert.equal(await cancel.isVisible(), true, 'Editable event cards retain Cancel');
+    await cancel.click();
+    await detail.waitFor({ state: 'hidden' });
+    assert.equal(await opener.evaluate(node => node === document.activeElement), true, 'Dismissal returns focus to the pending item');
+    assert.equal(await page.locator('.events-panel [data-timeline-event="event-gastroscopy"]').count(), 0, 'Open work is listed once');
+    for (const id of ['event-admission', 'event-initial-lab', 'event-ultrasound', 'event-review']) {
       const toggle = page.locator(`.events-panel [data-timeline-toggle="${id}"]`);
-      assert.equal(await toggle.locator('.event-description').isVisible(), true, 'Collapsed events retain a useful summary');
-      assert.equal(await toggle.locator('.badge').isVisible(), true, 'Event status remains visible before expansion');
+      const summary = page.locator(`.events-panel [data-timeline-event="${id}"] .event-description`);
+      if (await toggle.getAttribute('aria-expanded') !== 'true') assert.equal(await summary.isVisible(), true, 'Collapsed events retain a useful summary');
       if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
       const event = page.locator(`[data-timeline-event="${id}"]`), body = event.locator('.chronology-detail');
       assert.equal(await body.isVisible(), true, 'The complete event opens inline');
       assert.equal(await page.locator('dialog[open]').count(), 0, 'Expanding an event keeps the chronology in view');
-      if (id === 'event-gastroscopy') {
-        const opener = event.locator('[data-care-event]');
-        await opener.click();
-        const detail = await dialogActions(page, ['[data-history]', '[data-action="save-event"]']);
-        const cancel = detail.locator('.dialog-footer').getByRole('button', { name: /^(Cancel|Loobu)$/ });
-        assert.equal(await cancel.isVisible(), true, 'Editable event cards retain Cancel');
-        await cancel.click();
-        await detail.waitFor({ state: 'hidden' });
-        assert.equal(await opener.evaluate(node => node === document.activeElement), true, 'Dismissal returns focus to the additional event action');
-      } else {
-        if (id === 'event-review') assert.equal(await event.locator('[data-care-event]').isVisible(), true, 'A readable note can also open in the full reader');
-        else assert.equal(await event.locator('[data-care-event]').count(), 0, 'Complete inline records have no duplicate details dialog');
-        if (id === 'event-admission') assert.match(await body.innerText(), /4B.*12/s);
-        if (id === 'event-initial-lab') assert.ok(await body.locator('.result-chip').count() >= 3, 'Laboratory values are available inline');
-        if (id === 'event-ultrasound') assert.equal(await body.locator('.report-card .report-block').count(), 3, 'The complete imaging report is available inline');
-        if (id === 'event-review') assert.ok((await body.locator('.chronology-body').innerText()).length > 100, 'The complete clinical note is available inline');
-      }
+      if (id === 'event-review') assert.equal(await event.locator('[data-care-event]').isVisible(), true, 'A readable note can also open in the full reader');
+      else assert.equal(await event.locator('[data-care-event]').count(), 0, 'Complete inline records have no duplicate details dialog');
+      if (id === 'event-admission') assert.match(await body.innerText(), /4B.*12/s);
+      if (id === 'event-initial-lab') assert.ok(await body.locator('.result-chip').count() >= 3, 'Laboratory values are available inline');
+      if (id === 'event-ultrasound') assert.equal(await body.locator('.report-card .report-block').count(), 3, 'The complete imaging report is available inline');
+      if (id === 'event-review') assert.ok((await body.locator('.chronology-body').innerText()).length > 100, 'The complete clinical note is available inline');
     }
     const groupToggle = page.locator('.events-panel [data-medication-day]').first();
-    assert.equal(await groupToggle.locator('.event-description').isVisible(), true, 'Grouped medicine names remain visible before expansion');
-    assert.equal(await groupToggle.locator('.badge').isVisible(), true, 'The grouped medicine count remains visible before expansion');
+    const groupSummary = page.locator('.events-panel [data-timeline-event]').filter({ has: page.locator('[data-medication-day]') }).first().locator(':scope > .event-description');
+    if (await groupToggle.getAttribute('aria-expanded') !== 'true') assert.equal(await groupSummary.isVisible(), true, 'Grouped medicine names remain visible before expansion');
     if (await groupToggle.getAttribute('aria-expanded') !== 'true') await groupToggle.click();
     const group = page.locator(`[data-timeline-event="${await groupToggle.getAttribute('data-timeline-toggle')}"]`);
     assert.equal(await group.locator('.chronology-detail').isVisible(), true, 'Grouped medication changes expand inline');
@@ -101,7 +99,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.mouse.click(1, 1);
     await medicationDetail.waitFor({ state: 'hidden' });
     assert.equal(await medicationOpener.evaluate(node => node === document.activeElement), true, 'Dismissal returns focus to the grouped medicine');
-    await page.locator('[data-encounter="all"]').click();
+    await clickChartControl(page.locator('[data-encounter="all"]'));
     await clickChartControl(page.locator('[data-epi-open="ext-maya-2024"]'));
     const document = await dialogActions(page, ['[data-epi-print=""]']);
     await page.mouse.click(1, 1);

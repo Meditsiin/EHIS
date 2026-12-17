@@ -15,7 +15,7 @@ import { dialysisSeriesPlan } from './dialysis.js';
 import { canAdmit } from './adt.js';
 import { caesareanUrgencies } from './or-icu.js';
 import { nilByMouth } from './nursing.js';
-import { inputValue, richText, h, errorBox, showError, icon, addButton, sectionHeader, sectionList, cancel, decimal, decimalText, decimalInput, csvText, downloadFile, searchableSelect, footer } from './views.js';
+import { inputValue, richText, h, errorBox, showError, icon, addButton, sectionHeader, cancel, decimal, decimalText, decimalInput, csvText, downloadFile, searchableSelect, footer } from './views.js';
 import { canSearchRecords } from './reports.js';
 import { vaccinationList } from './interop-view.js';
 import { accessComplications, followUpState, cultureOrganisms, dialysisReport, latestResult, nephrologyVisitWithin, predialysisCandidate, krtPaused } from './nephrology.js';
@@ -95,13 +95,12 @@ function readControls(fieldList, prefix) {
   return values;
 }
 
-// Chart block: the patient's open specialty records and the way into every specialty.
-export function specialtiesBlock() {
-  const record = app.record(), open = (record.specialties || []).filter(item => isOpen(item) && !['Recorded'].includes(item.status));
+// Today's unrecorded dialysis session, for the chart's pending work.
+export function dialysisSessionDue() {
+  const record = app.record();
   // Wave 8: the dialysis nurse starts from the chart, so today's unrecorded dialysis session is offered here, not only under Nephrology.
   const today = tallinnDate(getDemoNow()), sessionToday = (app.state?.outpatient?.appointments || []).find(item => item.patientId === record.patient.id && item.clinic === 'Dialysis' && !['Cancelled', 'No-show'].includes(item.status) && tallinnDate(item.start) === today && Date.parse(item.start) <= Date.parse(getDemoNow()) && !(record.specialties || []).some(entry => entry.kind === 'dialysisSession' && entry.values.appointmentId === item.id && entry.status !== 'Entered in error'));
-  const due = sessionToday && writer('dialysisSession') ? `<p class="small">${h(t('Dialysis today'))} · ${app.stamp(sessionToday.start)} · ${h(t(sessionToday.room))} <button class="text-button" data-spc-session="${h(sessionToday.id)}">${h(t('Record session'))}</button></p>` : '';
-  return sectionHeader('Specialty records', `<button class="text-button" data-spc-hub="screening">${h(t('Screening records'))}</button><button class="text-button" data-spc-hub="all">${h(t('Browse specialties'))}</button>`) + due + sectionList(open.map(recordButton), 'No open specialty records.');
+  return sessionToday && writer('dialysisSession') ? `<p class="small">${h(t('Dialysis today'))} · ${app.stamp(sessionToday.start)} · ${h(t(sessionToday.room))} <button class="text-button" data-spc-session="${h(sessionToday.id)}">${h(t('Record session'))}</button></p>` : '';
 }
 const recordButton = item => `<button class="encounter-item" data-spc-record="${h(item.id)}"><span class="encounter-heading"><strong>${h(t(kinds[item.kind].title))}</strong><span>${item.kind === 'respiratorySupport' ? h(recordText(respiratoryText(item.values))) + ' · ' : ''}${h(t(item.status))}</span></span><span class="encounter-dates">${app.date(item.createdAt, { year: 'numeric' })} · ${h(item.author)}</span></button>`;
 
@@ -123,7 +122,7 @@ export function specialtyBadges() {
   }
   if (screening.length) {
     const screeningDetails = h(screening.map(label).join('; '));
-    primary.push(`<button class="badge amber" data-spc-hub="screening" title="${screeningDetails}" aria-label="${screeningDetails}">${h(t('Screening'))}</button>`);
+    primary.push(`<button class="badge neutral" data-spc-hub="screening" title="${screeningDetails}" aria-label="${screeningDetails}">${h(t('Screening'))}</button>`);
   }
   // Mother and newborn charts link to each other; the linked chart opens through the usual access check.
   for (const item of record.specialties || []) {

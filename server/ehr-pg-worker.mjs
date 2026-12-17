@@ -11,7 +11,10 @@ pg.types.setTypeParser(20, value => {
   return number;
 });
 pg.types.setTypeParser(1700, Number);
-const pool = new pg.Pool({ connectionString, max, connectionTimeoutMillis: 10000, statement_timeout: 120000,
+// A new PostgreSQL backend re-reads catalogues and re-plans every statement, which
+// costs seconds for the workspace reads. Keep one connection open between requests.
+const pool = new pg.Pool({ connectionString, max, min: 1, keepAlive: true, keepAliveInitialDelayMillis: 30000,
+  connectionTimeoutMillis: 10000, statement_timeout: 120000,
   options: '-c search_path=' + schema + ' -c timezone=UTC -c lock_timeout=10000' + (readOnly ? ' -c default_transaction_read_only=on' : '') });
 pool.on('error', error => console.error('PostgreSQL connection error', error.code));
 // Reuse plans for parameterized statements and repeated reads. pg prepares

@@ -5,7 +5,7 @@ import { clickChartControl } from './browser-ehr-controls.mjs';
 await withEhrBrowser(async ({ browser, url }) => {
   for (const language of ['et', 'en']) {
     const cases = [
-      ['demo-jaana', 'DEMO-2048', language === 'et' ? 'Kindlustatud' : 'Insured', 'payer-hif'],
+      ['demo-jaana', 'DEMO-2048', null, 'payer-hif'],
       ['demo-eleri', 'DEMO-2062', language === 'et' ? 'Kindlustamata' : 'Not insured', 'patient'],
     ];
     for (const [id, patient, status, payer] of cases) {
@@ -24,8 +24,10 @@ await withEhrBrowser(async ({ browser, url }) => {
         await page.locator(`[data-patient="${patient}"]`).first().click();
         await page.locator('.care-nav [data-care="chart"]').click();
         const chip = page.locator('.pc-header-strip .pc-insurance');
-        assert.equal(await chip.innerText(), status);
-        for (const width of [1440, 820, 390]) {
+        // Only a problem with the cover takes space in the header.
+        assert.equal(await chip.count(), status ? 1 : 0);
+        if (status) assert.equal(await chip.innerText(), status);
+        if (status) for (const width of [1440, 820, 390]) {
           await page.setViewportSize({ width, height: 950 });
           await chip.waitFor({ state: 'visible' });
           const box = await chip.boundingBox();

@@ -16,7 +16,7 @@ test('overdue rounds use each Tallinn date once and ignore readings after the cl
   const record = { patient: { location: { setting: 'Inpatient' }, observationTimes: [{ time: '08:00' }, { time: '16:00' }] } };
   assert.deepEqual(overdueObservations(record, '2026-10-25T23:30:00+02:00'), { count: 2, since: '2026-10-25T06:00:00.000Z' });
   assert.deepEqual(overdueObservations(record, '2026-03-30T00:30:00+03:00'), { count: 2, since: '2026-03-29T05:00:00.000Z' });
-  record.vitals = [{ time: '2026-12-04T11:00:00+02:00', round: '2026-12-04T08:00:00+02:00' }];
+  record.vitals = [{ time: '2026-12-04T11:00:00+02:00', round: '2026-12-04T08:00:00+02:00', values: { heartRate: 80 } }];
   assert.equal(overdueObservations(record, '2026-12-04T10:30:00+02:00').count, 2);
   assert.equal(overdueObservations(record, '2026-12-04T11:00:00+02:00'), null);
 });
@@ -341,6 +341,43 @@ test('nurse tasks offer a fresh recording action alongside completed slots', asy
     assert.ok(html.includes(`data-nu-perform="NUR-SEED-2|pain-check|${demoNow}"`));
     assert.match(html, /Record intervention now/);
   } finally { globalThis.document = previousDocument; globalThis.addEventListener = previousAddEventListener; }
+});
+
+test('only vital signs or a reason clear missed rounds, and the next missed round is overdue again', () => {
+  const record = { patient: { location: { setting: 'Inpatient' }, admission: local('07:00'), observationTimes: [{ time: '08:00' }, { time: '10:00' }, { time: '14:00' }] }, vitals: [] };
+  const missed = { count: 2, since: local('08:00') };
+  assert.deepEqual(overdueObservations(record, local('10:45')), missed);
+  assert.deepEqual(overdueObservations({ ...record, vitals: [{ time: local('10:40'), values: { weight: 70, pain: 2 } }] }, local('10:45')), missed, 'a weight or pain score alone does not count');
+  const marked = { ...record, observationsNotDone: [{ since: local('08:00'), time: local('14:10') }] };
+  assert.equal(overdueObservations(marked, local('14:20')), null);
+  assert.deepEqual(overdueObservations(marked, local('14:45')), { count: 1, since: local('14:00') }, 'a round not yet late when marked is not covered');
+  assert.deepEqual(observationRounds(marked, '2026-12-04').map(round => Boolean(round.notDone)), [true, true, false]);
+  // Without planned times the NEWS2 minimum (here hourly) moves on one measurement at a time.
+  const sick = { ...record, patient: { ...record.patient, observationTimes: [] }, vitals: [{ time: local('08:00'), values: { heartRate: 135, systolic: 120, respiratoryRate: 16, spo2: 98, oxygen: false, temperature: 37, consciousness: 'A' } }] };
+  assert.equal(overdueObservations(sick, local('09:40')).since, local('09:00'));
+  const skipped = { ...sick, observationsNotDone: [{ since: local('09:00'), time: local('09:40') }] };
+  assert.equal(overdueObservations(skipped, local('10:20')), null);
+  assert.equal(overdueObservations(skipped, local('10:30')).since, local('10:00'));
+});
+
+test('missed rounds are marked not done with a reason by staff who record observations', async () => {
+  const app = await fixture();
+  try {
+    const admin = await app.as('demo-andres');
+    assert.equal((await admin('/admin/clock', 'PUT', { mode: 'fixed', now: '2026-12-04T14:45', expectedVersion: 0 })).status, 200);
+    const nurse = await app.as('demo-jaana'), physio = await app.as('demo-katrin'), route = `/nursing/patients/${maya}/observations-not-done`;
+    const chart = response => response.data.records.find(item => item.patient.id === maya);
+    const body = { ...overdueObservations(chart(await nurse('/workspace')), local('14:45')), reason: 'Patient refused' };
+    assert.deepEqual(body, { since: local('10:00'), count: 2, reason: 'Patient refused' });
+    assert.equal((await nurse(route, 'POST', { ...body, reason: ' ' })).status, 400, 'A reason is needed');
+    assert.equal((await nurse(route, 'POST', { ...body, count: 1 })).status, 409, 'Rounds the user did not see are not covered');
+    assert.equal((await physio(route, 'POST', body)).status, 403);
+    const response = await nurse(route, 'POST', body), record = chart(response);
+    assert.equal(response.status, 200, response.data.error);
+    assert.equal(overdueObservations(record, local('14:50')), null);
+    assert.ok(record.events.some(item => item.label === 'Observations not done' && item.detail === 'Patient refused · Jaana Ilves'));
+    assert.equal((await nurse(route, 'POST', body)).status, 409, 'Nothing is missed any more');
+  } finally { await app.close(); }
 });
 
 test('escalation monitoring starts at the documented time and a later routine plan supersedes it', async () => {

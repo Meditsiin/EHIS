@@ -473,9 +473,10 @@ a:hover {
 .action-menu:has(:popover-open)>button {background:light-dark(#f6f7fb,var(--surface-alt))}
 .action-menu-list[popover] {position:fixed;inset:12px auto auto 12px;margin:0;width:max-content;min-width:min(200px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);overflow-y:auto;padding:4px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
 .action-menu-list:popover-open {display:grid}
-.action-menu-list>button {justify-content:flex-start;width:100%;padding:8px 12px;border:0;border-radius:6px;background:none;text-align:left;white-space:normal;overflow-wrap:anywhere;color:var(--text);font-size:.85rem;font-weight:450;text-decoration:none}
+.action-menu-list>button {display:flex;align-items:center;gap:8px;justify-content:flex-start;width:100%;max-width:none;min-height:0;margin:0;padding:6px 12px;border:0;border-radius:6px;line-height:1.4;background:none;text-align:left;white-space:normal;overflow-wrap:anywhere;color:var(--text);font-size:.85rem;font-weight:450;text-decoration:none}
 .action-menu-list>button:hover,.action-menu-list>button:focus-visible {background:var(--hover);color:var(--accent);text-decoration:none}
-.action-menu-list svg {width:14px;height:14px}
+.action-menu-list>button>.icon,.action-menu-list svg {flex:none;width:14px;height:14px}
+.action-menu-list:has(>button>.icon:first-child)>:is(button:not(:has(>.icon:first-child)),.menu-note) {padding-left:34px}
 .workspace-heading p {
   margin-top:6px;
   font-size:.85rem;
@@ -568,6 +569,7 @@ a:hover {
   gap:5px
 }
 .text-button svg {
+  flex:none;
   width:16px;
   height:16px
 }
@@ -613,7 +615,8 @@ a:hover {
   font-weight:550;
   color:var(--accent);
   max-width:100%;
-  overflow-wrap:anywhere
+  overflow-wrap:anywhere;
+  text-align:left
 }
 .record-action>.icon {width:1.125rem;height:1.125rem;flex:none}
 .icon-button {display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:2.375rem;height:2.375rem;padding:0;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--secondary)}
@@ -1007,7 +1010,15 @@ td:first-child {
 }
 .order-item .order-details {
   flex:1;
-  min-width:0
+  min-width:0;
+  display:flex;
+  flex-wrap:wrap;
+  column-gap:16px
+}
+.order-item h3,
+.order-item p {
+  flex-basis:100%;
+  overflow-wrap:anywhere
 }
 .order-item h3 {
   font-size:.9rem;
@@ -1019,7 +1030,9 @@ td:first-child {
   color:var(--muted)
 }
 .order-item .text-button {
-  font-size:.75rem
+  font-size:.75rem;
+  white-space:normal;
+  text-align:left
 }
 .catalog-grid {
   display:grid;
@@ -1790,56 +1803,64 @@ button.patient-name:hover {text-decoration:underline;text-underline-offset:3px}
   color:var(--accent);
   font-weight:600;
 }
+/* The chart: actions and results across, then what is settled (diagnoses, open work, medicines) beside the clinical course. */
 .chart-layout {
   display:grid;
-  grid-template-columns:310px minmax(0,1fr);
-  gap:22px;
+  grid-template-columns:minmax(0,1fr) minmax(0,clamp(23rem,36%,32rem));
+  /* Dense: the course fills the row beside the summary whether or not a key-results row is shown above. */
+  grid-auto-flow:row dense;
+  gap:10px;
   align-items:start;
 }
-.summary-panel>.panel-header {
-  padding:20px;
-}
-@media(max-width:480px) {
-  .summary-panel>.panel-header {padding-inline:12px;gap:10px}
-  .summary-panel>.panel-header .row {gap:6px}
-}
-/* The events run under both columns, their filters in the heading row. */
-.events-panel {grid-column:1/-1}
-.events-panel>.panel-header {padding:12px 16px;align-items:center}
-.events-panel>.panel-header>.timeline-filters {padding:0}
-/* Side column and summary sections stay compact so the events keep the screen. */
-:is(.encounter-panel,.chart-summary) .panel-header {
-  padding:16px 16px 8px;
+.chart-layout>:is(.chart-actions,.chart-results) {grid-column:1/-1}
+.chart-course {grid-column:1;display:grid;gap:10px;min-width:0}
+.chart-summary {grid-column:2;display:grid;gap:10px;min-width:0;overflow-wrap:anywhere}
+.chart-actions,.chart-actions>.row {display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-width:0}
+.chart-actions {justify-content:space-between}
+@media(max-width:1000px) {.chart-actions {justify-content:flex-start}.chart-actions>.row {display:contents}}
+.chart-actions .action-menu {min-width:0;max-width:100%}
+.chart-actions .action-menu>button {max-width:100%}
+.chart-selected-visit {overflow-wrap:anywhere;white-space:normal;text-align:left}
+.chart-menu {width:min(27rem,calc(100vw - 24px));max-width:none;padding:6px 0}
+.events-panel>.panel-header {padding:8px 14px;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.events-panel>.panel-header>.timeline-filters {padding:0;min-width:0}
+.events-panel .event-filters {gap:4px}
+.events-panel .event-filters button {padding:5px 9px;font-size:.8125rem}
+.events-panel .event-filters button:not([aria-pressed=true]) {border-color:transparent}
+.chart-more-history {padding:8px 14px}
+:is(.chart-menu,.chart-summary) .panel-header {
+  padding:8px 14px;
   flex-wrap:wrap;
   gap:2px 12px;
 }
-:is(.encounter-panel,.chart-summary) .panel-header .row {
+:is(.chart-menu,.chart-summary) .panel-header .row {
   gap:6px 12px;
   flex-wrap:wrap;
   min-width:0;
   max-width:100%;
 }
-:is(.encounter-panel,.chart-summary) .text-button {
+:is(.chart-menu,.chart-summary) .text-button {
   white-space:normal;
   text-align:left;
   max-width:100%;
   overflow-wrap:anywhere;
 }
-:is(.encounter-panel,.chart-summary) .text-button .icon {
+:is(.chart-menu,.chart-summary) .text-button .icon {
   flex-shrink:0;
 }
-:is(.encounter-panel,.chart-summary) .panel-body {
-  padding:0 16px 10px;
+:is(.chart-menu.pc-popover,.chart-diagnoses)>:is(p:not(.empty,.chart-resolved,.chart-reason),.row,.text-button),.chart-menu .encounter-list>p:not(.empty) {
+  margin:0 14px 8px;
+  max-width:calc(100% - 28px);
   overflow-wrap:anywhere;
 }
-:is(.encounter-panel,.chart-summary) .panel-body p+p {
-  margin-top:8px;
-}
-:is(.encounter-panel,.chart-summary>div)>:is(p,.row,.text-button),:is(.encounter-panel,.chart-summary) .encounter-list>p:not(.empty) {
-  margin:0 16px 10px;
-  max-width:calc(100% - 32px);
-  overflow-wrap:anywhere;
-}
+.chart-menu .encounter-list {max-height:none;overflow:visible}
+.chart-menu>.panel-header:not(:first-child) {border-top:1px solid var(--line)}
+.chart-menu.action-menu-list {padding:6px}
+.action-menu-list>button>span:not(.badge) {flex:1 1 auto;min-width:0}
+.action-menu-list>button>small {flex:0 1 auto;margin-left:auto;padding-left:12px;text-align:right;font-weight:450;color:var(--muted)}
+.menu-heading {padding:6px 12px 2px;font-size:.75rem;font-weight:600;color:var(--muted)}
+.menu-heading:not(:first-child) {margin-top:4px;border-top:1px solid var(--line)}
+.menu-note {margin:0;padding:6px 12px;font-size:.8125rem;color:var(--muted)}
 .encounter-filters {
   display:grid;
   grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));
@@ -1853,26 +1874,17 @@ button.patient-name:hover {text-decoration:underline;text-underline-offset:3px}
 .encounter-filters select {
   padding-block:8px;
 }
-:is(.encounter-panel,.chart-summary) .empty {
-  padding:2px 16px 10px;
+:is(.chart-menu,.chart-summary) .empty {
+  padding:2px 14px 10px;
   font-size:.8rem;
 }
-:is(.encounter-panel,.chart-summary) h2 {
+:is(.chart-menu,.chart-summary,.chart-course) h2 {
   font-size:.875rem;
   min-width:0;
   max-width:100%;
   overflow-wrap:anywhere;
 }
-.encounter-overview {padding:0;text-align:left;font:inherit;line-height:1.5}
-.encounter-overview span {font-weight:450;white-space:nowrap;color:var(--muted)}
-.encounter-overview:hover,.encounter-overview[aria-pressed=true] {color:var(--accent)}
-.visit-anamnesis {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:6px 12px;border-top:1px solid var(--line);padding:10px 16px}
 .visit-anamnesis .source-link {white-space:normal;text-align:left}
-.visit-anamnesis .small {overflow-wrap:anywhere}
-.encounter-panel>.panel-header {padding-block:12px 10px;gap:8px}
-.encounter-panel>.panel-header:not(:first-child) {border-top:1px solid var(--line)}
-.chart-bed-plan {display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:4px 10px;padding:8px 16px;font-size:.75rem;color:var(--muted);border-top:1px solid var(--line)}
-.chart-bed-plan .inline-edit {font-size:inherit;min-height:28px;padding:2px 6px}
 .anamnesis-summary,.anamnesis,.anamnesis-fields {display:grid;gap:12px;min-width:0}
 .anamnesis-summary {padding:12px 16px;font-size:.875rem;overflow-wrap:anywhere}
 .anamnesis-row {display:flex;gap:6px 14px;align-items:baseline;justify-content:space-between;flex-wrap:wrap}
@@ -1969,6 +1981,23 @@ dialog:has(#note-form.medical-history) .dialog-footer {align-items:center;paddin
 .history-context li+li {margin-top:5px}
 .history-source details {margin-top:12px}
 .history-source summary {margin-bottom:5px}
+/* Saved structured notes: section names beside the text where it fits, above it in narrow views. */
+dialog:has(.note-sections) {width:min(800px,calc(100vw - 32px))}
+.note-sections {container-type:inline-size}
+.note-source-body .note-sections {line-height:1.6}
+.note-sections section {padding-block:10px}
+.note-sections>section:first-child {padding-top:0}
+.note-sections section:last-child {padding-bottom:0}
+.note-sections>*+section {border-top:1px solid var(--line)}
+.note-sections h3 {margin:0 0 3px;font-size:inherit;line-height:inherit;color:var(--accent)}
+.note-sections section>.rich-text {margin:0}
+.note-sections>.rich-text {margin:0 0 10px}
+.note-sections .rich-text>:first-child {margin-top:0}
+.note-sections .rich-text>:last-child {margin-bottom:0}
+@container (min-width:36rem) {
+  .note-sections section {display:grid;grid-template-columns:11rem minmax(0,1fr);gap:20px}
+  .note-sections h3 {margin:0}
+}
 .history-preview {line-height:1.65;outline:none}
 .history-preview section+section {margin-top:18px;padding-top:16px;border-top:1px solid var(--line)}
 .history-preview h3 {margin-bottom:6px;color:var(--accent)}
@@ -2012,20 +2041,76 @@ dialog:has(#note-form.medical-history) .dialog-footer {align-items:center;paddin
 .chart-disclosure {border-top:1px solid var(--line)}
 .chart-disclosure>summary {display:flex;align-items:center;gap:8px;padding:12px 16px;font-size:.875rem;font-weight:600;cursor:pointer;list-style:none}
 .chart-disclosure>summary::-webkit-details-marker {display:none}
-.chart-disclosure>summary::before,.chart-medication>summary::before {content:'›';font-size:1rem;font-weight:450;color:var(--muted);transition:transform .12s}
-.chart-disclosure[open]>summary::before,.chart-medication[open]>summary::before {transform:rotate(90deg)}
+.chart-disclosure>summary::before {content:'›';font-size:1rem;font-weight:450;color:var(--muted);transition:transform .12s}
+.chart-disclosure[open]>summary::before {transform:rotate(90deg)}
 .chart-disclosure>summary>span {flex:1;min-width:0}
 .chart-disclosure>summary>small {font-weight:450;color:var(--muted)}
-.chart-disclosure>summary:hover,.chart-medication>summary:hover {background:var(--hover)}
+.chart-disclosure>summary:hover {background:var(--hover)}
 .chart-disclosure[open]>summary {border-bottom:1px solid var(--line)}
-.chart-disclosure-content>.panel-header {padding-top:12px}
-.chart-disclosure-content>[data-action="encounter-filters"] {margin:8px 16px;max-width:calc(100% - 32px)}
-.chart-disclosure-content>.stack {padding:0 16px 12px}
-.chart-disclosure-content>.chart-stay-actions {margin-top:8px;padding:10px 16px 12px;border-top:1px solid var(--line);gap:2px 12px}
-.encounter-panel :is(.visit-history-list,.chart-active-visits) {max-height:18rem;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
-.chart-medicines {padding:0 16px 10px}
-.chart-summary {display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));border-top:1px solid var(--line);padding-bottom:6px}
-#ai-summary .rich-text {font-size:.8125rem}
+.chart-allergy-warning {display:flex;align-items:center;gap:7px}
+.chart-allergy-warning {width:100%;padding:8px 12px;font-size:.8125rem;text-align:left;background:var(--danger-soft);color:var(--danger);font-weight:600}
+.chart-allergy-warning:hover {text-decoration:underline}
+.chart-results {display:flow-root;padding:6px 10px;font-size:.8125rem;line-height:1.9;font-variant-numeric:tabular-nums}
+.chart-results>h2 {display:inline;margin:0 8px 0 4px;font-size:.875rem;line-height:inherit}
+/* Only worsening and critical results carry color. A line and the bold name separate the other groups. */
+.chart-results>:not(h2,.chart-results-all) {margin-right:3px;padding:2px 2px 2px 9px}
+.chart-results>:is(.worsening,.abnormal,.improving,.normal) {border-left:1px solid var(--control-border);padding-left:12px}
+.chart-results>:is(.improving,.normal) :is(b,button,strong) {color:var(--secondary)}
+@media(max-width:600px) {
+  .chart-results>:is(.worsening,.abnormal,.improving) {display:block;width:fit-content}
+  .chart-results>:is(.worsening,.abnormal,.improving,.normal) {border-left:0;padding-left:4px}
+}
+.chart-results>:not(.chart-results-all) :is(b,.muted,button) {margin-right:9px}
+.chart-results>:not(.chart-results-all) .muted {color:var(--secondary)}
+.chart-result-lead,.chart-results-all {white-space:nowrap}
+.chart-results-all {float:right}
+.chart-results-all .muted {margin-right:12px}
+.chart-results b {font-weight:650}
+.chart-results>.normal .chart-key-normal b {margin-right:2px}
+.chart-results .worsening :is(b,strong,i) {color:var(--danger)}
+:is(.chart-key-result,.chart-key-normal) {padding:0;font:inherit;white-space:nowrap;color:var(--text)}
+.chart-key-result i {font-style:normal;font-weight:700}
+.chart-key-result strong {font-weight:600;color:var(--text)}
+.chart-results .chart-key-result.critical strong {padding:0 4px;border-radius:4px;background:var(--danger);color:var(--surface)}
+:is(.chart-key-result,.chart-key-normal):hover {text-decoration:underline}
+.event-description .flagged {font-weight:600}
+.chart-billing {border-top:1px solid var(--line)}
+.chart-billing .encounter-item {border-top:0;padding:12px 16px}
+.chart-billing>p {padding:0 16px 10px}
+.chart-card,#ai-summary {min-width:0;background:var(--surface);border:1px solid var(--control-border);border-radius:8px;overflow:hidden}
+.chart-card>.panel-header,#ai-summary>.panel-header {padding:6px 14px;gap:3px 8px}
+.chart-card>.panel-header .row {gap:4px 8px}
+.chart-card>.chart-disclosure:first-child {border-top:0}
+.chart-card>.chart-disclosure>summary {padding:7px 14px;font-size:.8125rem}
+.chart-card>.chart-disclosure>summary::before {order:1}
+.chart-diagnoses .encounter-list {max-height:none;overflow:visible}
+.chart-diagnoses .chart-diagnosis {grid-template-columns:3.1rem minmax(0,1fr);gap:2px 6px;padding:4px 14px;border-left:0;line-height:1.4;font-size:.8125rem;overflow-wrap:anywhere}
+.chart-diagnosis-code {font-weight:600;color:var(--secondary)}
+.chart-diagnosis-flags {color:var(--secondary);font-size:.75rem;font-weight:450;white-space:nowrap}
+.chart-diagnoses .chart-main-diagnosis {font-weight:600}
+.chart-diagnoses>.chart-resolved {color:var(--secondary);font-size:.8125rem;line-height:1.4}
+.chart-diagnoses>.chart-reason {margin:0;padding:6px 14px;border-bottom:1px solid var(--line-soft);font-size:.8125rem;line-height:1.4;overflow-wrap:anywhere}
+.chart-resolved .source-link {display:inline;color:inherit;white-space:normal;text-align:left;font-weight:450}
+.chart-pending ul {margin:0;padding:0;list-style:none;font-size:.8125rem}
+.chart-pending li {display:flex;justify-content:space-between;align-items:baseline;gap:4px 12px;padding:4px 14px;border-top:1px solid var(--line-soft);line-height:1.4}
+.chart-pending li:not(:has(.secondary-button)) {align-items:start}
+.chart-pending .source-link {display:inline;white-space:normal;text-align:left}
+.chart-pending time {flex:none;color:var(--muted);font-variant-numeric:tabular-nums}
+.chart-pending time.overdue {color:var(--danger);font-weight:600}
+.chart-pending .secondary-button {min-height:0;margin-left:6px;padding:2px 8px;font-size:.75rem}
+.chart-pending>p,.chart-card>p.small {margin:0;padding:4px 14px 6px}
+.chart-medicines {margin:0;padding:0;list-style:none;font-size:.8125rem;line-height:1.4}
+.chart-medicines li {display:flow-root;padding:4px 14px;border-top:1px solid var(--line-soft);overflow-wrap:anywhere}
+.chart-medicine-name {margin-right:3px}
+.chart-medicines li>:is(.badge,small):last-child {float:right}
+.chart-home-medicine svg {display:inline;width:13px;height:13px;margin-right:2px;vertical-align:-2px;color:var(--muted)}
+.chart-medicines .source-link {display:inline;white-space:normal;text-align:left;color:var(--text)}
+.chart-medicines .badge {white-space:normal;padding:2px 6px}
+.chart-medicine-stop {color:var(--amber)}
+.chart-card :is(button,summary):focus-visible {outline-offset:-3px}
+#ai-summary h2 {color:var(--accent)}
+#ai-summary .panel-body {padding:0 10px 6px}
+#ai-summary .rich-text {font-size:.8125rem;line-height:1.5}
 #ai-summary .ai-cited-word {white-space:nowrap}
 #ai-summary .ai-reference {appearance:none;display:inline;position:relative;vertical-align:super;padding:0;margin:0 0 0 .1em;min-width:0;min-height:0;border:0;background:transparent;box-shadow:none;color:inherit;font:inherit;font-size:.75em;line-height:1;cursor:pointer}
 #ai-summary .ai-reference::after {content:"";position:absolute;inset:-.55em -.25em}
@@ -2038,30 +2123,16 @@ dialog:has(#note-form.medical-history) .dialog-footer {align-items:center;paddin
 .ai-evidence dd {min-width:0;white-space:pre-wrap}
 .ai-trend {margin:8px 0 0;list-style:none;padding:0;font-size:.8125rem;line-height:1.8}
 .ai-summary-header {justify-content:flex-start;align-items:center}
+#ai-summary .ai-summary-header>.row {margin-left:auto;gap:3px}
+.ai-summary-header [data-ai-toggle] {display:flex;align-items:center;gap:6px;padding:0;text-align:left;font:inherit;color:inherit}
+.ai-summary-header [aria-expanded=false] .icon:last-child {transform:rotate(-90deg)}
+#ai-summary .panel-body:has(#ai-summary-text[hidden]:only-child) {padding-bottom:0}
 .ai-summary-changes {color:var(--amber);line-height:1.45;margin-bottom:6px}
 .ai-summary-changes span {display:inline-block;max-width:100%}
 .ai-summary-changes strong::before {content:'';display:inline-block;width:.55em;height:.55em;border-radius:50%;background:currentColor;vertical-align:.08em;margin-right:.4em}
 .ai-summary-header .icon-button {width:1.75rem;height:1.75rem;border-color:transparent;background:transparent;color:var(--muted)}
 .ai-summary-header .icon-button:hover:not(:disabled) {background:light-dark(#f6f7fb,var(--surface-alt));color:var(--accent)}
 .ai-summary-header .icon-button .icon {width:16px;height:16px}
-.chart-summary-wide {grid-column:1/-1}
-.chart-key-results {display:flex;flex-wrap:wrap;gap:6px;padding:0 16px 10px}
-.chart-key-result {display:inline-flex;align-items:center;gap:3px;padding:5px;border:1px solid var(--line);border-radius:6px;font-size:.8125rem;line-height:1.3;font-variant-numeric:tabular-nums}
-.chart-key-result span,.chart-key-result .icon {color:var(--muted)}
-.chart-key-result .icon {width:13px;height:13px}
-.chart-key-result strong {font-size:.875rem;font-weight:600}
-.chart-key-result:is(.high,.low) :is(strong,small) {color:var(--coral)}
-.chart-key-result:hover {background:var(--hover)}
-.chart-key-ecg {margin:0;padding:0 16px 10px}
-.chart-medication>summary {display:flex;align-items:baseline;gap:6px;cursor:pointer;list-style:none;padding:3px 0;font-size:.8125rem}
-.chart-medication>summary::-webkit-details-marker {display:none}
-.chart-medication strong {font-weight:550}
-.chart-medication p {margin:2px 0 6px 12px}
-.chart-billing {border-top:1px solid var(--line)}
-.chart-billing .encounter-item {border-top:0;padding:12px 16px}
-.chart-billing>p {padding:0 16px 10px}
-.chart-event-count {font-size:.875rem;font-weight:450;color:var(--muted)}
-.summary-panel .chart-selected-visit {margin:3px 0 0;font-size:.75rem;color:var(--muted)}
 .encounter-item {
   width:100%;
   display:grid;
@@ -2119,9 +2190,10 @@ dialog:has(#note-form.medical-history) .dialog-footer {align-items:center;paddin
   line-height:1.5;
   font-weight:600;
 }
-.encounter-heading {display:flex;align-items:center;gap:8px;min-width:0}
-.encounter-heading strong {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0}
-.encounter-heading>span {font-size:.75rem;color:var(--accent);flex-shrink:0}
+.encounter-heading {display:flex;flex-wrap:wrap;align-items:center;gap:0 8px;min-width:0}
+/* A long status wraps below the name instead of squeezing it. */
+.encounter-heading strong {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1 1 9rem;min-width:0}
+.encounter-heading>span {font-size:.75rem;color:var(--accent)}
 .encounter-type {
   display:flex;
   align-items:center;
@@ -2368,6 +2440,7 @@ button.document-row:hover {background:var(--hover)}
 .compact-dialog-header h2 {min-width:0;margin:0;font-size:1rem;line-height:1.4;overflow-wrap:anywhere}
 .dialog-body:has(.note-source-body) {padding:0 20px 20px;gap:12px}
 .note-source-meta {color:var(--muted);font-size:.8125rem;line-height:1.5}
+.note-source-meta .badge {white-space:normal}
 .note-source-body {white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.8;font-size:1rem}
 .voided-note {opacity:.65}
 .voided-note .document-summary strong {text-decoration:line-through}
@@ -2455,6 +2528,20 @@ dialog:has(.adt-registration) {
   .adt-demographics div {padding:0 8px}
   .adt-registration h3 {flex-wrap:wrap}
 }
+.home-trends {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr));align-items:start;gap:12px}
+.home-series {min-width:0;padding:12px;border:1px solid var(--line);border-radius:8px;font-variant-numeric:tabular-nums}
+.home-series>.row {justify-content:space-between;margin-bottom:4px}
+.home-series summary {cursor:pointer;color:var(--accent);font-size:.8rem;margin-top:8px}
+.home-series details>.row {padding-block:5px;border-bottom:1px solid var(--line)}
+.home-plot {display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:6px;margin-top:10px;font-size:.72rem;color:var(--muted)}
+.home-legend {grid-column:1/-1}
+.home-legend span:before {content:"";display:inline-block;width:10px;height:3px;vertical-align:middle;background:var(--chart-teal);margin-right:4px}
+.home-legend span+span:before {margin-left:10px;background:var(--chart-purple)}
+.home-axis {display:flex;flex-direction:column;justify-content:center;text-align:right}
+.home-axis span+span {margin-top:auto}
+.home-plot svg {width:100%;height:88px}
+.home-times {grid-column:2;display:flex;justify-content:space-between;gap:10px;line-height:1.3}
+.home-times time:last-child {text-align:right}
 .date-time-control {display:flex;position:relative;align-items:center;gap:6px;min-width:0;width:100%}
 .date-time-control>input:first-child {min-width:0;flex:1}
 .date-time-control>.date-time-picker-button {flex-shrink:0}
@@ -2469,16 +2556,33 @@ dialog:has(.adt-registration) {
 .date-picker-popover td>button {width:100%;min-height:36px;border:1px solid var(--accent-border);border-radius:6px;background:var(--accent-soft);color:var(--accent);font:inherit}
 .date-picker-popover td>button:disabled {border-color:transparent;background:light-dark(#f3f4f6,var(--surface-alt));color:#a1a7b3;cursor:default}
 .date-picker-popover td>button[aria-pressed=true]:enabled {background:var(--accent);color:var(--on-accent)}
-.date-picker-clock {display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:end;gap:8px;min-width:0}
-.date-picker-clock>span[aria-hidden] {padding-bottom:10px}
-.clock-part {display:grid;grid-template-columns:1fr minmax(2.5rem,1.3fr) 1fr;gap:3px;min-width:0;text-align:center;font-size:.8125rem}
-.clock-part>span {grid-column:1/-1;color:var(--muted)}
-.clock-part button,.date-picker-clock .clock-part input {min-height:38px;width:100%;min-width:0;padding:0;text-align:center;border-radius:6px;font-size:1.125rem;font-weight:600;font-variant-numeric:tabular-nums}
-.clock-part button {background:var(--accent-soft);color:var(--accent)}
-.clock-part button:hover {background:var(--accent-border)}
-.date-picker-clock .clock-part input {border:1px solid var(--accent-border);background:var(--surface);color:inherit}
-.date-picker-actions>[data-picker-now] {margin-right:auto}
-.date-picker-actions {display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.date-picker-clock,.clock-choices {min-width:0;font-variant-numeric:tabular-nums}
+.clock-part {display:flex;align-items:center;gap:6px;font-weight:600}
+.date-picker-clock .clock-part input {width:5.25rem;min-height:36px;min-width:0;padding:0;text-align:center;border-radius:5px;font-size:1rem;font-weight:600;border:1px solid var(--accent-border);background:var(--surface);color:inherit}
+.clock-part [data-picker-now] {margin-left:auto;min-height:36px;padding:0 6px}
+.clock-part [data-clock-toggle] {min-height:36px;padding:0 8px;gap:4px}
+.clock-part [aria-expanded=true] .icon {transform:rotate(180deg)}
+.clock-choices:not([hidden]) {display:grid;align-content:start;gap:5px}
+.clock-options {display:grid;grid-template-columns:3rem repeat(8,minmax(0,1fr));gap:2px}
+.clock-options+.clock-options {grid-template-columns:3rem repeat(6,minmax(0,1fr))}
+.clock-options>span {grid-row:1/4;align-self:center;color:var(--muted);font-size:.75rem;font-weight:600;line-height:1.2}
+.clock-options+.clock-options>span {grid-row:1/3}
+.clock-options button {padding:0;min-height:28px;border-radius:4px;font-size:.8125rem;background:var(--surface-alt);color:var(--text);border:1px solid var(--line)}
+.clock-options button:enabled:hover {background:var(--accent-soft);border-color:var(--accent)}
+.clock-options button[aria-pressed=true]:enabled {background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+.date-picker-actions {grid-column:1/-1;display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;position:sticky;bottom:-12px;background:var(--surface);padding-top:8px;border-top:1px solid var(--line)}
+.date-picker-actions [data-picker-error] {margin-right:auto}
+@media(min-width:35rem) {
+  .date-picker-popover:has(table):has(.clock-choices:not([hidden])) {width:32rem;grid-template-columns:1fr 10.25rem;grid-template-rows:auto 1fr auto auto;column-gap:12px}
+  .date-picker-popover table {align-self:start}
+  .date-picker-heading~.clock-choices {grid-column:2;grid-row:1/4;border-left:1px solid var(--line);padding-left:12px}
+  .date-picker-heading~.clock-choices .clock-options {grid-template-columns:repeat(4,minmax(0,1fr))}
+  .date-picker-heading~.clock-choices .clock-options>span {grid-area:1/1/2/-1}
+}
+@media(max-width:35rem) and (max-height:740px) {
+  .date-picker-popover td>button {min-height:31px}
+  .date-picker-popover:popover-open {gap:5px}
+}
 .date-picker-error {font-size:.8125rem;line-height:1.4;color:var(--warning);overflow-wrap:anywhere}
 .role-options {
   display:grid;
@@ -2534,12 +2638,29 @@ dialog:has(.adt-registration) {
   padding:8px 11px;
 }
 @media(max-width:1190px) {
-  .chart-layout {grid-template-columns:270px minmax(0,1fr);gap:16px}
   .care-event {gap:8px;padding:7px 12px}
   .care-event>.badge {font-size:.75rem;white-space:nowrap}
 }
-@media(max-width:900px) {
+@media(max-width:1120px) {
+  .chart-layout {grid-template-columns:minmax(0,1fr) minmax(0,40%)}
+  .chart-actions {gap:6px}
+}
+/* The filters start on the heading's line, so they take one row less. */
+@media(min-width:781px) and (max-width:1120px) {
+  .events-panel>.panel-header {justify-content:flex-start;gap:4px}
+  .events-panel>.panel-header>h2 {margin-right:6px}
+  .events-panel :is(.timeline-filters,.event-filters) {display:contents}
+}
+/* One column on phones, and on a small tablet while the sidebar is open. */
+@media(max-width:780px) {
   .chart-layout {grid-template-columns:minmax(0,1fr)}
+  .chart-layout>* {grid-area:auto/1}
+}
+@media(max-width:960px) {
+  .workarea-shell:not(.sidebar-collapsed) .chart-layout {grid-template-columns:minmax(0,1fr)}
+  .workarea-shell:not(.sidebar-collapsed) .chart-layout>* {grid-area:auto/1}
+}
+@media(max-width:900px) {
   .encounter-list {max-height:200px;overflow-y:auto}
   .encounter-item {padding:7px 13px;gap:3px}
 }
@@ -2555,7 +2676,6 @@ dialog:has(.adt-registration) {
   .care-event {padding:7px 10px;grid-template-columns:17px 35px minmax(0,1fr) auto;gap:6px}
   .event-glyph {width:17px;height:17px}
   .event-title {font-size:.875rem}
-  .event-description {display:none}
   .care-event>.badge {margin-left:0;padding:3px 6px;font-size:.8125rem}
   .care-event .event-content {display:block;min-width:0}
   .care-event .event-title {display:block;max-width:100%}
@@ -2870,6 +2990,7 @@ dialog:has(.order-composer) {width:min(900px,calc(100vw - 32px))}
 .sidebar-collapsed .unit-switch {border:0;min-height:40px}
 .patient-list-toolbar {display:flex;align-items:center;gap:12px;padding:12px 16px;flex-wrap:wrap;border-bottom:1px solid var(--line)}
 .patient-list-toolbar .field {gap:4px}
+#patient-match-info, #patient-results {display:contents}
 .patient-list-toolbar .patient-query {flex:1;min-width:180px}
 .patient-list-table :is(th,td) {padding-inline:10px}
 .patient-list-table :is(th,td):first-child {min-width:12rem;padding-left:16px}

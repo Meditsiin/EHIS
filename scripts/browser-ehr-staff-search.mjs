@@ -32,7 +32,7 @@ await withEhrBrowser(async ({ browser, url }) => {
       await control.click();
     };
     const work = id => navigation(`.workarea-nav [data-care="${id}"]`);
-    const calendarBoxes = async () => Promise.all(['#op-by', '#op-id-search', '.op-main-calendar > .panel-body', '.op-main-calendar > .panel-body + *'].map(selector => page.locator(selector).first().boundingBox()));
+    const calendarBoxes = async () => Promise.all(['#op-by', '#op-id-search', '.op-main-calendar > .panel-body', '.op-main-calendar .table-scroll'].map(selector => page.locator(selector).first().boundingBox()));
     const unchangedCalendar = async (before, stage) => {
       const after = await calendarBoxes();
       for (let index = 0; index < before.length; index++) for (const key of ['x', 'y', 'width', 'height']) assert.ok(Math.abs(after[index][key] - before[index][key]) < 1, `${stage}: calendar control ${index} ${key} stays fixed`);
@@ -168,6 +168,8 @@ await withEhrBrowser(async ({ browser, url }) => {
     const auditLoaded = page.waitForResponse(response => response.url().includes('/api/ehr/admin/audit'));
     await page.locator('[data-admin-view="audit"]').click();
     await auditLoaded;
+    // The list redraws the filters once it arrives.
+    await page.locator('table').first().waitFor();
     await type('audit-user', 'Piret');
     const filteredAudit = page.waitForResponse(response => response.url().includes('/api/ehr/admin/audit') && response.url().includes('demo-piret'));
     await selectStaff(page, 'audit-user', 'demo-piret');

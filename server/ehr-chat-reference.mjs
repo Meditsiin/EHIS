@@ -99,7 +99,7 @@ export function formReferences(user, language, publishedFields, orderConfig) {
     for (const form of formNames({ fields })) {
       const definitions = fields.filter(field => field.form === form);
       add(form, {
-        path: path('Chart', 'Specialty records and forms', 'Forms', form), requiresSelectedEncounter: true,
+        path: path('Specialty records', 'Forms', form), requiresSelectedEncounter: true,
         fields: definitions.slice(0, fieldLimit).map(field => ({
           name: label(field.label), type: label(field.type), required: field.required === 'Yes',
           condition: field.shownWhen && field.shownWhen !== 'Always' ? label(field.shownWhen) : undefined,
@@ -110,11 +110,11 @@ export function formReferences(user, language, publishedFields, orderConfig) {
   }
   if (orderConfig) {
     for (const form of orderConfig.forms || []) {
-      add(form.label, { path: path('Chart', 'Summary', 'More', 'Forms', form.label), signer: label(form.signer) });
+      add(form.label, { path: path('Chart', 'More', 'Forms', form.label), signer: label(form.signer) });
     }
     if (canOrderServices(user)) {
       for (const set of orderConfig.sets || []) {
-        add(set.label, { path: path('Chart', 'Summary', 'New order', 'Order sets', set.label) });
+        add(set.label, { path: path('Chart', 'New order', 'Order sets', set.label) });
       }
     }
   }

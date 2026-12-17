@@ -3,7 +3,7 @@
 import { fixture } from './ehr-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { caseItems, draftSections, epicrisisCandidates, documentSections, defaultSelection, dischargeStopReason, medicationRows, medicationLine } from '../ehr/discharge.js';
+import { caseItems, draftSections, epicrisisCandidates, documentSections, defaultSelection, dischargeStopReason, medicationRows, medicationLine, medicationTable } from '../ehr/discharge.js';
 import { dischargeOpenItems } from '../ehr/adt.js';
 import { patientRecords, getDemoNow, homeListReview } from '../ehr/model.js';
 // The summary's medicines as the viewer lists them.
@@ -42,7 +42,12 @@ test('the discharge summary lists the home medication list, which the doctor fix
   // A hospital prescription paused now is a withheld home medicine to settle.
   Object.assign(record.medications.find(item => item.id === 'med-omeprazole'), { status: 'Paused', holds: [{ reason: 'Bleeding risk' }] });
   assert.deepEqual(open(), [['withheld', 'home-maya-omeprazole']]);
-  assert.match(sections.anamnesis, /^From Admission note, Mari Kask, 09[./]11[./]2026:\nFell at home\./);
+  assert.match(sections.anamnesis, /^Fell at home\./);
+  // The summary shows the medicines as a table, changes as badges with their reason.
+  const table = medicationTable(medicationRows(record, 'current', 'epicrisis'));
+  assert.match(table, /<th scope="row">Enoxaparin<\/th><td>40 mg<\/td><td>Subcutaneous<\/td><td>Once daily<\/td><td><span class="badge teal">new<\/span><\/td>/);
+  assert.match(table, /<tr class="epi-stopped"><th scope="row">Ibuprofen<\/th>.*<span class="badge neutral">Stopped<\/span> Kidney function/);
+  assert.match(table, /<span class="badge amber">changed<\/span> Changed in hospital/);
 });
 
 test('a doctor confirms a home medicine for after discharge (a withheld one restarts); a nurse cannot', async () => {
@@ -153,7 +158,7 @@ test('the summary starts from current data: one main diagnosis plus the problem 
   const later = new Date(Date.parse(getDemoNow()) + 7 * 86400000).toISOString();
   const appointments = [{ patientId: record.patient.id, status: 'Booked', start: later, visitType: 'Outpatient visit', clinic: 'Internal medicine', doctor: 'Mihkel Teder' }, { patientId: 'other', status: 'Booked', start: later, visitType: 'X' }];
   const sections = draftSections(caseItems(record, 'current', 'epicrisis', appointments));
-  assert.match(sections.anamnesis, /^From Admission note, Ward/);
+  assert.equal(sections.anamnesis, 'Fever and abdominal pain.', 'The first admission note');
   assert.match(sections.condition, /Treatment limitations: DNR/);
   assert.match(sections.recommendations, /Outpatient visit · Internal medicine · Mihkel Teder: \d/);
   assert.doesNotMatch(sections.recommendations, /X:/);

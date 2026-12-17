@@ -5,7 +5,7 @@ Every view of the EHR is built from the same small set of patterns in `style.css
 ## Design decisions
 
 - **Uniform across modules.** The same kind of element looks and behaves the same in every module: an in-place edit is always the hoverable value with the pencil icon (`.inline-edit`), every Edit / Change / Correct / Amend button starts with the pencil icon, every Add button with the plus icon, every dialog has the same footer, error box and patient identity line.
-- **Reuse, never duplicate.** A function that exists in one module is reused by the others, not copied. Building blocks live in `views.js` (`h`, `r`, `icon`, `field`, `select`, `footer`, `errorBox`, `showError`, `sectionHeader`, `sectionList`, `actionMenu`) and in the helpers `app.js` passes to each module (`openDialog`, `saveChange`, `patientIdentity(patient)`, `timeField`); a module keeps a local helper only when it does something the shared one does not, and then says why.
+- **Reuse, never duplicate.** A function that exists in one module is reused by the others, not copied. Building blocks live in `views.js` (`h`, `r`, `icon`, `field`, `select`, `footer`, `errorBox`, `showError`, `sectionHeader`, `actionMenu`, `menuItem`, `menuGroup`) and in the helpers `app.js` passes to each module (`openDialog`, `saveChange`, `patientIdentity(patient)`, `timeField`); a module keeps a local helper only when it does something the shared one does not, and then says why.
 - **The main content gets the space.** The most important element of a view takes up most of the screen, and the whole data area is in view where it can be. Show as much as can be grasped at once: several entries side by side or one after another in full (for example 3–5 notes readable without opening each), not one item at a time behind a click.
 
 ## Tokens
@@ -19,17 +19,19 @@ Type is Inter or the system sans-serif. Sizes are in `rem`, so they follow the b
 ## Layout
 
 - **Work area**: sidebar with work areas, a top bar with the selected patient and the signed-in user, then the view. The patient takes two rows: name, age and sex, code and location on the first; badges, alert icons and configured field chips on the second (on a phone that row scrolls sideways). The signed-in user stays on the first row.
-- **View actions**: an action belongs in the header of the panel it acts on, not in a row above the view. Keep the few used on most visits visible; occasional ones (labels, history, export, calculators) go in the panel's **More** menu (`actionMenu`). In the patient chart: New entry, New order and More on Summary; Discharge, Manage visit and Identify patient on Visits & hospitalizations.
+- **View actions**: an action belongs in the header of the panel it acts on, not in a row above the view. Keep the few used on most visits visible; occasional ones (labels, history, export, calculators) go in the panel's **More** menu (`actionMenu`). The patient chart has one action row: the visit menu, the written summaries, Discharge and care transitions, and Add medical history on the left; New entry, New order and More on the right.
+- **Menus**: every row has one look (`menuItem`): label on the left, its state on the right, an optional leading icon. Never mix links and buttons in a menu. Long menus are grouped under headings with `menuGroup`; don't nest a second More menu.
 - **One way in**: when one entry point already covers an action (the unified New order catalogue has lab tests, imaging and consultations), don't add a second button for it.
-- **Visit context**: choose the viewed visit in the main chart's Visits & hospitalizations panel. Patient tabs retain that selection without repeating a visit-selector toolbar.
+- **Visit context**: choose the viewed visit in the main chart's visit menu. Patient tabs retain that selection without repeating a visit-selector toolbar.
 - **Compact shared controls.** Use the shared panel header and action rows so titles and buttons wrap together. Patient tabs scroll within a single row at every screen width. Menus use the shared popover so a card cannot clip its actions. Empty states use one short line rather than a second padded body.
-- **Side columns**: sections built with `sectionHeader(title, actions)` and `sectionList(items, empty)`; an empty section is its header and one muted line.
+- **Side columns**: cards built with `sectionHeader(title, actions)`. Leave out an empty card unless it offers an action.
+- **Overviews say what it means**: group values by what matters (worsening, improving) instead of showing a table the reader has to interpret. The full table is one click away.
 - **Panels**: `.panel` with a `.panel-header` (an `h2` and an optional one-line `p`), then content. Lists inside panels use `.encounter-list` with `.encounter-item` rows (bold heading, one muted detail line) or `.work-task-list` with `.work-task` rows.
 - **Tables**: inside `.table-scroll`; header cells are short nouns; actions are text buttons in the last column.
 
 ## Buttons
 
-- Use `addButton(label, attributes)` for standalone actions that start an addition, including in panel headers, toolbars, empty states and dialogs. It renders a white outlined button with a leading plus. New entry uses this same button in Summary and Documentation. Specialty actions show just the record type and include the action in their accessible name.
+- Use `addButton(label, attributes)` for standalone actions that start an addition, including in panel headers, toolbars, empty states and dialogs. It renders a white outlined button with a leading plus. New entry uses this same button in the chart and Documentation. Specialty actions show just the record type and include the action in their accessible name.
 - Use a filled blue `.primary-button` for the main action that completes the task (Save, Add, Confirm). Use at most one per dialog or form. Keep the plus off filled buttons, even when the final action is called Add.
 - `.secondary-button`: other actions next to it (Cancel, Revision history, filters that toggle).
 - Use `.text-button` for compact actions within a list, menu or field group. Inline add actions still start with a plus. `actionMenu` adds the downward chevron to More.

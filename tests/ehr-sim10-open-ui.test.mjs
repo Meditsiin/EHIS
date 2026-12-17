@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createEhrApi } from '../server/ehr-api.mjs';
 import { demoPassword } from '../server/ehr-security.mjs';
-import { reviewSummary } from '../ehr/lab-results.js';
+import { resultTrend, reviewSummary } from '../ehr/lab-results.js';
 import { noSlotsHint } from '../ehr/outpatient.js';
 import { pendingAnswer } from '../ehr/referrals.js';
 import { rehabResponsible } from '../ehr/specialties.js';
@@ -24,7 +24,7 @@ test('F155: the review summary has the latest and previous key results and the l
       { id: 'hb-2', testId: 'hb', value: 104, time: '2026-12-04T08:00:00+02:00' },
       { id: 'hb-future', testId: 'hb', value: 90, time: '2026-12-05T08:00:00+02:00' },
       { id: 'k-1', testId: 'potassium', value: 5.6, time: '2026-12-03T08:00:00+02:00' },
-      { id: 'alt-1', testId: 'alt', value: 40, time: '2026-12-03T08:00:00+02:00' },
+      { id: 'alt-1', testId: 'alt', value: 20, time: '2026-12-03T08:00:00+02:00' },
     ],
     events: [
       { id: 'service-1', label: 'ECG', status: 'Done', time: '2026-12-02T09:00:00+02:00', detail: 'Sinus rhythm · 74/min · Mari Kask', result: 'Normal ECG.' },
@@ -34,7 +34,12 @@ test('F155: the review summary has the latest and previous key results and the l
     ],
   };
   const summary = reviewSummary(record, now);
-  assert.deepEqual(summary.labs.map(row => [row.testId, row.latest.id, row.previous?.id ?? null]), [['hb', 'hb-2', 'hb-1'], ['potassium', 'k-1', null]], 'key analytes only, in a fixed order, never a future value');
+  assert.deepEqual(summary.labs.map(row => [row.testId, row.latest.id, row.previous?.id ?? null, row.trend]), [['potassium', 'k-1', null, 'abnormal'], ['hb', 'hb-2', 'hb-1', 'worsening'], ['alt', 'alt-1', null, 'normal']], 'never a future value');
+  const trend = (testId, before, value) => resultTrend({ testId, value }, before === null ? null : { testId, value: before });
+  assert.deepEqual([trend('alt', 231, 185), trend('alt', 185, 231), trend('hb', 90, 104), trend('potassium', 5.6, 6.1), trend('potassium', 2.6, 3)], ['improving', 'worsening', 'improving', 'worsening', 'improving'], 'towards or away from the range, on either side of it');
+  assert.deepEqual([trend('alt', 186, 185), trend('alt', null, 185), trend('crp', 18, 2)], ['abnormal', 'abnormal', 'normal'], 'no clear change, no earlier result, back to normal');
+  const more = reviewSummary({ observations: [['crp', 18, '03'], ['crp', 2, '04'], ['wbc', 14, '03'], ['wbc', 8, '04'], ['egfr', 40, '04'], ['ldh', 500, '04'], ['lipase', 900, '01']].map(([testId, value, day], index) => ({ id: String(index), testId, value, time: `2026-12-${day}T07:00:00+02:00` })) }, now);
+  assert.deepEqual(more.labs.map(row => [row.testId, row.trend]), [['crp', 'normal'], ['wbc', 'normal'], ['ldh', 'abnormal']], 'counts normal results; leaves out the eGFR and results over three days old');
   assert.equal(summary.ecg.id, 'service-2', 'the newest ECG with a recorded interpretation');
   assert.deepEqual(reviewSummary({}, now), { labs: [], ecg: null });
 });

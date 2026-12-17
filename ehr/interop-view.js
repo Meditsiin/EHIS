@@ -9,8 +9,9 @@ import { workItemTestIds } from './lab-results.js';
 import { icd10Name } from './icd10.js';
 import {
   canReadExchangeDiagnostics, validLaunchUrl, interfaceGroups, interfaceSystems, systemOf, interfaceModes, exchangeTypes, exchangeType, inboundSystems, inboundSample, vitalFields, attachmentCategories,
-  attachmentTypes, maximumAttachmentBytes, consentTypes, defaultConsents, questionnaires, selfMeasurements, tjtSubmissions, datasetVariables, measurementText, measurementFieldLabels,
+  attachmentTypes, maximumAttachmentBytes, consentTypes, defaultConsents, questionnaires, tjtSubmissions, datasetVariables,
 } from './interop.js';
+import { homeMeasurements } from './home-measurements.js';
 import { studies } from './specialties.js';
 import { patientPicker } from './patient-search.js';
 import { addButton, inputValue, richText, h, r, field, select, searchableSelect, errorBox, showError, icon, demoBadge, decimal, decimalText, decimalInput, downloadFile, footer } from './views.js';
@@ -85,10 +86,11 @@ export function renderExchange() {
 
   const consents = { ...defaultConsents, ...(own.find(row => row.kind === 'consents')?.values || {}) };
   const thread = own.filter(row => row.kind === 'portalMessage');
+  const readings = own.filter(row => row.kind === 'measurement');
   const forms = own.filter(row => row.kind === 'questionnaire');
   const portal = panel('Patient portal', `<dl class="source-details">${consentTypes.map(item => `<dt>${h(t(item.label))}</dt><dd>${h(t(consents[item.id] ? 'Yes' : 'No'))}</dd>`).join('')}</dl>`
     + `<div><div class="eyebrow">${h(t('Messages'))}</div>${thread.length ? `<ul class="ix-thread">${thread.map(item => `<li class="${item.from}"><small>${h(item.author)}${item.to ? ` → ${h(item.to)}` : ''} · ${app.stamp(item.at)}</small>${richText(item.text)}</li>`).join('')}</ul>` : `<p class="empty">${h(t('No messages.'))}</p>`}${canExchange() && patient.language?.language && patient.language.language !== 'Estonian' ? `<p class="small" data-ix-reply-language><strong>${h(t('Preferred language'))}:</strong> ${h(t(patient.language.language))}${patient.language.interpreter === 'Yes' ? ` · ${h(t('interpreter needed'))}` : ''}</p>` : ''}${canExchange() ? `<form id="ix-reply" class="row wrap"><textarea data-rich-text id="ix-reply-text" rows="2" aria-label="${h(t('Reply to the patient'))}" placeholder="${h(t('Reply to the patient…'))}" maxlength="2000"></textarea><button class="secondary-button" type="submit">${h(t('Send'))}</button></form>` : ''}</div>`
-    + `<div><div class="eyebrow">${h(t('Home measurements'))}</div>${own.filter(row => row.kind === 'measurement').map(row => `<p class="small">${app.stamp(row.at)} · ${h(t(selfMeasurements.find(item => item.id === row.type).label))}: <strong>${h(measurementText(selfMeasurements.find(item => item.id === row.type), row.values, key => t(measurementFieldLabels[key]), app.num))}</strong>${row.flagged ? ` <span class="badge amber">${h(t('Outside the target range'))}</span>` : ''}</p>`).join('') || `<p class="empty">${h(t('No home measurements.'))}</p>`}</div>`
+    + `<div><div class="eyebrow">${h(t('Home measurements'))}</div>${readings.length ? homeMeasurements(readings, app.stamp) : `<p class="empty">${h(t('No home measurements.'))}</p>`}</div>`
     + `<div><div class="eyebrow">${h(t('Questionnaires'))}</div>${forms.map(row => `<p class="small">${h(t(questionnaires.find(item => item.id === row.questionnaireId).label))} · ${r(row.status)}${row.status === 'Completed' ? ` · ${h(t('Score {score}', { score: row.score }))} · ${h(t(row.band))}` : ''}</p>`).join('') || `<p class="empty">${h(t('No questionnaires assigned.'))}</p>`}</div>`,
     `${canExchange() ? `<button class="secondary-button" data-ix-questionnaire>${h(t('Assign questionnaire'))}</button>` : ''}<a class="secondary-button" href="/portal/" target="_blank" rel="noopener">${h(t('Open the patient portal'))}</a>`);
 

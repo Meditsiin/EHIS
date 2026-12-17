@@ -60,10 +60,83 @@ try {
     await page.locator('nav [data-tab="' + name + '"][aria-current="page"]').waitFor();
   };
   const first = await portal();
+  const setHidden = hidden => first.evaluate(hidden => {
+    if (hidden) Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    else delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, hidden);
+  const refocus = () => first.evaluate(() => window.dispatchEvent(new Event('focus')));
   await signIn(first, 'DEMO-2048');
+  const viewport = first.viewportSize();
+  for (const [width, language] of [[1440, 'en'], [960, 'et'], [820, 'en'], [390, 'et']]) {
+    await first.setViewportSize({ width, height: 480 });
+    assert.equal(await first.locator('.portal-languages').isVisible(), false);
+    await first.locator('.portal-user').click();
+    assert.ok(await first.locator('#portal-profile .portal-languages').isVisible());
+    await first.locator('[data-language="' + language + '"]').click();
+    const logout = first.getByRole('button', { name: language === 'et' ? 'Logi välja' : 'Sign out', exact: true });
+    const bounds = await logout.boundingBox();
+    assert.ok(bounds.y >= 0 && bounds.y + bounds.height <= 480, 'Sign out fits on a short screen');
+    await tab(first, 'access');
+    const profile = first.locator('.portal-user');
+    const profileBounds = await profile.boundingBox();
+    await first.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+    assert.deepEqual(await logout.boundingBox(), bounds, 'Sign out stays in place after scrolling and changing sections');
+    assert.deepEqual(await profile.boundingBox(), profileBounds, 'The profile button stays in the header');
+    await profile.click();
+    await first.keyboard.press('Escape');
+    assert.equal(await first.locator('#portal-profile').isVisible(), false);
+    assert.ok(await first.locator('nav [aria-current="page"]').evaluate(active => {
+      const nav = active.closest('nav').getBoundingClientRect(), item = active.getBoundingClientRect();
+      return item.top >= nav.top - 1 && item.bottom <= nav.bottom + 1 && item.left >= nav.left - 1 && item.right <= nav.right + 1;
+    }), 'The selected section stays visible in the scrolling menu');
+    await tab(first, 'overview');
+  }
+  await first.setViewportSize(viewport);
   await tab(first, 'messages');
   const draft = 'Fictional unsent draft';
-  await first.locator('#portal-message .rich-text-surface').fill(draft);
+  const editor = first.locator('#portal-message .rich-text-surface');
+  await editor.fill(draft);
+  const statusPath = '**/api/ehr/portal/session/status';
+  for (const [width, language] of [[1440, 'en'], [960, 'et'], [390, 'et']]) {
+    await first.setViewportSize({ width, height: 600 });
+    await first.locator('.portal-user').click();
+    await first.locator('[data-language="' + language + '"]').click();
+    await editor.focus();
+    await first.keyboard.press('Home');
+    await first.keyboard.press('ArrowRight');
+    const field = await editor.elementHandle();
+    const editingState = () => field.evaluate(node => ({
+      connected: node.isConnected, focused: document.activeElement === node, caret: getSelection().anchorOffset,
+      scroll: window.scrollY, text: node.innerText, covered: !document.querySelector('#portal-privacy').hidden,
+    }));
+    const before = await editingState();
+    const release = Promise.withResolvers();
+    await first.route(statusPath, async route => { await release.promise; await route.continue(); }, { times: 1 });
+    await setHidden(true);
+    assert.deepEqual(await editingState(), before, 'Hiding the tab leaves the draft in place');
+    const checking = first.waitForRequest(statusPath);
+    await setHidden(false);
+    await checking;
+    await refocus();
+    await first.waitForTimeout(300);
+    assert.deepEqual(await editingState(), before, 'A slow check leaves the editor usable without a privacy screen');
+    const checked = first.waitForResponse(statusPath);
+    release.resolve();
+    await (await checked).finished();
+    assert.deepEqual(await editingState(), before, 'Returning preserves the editor, caret and reading position');
+    await field.dispose();
+  }
+  await first.setViewportSize(viewport);
+  await setHidden(true);
+  await first.route(statusPath, route => route.abort('failed'), { times: 2 });
+  await setHidden(false);
+  await first.locator('[data-retry]').waitFor();
+  assert.equal(await first.locator(workspace).count(), 0, 'Failed access checks hide patient information');
+  await first.locator('[data-retry]').click();
+  await editor.waitFor();
+  assert.equal(await first.locator('#portal-message-text').inputValue(), draft);
+  console.log('Portal tab switches preserved editing on desktop, tablet and phone. Failed checks required a retry.');
   await tab(first, 'health');
 
   // Hold a real response so we can inspect the document during Back navigation.
@@ -147,6 +220,11 @@ try {
   assert.equal(await retry.count(), 0);
   assert.equal((await status()).authenticated, true);
   await signOut(first);
+  await signedOut(first);
+  // Switching between visible windows can fire focus without visibilitychange.
+  await signIn(first, 'DEMO-2048');
+  await context.clearCookies({ name: 'ehr_portal' });
+  await refocus();
   await signedOut(first);
   assert.deepEqual(errors, []);
   console.log('Portal privacy: blocked restore, draft isolation, page cache, Back/Forward, cross-tab logout, account change, idle lock and retry after interrupted logout passed.');

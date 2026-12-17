@@ -460,7 +460,7 @@ function renderBanner() {
 // --- Character counters: "used / limit" next to every field with a length limit, while it is in use ---
 function installCounters() {
   const update = target => {
-    if (!target.matches?.('input[maxlength], textarea[maxlength]') || target.matches('[data-calendar-date], [data-picker-hour], [data-picker-minute]') || ['password', 'number', 'date', 'month', 'file', 'checkbox', 'radio'].includes(target.type)) return;
+    if (!target.matches?.('input[maxlength], textarea[maxlength]') || target.matches('[data-calendar-date]') || ['password', 'number', 'date', 'month', 'file', 'checkbox', 'radio'].includes(target.type)) return;
     let counter = target.nextElementSibling;
     if (!counter?.classList.contains('char-count')) {
       counter = Object.assign(document.createElement('small'), { className: 'char-count' });

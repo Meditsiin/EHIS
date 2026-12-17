@@ -10,6 +10,7 @@ import { mayCompileNote } from './note-access.js';
 import { writableTypes } from './chat-actions.js';
 import { documentationType } from './documents.js';
 import { nursingAssessments } from './history-sections.js';
+import { noteNarrative } from './anamnesis.js';
 import { staffPicker } from './staff-search.js';
 import { getDemoNow, tallinnDate, tallinnTimeToISO, earlyWarningScore, newsApplies, overdueObservations, vitalSigns } from './model.js';
 import { allows } from './permissions.js';
@@ -36,6 +37,7 @@ import { chartOrder, chartSettingsFor } from './medication-chart.js';
 import { getStaffItems } from './staff.js';
 import { workItemTestIds } from './lab-results.js';
 import { flowsheetPanel, nearestReading, fitFlowsheetLabels, tableFocus } from './flowsheet-view.js';
+import { homeMeasurements } from './home-measurements.js';
 import { actionMenu, addButton, h, r, richText, field, select, searchableSelect, footer, errorBox, showError, value, panel, decimal, decimalText, decimalInput, useDictationSetting, icon } from './views.js';
 
 let app = null;
@@ -180,7 +182,7 @@ function planTab(record) {
   const nursingKinds = ['nursing', 'nursing-history', 'care-plan'];
   const notes = sharedNotes.filter(note => nursingKinds.includes(note.kind)).map(note => ({
     time: note.eventTime || note.time, specialty: 'General nursing', label: t(documentationType(note.kind).label),
-    body: richText(note.version ? note.body : recordText(note.body)), by: note.version ? note.author : recordText(note.author), note,
+    body: noteNarrative(note), by: note.version ? note.author : recordText(note.author), note,
   }));
 
   const drafts = (record.notes || []).filter(note => nursingKinds.includes(note.kind) && note.status === 'Draft' && note.canEdit && note.authorId === user().id)
@@ -401,6 +403,10 @@ function summaryBody() {
 }
 
 // ---- Flowsheet ----
+function homeReadings(record) {
+  if (record.restricted || !allows(user(), 'exchangeData')) return [];
+  return (app.state.interop?.rows || []).filter(row => row.kind === 'measurement' && row.patientId === record.patient.id);
+}
 let mountTable;
 export function renderFlowsheet(preview = null) {
   const record = chartRecord(app.record()), view = ui(), config = nursing().config;
@@ -487,7 +493,8 @@ export function renderFlowsheet(preview = null) {
   const postnatalButton = (record.specialties || []).some(item => item.kind === 'birth' && item.status !== 'Entered in error') && canAddEntry('postnatal', user()) && writable(record) ? button('Postnatal check', postnatal ? `data-spc-entry="${h(postnatal.id)}"` : 'data-spc-new="postnatal"') : '';
   const changeSupport = support && supportAllowed ? `<button class="secondary-button" data-spc-edit="${h(support.id)}">${icon('edit')}${h(t('Change respiratory support'))}</button>` : '';
   const newSupport = !support && supportAllowed ? `<button class="text-button" data-spc-new="respiratorySupport">${icon('plus')}${h(t('Record respiratory support'))}</button>` : '';
-  const actions = recordButton + fluidButton + ctgButton + postnatalButton + changeSupport + notify + actionMenu(newSupport + targets + configure, 'secondary-button');
+  const home = homeReadings(record).length ? `<button class="secondary-button" data-nu-home>${icon('chart')}${h(t('Home measurements'))}</button>` : '';
+  const actions = recordButton + fluidButton + home + ctgButton + postnatalButton + changeSupport + notify + actionMenu(newSupport + targets + configure, 'secondary-button');
   mountTable = null;
   return flowsheetPanel({ app, view, span, now, plannedUntil: showPlan ? plannedUntil : null, canPlan, data, signs, actions, reversed: newestFirst(), preview,
     review: !preview && (liveView || view.mode === 'table') ? monitoringReview(record, app) : '',
@@ -689,6 +696,7 @@ function submit(form, status = 'Signed') {
       return app.saveChange(`${path}/diet`, body, 'Diet instruction saved.', { errorId: 'dialog-error' });
     }
     if (form.id === 'nu-dismiss-form') return app.saveChange(`${path}/dismissal`, { vitalsId: form.dataset.vitals, alert: form.dataset.alert, reason: value('nu-reason') }, 'Alert dismissed.', { errorId: 'dialog-error' });
+    if (form.id === 'nu-not-done-form') return app.saveChange(`${path}/observations-not-done`, { since: form.dataset.since, count: Number(form.dataset.count), reason: value('nu-reason') }, 'Observations marked not done.', { errorId: 'dialog-error' });
     if (form.id === 'nu-summary-form') {
       return app.saveChange('notes', { patientId: record.patient.id, encounterId: form.dataset.encounter, kind: 'nursing', body: summaryBody(), status }, status === 'Draft' ? 'Draft saved.' : 'Saved as a nursing note.', { errorId: 'dialog-error' });
     }
@@ -745,23 +753,25 @@ function scoreAlert(record, { set, news }) {
   const reviewed = Boolean(acknowledgedBy) && (!person || ['doctor', 'resident'].includes(person.role));
   const escalation = entries.findLast(item => item.kind === 'escalation' && item.vitalsId === set.id && live(item));
   const response = escalation?.responses?.at(-1);
+  // Once a doctor has taken the alert on and any escalation has its response, the header's NEWS2 is enough.
+  if (reviewed && (!escalation || response)) return '';
   const status = escalation
-    ? [t('Escalated at {time}', { time: app.time(escalation.calledAt) }), response ? t('Medical response recorded.') : t('Medical response not yet recorded')]
-    : [reviewed ? t('Reviewed') : t('Not yet escalated')];
+    ? [t('Escalated at {time}', { time: app.time(escalation.calledAt) }), t('Medical response not yet recorded')]
+    : [t('Not yet escalated')];
   const details = [
     [news.response && t(news.response)],
     escalation && [t('Escalated: {called} at {time}', { called: escalation.called, time: app.time(escalation.calledAt) }), escalation.response],
     escalation?.actions && [escalation.actions],
-    response && [responseText(response)],
     ownershipLabels(ownership),
   ].filter(Boolean).map(row => `<p>${row.filter(Boolean).map(h).join(' · ')}</p>`).join('');
 
   let actions = '';
-  if (!reviewed && can()) {
+  // A doctor's acknowledgement does not record the response to an escalation, so that action and dismissal stay.
+  if (can()) {
     const next = escalation
       ? `<button class="secondary-button" data-nu-respond="${h(escalation.id)}">${h(t('Record medical response'))}</button>`
       : `<button class="primary-button" data-nu-met="${h(set.id)}">${h(t('Call MET'))}</button><button class="secondary-button" data-nu-oncall="${h(set.id)}">${h(t('Notify on-call doctor'))}</button><button class="secondary-button" data-nu-escalate="${h(set.id)}">${h(t('Record escalation'))}</button>`;
-    actions = `<span class="inline-actions">${next}${acknowledgeButton(set.id, 'news2')}${dismissButton(set.id, 'news2')}</span>`;
+    actions = `<span class="inline-actions">${next}${reviewed ? '' : acknowledgeButton(set.id, 'news2')}${dismissButton(set.id, 'news2')}</span>`;
   }
   return `<div class="feedback ${reviewed ? 'warning' : 'error'} critical-banner score-alert" role="${reviewed ? 'status' : 'alert'}">
     <details><summary title="${h(t('View details'))}">
@@ -797,10 +807,22 @@ export function deteriorationBanner(record) {
     const values = alert.set.values, reading = alert.key === 'urine' ? `${decimalText(alert.set.volume)} mL/h` : alert.key === 'systolic' ? `${values.systolic}/${values.diastolic} mmHg` : `${decimalText(values.capillaryGlucose)} mmol/L`;
     parts.push(`<div class="feedback error critical-banner" role="alert"><span><strong>${h(t(alert.label))}</strong> · ${h(reading)} · ${app.time(alert.set.time)} · ${h(t('Inform the doctor now.'))}</span>${can() ? `<span class="inline-actions"><button class="secondary-button" data-nu-oncall="${h(alert.set.id)}">${h(t('Notify doctor'))}</button><button class="secondary-button" data-nu-escalate="${h(alert.set.id)}">${h(t('Record escalation'))}</button></span>` : ''}</div>`);
   }
-  // Planned rounds missed with nothing recorded since (overdueObservations in model.js); without planned times, the NEWS2 minimum frequency.
-  const overdue = !record.restricted && activeEncounter(record) && overdueObservations(record);
-  if (overdue) parts.push(`<div class="feedback warning critical-banner" role="status"><span><strong>${h(t('Observations overdue'))}</strong> · ${h(overdue.hours ? t('Last observations {time}; due at least every {hours} h', { time: app.stamp(overdue.last), hours: overdue.hours }) : t('{count} planned rounds missed since {time}', { count: overdue.count, time: app.stamp(overdue.since) }))}</span>${can() && allows(user(), 'recordVitals') ? `<span class="inline-actions"><button class="secondary-button" data-vitals="now" data-vitals-unscheduled data-dose-patient="${h(record.patient.id)}">${h(t('Record observations'))}</button></span>` : ''}</div>`);
   return parts.join('');
+}
+// Planned rounds missed with no vital signs since (overdueObservations in model.js); without planned times, the NEWS2 minimum frequency.
+// Staff who cannot record observations see one muted line.
+export function overdueObservationsBanner(record) {
+  const overdue = !record.restricted && activeEncounter(record) && overdueObservations(record);
+  if (!overdue) return '';
+  const text = `<strong>${h(t('Observations overdue'))}</strong> · ${h(overdueText(overdue))}`;
+  if (!can() || !allows(user(), 'recordVitals')) return `<p class="small muted">${text}</p>`;
+  return `<div class="feedback warning critical-banner" role="status"><span>${text}</span><span class="inline-actions"><button class="secondary-button" data-vitals="now" data-vitals-unscheduled data-dose-patient="${h(record.patient.id)}">${h(t('Record observations'))}</button><button class="secondary-button" data-nu-not-done>${h(t('Mark not done'))}</button></span></div>`;
+}
+const overdueText = overdue => overdue.hours ? t('Last observations {time}; due at least every {hours} h', { time: app.stamp(overdue.last), hours: overdue.hours }) : t('{count} planned rounds missed since {time}', { count: overdue.count, time: app.stamp(overdue.since) });
+function notDoneDialog() {
+  const overdue = overdueObservations(current());
+  if (!overdue) return app.render();
+  app.openDialog('Mark observations not done', `<form id="nu-not-done-form" class="stack" data-since="${h(overdue.since)}" data-count="${overdue.count}">${identity()}<p>${h(overdueText(overdue))}</p>${field('Reason', `<input id="nu-reason" data-suggestions="nu-not-done-reasons" maxlength="500" autocomplete="off" required/><datalist id="nu-not-done-reasons">${['Patient refused', 'Patient absent', 'Patient asleep'].map(item => `<option value="${h(t(item))}"></option>`).join('')}</datalist>`)}<p class="small muted">${h(t('Covers only the observations missed so far. The warning returns if the next ones are missed. Your name, the time and the reason are kept in the chart.'))}</p>${errorBox()}</form>`, footer('nu-not-done-form', 'Mark not done'), 'Nursing care');
 }
 
 // ---- Nurse Tasks: care-plan interventions and device reminders of one patient ----
@@ -1070,7 +1092,12 @@ export function installNursing(context) {
   globalThis.addEventListener('resize', syncFlowsheetHeaders);
   installFlowsheetPan(app.root);
   const click = event => {
-    const target = event.target.closest('[data-nu-fasting], [data-nu-care-handover], [data-nu-tab], [data-nu-urine], [data-nu-problem], [data-nu-plan], [data-nu-perform], [data-nu-evaluate],[data-nu-device], [data-nu-check], [data-nu-remove], [data-nu-fluid], [data-nu-fluid-day], [data-nu-error], [data-nu-summary], [data-nu-summary-draft], [data-nu-send-discharge], [data-nu-range], [data-nu-shift], [data-nu-plan-ahead], [data-nu-track], [data-nu-cursor], [data-nu-mode], [data-nu-config], [data-nu-targets], [data-nu-handover], [data-nu-dictate], [data-nu-met], [data-nu-escalate], [data-nu-dismiss], [data-nu-respond], [data-nu-diet], [data-nu-oncall], [data-nu-ack], [data-nu-correct], [data-nu-plan-removal], [data-nu-education]');
+    if (event.target.closest('[data-nu-home]')) {
+      const record = app.record(), readings = homeReadings(record);
+      if (readings.length) app.openDialog('Home measurements', identity(record) + homeMeasurements(readings, app.stamp), '', 'Patient portal');
+      return;
+    }
+    const target = event.target.closest('[data-nu-fasting], [data-nu-care-handover], [data-nu-tab], [data-nu-urine], [data-nu-problem], [data-nu-plan], [data-nu-perform], [data-nu-evaluate],[data-nu-device], [data-nu-check], [data-nu-remove], [data-nu-fluid], [data-nu-fluid-day], [data-nu-error], [data-nu-summary], [data-nu-summary-draft], [data-nu-send-discharge], [data-nu-range], [data-nu-shift], [data-nu-plan-ahead], [data-nu-track], [data-nu-cursor], [data-nu-mode], [data-nu-config], [data-nu-targets], [data-nu-handover], [data-nu-dictate], [data-nu-met], [data-nu-escalate], [data-nu-dismiss], [data-nu-not-done], [data-nu-respond], [data-nu-diet], [data-nu-oncall], [data-nu-ack], [data-nu-correct], [data-nu-plan-removal], [data-nu-education]');
     if (!target) return;
     const { dataset } = target, view = ui();
     if (dataset.nuFasting) {
@@ -1088,6 +1115,7 @@ export function installNursing(context) {
     if (dataset.nuEducation !== undefined) return educationDialog();
     if (dataset.nuPlanRemoval) { const device = nursing().entries.find(item => item.id === dataset.nuPlanRemoval); return taskDialog(null, { source: { deviceId: device.id }, patientId: device.patientId, label: t('Remove device: {device} ({site})', { device: t(deviceType(device.typeId).label), site: deviceText(device, device.site) }), body: '' }); }
     if (dataset.nuDismiss) return dismissDialog(...dataset.nuDismiss.split('|'));
+    if (dataset.nuNotDone !== undefined) return notDoneDialog();
     if (dataset.nuRespond) return responseDialog(dataset.nuRespond);
     if (dataset.nuDiet !== undefined) return dietDialog();
     if (dataset.nuTab) { view.tab = dataset.nuTab; return app.render(); }

@@ -72,7 +72,8 @@ export function renderHeaderMeasurements(record, options = {}) {
   const physical = (key, label, unit) => {
     const measurement = facts[key];
     if (key === 'weight' && record.patient.age < 1) unit = 'g'; // an infant's weight reads in grams
-    if (!measurement) return key === 'weight' && options.user && fieldAccessLevel(options.user, 'weightKg') === 'none' ? '' : `<span class="header-patient-measurement" aria-label="${h(t(label) + ': ' + t('Not recorded'))}" title="${h(t(label) + ': ' + t('Not recorded'))}">— ${unit}</span>`;
+    // Doses depend on the weight, so only a missing weight is pointed out.
+    if (!measurement) return key === 'height' || options.user && fieldAccessLevel(options.user, 'weightKg') === 'none' ? '' : `<span class="header-patient-measurement" aria-label="${h(t(label) + ': ' + t('Not recorded'))}" title="${h(t(label) + ': ' + t('Not recorded'))}">— ${unit}</span>`;
     const text = `${number(unit === 'g' ? Math.round(measurement.value * 1000) : measurement.value)} ${unit}`, title = `${t(label)}: ${text} · ${t(measurement.source)}${measurement.time ? ' · ' + stamp(measurement.time) : ''}${measurement.by ? ' · ' + measurement.by : ''}`;
     return `<span class="header-patient-measurement" title="${h(title)}" aria-label="${h(title)}">${h(text)}</span>`;
   };

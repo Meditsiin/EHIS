@@ -11,7 +11,7 @@ export function fitPatientHeader(header) {
   const first = header.querySelector('.header-patient-line');
   const second = header.querySelector('.header-patient-context');
   const spill = header.querySelector('.header-patient-spill');
-  const alerts = [...second.querySelectorAll('.pc-alert-directives, .pc-alert-allergy')];
+  const alerts = [...second.querySelectorAll('.pc-alert-directives, .pc-alert-allergy, .pc-alert-isolation, .io-badge')];
   const items = parent => [...parent.children].flatMap(element => element.matches('[popover]') ? []
     : getComputedStyle(element).display === 'contents' ? items(element) : [element]);
   const slots = items(first).filter(element => !element.matches('.patient-name,.favourite-toggle')).map(element => {

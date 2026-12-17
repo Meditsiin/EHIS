@@ -218,7 +218,7 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
       record.ePrescriptions = own.filter(item => item.type === 'eprescription');
       record.medicationSubmissions = own.filter(item => item.type === 'submission');
       for (const reaction of record.adverseReactions) record.events.push({ id: `reaction-${reaction.id}`, patientId: reaction.patientId, encounterId: reaction.encounterId, time: reaction.onset, type: 'medication', label: `Adverse reaction: ${reaction.medicine}`, status: 'Done', detail: `${reaction.reaction} · ${reaction.severity}` });
-      for (const order of record.bloodOrders) record.events.push({ id: `blood-${order.id}`, patientId: order.patientId, encounterId: order.encounterId, time: order.orderedAt, type: 'procedure', label: `Blood product order: ${order.product} × ${order.units}`, status: order.status === 'Completed' ? 'Done' : order.status, detail: `${order.urgency} · ${order.status}`, bloodOrderId: order.id });
+      for (const order of record.bloodOrders) record.events.push({ id: `blood-${order.id}`, patientId: order.patientId, encounterId: order.encounterId, time: order.orderedAt, plannedAt: order.neededAt, type: 'procedure', label: `Blood product order: ${order.product} × ${order.units}`, status: order.status === 'Completed' ? 'Done' : order.status, detail: `${order.urgency} · ${order.status}`, bloodOrderId: order.id });
     }
   }
 

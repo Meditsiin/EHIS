@@ -66,6 +66,14 @@
 .epi-labs thead th:has(.epi-stamp) {overflow-wrap:normal}
 .epi-labs td .epi-stamp {margin-bottom:3px}
 .epi-labs tbody tr:hover th {background:var(--hover)}
+.epi-meds {width:100%;border-collapse:collapse;font-size:.87rem;line-height:1.4}
+.epi-meds :is(th,td) {text-align:left;vertical-align:top;padding:6px 10px;border-bottom:1px solid var(--line)}
+.epi-meds thead th {background:light-dark(#eef4fa,var(--surface-alt));color:var(--strong);font-size:.8rem;font-weight:550;white-space:nowrap}
+.epi-meds tbody th {font-weight:600}
+.epi-meds tbody tr:last-child>* {border-bottom:none}
+.epi-meds .epi-stopped th {text-decoration:line-through;color:var(--muted);font-weight:500}
+.epi-meds .badge {font-size:.72rem}
+.table-scroll:has(>.epi-meds) {border:1px solid var(--line);border-radius:8px}
 .epi-jump {display:flex;align-items:center;gap:8px;background:var(--surface);padding:5px 0;border-bottom:1px solid var(--line)}
 .epi-jump .select-wrap {max-width:100%;margin-right:auto;min-width:0}
 .epi-jump button {flex:none}
@@ -136,5 +144,8 @@
   .epi-labs tr>:not(:first-child) {min-width:0}
   .epi-labs tr {break-inside:avoid}
   .epi-labs :is(th,td) {padding:3px 4px}
+  .epi-meds :is(th,td) {padding:3px 6px}
+  .epi-meds tr {break-inside:avoid}
+  .table-scroll:has(>.epi-meds) {overflow:visible}
   @page {margin:18mm 16mm}
 }

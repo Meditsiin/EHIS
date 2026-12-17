@@ -7,6 +7,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { deflateSync } from 'node:zlib';
 import { startEhr, recorder, repo, load } from './harness.mjs';
+import { clickChartControl } from '../browser-ehr-controls.mjs';
 
 const only = process.argv.slice(2).map(Number).filter(Boolean);
 const r = recorder();
@@ -736,8 +737,7 @@ if (browserTasks.length && !process.argv.includes('--no-browser')) {
       await page.reload();
       await page.locator('.user-menu[data-action="profile"]').waitFor();
       await openChart(maya);
-      await page.locator('.summary-panel>.panel-header details.action-menu > summary').first().click();
-      await page.locator('[data-ops-export]').first().click();
+      await clickChartControl(page.locator('[data-ops-export]').first());
       await page.locator('#ops-export-anonymise').check();
       await page.locator('button[form="ops-export-form"]').click();
       await page.locator('.ops-print-frame').waitFor({ state: 'attached' });

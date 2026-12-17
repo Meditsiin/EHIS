@@ -42,7 +42,7 @@ export function calendarNavigation({ prefix, date, range = 'day', ranges = [['da
   return `<div class="scheduling-navigation" data-scheduling-prefix="${h(prefix)}" data-scheduling-date="${h(date)}" data-scheduling-range="${h(range)}" data-scheduling-today-date="${h(today)}" data-scheduling-min="${h(min)}" data-scheduling-max="${h(max)}">
     ${ranges.length ? `<div class="segmented" role="group" aria-label="${h(t('Calendar range'))}">${ranges.map(([id, label]) => `<button type="button" data-scheduling-view="${h(id)}" aria-pressed="${id === range}">${h(t(label))}</button>`).join('')}</div>` : ''}
     ${range === 'all' ? '' : `<div class="scheduling-date-navigation">${button(-1, range, labels[0], '‹')}${field('Date', input(dateId, 'Date', date, attributes))}${button(1, range, labels[1], '›')}<button type="button" class="secondary-button" data-scheduling-today>${h(t('Today'))}</button></div>
-    ${range === 'month' ? '' : `<div class="scheduling-month-navigation">${button(-1, 'month', 'Previous month', `− ${h(t('Month'))}`)}${button(1, 'month', 'Next month', `+ ${h(t('Month'))}`)}</div>`}`}
+    ${range === 'month' ? '' : `<div class="scheduling-month-navigation">${button(-1, 'month', 'Previous month', `− ${h(t('Month'))}`)}${button(1, 'month', 'Next month', `+&nbsp;${h(t('Month'))}`)}</div>`}`}
   </div>`;
 }
 

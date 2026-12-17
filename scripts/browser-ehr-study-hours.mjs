@@ -108,10 +108,20 @@ await withEhrBrowser(async ({ browser, url }) => {
     await clockButton.click();
     const clockPopup = admin.locator('#' + await clockButton.getAttribute('aria-controls'));
     assert.equal(await clockPopup.evaluate(node => node.matches(':popover-open')), true, 'Hours use the shared 24-hour clock popup');
-    await clockPopup.locator('[data-picker-hour]').fill('14');
-    await clockPopup.locator('[data-picker-minute]').fill('00');
+    await clockPopup.locator('[data-picker-time]').click();
+    await admin.keyboard.type('0947');
+    await clockPopup.locator('[data-clock-toggle]').click();
+    assert.equal(await clockPopup.locator('[data-picker-time]').inputValue(), '09:47', 'First click lets the user replace the whole time');
+    await clockPopup.locator('[data-clock-hour="14"]').click();
+    await clockPopup.locator('[data-clock-minute="00"]').click();
     await clockPopup.locator('[data-picker-apply]').click();
     assert.equal(await firstClock.inputValue(), '14:00', 'The clock picker writes an unambiguous 24-hour value');
+    await firstClock.fill('9');
+    await firstClock.press('Enter');
+    assert.equal(await firstClock.inputValue(), '09:00', 'Enter expands the hour without submitting the form');
+    await firstClock.fill('930');
+    await firstClock.press('Tab');
+    assert.equal(await firstClock.inputValue(), '09:30', 'Leaving the field expands HMM');
     await firstClock.fill('24:00');
     assert.equal(await firstClock.evaluate(node => node.checkValidity()), false, 'An invalid 24-hour time is refused');
     await firstClock.fill('08:00');
@@ -187,6 +197,8 @@ await withEhrBrowser(async ({ browser, url }) => {
     await admin.locator('#img-slot-day').press('Tab');
     assert.deepEqual(await schedulingTimeValues(admin, 'img-slot-time'), longTimes, 'The ordering picker uses the split day and protocol duration');
     await close(admin);
+    // The test selected a protocol and a date. A second close discards the unsaved imaging order.
+    if (await admin.locator('dialog[open] #img-form').isVisible()) await close(admin);
     await adminHours(admin);
     await setDate(admin, day);
     assert.deepEqual(await readPeriods(admin), split, 'Saved periods reopen as editable intervals');

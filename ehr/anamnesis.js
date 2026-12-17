@@ -5,7 +5,7 @@ import { wordDiff } from './rich-text.js';
 import { mayCompileNote } from './note-access.js';
 import { documentTemplate, historyTitle, historyVisitKey, historySettings, historySettingFor, canStartHistory, noteIsEmpty } from './documents.js';
 import { field, h, icon, richText, select } from './views.js';
-import { background, previousHeading, historyForm, historyBody, readAnamnesis, earlierHistories, carryHistory, nursingFields, nursingQuestions, nursingSection } from './history-sections.js';
+import { background, previousHeading, historyForm, sectionForm, historyBody, readAnamnesis, earlierHistories, carryHistory, nursingFields, nursingQuestions, nursingSection } from './history-sections.js';
 import { suggestDiagnoses, diagnosisById } from './nursing.js';
 
 export { earlierHistories, readAnamnesis };
@@ -63,6 +63,18 @@ export function backgroundSummary(record, stamp, encounterId) {
       ${richText(values[key])}</div>`;
   }).join('');
   return fields ? `<div class="anamnesis-summary">${fields}</div>` : '';
+}
+
+const sectionsHtml = entries => entries.filter(([, text]) => text.trim())
+  .map(([key, text]) => `<section><h3>${h(t(key))}</h3>${richText(text)}</section>`).join('');
+
+// Show a saved note in the sections of its form, after any opening text such as a transfer letter.
+// Free-form notes and repeated headings stay as written.
+export function noteNarrative(note) {
+  const body = historyBody(note);
+  const { '': lead, ...values } = sectionForm(note.kind) && readAnamnesis(body, note.kind, { lead: true }) || {};
+  const sections = sectionsHtml(Object.entries(values));
+  return sections ? `<div class="note-sections">${lead ? richText(lead) : ''}${sections}</div>` : richText(body);
 }
 
 function historyLabel(note, stamp) {
@@ -196,8 +208,7 @@ function medicalWorkspace({ area, header, headings, input, medicines, allergies,
     if (show) {
       preview.innerHTML = changes ? `${review.dataset.sourceId === prior?.id ? '' : `<p class="small">${h(noteLabel(prior))}</p>`}
         ${historyComparison(previous, Object.fromEntries(headings.map((key, i) => [key, fields[i].value.trim()])))}`
-        : fields.map((field, i) => field.value.trim()
-        ? `<section><h3>${h(t(headings[i]))}</h3>${richText(field.value)}</section>` : '').join('');
+        : sectionsHtml(headings.map((key, i) => [key, fields[i].value]));
       preview.focus({ preventScroll: true });
       area.closest('.dialog-body').scrollTop = 0;
     }

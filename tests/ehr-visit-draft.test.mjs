@@ -2,8 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createAi } from '../server/ehr-ai.mjs';
 import { PostgresDatabase } from '../server/ehr-postgres.mjs';
-import { earlierHistories, readAnamnesis, backgroundSummary, medicalHistoryPrefill, historyComparison, savedHistoryComparison } from '../ehr/anamnesis.js';
-import { documentTemplate } from '../ehr/documents.js';
+import { earlierHistories, readAnamnesis, backgroundSummary, medicalHistoryPrefill, historyComparison, noteNarrative, savedHistoryComparison } from '../ehr/anamnesis.js';
+import { documentTemplate, documentationTypes } from '../ehr/documents.js';
+import { noteTemplate } from '../ehr/emergency.js';
+import { translate } from '../ehr/i18n.js';
 import { visitDraftOptions } from '../ehr/chat-voice.js';
 import { visitRequest, visitResult, editResult } from '../server/ehr-visit-draft.mjs';
 import { patientRecords } from '../ehr/model.js';
@@ -44,6 +46,28 @@ test('Eia selects consultation notes only for an open consultation on this patie
   assert.equal(kind({ status: 'Answered' }), 'clinical');
   assert.equal(kind({ requesterId: user.id }), 'clinical');
   assert.equal(kind({}, { ...user, documentAccess: { consultation: 'read' } }), 'clinical');
+});
+
+test('saved structured notes show their filled sections, while other text stays as written', () => {
+  const show = (body, kind = 'medical-history') => noteNarrative({ kind, body, version: 1 });
+  const html = show('Kaebused:\n**Pain** <b>\n\nFamily history:\n\nAssessment and plan: Rest\nAllergies: none');
+  assert.deepEqual([...html.matchAll(/<h3>(.*?)<\/h3>/g)].map(match => match[1]), ['Complaints', 'Assessment and plan']);
+  assert.match(html, /<strong>Pain<\/strong> &lt;b&gt;/);
+  assert.match(html, /Allergies: none/);
+  const titles = value => [...value.matchAll(/<h3>(.*?)<\/h3>/g)].map(match => match[1]);
+  for (const { id, sections } of documentationTypes.filter(type => type.sections)) for (const language of ['en', 'et']) {
+    const body = documentTemplate(id, text => translate(language, text)).replaceAll(':\n', ':\nText\n');
+    assert.deepEqual(titles(show(body, id)), sections, id + ' ' + language);
+  }
+  const letter = { emergency: [{ encounterId: 'current', transferLetter: { hospital: 'Demo hospital', reason: 'Further care' } }] };
+  const admission = show(noteTemplate(letter, 'current', 'admission').replace('Complaints:\n', 'Complaints:\nPain\n'), 'admission');
+  assert.deepEqual(titles(admission), ['Complaints']);
+  assert.match(admission, /Transfer letter:[\s\S]*Demo hospital[\s\S]*<h3>Complaints/);
+  for (const [body, kind] of [['Free text about Complaints: one'], ['Complaints: one\nComplaints: two'], ['Complaints:\n'], ['Complaints: one', 'clinical']]) {
+    const plain = show(body, kind);
+    assert.doesNotMatch(plain, /<h3>/);
+    assert.match(plain, /Complaints:/);
+  }
 });
 
 test('anamnesis reads both languages, keeps earlier signed history and isolates the current illness', () => {

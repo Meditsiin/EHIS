@@ -200,6 +200,7 @@ export function checkCatalogue(key, items, schemas = catalogues) {
   const labels = result.map(item => item.label.toLocaleLowerCase());
   if (new Set(labels).size !== labels.length || new Set(result.filter(item => item.id).map(item => item.id)).size !== result.filter(item => item.id).length) fail(400, 'Each entry can be listed once.');
   if (key === 'imagingSites') {
+    if (result.some(item => item.portalHours && item.portalHours.slice(0, 5) >= item.portalHours.slice(6))) fail(400, 'Partner booking hours must end after they start.');
     if (result.some(item => !listOf(item.modalities).length)) fail(400, 'Choose at least one imaging modality for each hospital.');
     if (result.some(item => new Set(listOf(item.modalities)).size !== listOf(item.modalities).length)) fail(400, 'Each imaging modality can be listed once per hospital.');
   }

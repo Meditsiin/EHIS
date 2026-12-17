@@ -65,7 +65,7 @@ try {
   }
 
   const record = async (page, id = maya) => (await workspace(page)).records.find(item => item.patient.id === id);
-  async function more(page, selector) { await page.locator('.summary-panel>.panel-header .action-menu > button, .summary-panel>.panel-header details.action-menu summary').click(); await page.locator(selector).click(); }
+  async function more(page, selector) { await clickChartControl(page.locator(selector)); }
   async function submit(page, id) { await page.locator(`button[form="${id}"]`).click(); await page.locator('#' + id).waitFor({ state: 'hidden' }); }
   async function scores(page, id) { await care(page, 'chart'); await more(page, '[data-pc-scores]'); await page.locator(`[data-pc-score="${id}"]`).click(); }
   async function scoreFill(page, choices = {}) {
@@ -73,7 +73,7 @@ try {
     await submit(page, 'pc-score-form');
     await close(page);
   }
-  async function specialty(page, group, kind) { await care(page, 'chart'); await clickChartControl(page.locator('[data-spc-hub="all"]').first()); await clickChartControl(page.locator(`[data-spc-hub="${group}"]`)); await page.locator(`[data-spc-new="${kind}"]`).click(); }
+  async function specialty(page, group, kind) { await care(page, 'chart'); await clickChartControl(page.locator('.care-nav [data-care="specialties"]')); await clickChartControl(page.locator(`[data-spc-hub="${group}"]`)); await page.locator(`[data-spc-new="${kind}"]`).click(); }
   async function detail(page, key, values) {
     await page.locator('.patient-name[data-action="patient-details"]').click(); await page.locator(`dialog [data-edit-detail="${key}"]`).click();
     for (const [id, value] of Object.entries(values)) await page.locator('#' + id).selectOption(value);
@@ -259,7 +259,7 @@ try {
     await chart(next); await more(next, '[data-pc-scores]'); const result = (await record(next)).scores.at(-1); await next.locator(`[data-pc-result="${result.id}"]`).click(); assert.equal(await next.locator('.pc-score-trend').count(), 1); await close(next);
   });
   await check([91], 'Doctor books recurring dialysis, nurse links a completed session and fluid removal', async () => {
-    await chart(doctor); await care(doctor, 'chart'); await clickChartControl(doctor.locator('[data-spc-hub="all"]').first()); await clickChartControl(doctor.locator('[data-spc-hub="dialysis"]')); await doctor.locator('[data-spc-dialysis-series]').click(); await doctor.locator('#spc-series-sessions').fill('3'); await doctor.locator('#spc-series-from').fill('2026-12-07'); await doctor.locator('button[form="spc-series-form"]').click(); await doctor.locator('#spc-series-form').waitFor({ state: 'hidden' });
+    await chart(doctor); await care(doctor, 'chart'); await clickChartControl(doctor.locator('.care-nav [data-care="specialties"]')); await clickChartControl(doctor.locator('[data-spc-hub="dialysis"]')); await doctor.locator('[data-spc-dialysis-series]').click(); await doctor.locator('#spc-series-sessions').fill('3'); await doctor.locator('#spc-series-from').fill('2026-12-07'); await doctor.locator('button[form="spc-series-form"]').click(); await doctor.locator('#spc-series-form').waitFor({ state: 'hidden' });
     const bookings = (await workspace(doctor)).outpatient.appointments.filter(item => item.patientId === maya && item.room === 'Dialysis station 1'); assert.equal(bookings.length, 3); await close(doctor);
     await chart(nurse); await specialty(nurse, 'dialysis', 'dialysisSession'); await nurse.locator('#spc-appointmentId').selectOption(bookings[0].id); await nurse.locator('#spc-start').fill('04.12.2026 08:00');
     for (const [id, value] of Object.entries({ minutes: '240', dryWeight: '72', preWeight: '74', postWeight: '72', ufMl: '2000' })) await nurse.locator('#spc-' + id).fill(value); await submit(nurse, 'spc-form');

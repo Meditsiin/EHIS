@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { getWardBeds } from '../ehr/wards.js';
 import { dischargeWarnings } from '../ehr/adt.js';
-import { caseItems, documentSections, draftSections, draftDocument, priorSummaries, certificateOverlaps, transportCalendar, caseNotices, installDischarge, epicrisisCandidates, defaultSelection, documentParts, labFlag, medicationRows, medicationLine, labAnalyses } from '../ehr/discharge.js';
+import { caseItems, documentSections, draftSections, draftDocument, priorSummaries, certificateOverlaps, transportCalendar, caseNotices, installDischarge, epicrisisCandidates, defaultSelection, documentParts, labFlag, medicationRows, medicationLine, labAnalyses, procedureLine } from '../ehr/discharge.js';
 import { cdaDocument } from '../server/ehr-fhir.mjs';
 import { patientRecords } from '../ehr/model.js';
 
@@ -13,7 +13,7 @@ const recordOf = (data, id) => data.records.find(item => item.patient.id === id)
 const summaryOf = (data, id, encounterId = 'current', kind = 'epicrisis') => recordOf(data, id).dischargeDocuments.find(item => !item.external && item.kind === kind && item.encounterId === encounterId);
 // The rows a new summary starts with: every diagnosis, the first and last value of each abnormal test, every imaging report.
 const partsOf = (data, id) => defaultSelection(epicrisisCandidates(recordOf(data, id), 'current'));
-const filled = { course: 'Fluids, ramipril held.', recommendations: 'Family doctor review in one week.', anamnesis: 'Admitted with abdominal pain.', procedures: 'None recorded.', treatment: 'IV fluids.', condition: 'Stable, walking independently.', incapacity: 'None recorded.' };
+const filled = { course: 'Fluids, ramipril held.', recommendations: 'Family doctor review in one week.', anamnesis: 'Admitted with abdominal pain.', treatment: 'IV fluids.', condition: 'Stable, walking independently.', incapacity: 'None recorded.' };
 
 test('the draft is compiled from diagnoses, events, abnormal results and home medicines', async () => {
   const app = await fixture();
@@ -30,7 +30,7 @@ test('the draft is compiled from diagnoses, events, abnormal results and home me
     assert.deepEqual(alt.map(row => [row.value, row.flag]), [[326, 'High'], [185, 'High']], 'First and last abnormal value across the ongoing November admission');
     assert.ok(!candidates.labs.some(row => row.testId === 'sodium' && chosen.labIds.includes(row.id)), 'Tests that stayed normal start unticked');
     assert.ok(candidates.imaging.some(row => row.title === 'Abdominal ultrasound' && /Cholelithiasis/.test(row.impression)), 'Imaging reports are rows');
-    assert.doesNotMatch(sections.course, /Abdominal ultrasound/, 'The course no longer repeats imaging');
+    assert.doesNotMatch(sections.course, /Abdominal ultrasound|Gastroscopy/, 'The course repeats neither imaging nor procedures');
     // SIM14 5Pt5: a transfer reads as the ward it went to, without the bed (the patient reads the summary too).
     const moved = { ...record, events: [...record.events, { id: 'transfer-x', encounterId: 'current', time: record.encounters.find(item => item.id === 'current').start, type: 'encounter', label: 'Transferred', status: 'Done', wardTo: 'ICU', detail: 'ICU · Bed 1' }] };
     assert.match(draftSections(caseItems(moved, 'current')).course, /Transferred to ICU(?! · Bed)/);
@@ -38,11 +38,17 @@ test('the draft is compiled from diagnoses, events, abnormal results and home me
     assert.match(medicationRows(record, 'current', 'epicrisis').map(medicationLine).join('\n'), /Amlodipine 5 mg · Oral · Once daily/);
     assert.ok(!Object.hasOwn(sections, 'medications'), 'The medicines are the list itself, not text to edit');
     assert.equal(sections.recommendations, '', 'Recommendations are written by the author');
-    assert.match(sections.treatment, /Sodium chloride 0\.9% 1,000 mL · IV · Single administration \(Completed, /, 'Medicines given during the stay');
-    assert.match(sections.treatment, /Ibuprofen .*\(Stopped, /);
-    assert.match(sections.procedures, /Gastroscopy/, 'A performed procedure counts while its report is pending');
+    // One line per medicine: a dose that changed is left out, separate days stay separate, overlapping prescriptions merge.
+    assert.match(sections.treatment, /^Sodium chloride 0\.9% · IV · Single administration · 09\/11\/2026, 18\/11\/2026–19\/11\/2026, 02\/12\/2026$/m, 'Medicines given during the stay');
+    assert.match(sections.treatment, /^Paracetamol · Oral, IV, Nasogastric · 09\/11\/2026–16\/11\/2026, 18\/11\/2026–22\/11\/2026$/m);
+    assert.match(sections.treatment, /^Ibuprofen 400 mg · Oral · Every 8 hours · 09\/11\/2026$/m, 'Clamped to the stay');
+    assert.equal(sections.treatment.match(/^Omeprazole/gm).length, 1);
+    // Procedures are rows chosen from the stay, all ticked to start with; they are no longer a text section.
+    assert.ok(!Object.hasOwn(sections, 'procedures'));
+    assert.match(candidates.procedures.map(procedureLine).join('\n'), /Gastroscopy/, 'A performed procedure counts while its report is pending');
+    assert.deepEqual(chosen.procedureIds, candidates.procedures.map(row => row.id));
     assert.deepEqual([sections.incapacity, sections.condition], ['None recorded.', ''], 'Condition at discharge is written by the author');
-    assert.match(draftSections(caseItems(record, 'previous')).procedures, /Gastroscopy/);
+    assert.match(epicrisisCandidates(record, 'previous').procedures.map(procedureLine).join('\n'), /Gastroscopy/);
     // Earlier summaries to copy from: other providers' (and signed summaries of other encounters).
     assert.deepEqual(priorSummaries(record, 'current').map(item => item.provider), ['Uku General Hospital']);
     const autopsy = draftSections(caseItems(record, 'current', 'autopsy'), 'autopsy');
@@ -60,6 +66,15 @@ test('the draft is compiled from diagnoses, events, abnormal results and home me
     assert.throws(() => draftDocument({ kind: 'epicrisis', encounterId: 'current', sections: filled, sign: false, ...chosen, labIds: ['other-patient-row'] }, record), /recorded in this encounter/);
     assert.throws(() => draftDocument({ kind: 'epicrisis', encounterId: 'current', sections: filled, sign: false, ...chosen, imagingIds: [chosen.imagingIds[0], chosen.imagingIds[0]] }, record), /recorded in this encounter/);
     assert.throws(() => draftDocument({ kind: 'epicrisis', encounterId: 'current', sections: filled, sign: false }, record), /recorded in this encounter/, 'The row lists are required');
+    assert.throws(() => draftDocument({ kind: 'epicrisis', encounterId: 'current', sections: filled, sign: false, ...chosen, procedureIds: ['other-procedure'] }, record), /recorded in this encounter/);
+    assert.throws(() => draftDocument({ kind: 'epicrisis', encounterId: 'current', sections: { ...filled, procedures: 'Typed list' }, sign: false, ...chosen }, record), /document sections/, 'Procedures are no longer typed');
+    assert.throws(() => draftDocument({ kind: 'autopsy', encounterId: 'current', sections: { clinical: 'x' }, sign: false, procedureIds: [] }, deceased), /Only a discharge summary/);
+    const { procedureIds, ...withoutProcedures } = chosen;
+    assert.deepEqual(draftDocument({ kind: 'epicrisis', encounterId: 'current', sections: filled, sign: true, ...withoutProcedures }, record).procedures, [], 'A client that sends no procedures lists none');
+    assert.deepEqual(draftDocument({ kind: 'epicrisis', encounterId: 'current', sections: filled, sign: true, ...chosen, procedureIds: procedureIds.slice(0, 1) }, record).procedures.map(row => row.id), procedureIds.slice(0, 1));
+    // A summary saved before procedures became rows still shows its text.
+    const legacy = Object.fromEntries(documentParts({ kind: 'epicrisis', sections: { ...filled, procedures: '01/12/2026 Old gastroscopy' } }).map(([key, , html]) => [key, html]));
+    assert.match(legacy.procedures, /Old gastroscopy/);
     // The author's diagnosis order is kept; laboratory rows keep the record's order whatever order they arrive in.
     const reordered = draftDocument({ kind: 'epicrisis', encounterId: 'current', sections: filled, sign: true, ...chosen, diagnosisIds: chosen.diagnosisIds.toReversed(), labIds: chosen.labIds.toReversed() }, record);
     assert.deepEqual(reordered.diagnoses.map(item => item.id), chosen.diagnosisIds.toReversed());
@@ -134,7 +149,7 @@ test('interim summaries: several per ongoing stay, summary rows, current medicin
     assert.deepEqual(medicines.map(item => item.name.split(' ')[0]), current.map(item => item.name.split(' ')[0]), 'Current medicines come from the hospital prescriptions');
     // The discharge summary starts from an interim one by section key.
     assert.ok(documentSections.interim.every(([key]) => documentSections.epicrisis.some(([other]) => other === key)));
-    const first = await alex('/discharge-documents', 'POST', { patientId: leo, encounterId: 'current', kind: 'interim', ...parts, sections: { ...sections, procedures: '' }, sign: true });
+    const first = await alex('/discharge-documents', 'POST', { patientId: leo, encounterId: 'current', kind: 'interim', ...parts, sections, sign: true });
     assert.equal(first.status, 200, JSON.stringify(first.data));
     assert.deepEqual(recordOf(first.data, leo).dischargeDocuments.find(doc => doc.kind === 'interim').medications.map(row => row.name), medicines.map(row => row.name), 'Signing keeps a copy of the current medicines');
     const second = await alex('/discharge-documents', 'POST', { patientId: leo, encounterId: 'current', kind: 'interim', ...parts, sections, sign: false });
@@ -144,7 +159,9 @@ test('interim summaries: several per ongoing stay, summary rows, current medicin
     assert.deepEqual(interims.map(item => item.status).sort(), ['Draft', 'Signed']);
     assert.equal(interims.find(item => item.status === 'Signed').signedBy, 'Andres Mägi');
     assert.equal(documentParts(interims[0])[0][0], 'diagnoses', 'Interim summaries list diagnoses as rows');
-    assert.ok(recordOf(data, leo).events.some(event => event.label === 'Interim summary signed'));
+    const signedEvent = recordOf(data, leo).events.find(event => event.label === 'Interim summary signed');
+    assert.ok(recordOf(data, leo).dischargeDocuments.some(doc => doc.id === signedEvent.documentId && doc.kind === 'interim'), 'The chart entry leads to its document');
+    assert.equal(signedEvent.category, 'notes');
     assert.ok(dischargeWarnings(recordOf(data, leo), 'current').some(item => item.kind === 'summary'), 'An interim summary does not replace the discharge summary');
     assert.equal((await alex('/discharge-documents', 'POST', { patientId: maya, encounterId: 'previous', kind: 'interim', ...partsOf(data, maya), sections, sign: false })).status, 400, 'Only during an ongoing stay');
   } finally { await app.close(); }
@@ -325,13 +342,13 @@ test('anamnesis uses eligible stay histories, linked ED notes and triage without
     { ...note, kind: 'admission', time: '2026-11-09T08:30:00+02:00', encounterId: 'current', body: 'Ward admission.' },
   ];
   const history = () => draftSections(caseItems(record, 'current')).anamnesis;
-  assert.match(history(), /^From Emergency visit note, Demo, .*\nPresenting complaint: Pain since yesterday\.$/);
-  record.notes.push({ ...note, body: 'Haiguse anamnees:\nEilsest valu.\nHinnang ja plaan: Uuringud' });
-  assert.match(history(), /Eilsest valu\.$/);
+  assert.equal(history(), 'Presenting complaint: Pain since yesterday.');
+  record.notes.push({ ...note, body: 'Kaebused:\nPeavalu.\n\nHaiguse anamnees:\nEilsest valu.\n\nVarasemad haigused:\nMigreen.\nHinnang ja plaan: Uuringud' });
+  assert.equal(history(), 'Eilsest valu.\n\nVarasemad haigused:\nMigreen.', 'No attribution, complaints or own heading');
   record.notes.push({ ...note, encounterId: 'current', time: '2026-11-09T10:00:00+02:00', title: 'Ward history',
     body: 'History of present illness: Clarified on the ward.\nAssessment and plan: Exclude plan.' });
   record.notes.push({ ...note, encounterId: 'current', time: '2026-11-09T11:00:00+02:00', status: 'Draft' });
-  assert.match(history(), /^From Ward history, Demo, .*\nHistory of present illness: Clarified on the ward\.$/);
+  assert.equal(history(), 'Clarified on the ward.');
   record.notes = record.notes.slice(0, 5);
   assert.match(history(), /Triage complaint$/);
   record.emergency[0].transfer.cancelledAt = time;
@@ -371,8 +388,10 @@ test('laboratory rows are grouped by discipline and analysis, and the CDA nests 
     ['Clinical chemistry', [['Renal panel', ['sodium', 'potassium', 'creatinine']]]],
     ['Immunology', [['Thyroid-stimulating hormone', ['tsh']]]],
   ]);
-  const doc = { id: 'EPI-T', kind: 'epicrisis', encounterId: 'current', author: 'Andres Mägi', signedAt: at, sections: Object.fromEntries(documentSections.epicrisis.map(([key]) => [key, 'Reviewed.'])), diagnoses: [], imaging: [], labs: rows, medications: medicationRows(record, 'current', 'epicrisis') };
+  const doc = { id: 'EPI-T', kind: 'epicrisis', encounterId: 'current', author: 'Andres Mägi', signedAt: at, sections: Object.fromEntries(documentSections.epicrisis.map(([key]) => [key, 'Reviewed.'])), diagnoses: [], procedures: [{ id: 'P', time: at, label: 'Gastroscopy', code: 'UJD02' }], imaging: [], labs: rows, medications: medicationRows(record, 'current', 'epicrisis') };
   const xml = cdaDocument(record, doc);
+  assert.match(xml, /<title>Anamnesis<\/title>.*<title>Procedures \(NCSP codes\)<\/title><text><paragraph>\d\d\/\d\d\/\d{4} Gastroscopy \(NCSP UJD02\)<\/paragraph><\/text>.*<title>Imaging<\/title>/s);
+  assert.match(cdaDocument(record, { ...doc, procedures: undefined, sections: { ...doc.sections, procedures: 'Old typed list' } }), /<title>Procedures \(NCSP codes\)<\/title><text><paragraph>Old typed list/);
   assert.equal(xml.match(/<organizer classCode="BATTERY"/g).length, 3, 'One organizer per analysis');
   assert.match(xml, /<title>Haematology<\/title>[\s\S]*displayName="Full blood count"[\s\S]*displayName="Haemoglobin"[\s\S]*<value [^>]*xsi:type="PQ" value="101" unit="g\/L"\/><interpretationCode code="L"/);
   assert.match(xml, /<title>Medications at discharge<\/title><text><paragraph>Amlodipine 5 mg · Oral · Once daily/);
@@ -382,7 +401,7 @@ test('laboratory rows are grouped by discipline and analysis, and the CDA nests 
 test('SIM13 5D3: the procedures section lists every procedure an operation note records, not only the ordered one', () => {
   const record = structuredClone(patientRecords.find(item => item.patient.id === maya));
   record.events.push({ id: 'operation-T', encounterId: 'current', time: '2026-12-03T14:10:00+02:00', type: 'procedure', label: 'Coronary angiography', status: 'Done', operationId: 'T', procedureCodes: ['FYA00', 'FNG05'] });
-  const text = draftSections(caseItems(record, 'current')).procedures;
+  const text = epicrisisCandidates(record, 'current').procedures.map(procedureLine).join('\n');
   assert.match(text, /Coronary angiography \(NCSP FYA00\)/);
   assert.match(text, /Percutaneous coronary intervention with stent \(NCSP FNG05\)/);
 });

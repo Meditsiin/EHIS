@@ -10,19 +10,25 @@ EHIS (Estonian Health Information System, Eesti tervise infosüsteem) on kohalik
 - Vali sisselogimisviis ja demokonto. Konto vahetamiseks klõpsa üleval paremal oma nimel, vali **Profiil ja seaded → Logi välja** ning logi uue kontoga sisse.
 - Keele valid profiiliakna jaotises **Keel** (**English** või **Eesti**). Valik jääb sellesse brauserisse meelde.
 - Kui sul on mitu töörolli, vali **Profiil ja seaded → Tööroll → Salvesta profiil**. Tööroll muudab vaikimisi vaateid ja kande liiki. Avatud haiguslugu, autor ja määratud õigused säilivad.
-- Külgriba ahendatakse nupuga **Ahenda külgriba**. Kitsal ekraanil avaneb külgriba menüünupust ja sulgub Esc-klahviga.
+- Külgriba ahendatakse nupuga **Ahenda külgriba**. Tahvelarvutis avaneb patsiendi haiguslugu ahendatud külgribaga. Kitsal ekraanil avaneb külgriba menüünupust ja sulgub Esc-klahviga.
+- Vali kalendris päev, sisesta kellaaeg ja vajuta sisestusklahvi. Täistunni puhul piisab tunnist (`9` → `09:00`, `12` → `12:00`). Minutid sisesta kahe numbriga (`905` → `09:05`, `1347` → `13:47`). Kuupäeva saad sisestada ilma punktideta (`04122026 930` → `04.12.2026 09:30`).
+- Nupp **Ajavalikud** avab tunnid ja minutid, mille saad valida hiire või puudutusega. Kinnita valik nupuga **Salvesta**. Nupp **Kohe** valib EHIS-e kehtiva kuupäeva ja kellaaja.
 
 ### Jagatud töökoht ja seansi lõpp
 
-- Brauseri nuppudega **Tagasi** ja **Edasi** saad naasta varem avatud vaadetesse. Kui vahekaart jääb taustale, peidab EHIS töövaate. Naasmisel kontrollitakse seanssi ja õigusi uuesti. Õiguste muutumisel võib töövaade lähtestuda. Patsiendi nime pole brauseri vahekaardi pealkirjas. Kontrolli pärast navigeerimist haigusloo päises nime, isikukoodi ja valitud visiiti.
+- Brauseri nuppudega **Tagasi** ja **Edasi** saad naasta varem avatud vaadetesse. Vahekaardile naastes kontrollib EHIS seanssi ja õigusi taustal. Õiguste muutumisel võib töövaade lähtestuda. Patsiendi nime pole brauseri vahekaardi pealkirjas. Kontrolli pärast navigeerimist haigusloo päises nime, isikukoodi ja valitud visiiti.
 - Töötaja seanss lõpeb vaikimisi pärast 30 minutit tegevusetust, IT-administraatoril pärast 15 minutit. Kasutaja või rolli ajapiir võib erineda. Seansi pikim kestus on vaikimisi üks ööpäev.
 - Enne töökoha üleandmist logi välja ja oota kinnitust. Sama seanssi kasutavad vahekaardid saavad väljalogimise teate. Aknast lahkumine ega selle sulgemine ei lõpeta seanssi. Kui väljalogimist ei saa kinnitada, lukusta töökoht ja proovi uuesti. Teisest seadmest lõpetatud seansi mõju võib ilmneda järgmise kontrolli ajal.
 
 ### Patsiendiportaal
 
-Patsiendiportaalil (`/portal/`) ja töötaja töövaatel on eraldi seansid. Kui kasutasid mõlemat, logi mõlemast välja. Patsiendiportaalis lõpeb seanss pärast 15 minutit tegevusetust või hiljemalt tund pärast sisselogimist.
+Patsiendiportaalil (`/portal/`) ja töötaja töövaatel on eraldi seansid. Kui kasutasid mõlemat, logi mõlemast välja. Patsiendiportaalis asub nupp **Logi välja** külgriba allservas, kitsal ekraanil ülemise menüüriba paremas servas. Seanss lõpeb pärast 15 minutit tegevusetust või hiljemalt tund pärast sisselogimist.
 
-Portaal peidab taustale jääva vahekaardi sisu. Naasmisel, jaotise vahetamisel ning nuppude **Tagasi** ja **Edasi** kasutamisel küsib portaal serverilt värsked andmed. Kontrolli päises patsiendi nime. Saatmata vormiandmed säilivad sama seansi ajal jaotise ja keele vahetamisel. Lehe uuesti laadimisel, konto vahetamisel või seansi lõppemisel need kustuvad.
+Keele muutmiseks vali päises oma nimi ja jaotises **Keel** kas **Eesti** või **English**. Enne sisselogimist saad keele valida otse sisselogimislehel.
+
+Jaotises **Kodused mõõtmised** saad lisada vererõhu, veresuhkru ja kehakaalu näite. Peritoneaaldialüüsi vahetuse saad lisada aktiivse peritoneaaldialüüsi ajal. Varasemad näidud jäävad ajalukku. Vali **Veresuhkur**, et sisestada näit käsitsi või proovida demosensori andmete sünkroonimist. Demosensor kasutab ainult väljamõeldud andmeid.
+
+Vahekaardile või aknasse naastes kontrollib portaal ligipääsu taustal. Avatud vaade jääb kontrolli ajal nähtavaks. Kui ligipääsu ei saa kinnitada, peidab portaal andmed. Jaotise vahetamisel ning nuppude **Tagasi** ja **Edasi** kasutamisel küsib portaal serverilt värsked andmed. Kontrolli päises patsiendi nime. Saatmata vormiandmed säilivad sama seansi ajal jaotise ja keele vahetamisel. Lehe uuesti laadimisel, konto vahetamisel või seansi lõppemisel need kustuvad.
 
 ## Patsiendi leidmine ja haigusloo avamine
 
@@ -45,23 +51,27 @@ Päises on isikuandmed, asukoht, allergiad, ravipiirangud ja viimased näitajad.
 
 ## Haiguslugu
 
-- Vasakul on visiidid ja haiglaravid, paremal **Kokkuvõte** ja sündmused. Vali episood, et kitsendada ajajoont.
+- Ülaservas on valitud ravijuhu nimi. Klõpsa sellel, et valida mõni muu visiit või haiglaravi. Valik kehtib ka teistel vahekaartidel.
+- Analüüside riba rühmitab kõrvalekalded: **Halveneb**, **Muud kõrvalekalded** ja **Paraneb**. Normis tulemustest on näha arv. Tulemusel klõpsates avaneb graafik.
+- Vasakul on **Ravi kulg**, paremal diagnoosid, **Ootel ja tegemata** ning haigla ja kodused ravimid ühes tabelis.
+- Valitud ravijuhu **Epikriis** või **Vahekokkuvõte** avaneb ravijuhu nime kõrval olevast nupust. Mitme dokumendi korral on seal menüü **Kokkuvõtted**.
+- **Väljakirjutamine ja üleviimine** koondab epikriisi koostamise, väljakirjutamise ja üleviimised. Muud toimingud on menüüs **Veel**.
 - Arhiveeritud haigusjuhul on märge **Arhiveeritud**; selle andmed on endiselt loetavad.
 - Vali sündmuse liik. Rea või noole vajutamisel näed kogu kannet ja lubatud toiminguid. Ajajoonel on ka korraldused, vastused, protseduurid, ravimisündmused ja üleviimised.
-- **Diagnoosid** ja **Probleemide loend** on visiidi all. Diagnoose lisavad arstid ja residendid RHK-10 kataloogist.
+- **Probleemide loend** on jaotises **Diagnoosid**. Diagnoose lisavad arstid ja residendid RHK-10 kataloogist.
 - Uue diagnoosi aknas võimaldab **Varasemad diagnoosid** valida sama patsiendi varasema koodi. Vaata diagnoos käesoleva ravijuhu jaoks üle ja salvesta eraldi. Varasema diagnoosi ravijuht, autor ja aeg säilivad uue diagnoosi päritoluandmetes.
 ### Intensiivravi jälgimine
 
 Arst, resident või õde valib statsionaarse patsiendi andmetes **Raviprofiil → Intensiivravi**. Avaneb jälgimise, infusioonipumpade, tegevuste ja TISS-76 vahekaart. Uus haiglaravi algab üldravi profiiliga. Voodivahetus profiili ei muuda. Üldravi taastamisel jäävad varasemad kanded loetavaks.
 ### Erialakirjed ja õendus
 
-- Ava **Erialakirjed → Sirvi erialasid** ning vali näiteks **Kliinilised uuringud** või **Toitumine**.
+- Ava **Erialakirjed** ning vali näiteks **Kliinilised uuringud** või **Toitumine**.
 - **Sõeluuringute andmed** on avatav ka siis, kui patsiendil pole praegu vajalikku sõeluuringut. Sama otsetee on haigusloo tegevuste menüüs. Päise **Sõeluuring** nupp ilmub siis, kui patsiendile on sõeluuring vajalik, ja avab sama patsiendi sõeluuringute vaate.
 - **Toitumine → Patsiendi toidutellimused** näitab avatud patsiendi menüüd, piiranguid ja lisatoitu valitud kuupäevaks ning toidukorraks. **Koduse toitmisravi teenused** näitab selle patsiendi teenuseid, vastutajat ja järgmise kontakti kuupäeva. **Ühised töövahendid** koondab eraldi märgistatud ühiskasutuse vahendid, näiteks toitmise teatmikud või kliiniliste uuringute registri ja kandidaatide otsingu; patsiendiandmete kuvamine järgib ligipääsuõigusi.
 - **Õendusabi → Õendusplaan → Eluliste näitajate mõõtmisajad** näitab tavapäraseid vitaalnäitajate mõõtmisaegu ning kehtivat tihendatud jälgimise sagedust, kui see on määratud. **Muuda tavapäraseid mõõtmisaegu** võimaldab aegu muuta, lisada või eemaldada. **Salvesta mõõtmisajad** salvestab ajad kellaaja järjekorras ja asendab senise tihendatud mõõtmissageduse. Need on kliinilise jälgimise ajad; neid hallatakse õendusplaanis.
 ### Dialüüsi kalender ja broneerimisluba
 
-- Vali **Erialakirjed → Sirvi erialasid → Dialüüs**. Seerial määra nädalapäevad, algus ja seansside arv. Kontrolli kattuvusi. Dialüüsikohad töötavad ka riigipühadel.
+- Vali **Erialakirjed → Dialüüs**. Seerial määra nädalapäevad, algus ja seansside arv. Kontrolli kattuvusi. Dialüüsikohad töötavad ka riigipühadel.
 - Välise koha lisamiseks vali **Vastuvõtuajad → Veel → Ava vastuvõtuajad → Ruum → Uus haiglaväline dialüüsikoht**. Sisesta igale kohale eraldi nimi ja määra ajad. Koht ilmub ruumide kalendrisse ja dialüüsiseeria broneerimise valikusse. Demo ei võta teise asutusega ühendust.
 - Arst või resident määrab broneerimisloa kehtivuse ja seansside arvu nädalas. Portaalis broneerimiseks märgi **Luba patsiendil aegu broneerida**. Piirang hõlmab kõiki kohti ja dokumenteeritud seansse. Päevas on lubatud üks seanss.
 - Loa lõpetamisel säilivad varasemad broneeringud. Vabasta aeg eraldi valikuga **Tühista vastuvõtt**.
@@ -101,7 +111,7 @@ Dokumentatsiooni reas ja laiendatud sündmuses on õiguste järgi nähtavad **Pa
 
 ### Skoori lisamine patsiendi haigusloosse
 
-1. Vali patsiendi raviepisood ja ava **Haiguslugu → Kokkuvõte → Veel → Skoorid**. Aknas **Skoorid ja skaalad** saad väljal **Otsi skoori** otsida nime või lühendi järgi.
+1. Vali patsiendi raviepisood ja ava **Haiguslugu → Veel → Skoorid**. Aknas **Skoorid ja skaalad** saad väljal **Otsi skoori** otsida nime või lühendi järgi.
 2. Vali kasutusel olev skoor. Kontrolli eeltäidetud andmeid ja nende allikaid, täida puuduvad väljad ning kontrolli arvutatud tulemust.
 3. Arst, resident, õde või füsioterapeut saab valida **Salvesta haigusloosse**. Kui soovid tulemust ka päevikusse lisada, ava salvestatud tulemus ja vali **Lisa tulemus päevikusse**.
 
@@ -150,8 +160,8 @@ Proovi võtmisel seob EHIS tellimuse siis avatud raviepisoodiga. Kui patsient on
 
 **Kaugvisiit** vajab broneerimisel vaba aega. Visiidil pole valikut **Ilma ajata**. Nupp **Uus ambulatoorne visiit** alustab visiiti kohe. Kui tahad telefonikontakti alles planeerida, on arstil ja residendil kaks võimalust.
 
-- **Ainult järelkontrolli plaan.** Ava **Haiguslugu → Väljakirjutamine ja üleviimine → Üleviimised ja järelkontroll → Veel → Jälgimine**. Kirjuta väljale **Järelravi juhis** näiteks „Telefonikontakt pärast vereanalüüside vastuste saabumist“ ja vali **Salvesta**. Juhis ei lisa patsienti ootenimekirja ega broneeri aega.
-- **Saatekiri ambulatoorsesse ootenimekirja.** Vali **Haiguslugu → Kokkuvõte → Uus tellimus → Konsultatsioonid** ja klõpsa eriala nimel.
+- **Ainult järelkontrolli plaan.** Ava **Haiguslugu → Väljakirjutamine ja üleviimine → Järelravi juhis** (ambulatoorsel visiidil menüüs **Visiidi lõpetamine**). Kirjuta väljale **Järelravi juhis** näiteks „Telefonikontakt pärast vereanalüüside vastuste saabumist“ ja vali **Salvesta**. Juhis ei lisa patsienti ootenimekirja ega broneeri aega.
+- **Saatekiri ambulatoorsesse ootenimekirja.** Vali **Haiguslugu → Uus tellimus → Konsultatsioonid** ja klõpsa eriala nimel.
   Aknas **Uus saatekiri** muuda **Saaja** vaikevalik **Konsultatsioon osakonnas** sobivaks erialaks rühmast **Ambulatoorne vastuvõtt**.
   Kontrolli raviepisoodi ja kiireloomulisust. Kirjuta väljale **Küsimus**, millal on vaja telefonikontakti. **Saada saatekiri** jätab taotluse aega ootama. Kõnet ei algatata automaatselt.
 

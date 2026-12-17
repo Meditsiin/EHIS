@@ -8,23 +8,24 @@ import { icd10Name, findIcd10 } from './icd10.js';
 import { encounterDiagnoses, mainDiagnosis, problemList, newDiagnosis } from './diagnoses.js';
 import { criticalFlag, resultFlag, resultReference } from './lab-results.js';
 import { careTeamFor } from './care-teams.js';
-import { activeEncounter, stayEncounterIds, canRecordDischarge } from './adt.js';
+import { activeEncounter, stayEncounterIds } from './adt.js';
 import { seedConfig } from './or-icu.js';
 import { procedureLabel } from './procedure-codes.js';
 import { limitsLabel } from './patient-case.js';
-import { allows } from './permissions.js';
+import { allows, documentAccessLevel } from './permissions.js';
 import { plainText } from './rich-text.js';
 import { documentationType, withoutSections } from './documents.js';
-import { icon, addButton, inputValue, richText, h, errorBox, showError, sectionHeader, sectionList, cancel, dictationButton, footer } from './views.js';
+import { icon, addButton, inputValue, richText, h, errorBox, showError, sectionHeader, menuItem, menuGroup, cancel, dictationButton, footer } from './views.js';
 import { aiEnabled, aiFormatButton, aiNotice, sourceCard, summaryText } from './ai.js';
 
 export const documentSections = {
   // The narrative sections of an inpatient discharge summary, in the order of TEHIK's "Statsionaarne epikriis" 10.1 format;
-  // every section is required before signing. Diagnoses, laboratory results, imaging and medicines are structured rows
-  // (doc.diagnoses, doc.labs, doc.imaging, doc.medications) that documentParts places between them.
-  epicrisis: [['anamnesis', 'Anamnesis'], ['procedures', 'Procedures (NCSP codes)'], ['course', 'Course and procedures'], ['treatment', 'Treatment in hospital'], ['condition', 'Condition at discharge'], ['recommendations', 'Recommendations and follow-up'], ['incapacity', 'Incapacity for work']],
+  // every section is required before signing. Diagnoses, procedures, laboratory results, imaging and medicines are structured rows
+  // (doc.diagnoses, doc.procedures, doc.labs, doc.imaging, doc.medications) that documentParts places between them.
+  // Summaries saved before procedures became rows keep them as text in sections.procedures.
+  epicrisis: [['anamnesis', 'Anamnesis'], ['course', 'Hospital course'], ['treatment', 'Treatment in hospital'], ['condition', 'Condition at discharge'], ['recommendations', 'Recommendations and follow-up'], ['incapacity', 'Incapacity for work']],
   // An interim summary during a long stay: the summary's sections so far, without incapacity, with the same keys so the final summary can start from it.
-  interim: [['anamnesis', 'Anamnesis'], ['procedures', 'Procedures (NCSP codes)'], ['course', 'Course and procedures'], ['treatment', 'Treatment in hospital'], ['condition', 'Current condition'], ['recommendations', 'Further plan']],
+  interim: [['anamnesis', 'Anamnesis'], ['course', 'Hospital course'], ['treatment', 'Treatment in hospital'], ['condition', 'Current condition'], ['recommendations', 'Further plan']],
   autopsy: [['clinical', 'Clinical summary'], ['causeOfDeath', 'Presumed cause of death'], ['question', 'Question for the pathologist']],
   // Medical certificate of cause of death: the chain a) to d), the underlying cause last.
   'death-certificate': [['timeOfDeath', 'Time of death'], ['causeA', 'a) Immediate cause'], ['causeB', 'b) Due to'], ['causeC', 'c) Due to'], ['causeD', 'd) Underlying cause'], ['otherConditions', 'Other significant conditions'], ['manner', 'Manner of death']],
@@ -35,10 +36,12 @@ export const hasParts = kind => kind === 'epicrisis' || kind === 'interim';
 // Anamnesis comes from existing work or direct entry, including verbatim dictation.
 export const aiDocumentSection = (kind, key) => key !== 'anamnesis' && Object.hasOwn(documentSections, kind)
   && documentSections[kind].find(([id]) => id === key);
+// Draft with AI writes the narrative sections only; treatment and incapacity are lists compiled from the record.
+export const aiDraftSection = (kind, key) => hasParts(kind) && ['course', 'condition', 'recommendations'].includes(key) && aiDocumentSection(kind, key);
 // The medicines part is the medication list itself, never text to edit: the home list at discharge, the hospital prescriptions in an interim summary.
 export const medicationTitles = { epicrisis: 'Medications at discharge', interim: 'Current medications' };
 // Sections that may stay empty when signing (a short cause-of-death chain).
-const optionalSections = { 'death-certificate': ['causeB', 'causeC', 'otherConditions'], interim: ['procedures'] };
+const optionalSections = { 'death-certificate': ['causeB', 'causeC', 'otherConditions'] };
 // The stop reason of hospital prescriptions ended by the discharge: they are still the medicines at discharge (model.hospitalStop).
 export { dischargeStopReason };
 export const certificateTypes = ['Sick leave', 'Care leave'];
@@ -130,20 +133,31 @@ export function epicrisisCandidates(record, encounterId) {
       .map(item => { const test = tests[item.testId]; return { id: item.id, testId: item.testId, label: test.label, panel: analyses[`${sampleOf(item)}|${item.testId}`], discipline: disciplineOf(test), sample: sampleOf(item), value: item.value, unit: test.unit, reference: item.perinatal?.needsGestation ? null : resultReference(item.testId, item), time: item.time, flag: labFlag(item.testId, item.value, item) }; }),
     imaging: (record.imaging || []).filter(item => stay.includes(item.encounterId) && shownImaging.includes(item.status)).toSorted(byTime)
       .map(({ id, title, modality, time, impression }) => ({ id, title, modality, time, impression })),
+    // A performed procedure counts while its report is pending. SIM13 5D3: an operation or procedure case lists every
+    // procedure its note records (primary and secondary, e.g. PCI after angiography), one row per NCSP code.
+    // shortcut: codes come from the seeded service list, not services an administrator added later.
+    procedures: record.events.filter(event => stay.includes(event.encounterId) && event.type === 'procedure' && ['Done', 'Result pending'].includes(event.status)).toSorted(byTime)
+      .flatMap(event => event.procedureCodes?.length
+        ? event.procedureCodes.map(code => ({ id: `${event.id}:${code}`, time: event.time, label: ncspName(code) || procedureLabel(code, 'en') || code, code }))
+        : [{ id: event.id, time: event.time, label: event.label, code: seedConfig.services.find(item => item.label === event.label)?.ncsp || null }]),
   };
 }
+const ncspName = code => seedConfig.services.find(item => item.ncsp === code)?.label;
+export const procedureTitle = 'Procedures (NCSP codes)';
+// A coded procedure is named in the reader's language; the stored label is the English fallback.
+export const procedureLine = row => `${day(row.time)} ${(row.code && !ncspName(row.code) && procedureLabel(row.code, getLanguage())) || recordText(row.label)}${row.code ? ` (NCSP ${row.code})` : ''}`;
 // The stay's diagnoses (the encounter's own first), then the problem list's chronic conditions. A summary has one main
 // diagnosis: an earlier encounter's main one (the ED working diagnosis) is listed as secondary once the stay has its own.
 export function summaryDiagnoses(record, stay) {
   const rows = [...stay.flatMap(id => encounterDiagnoses(record, id)), ...problemList(record)].filter((item, index, all) => all.findIndex(other => other.code === item.code) === index);
   return rows.map(({ id, code, kind, certainty }, index) => ({ id, code, kind: kind === 'Main' && rows.findIndex(item => item.kind === 'Main') !== index ? 'Secondary' : kind, certainty }));
 }
-// A new summary starts with every diagnosis and imaging report, and the first and last value of each abnormal test.
+// A new summary starts with every diagnosis, procedure and imaging report, and the first and last value of each abnormal test.
 export function defaultSelection(candidates) {
   // An analyte can move between panels and standalone orders during the same stay.
   const chronological = candidates.labs.toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time));
   const abnormal = Object.values(Object.groupBy(chronological, row => row.testId)).filter(rows => rows.some(row => row.flag)).flatMap(rows => [rows[0].id, rows.at(-1).id]);
-  return { diagnosisIds: candidates.diagnoses.map(row => row.id), labIds: [...new Set(abnormal)], imagingIds: candidates.imaging.map(row => row.id) };
+  return { diagnosisIds: candidates.diagnoses.map(row => row.id), procedureIds: candidates.procedures.map(row => row.id), labIds: [...new Set(abnormal)], imagingIds: candidates.imaging.map(row => row.id) };
 }
 // Diagnoses keep the author's order; laboratory and imaging rows keep the record's.
 function pickRows(ids, rows, ordered) {
@@ -152,7 +166,8 @@ function pickRows(ids, rows, ordered) {
 }
 
 // Validates a new document, or a change to `current`; returns { sections } and, for a summary, its diagnoses, labs and imaging rows.
-// input: { kind, encounterId, sections: { key: text }, sign } plus, for a summary, { diagnosisIds, labIds, imagingIds }.
+// input: { kind, encounterId, sections: { key: text }, sign } plus, for a summary, { diagnosisIds, procedureIds, labIds, imagingIds }.
+// procedureIds may be left out (clients from before procedures became rows): the summary then lists none.
 export function draftDocument(input, record, current = null) {
   const kind = current ? current.kind : input?.kind;
   if (!documentSections[kind]) invalid('Choose a document type.');
@@ -181,11 +196,11 @@ export function draftDocument(input, record, current = null) {
   if (hasParts(kind)) {
     const candidates = epicrisisCandidates(record, encounterId);
     // Medicines are copied from the list on every save, never typed: a signed summary keeps the list as it was when signed.
-    parts = { diagnoses: pickRows(input.diagnosisIds, candidates.diagnoses, true), labs: pickRows(input.labIds, candidates.labs), imaging: pickRows(input.imagingIds, candidates.imaging), medications: medicationRows(record, encounterId, kind) };
+    parts = { diagnoses: pickRows(input.diagnosisIds, candidates.diagnoses, true), procedures: pickRows(input.procedureIds ?? [], candidates.procedures), labs: pickRows(input.labIds, candidates.labs), imaging: pickRows(input.imagingIds, candidates.imaging), medications: medicationRows(record, encounterId, kind) };
     if (input.sign && !parts.diagnoses.length) throw Object.assign(new Error('Choose at least one diagnosis before signing.'), { section: 'diagnoses' });
     // TEHIK: the laboratory section is mandatory when tests were done during the stay.
     if (input.sign && candidates.labs.length && !parts.labs.length) throw Object.assign(new Error('Choose at least one laboratory result before signing.'), { section: 'labs' });
-  } else if (['diagnosisIds', 'labIds', 'imagingIds'].some(key => input[key] !== undefined)) invalid('Only a discharge summary lists diagnoses, results and reports.');
+  } else if (['diagnosisIds', 'procedureIds', 'labIds', 'imagingIds'].some(key => input[key] !== undefined)) invalid('Only a discharge summary lists diagnoses, results and reports.');
   // Name the first empty section; the dialog scrolls to it.
   const empty = input.sign && documentSections[kind].find(([key]) => !result[key] && !optionalSections[kind]?.includes(key));
   if (empty) throw Object.assign(new Error(`Complete “${empty[1]}” before signing.`), { section: empty[0] });
@@ -228,10 +243,23 @@ export function medicationRows(record, encounterId, kind) {
 }
 export const medicationLine = row => row.status === 'Stopped' ? `${recordText(row.name)} · ${recordText(row.route)}: ${t('Stopped')}${row.reason ? ' · ' + row.reason : ''}`
   : `${recordText(row.name)} ${recordText(row.dose)} · ${recordText(row.route)} · ${recordText(row.frequency)}${row.timing ? ' · ' + row.timing : ''}${row.until ? ' · ' + t('until {date}', { date: day(row.until + 'T12:00:00Z') }) : ''}${row.givenElsewhere ? ' · ' + t('given by a care provider such as the dialysis unit, not at home') : ''}${row.change === 'new' ? ` (${t('new')})` : row.change === 'changed' ? ` (${t('changed')}${row.reason ? ': ' + row.reason : ''})` : ''}${row.hold ? ` · ${t(row.hold)}${row.holdReason ? ': ' + row.holdReason : ''}` : ''}`;
+// The medicines as a table: what to take in columns, what changed as a badge with its reason.
+export function medicationTable(rows) {
+  const badge = (tone, label, reason) => `<span class="badge ${tone}">${h(t(label))}</span>${reason ? ' ' + h(reason) : ''}`;
+  const note = row => [
+    row.status === 'Stopped' ? badge('neutral', 'Stopped', row.reason) : row.change === 'new' ? badge('teal', 'new') : row.change === 'changed' ? badge('amber', 'changed', row.reason) : '',
+    row.hold ? badge('amber', row.hold, row.holdReason) : '',
+    row.until ? h(t('until {date}', { date: day(row.until + 'T12:00:00Z') })) : '',
+    row.givenElsewhere ? h(t('given by a care provider such as the dialysis unit, not at home')) : '',
+  ].filter(Boolean).join('<br>');
+  return `<div class="table-scroll"><table class="epi-meds"><thead><tr>${['Medicine', 'Dose', 'Route', 'Frequency', 'Note'].map(label => `<th scope="col">${h(t(label))}</th>`).join('')}</tr></thead><tbody>${rows.map(row => row.status === 'Stopped'
+    ? `<tr class="epi-stopped"><th scope="row">${h(recordText(row.name))}</th><td></td><td>${h(recordText(row.route))}</td><td></td><td>${note(row)}</td></tr>`
+    : `<tr><th scope="row">${h(recordText(row.name))}</th><td>${h(recordText(row.dose))}</td><td>${h(recordText(row.route))}</td><td>${h(recordText(row.frequency))}${row.timing ? `<br><span class="small">${h(row.timing)}</span>` : ''}</td><td>${note(row)}</td></tr>`).join('')}</tbody></table></div>`;
+}
 // Prefer a dedicated history. Otherwise take the first arrival note, including a linked ED visit.
 const historyExclusions = {
-  'medical-history': ['Assessment and plan'],
-  admission: ['Working diagnosis', 'Treatment plan', 'Information and consent'],
+  'medical-history': ['Complaints', 'Assessment and plan'],
+  admission: ['Complaints', 'Working diagnosis', 'Treatment plan', 'Information and consent'],
   emergency: ['Investigations', 'Treatment given', 'Disposition'],
   outpatient: ['Assessment', 'Plan', 'Follow-up'],
 };
@@ -240,7 +268,7 @@ function caseHistory(record, stay, encounter) {
   const notes = (record.notes || []).filter(note => stay.includes(note.encounterId) && mayCompileNote(note)
     && !['Voided', 'Entered in error', 'Cancelled'].includes(note.status) && !note.addendumTo && note.body)
     .sort((a, b) => Date.parse(at(a)) - Date.parse(at(b)));
-  // Use the latest eligible account as a single attributed draft. The ward may
+  // Use the latest eligible account as a single draft. The ward may
   // have clarified the ER history. Keep arrival-note fallbacks chronological.
   const histories = notes.filter(note => note.kind === 'medical-history').reverse();
   const arrivals = notes.filter(note => ['emergency', 'admission', 'outpatient'].includes(note.kind));
@@ -252,8 +280,9 @@ function caseHistory(record, stay, encounter) {
     const body = withoutSections(plainText(note.version ? note.body : recordText(note.body)), kind, historyExclusions[kind], et);
     const headings = documentationType(kind).sections.flatMap(label => [label + ':', et(label) + ':']);
     if (!body.split('\n').some(line => line.trim() && !headings.includes(line.trim()))) continue;
-    const title = recordText(note.title || documentationType(kind).title);
-    return `${t('From {title}, {author}, {date}', { title, author: note.author || '', date: day(at(note)) })}:\n${body}`;
+    // The section is the anamnesis, so its own heading goes; later headings (past history) stay.
+    const lead = ['History of present illness:', et('History of present illness') + ':'].find(head => body.toLocaleLowerCase().startsWith(head.toLocaleLowerCase()));
+    return lead ? body.slice(lead.length).trim() : body;
   }
   const visit = record.emergency?.find(item => stay.includes(item.encounterId) && item.triage?.complaint);
   const arrival = record.encounters.find(item => stay.includes(item.id) && item.type === 'Emergency');
@@ -266,9 +295,9 @@ export function caseItems(record, encounterId, kind = 'epicrisis', appointments 
   const encounter = record.encounters.find(item => item.id === encounterId);
   if (!encounter) return [];
   const diagnoses = encounterDiagnoses(record, encounterId);
-  // A summary lists imaging reports as their own rows, so its course leaves them out.
+  // A summary lists procedures and imaging reports in their own parts, so its course leaves them out.
   const stay = stayEncounterIds(record, encounterId);
-  const events = record.events.filter(event => stay.includes(event.encounterId) && ['encounter', 'procedure', ...(hasParts(kind) ? [] : ['imaging'])].includes(event.type) && event.status === 'Done')
+  const events = record.events.filter(event => stay.includes(event.encounterId) && ['encounter', ...(hasParts(kind) ? [] : ['procedure', 'imaging'])].includes(event.type) && event.status === 'Done')
     .toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time));
   const eventText = event => {
     const report = event.reportId && (record.imaging || []).find(item => item.id === event.reportId);
@@ -298,27 +327,31 @@ export function caseItems(record, encounterId, kind = 'epicrisis', appointments 
   }
   const keys = documentSections[kind].map(([key]) => key);
   const history = caseHistory(record, stay, encounter);
-  // Procedures with their NCSP code from the service list.
-  // shortcut: codes come from the seeded service list, not services an administrator added later.
-  // A performed procedure counts while its report is pending.
-  // SIM13 5D3: an operation or procedure case lists every procedure its note records (primary and secondary, e.g. PCI after angiography).
-  const ncspName = code => seedConfig.services.find(item => item.ncsp === code)?.label;
-  const procedures = record.events.filter(event => stay.includes(event.encounterId) && event.type === 'procedure' && ['Done', 'Result pending'].includes(event.status)).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).flatMap(event => {
-    if (event.procedureCodes?.length) return event.procedureCodes.map(code => `${day(event.time)} ${ncspName(code) ? recordText(ncspName(code)) : procedureLabel(code, getLanguage()) || code} (NCSP ${code})`);
-    const code = seedConfig.services.find(item => item.label === event.label)?.ncsp;
-    return `${day(event.time)} ${recordText(event.label)}${code ? ` (NCSP ${code})` : ''}`;
+  // Medicines given during the stay, one line per medicine: its routes, the dose and frequency when they never changed,
+  // and the days given within the stay (overlapping or next-day prescriptions merge).
+  const stayStart = Date.parse(encounter.start), stayEnd = Date.parse(encounter.end || getDemoNow());
+  const given = (record.medications || []).filter(item => item.status !== 'Entered in error' && Date.parse(item.start) <= stayEnd && (!item.end || Date.parse(item.end) >= stayStart))
+    .toSorted((a, b) => Date.parse(a.start) - Date.parse(b.start));
+  const dateOf = ms => tallinnDate(new Date(ms).toISOString()), showDate = date => day(date + 'T12:00:00Z');
+  const treatment = [...Map.groupBy(given, item => item.drugId || recordText(item.name).toLocaleLowerCase()).values()].map(items => {
+    const periods = [];
+    for (const item of items) {
+      const from = dateOf(Math.max(Date.parse(item.start), stayStart));
+      const end = item.end ? Math.min(Date.parse(item.end), stayEnd) : encounter.end ? stayEnd : null, to = end === null ? null : dateOf(end);
+      const last = periods.at(-1);
+      if (last && (last.to === null || Date.parse(from) - Date.parse(last.to) <= 86400000)) last.to = last.to === null || to === null ? null : to > last.to ? to : last.to;
+      else periods.push({ from, to });
+    }
+    const same = key => new Set(items.map(item => item[key])).size === 1 ? recordText(items[0][key]) : '';
+    const held = items.find(item => item.status === 'Paused'), paused = held ? ` (${t('Paused')}${held.holds?.at(-1)?.reason ? ': ' + held.holds.at(-1).reason : ''})` : '';
+    return [`${recordText(items[0].name)}${same('dose') ? ' ' + same('dose') : ''}`, [...new Set(items.map(item => recordText(item.route)))].join(', '), same('frequency'),
+      periods.map(({ from, to }) => to === null ? t('from {date}', { date: showDate(from) }) : to === from ? showDate(from) : `${showDate(from)}–${showDate(to)}`).join(', ') + paused].filter(Boolean).join(' · ');
   });
-  // Medicines given during the stay, with when they were started, changed or stopped.
-  const stayEnd = Date.parse(encounter.end || getDemoNow());
-  const treatment = (record.medications || []).filter(item => item.status !== 'Entered in error' && Date.parse(item.start) <= stayEnd && (!item.end || Date.parse(item.end) >= Date.parse(encounter.start)))
-    .toSorted((a, b) => Date.parse(a.start) - Date.parse(b.start))
-    .map(item => `${recordText(item.name)} ${recordText(item.dose)} · ${recordText(item.route)} · ${recordText(item.frequency)} (${t(item.status)}${item.status === 'Paused' && item.holds?.at(-1)?.reason ? ': ' + item.holds.at(-1).reason : ''}, ${day(item.start)}${item.end ? '–' + day(item.end) : ''}${item.replaces ? ', ' + t('changed') : ''})`);
   const certificates = (record.workCertificates || []).filter(item => item.status !== 'Cancelled' && item.start <= tallinnDate(encounter.end || getDemoNow()) && (!item.end || item.end >= tallinnDate(encounter.start)))
     .map(item => `${t(item.type)} ${item.start}–${item.end || t('open')} · ${item.diagnosisCode}`);
   return [
     ...(history ? [{ section: 'anamnesis', text: history }] : []),
     ...course.map(text => ({ section: 'course', text })),
-    ...procedures.map(text => ({ section: 'procedures', text })),
     ...treatment.map(text => ({ section: 'treatment', text })),
     ...certificates.map(text => ({ section: 'incapacity', text })),
     // The current treatment limitations, so the condition never repeats an older decision copied from a note.
@@ -339,7 +372,7 @@ export function bookedFollowUp(record, appointments = [], now = getDemoNow()) {
 export function draftSections(items, kind = 'epicrisis') {
   return Object.fromEntries(documentSections[kind].map(([key]) => {
     const lines = items.filter(item => item.section === key).map(item => item.text);
-    return [key, lines.length ? lines.join('\n') : ['procedures', 'treatment', 'incapacity'].includes(key) ? t('None recorded.') : ''];
+    return [key, lines.length ? lines.join('\n') : ['treatment', 'incapacity'].includes(key) ? t('None recorded.') : ''];
   }));
 }
 // Use the panel recorded on each row, even when only one component was chosen.
@@ -422,25 +455,27 @@ export function documentParts(doc) {
   // Summaries saved before diagnoses and results became rows kept them as text.
   const diagnoses = doc.diagnoses ? (doc.diagnoses.length ? `<ol class="epi-rows">${doc.diagnoses.map(item => `<li>${h(diagnosisLine(item))}</li>`).join('')}</ol>` : none) : richText(doc.sections?.diagnoses || '—');
   const labs = doc.labs ? (doc.labs.length ? laboratoryTables(doc.labs) : none) : richText(doc.sections?.results || '—');
+  const procedures = doc.procedures ? (doc.procedures.length ? narrativeBlock('procedures', doc.procedures.map(procedureLine).join('\n')) : none) : narrativeBlock('procedures', doc.sections?.procedures || '—');
   const imaging = doc.imaging?.length ? `<ul class="epi-rows">${doc.imaging.map(row => `<li><strong>${h(day(row.time))} ${h(recordText(row.title))}</strong>${row.modality ? ` · ${h(t(row.modality))}` : ''}<br>${h(recordText(row.impression || ''))}</li>`).join('')}</ul>` : none;
   // Summaries saved before the medicines became rows kept them as text.
-  const medications = doc.medications ? (doc.medications.length ? `<ul class="epi-rows">${doc.medications.map(row => `<li>${h(medicationLine(row))}</li>`).join('')}</ul>` : none) : richText(doc.sections?.medications || '—');
+  const medications = doc.medications ? (doc.medications.length ? medicationTable(doc.medications) : none) : richText(doc.sections?.medications || '—');
   // TEHIK order: final diagnosis, anamnesis, procedures, radiology, laboratory, then the treatment summary onwards; medicines follow the recommendations.
   const after = narrative.findIndex(([key]) => key === 'recommendations') + 1;
-  return [['diagnoses', 'Diagnoses', diagnoses], ...narrative.slice(0, 2), ['imaging', 'Imaging', imaging], ['labs', 'Laboratory results', labs], ...narrative.slice(2, after), ['medications', medicationTitles[doc.kind], medications], ...narrative.slice(after)];
+  return [['diagnoses', 'Diagnoses', diagnoses], narrative[0], ['procedures', procedureTitle, procedures], ['imaging', 'Imaging', imaging], ['labs', 'Laboratory results', labs], ...narrative.slice(1, after), ['medications', medicationTitles[doc.kind], medications], ...narrative.slice(after)];
 }
+const documentPart = ([key, label, html]) => `<section class="report-block${shortForm.includes(key) ? ' epi-short' : ''}" data-epi-part="${key}"><h3>${h(t(label))}</h3>${html}</section>`;
 function documentBlocks(doc, preview = false) {
   const parts = documentParts(doc);
   const jump = hasParts(doc.kind) ? `<div class="epi-jump print-hide"><span class="select-wrap"><select data-native-select data-epi-jump aria-label="${h(t('Jump to section'))}">
     <option value="">${h(t('Jump to section'))}</option>
     ${parts.map(([key, label]) => `<option value="${key}">${h(t(label))}</option>`).join('')}
   </select></span>${preview ? printButtons(doc.kind) : ''}</div>` : '';
-  return `<article class="epi-document">${jump}${parts.map(([key, label, html]) => `<section class="report-block${shortForm.includes(key) ? ' epi-short' : ''}" data-epi-part="${key}"><h3>${h(t(label))}</h3>${html}</section>`).join('')}</article>`;
+  return `<article class="epi-document">${jump}${parts.map(documentPart).join('')}</article>`;
 }
 
 // Signed summaries of the patient's other encounters and from other providers, newest first: sources to copy from.
 // Interim summaries of this encounter, newest first: the final summary can start from one.
-export const interimSummaries = (record, encounterId) => (record.dischargeDocuments || []).filter(item => !item.external && item.kind === 'interim' && item.encounterId === encounterId).toSorted((a, b) => Date.parse(b.signedAt || b.updatedAt || b.createdAt) - Date.parse(a.signedAt || a.updatedAt || a.createdAt));
+export const interimSummaries = (record, encounterId) => (record.dischargeDocuments || []).filter(item => !item.external && item.kind === 'interim' && item.encounterId === encounterId).toSorted(newestDocument);
 export const priorSummaries = (record, encounterId) => (record.dischargeDocuments || [])
   .filter(item => item.kind === 'epicrisis' && item.status === 'Signed' && (item.external || item.encounterId !== encounterId))
   .toSorted((a, b) => Date.parse(b.signedAt) - Date.parse(a.signedAt));
@@ -507,37 +542,62 @@ const writer = () => app.state.role === 'clinician' && canWriteSummary(app.state
 const docsOf = record => record.dischargeDocuments || [];
 const encounterName = (record, id) => recordText(record.encounters.find(item => item.id === id)?.label || '');
 const submissionsOf = (record, doc) => (record.caseClosures || []).flatMap(item => item.submissions).filter(item => item.documentId === doc.id);
-const docButton = doc => `<button class="encounter-item" data-epi-open="${h(doc.id)}"><span class="encounter-heading"><strong>${h(t(documentTitles[doc.kind]))}</strong><span>${h(t(doc.external ? 'Other provider' : doc.status))}</span></span><span class="encounter-dates">${doc.external ? h(t(doc.provider)) + ' · ' : ''}${h(doc.author)} · ${app.date(doc.signedAt || doc.createdAt, { year: 'numeric' })}</span></button>`;
-const certificateButton = item => `<button class="encounter-item" data-tvl-open="${h(item.id)}"><span class="encounter-heading"><strong>${h(t(item.type))}</strong><span>${h(t(item.status))}</span></span><span class="encounter-dates">${app.date(item.start + 'T12:00:00Z', { year: 'numeric' })} – ${item.end ? app.date(item.end + 'T12:00:00Z', { year: 'numeric' }) : h(t('open'))} · ${h(item.diagnosisCode)}${item.external ? ' · ' + h(t(item.issuedBy)) : ''}</span></button>`;
-
-// part 'summary': the discharge summary and case closure, shown under the diagnoses; 'certificates': incapacity for work, in Discharge and care transitions.
-export function dischargeBlock(part) {
+const shortDay = value => app.date(value, { year: 'numeric' });
+const openDocument = doc => `${doc.note ? 'data-note' : 'data-epi-open'}="${h(doc.id)}"`;
+const docItem = doc => menuItem(documentTitles[doc.kind], openDocument(doc), { state: [doc.external ? t(doc.provider) : t(doc.status), shortDay(doc.signedAt || doc.createdAt)].join(' · ') });
+// Certificates of incapacity for work, among the documents in the chart's More menu.
+export function certificateItems() {
   const record = app.record(), id = app.state.encounterId, encounter = record.encounters.find(item => item.id === id);
-  if (part === 'certificates') return sectionHeader('Incapacity for work', encounter && writer() ? addButton('New certificate', 'data-tvl-new') : '')
-    + sectionList((record.workCertificates || []).filter(item => !encounter || item.encounterId === id).map(certificateButton), 'No incapacity for work certificates.');
-  if (!encounter) return sectionHeader('Discharge summaries') + sectionList(docsOf(record).toSorted((a, b) => Date.parse(b.signedAt || b.createdAt) - Date.parse(a.signedAt || a.createdAt)).map(docButton), 'No discharge summaries recorded.');
+  return (record.workCertificates || []).filter(item => !encounter || item.encounterId === id).map(item => menuItem(item.type, `data-tvl-open="${h(item.id)}"`, { state: [t(item.status), `${shortDay(item.start + 'T12:00:00Z')} – ${item.end ? shortDay(item.end + 'T12:00:00Z') : t('open')}`].join(' · ') })).join('')
+    + (encounter && writer() ? menuItem('New certificate of incapacity for work', 'data-tvl-new', { glyph: 'plus' }) : '');
+}
+const newestDocument = (a, b) => Date.parse(b.signedAt || b.updatedAt || b.createdAt) - Date.parse(a.signedAt || a.updatedAt || a.createdAt);
+// Only a stay discharged here misses its summary; imported history never had one.
+const missingSummary = (record, encounter) => Boolean(encounter?.type === 'Inpatient' && encounter.status === 'Completed' && encounter.dischargedBy && writer())
+  && !docsOf(record).some(doc => !doc.external && doc.kind === 'epicrisis' && doc.encounterId === encounter.id);
+// The written summaries of the selected stay in the chart's action row: one opens directly, several open as a menu, newest first.
+// All visits together list every document. menu is the chart's own menu builder.
+export function summaryActions(menu) {
+  const record = app.record(), id = app.state.encounterId, encounter = record.encounters.find(item => item.id === id);
+  // An imported stay keeps its discharge summary as a note.
+  const imported = record.events.filter(event => event.label === documentTitles.epicrisis && (!encounter || event.encounterId === id)
+    && record.notes.some(note => note.id === event.noteId && documentAccessLevel(app.state.currentUser, note.kind) !== 'none'))
+    .map(event => ({ id: event.noteId, kind: 'epicrisis', status: 'Signed', signedAt: event.time, note: true }));
+  const docs = [...docsOf(record).filter(doc => !encounter || (!doc.external && hasParts(doc.kind) && doc.encounterId === id)), ...imported].toSorted(newestDocument), [doc] = docs;
+  const label = doc && [t(documentTitles[doc.kind]), doc.status === 'Draft' ? t('Draft') : '', doc.kind === 'interim' || !encounter ? app.date(doc.signedAt || doc.createdAt) : ''].filter(Boolean).join(' · ');
+  return (docs.length > 1 ? menu('chart-summaries', h(t('Summaries')), docs.map(docItem).join(''), '', 'action-menu-list')
+    : doc ? `<button type="button" class="secondary-button record-action" ${openDocument(doc)}>${h(label)}</button>` : '')
+    + (missingSummary(record, encounter) ? addButton('Prepare discharge summary', 'data-epi-new="epicrisis"') : '');
+}
+// A signed document as one line of text for the clinical course, and in full when its row is open.
+export const documentText = doc => documentSections[doc.kind].filter(([key]) => doc.sections?.[key]).map(([key, label]) => `${t(label)}: ${plainText(doc.sections[key]).replace(/\s+/g, ' ').trim()}`).join(' ');
+export const documentHtml = doc => `<article class="epi-document">${documentParts(doc).map(documentPart).join('')}</article>`;
+
+// Writing the stay's summaries, case closure and death documents, in the chart's discharge menu.
+export function dischargeItems() {
+  const record = app.record(), id = app.state.encounterId, encounter = record.encounters.find(item => item.id === id);
+  if (!encounter) return '';
   const own = kind => docsOf(record).find(doc => !doc.external && doc.kind === kind && doc.encounterId === id);
-  const summary = own('epicrisis'), autopsy = own('autopsy'), certificate = own('death-certificate'), closure = (record.caseClosures || []).find(item => item.encounterId === id);
-  const caseLine = closure ? `<p class="small muted">${h(t('Case closed'))} · ${app.stamp(closure.closedAt)} · ${h(closure.closedBy)}</p>`
-    : caseOpen(record, encounter) ? `<div class="row wrap"><span class="badge amber">${h(t('Case open'))}</span>${writer() ? `<button class="secondary-button" data-case-close>${h(t('Close case'))}</button>` : ''}</div>` : '';
-  const death = encounter.dischargeDestination === 'Deceased' ? `<div class="reversal-preview"><div class="eyebrow">${h(t('Death recorded'))}</div><p>${h(t('An autopsy referral is compiled from the case for review and signing.'))}</p>${autopsy ? sectionList([docButton(autopsy)], '') : writer() ? `<button class="secondary-button" data-epi-new="autopsy">${h(t('Review autopsy referral'))}</button>` : ''} ${certificate ? sectionList([docButton(certificate)], '') : writer() ? `<button class="secondary-button" data-epi-new="death-certificate">${h(t('Death certificate'))}</button>` : ''} ${canBookTransport(app.state.currentUser) ? `<button class="secondary-button" data-transport-calendar>${h(t('Book mortuary transport'))}</button>` : ''}</div>` : '';
-  const basis = !summary && writer() ? latestSpecialtySummary(record, id, app.state.currentUser?.specialty, app.state.demoUsers || []) : null;
-  const interims = interimSummaries(record, id);
+  const summary = own('epicrisis'), closure = (record.caseClosures || []).find(item => item.encounterId === id), write = writer();
+  const note = parts => `<p class="menu-note">${parts.filter(Boolean).map(h).join(' · ')}</p>`;
+  const basis = !summary && write ? latestSpecialtySummary(record, id, app.state.currentUser?.specialty, app.state.demoUsers || []) : null;
   // The discharge summary compiles from the current record; an interim summary's text (a state since passed) is offered under
   // "Compile from the record" rather than copied in.
-  const actions = writer() ? (summary ? '' : addButton('Prepare discharge summary', 'data-epi-new="epicrisis"') + (basis ? addButton(t('From the latest {specialty} summary', { specialty: t(app.state.currentUser.specialty) }), `data-epi-basis="${h(basis.id)}"`) : ''))
-    + (encounter.status === 'Active' ? addButton('Interim summary', 'data-epi-new="interim"') : '') : '';
-  // The stay's discharge status where nurses look; the doctor discharges from here as well as from the stay actions.
-  const plan = (app.state.bedPlans || []).find(item => item.patientId === record.patient.id && item.encounterId === id)?.plannedDischarge, user = app.state.currentUser;
-  const status = encounter.type !== 'Inpatient' ? '' : encounter.status === 'Active'
-    ? `<p class="small">${h(t('Discharge by doctor pending'))} · ${h(t(summary?.status === 'Signed' ? 'Summary signed' : 'Summary not signed'))}${plan ? ` · ${h(t('Planned discharge'))} ${app.stamp(plan)}` : ''}${app.state.role === 'clinician' && canRecordDischarge(user, record, encounter) ? ` <button class="secondary-button" data-adt="discharge" data-encounter-id="${h(id)}">${h(t('Discharge patient'))}</button>` : ''}</p>`
-    : encounter.dischargedBy ? `<p class="small muted">${h(t('Discharged'))} · ${app.stamp(encounter.end)} · ${h(recordText(encounter.dischargeDestination || ''))}${encounter.receivingHospital ? ` · ${h(encounter.receivingHospital)}` : ''}${encounter.departureTransport ? ` · ${h(t('Departure transport'))}: ${h(encounter.departureTransport)}` : ''}${encounter.escort ? ` · ${h(t('Escort'))}: ${h(encounter.escort)}` : ''} · ${h(encounter.dischargedBy)}</p>` : '';
-  return sectionHeader('Discharge summary', actions)
-    + sectionList([...(summary ? [docButton(summary)] : []), ...interims.map(docButton)], 'No discharge summary for this encounter.') + status + caseLine + death;
+  const summaries = (!summary && write ? (missingSummary(record, encounter) ? '' : menuItem('Prepare discharge summary', 'data-epi-new="epicrisis"', { glyph: 'plus', state: t('Not started') }))
+    + (basis ? menuItem(t('From the latest {specialty} summary', { specialty: t(app.state.currentUser.specialty) }), `data-epi-basis="${h(basis.id)}"`, { glyph: 'plus' }) : '') : '')
+    + (write && encounter.status === 'Active' ? menuItem('Interim summary', 'data-epi-new="interim"', { glyph: 'plus' }) : '');
+  // The stay's discharge status where nurses look.
+  const status = encounter.type !== 'Inpatient' ? '' : encounter.status === 'Active' ? note([t('Discharge by doctor pending'), t(summary?.status === 'Signed' ? 'Summary signed' : 'Summary not signed')])
+    : encounter.dischargedBy ? note([t('Discharged'), app.stamp(encounter.end), recordText(encounter.dischargeDestination || ''), encounter.receivingHospital, encounter.departureTransport && `${t('Departure transport')}: ${encounter.departureTransport}`, encounter.escort && `${t('Escort')}: ${encounter.escort}`, encounter.dischargedBy]) : '';
+  const caseState = closure ? note([t('Case closed'), app.stamp(closure.closedAt), closure.closedBy]) : !caseOpen(record, encounter) ? '' : write ? menuItem('Close case', 'data-case-close', { state: t('Case open') }) : note([t('Case open')]);
+  const deathDocument = (kind, label) => own(kind) ? docItem(own(kind)) : write ? menuItem(label, `data-epi-new="${kind}"`) : '';
+  const death = encounter.dischargeDestination === 'Deceased' ? menuGroup('Death recorded', deathDocument('autopsy', 'Review autopsy referral') + deathDocument('death-certificate', 'Death certificate')
+    + (canBookTransport(app.state.currentUser) ? menuItem('Book mortuary transport', 'data-transport-calendar') : '')) : '';
+  return summaries + status + caseState + death;
 }
 
 // Document viewer: also the print layout.
-function showDocument(id) {
+export function showDocument(id) {
   const record = app.record(), doc = docsOf(record).find(item => item.id === id);
   if (!doc) return;
   const identity = app.patientIdentity() || `<div class="print-only">${app.patientIdentity(record.patient, true)}</div>`;
@@ -568,8 +628,8 @@ function renderItems(kind) {
 function sectionEditor(kind, key, label, value, canRefresh) {
   const title = h(t(label)), id = `epi-section-${key}`;
   const allowAI = aiEnabled(app.state) && aiDocumentSection(kind, key);
-  const ai = hasParts(kind) && allowAI;
-  const generate = ai ? `<button type="button" class="${key === 'course' ? 'secondary-button' : 'text-button'}" data-epi-generate="${key}" aria-label="${title} · ${h(t('Draft with AI'))}">${app.icon('sparkle')}${h(t('Draft with AI'))}</button>` : '';
+  const ai = allowAI && aiDraftSection(kind, key);
+  const generate = ai ? `<button type="button" class="text-button" data-epi-generate="${key}" aria-label="${title} · ${h(t('Draft with AI'))}">${app.icon('sparkle')}${h(t('Draft with AI'))}</button>` : '';
   const input = kind === 'death-certificate'
     ? `<label class="field">${title}<input id="${id}" data-section="${key}" aria-label="${title}" maxlength="300" value="${h(value)}"/></label>`
     : `<div class="spread wrap"><label for="${id}">${title}</label>${generate}</div>
@@ -628,6 +688,7 @@ async function generateSection(button) {
 const editing = new WeakMap();
 const selectedParts = [
   ['diagnosisIds', 'diagnoses', 'data-epi-dx', 'Diagnoses'],
+  ['procedureIds', 'procedures', 'data-epi-proc', procedureTitle],
   ['labIds', 'labs', 'data-epi-lab', 'Laboratory results'],
   ['imagingIds', 'imaging', 'data-epi-img', 'Imaging'],
 ];
@@ -703,12 +764,12 @@ function showEditor(kind, doc = null, basisId = null) {
   const stay = record.encounters.find(item => item.id === encounterId), homeOpen = kind === 'epicrisis' && !signed && stay?.type === 'Inpatient' && stay.status === 'Active' ? homeListReview(record, stay).filter(row => row.kind !== 'new').length : 0;
   const homeNotice = homeOpen ? `<div class="reversal-preview"><p><strong>${h(t('Home medication list: {count} differences from the hospital prescriptions', { count: homeOpen }))}</strong></p><p class="small">${h(t('The medicines are the home medication list itself. Fix the list first; the draft is saved and reopened afterwards.'))}</p><button type="button" class="secondary-button" data-epi-home-review>${h(t('Fix the home medication list'))}</button></div>` : '';
   const medicines = summary ? medicationRows(record, encounterId, kind) : [];
-  const medicineBlock = summary ? `<div class="field"><span>${h(t(medicationTitles[kind]))}</span>${medicines.length ? `<ul class="epi-rows">${medicines.map(row => `<li>${h(medicationLine(row))}</li>`).join('')}</ul>` : `<p class="small muted">${h(t('None recorded.'))}</p>`}<p class="small muted">${h(t(kind === 'interim' ? 'From the hospital prescriptions. Change them in Medications; the summary copies them when it is saved.' : 'From the home medication list. Change the list, not the summary; the summary copies it when it is saved.'))}</p></div>` : '';
+  const medicineBlock = summary ? `<div class="field"><span>${h(t(medicationTitles[kind]))}</span>${medicines.length ? medicationTable(medicines) :`<p class="small muted">${h(t('None recorded.'))}</p>`}<p class="small muted">${h(t(kind === 'interim' ? 'From the hospital prescriptions. Change them in Medications; the summary copies them when it is saved.' : 'From the home medication list. Change the list, not the summary; the summary copies it when it is saved.'))}</p></div>` : '';
   const panel = (id, html) => summary ? `<section data-epi-panel="${id}" ${id === 'diagnoses' ? '' : 'hidden'}>${html}</section>` : html;
   app.openDialog(doc ? (signed ? 'Amend document' : 'Edit draft') : documentTitles[kind], `<form id="epi-form" class="note-form" data-kind="${kind}" data-id="${h(doc?.id || '')}" data-encounter="${h(encounterId)}">${app.patientIdentity()}<p class="small muted">${h(encounterName(record, encounterId))}${signed ? ' · ' + h(t('Signed documents keep every earlier revision.')) : ''}</p>`
     + (summary ? partsEditor(record, encounterId, doc, homeNotice) : '')
     + panel('documentation', `<details class="reversal-preview"><summary>${h(t('Compile from the record'))}</summary><label class="field">${h(t('Source'))}<span class="select-wrap"><select data-searchable id="epi-source" aria-label="${h(t('Source'))}">${sources.map(([value, label]) => `<option value="${h(value)}">${h(label)}</option>`).join('')}</select></span></label><div id="epi-items" class="stack"></div><button type="button" class="secondary-button" data-epi-insert>${h(t('Insert selected'))}</button></details>`
-    + documentSections[kind].map(([key, label]) => sectionEditor(kind, key, label, values[key] || '', compiled.some(item => item.section === key)) + (key === 'recommendations' ? medicineBlock : '')).join(''))
+    + documentSections[kind].map(([key, label]) => sectionEditor(kind, key, label, values[key] || '', compiled.some(item => item.section === key)) + (key === 'anamnesis' && summary ? procedurePicker(doc) : '') + (key === 'recommendations' ? medicineBlock : '')).join(''))
     + panel('summary', `<div class="print-only print-header"><strong>${h(t('Taara Regional Hospital'))}</strong><span>${h(t('Demonstration document with fictional data'))}</span></div><p class="feedback print-hide" role="status">${h(t('Review the whole document here. Pressing the sign button now signs it as shown.'))}</p><div id="epi-preview"></div>`)
     + `<section class="note-conflict" data-epi-conflict hidden></section>${errorBox('epi-error')}</form>`,
   `${cancel()}${signed ? '' : `<button class="secondary-button" data-epi-save="draft">${h(t('Save draft'))}</button>`}<button class="primary-button" data-epi-save="sign">${h(t(signed ? 'Save amendment' : kind === 'autopsy' ? 'Sign and send' : kind === 'epicrisis' ? 'Sign and mark for sending' : 'Sign'))}</button>`, 'Discharge');
@@ -767,6 +828,12 @@ function filterLabs(input) {
   panel.querySelector('[data-epi-no-match]').hidden = !!panel.querySelector('.epi-discipline:not([hidden])');
   panel.scrollTop = 0;
 }
+// The stay's procedures, ticked by default; a summary saved before procedures became rows starts with all of them too.
+function procedurePicker(doc) {
+  const ids = doc?.procedures ? doc.procedures.map(row => row.id) : candidates.procedures.map(row => row.id);
+  const rows = candidates.procedures.map(row => `<label class="check-row"><input type="checkbox" data-epi-proc="${h(row.id)}" ${ids.includes(row.id) ? 'checked' : ''}/><span>${h(procedureLine(row))}</span></label>`).join('');
+  return `<div class="epi-field" role="group" aria-labelledby="epi-procedures-title"><div class="spread wrap"><span id="epi-procedures-title">${h(t(procedureTitle))}</span></div>${rows ? `<div class="stack">${rows}</div>` : `<p class="small muted">${h(t('No procedures in this encounter.'))}</p>`}</div>`;
+}
 function partsEditor(record, encounterId, doc, homeNotice) {
   candidates = epicrisisCandidates(record, encounterId);
   // A diagnosis coded after the draft was saved (Add diagnosis) joins the draft's list.
@@ -786,14 +853,14 @@ function partsEditor(record, encounterId, doc, homeNotice) {
 function formInput(form, sign = false) {
   const ids = attribute => [...form.querySelectorAll(`[${attribute}]:checked`)].map(box => box.getAttribute(attribute));
   const sections = Object.fromEntries([...form.querySelectorAll('[data-section]')].map(area => [area.dataset.section, area.value]));
-  return { kind: form.dataset.kind, encounterId: form.dataset.encounter, sections, sign, ...(hasParts(form.dataset.kind) ? { diagnosisIds: ids('data-epi-dx'), labIds: ids('data-epi-lab'), imagingIds: ids('data-epi-img') } : {}) };
+  return { kind: form.dataset.kind, encounterId: form.dataset.encounter, sections, sign, ...(hasParts(form.dataset.kind) ? { diagnosisIds: ids('data-epi-dx'), procedureIds: ids('data-epi-proc'), labIds: ids('data-epi-lab'), imagingIds: ids('data-epi-img') } : {}) };
 }
 function showTab(id) {
   for (const button of app.dialog.querySelectorAll('[data-epi-tab]')) button.setAttribute('aria-pressed', String(button.dataset.epiTab === id));
   for (const section of app.dialog.querySelectorAll('[data-epi-panel]')) section.hidden = section.dataset.epiPanel !== id;
   if (id !== 'summary') return;
   const input = formInput(app.dialog.querySelector('#epi-form')), pick = (rows, ids) => ids.map(item => rows.find(row => row.id === item));
-  app.dialog.querySelector('#epi-preview').innerHTML = documentBlocks({ kind: input.kind, sections: input.sections, diagnoses: pick(candidates.diagnoses, input.diagnosisIds), labs: candidates.labs.filter(row => input.labIds.includes(row.id)), imaging: candidates.imaging.filter(row => input.imagingIds.includes(row.id)), medications: medicationRows(app.record(), input.encounterId, input.kind) }, true);
+  app.dialog.querySelector('#epi-preview').innerHTML = documentBlocks({ kind: input.kind, sections: input.sections, diagnoses: pick(candidates.diagnoses, input.diagnosisIds), procedures: candidates.procedures.filter(row => input.procedureIds.includes(row.id)), labs: candidates.labs.filter(row => input.labIds.includes(row.id)), imaging: candidates.imaging.filter(row => input.imagingIds.includes(row.id)), medications: medicationRows(app.record(), input.encounterId, input.kind) }, true);
 }
 function moveDiagnosis(target) {
   const row = target.closest('li');

@@ -63,6 +63,16 @@ export function createRadiology({ db, fail, fields, text, change, currentTime, n
   const payload = user => ({ imagingOrders: orders(), imagingReports: reports().filter(row => user?.role === 'radiologist' || releasedStatuses.includes(row.status)) });
   const acknowledgementSource = id => { const row = reports().find(item => item.id === id); return row && releasedStatuses.includes(row.status) ? { patientId: row.patientId, version: row.version, row } : null; };
 
+  // Timed outgoing referrals and patient transfers share the partner's
+  // modality calendar. Staff can still refer outside portal booking hours.
+  function partnerAvailability(book, hospitalId, modality, minutes, except) {
+    const occupied = book.imagingOrders.filter(order => order.id !== except && order.status === 'ordered'
+      && order.destinationId === hospitalId && order.modality === modality && order.scheduledAt);
+    return start => !occupied.some(order =>
+      Date.parse(start) < Date.parse(order.scheduledAt) + (order.minutes ?? minutes) * 60000
+      && Date.parse(order.scheduledAt) < Date.parse(start) + minutes * 60000);
+  }
+
   function create(body, role, user, snapshot) {
     if (role !== 'clinician' || !canOrderImaging(user)) fail(403, 'Only doctors and residents order imaging.');
     fields(body, ['patientId', 'encounterId', 'studyId', 'fields', 'modality', 'region', 'exam', 'contrast', 'priority', 'question', 'scheduledAt', 'pregnancy', 'allergyOverride', 'destinationId', 'machineId', 'sourceOrderId', 'reuseReviewed', 'side']);
@@ -83,6 +93,8 @@ export function createRadiology({ db, fail, fields, text, change, currentTime, n
     const answers = checkFieldValues(body.fields, prerequisites(book.config, study));
     let draft;
     try { draft = draftImagingOrder({ ...body, modality }, record, study); } catch (error) { fail(400, error.message); }
+    if (destinationId && draft.scheduledAt && !approvalChainOf(study).length &&
+        !partnerAvailability(book, destinationId, modality, study.minutes)(draft.scheduledAt)) fail(409, 'This time is no longer available.');
     if (destinationId && body.machineId != null) fail(400, 'Local imaging machines cannot be assigned to another hospital.');
     // F13: an urgent or emergency examination without a chosen time is not booked into a slot; it joins the worklist now, as soon as possible.
     // SIM13 4W3: an urgent study may also have an agreed time outside the booking hours (a 24-hour control CT at 23:00).
@@ -117,7 +129,25 @@ export function createRadiology({ db, fail, fields, text, change, currentTime, n
     const machineId = chooseMachine(study, body.machineId === undefined ? order.machineId : body.machineId, body.scheduledAt, book, order.id);
     const scheduledAt = checkStudyTime(study, body.scheduledAt, book, order.id, machineId);
     if (scheduledAt === order.scheduledAt && machineId === (order.machineId ?? null)) fail(400, 'Choose a different time or machine.');
+    return saveSchedule(order, scheduledAt, machineId, study, book, user);
+  }
+  function saveSchedule(order, scheduledAt, machineId, study, book, user, hospitalId = order.hospitalId) {
     const after = { ...order, scheduledAt, machineId, machineLabel: '', fieldStrength: '', ...machineDetails(book, machineId), minutes: study.minutes, scheduledBy: user.name, updatedAt: currentTime(), version: order.version + 1 };
+    if (hospitalId !== order.hospitalId || order.portalOrigin) {
+      // Only a confirmed portal transfer has a return route to the original scanner.
+      const origin = order.portalOrigin || { hospitalId: order.hospitalId, machineId: order.machineId };
+      after.hospitalId = hospitalId;
+      if (hospitalId === origin.hospitalId) {
+        delete after.destinationId;
+        delete after.portalOrigin;
+      } else {
+        after.portalOrigin = origin;
+        after.destinationId = hospitalId;
+        delete after.machineId;
+        delete after.machineLabel;
+        delete after.fieldStrength;
+      }
+    }
     saveOrder.run(after.id, JSON.stringify(after));
     return change('imaging.scheduled', 'imagingOrder', after.id, after.patientId, order, after);
   }
@@ -278,5 +308,5 @@ export function createRadiology({ db, fail, fields, text, change, currentTime, n
     return null;
   }
   const reset = () => db.exec('DELETE FROM imaging_orders; DELETE FROM imaging_reports;');
-  return { mutate, applyTo, payload, reset, acknowledgementSource };
+  return { mutate, applyTo, payload, reset, acknowledgementSource, saveSchedule, partnerAvailability };
 }

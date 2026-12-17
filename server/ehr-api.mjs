@@ -1,7 +1,7 @@
 import { profileRequest, profile, measure } from './ehr-profile.mjs';
 import { projectCharts, sections, summaryNotes, summaryImaging, summaryLabs, summaryVisits } from './ehr-chart-sections.mjs';
 import { createDirectoryFilters, createPatientPages } from './ehr-patient-pages.mjs';
-import { searchCatalogues, linkedCatalogues } from './ehr-catalogue-search.mjs';
+import { searchCatalogues, linkedCatalogues, labOverview } from './ehr-catalogue-search.mjs';
 import { addressDetails, searchAddresses } from './ehr-addresses.mjs';
 import { reusedOrderSource } from '../ehr/order-context.js';
 import { createCareTransitions } from './ehr-care-transitions.mjs';
@@ -13,7 +13,7 @@ import { PostgresDatabase, identifier, defaultLocation as defaultDatabase } from
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { tests as labTests, patientRecords, kinRelations, bloodTypes, emptyListText, getDemoNow, tallinnDate, tallinnTimeToISO, workTasks, draftOrder, confirmOrder, draftOrderSeries, confirmOrderSeries, splitOrderCommand, addOnTests, updateCareEvent, draftPrescription, isCurrentMedication, updateDose, pauseMedication, draftVitals, latestMeasuredWeight, vitalSummary, warningText, updateInfusion, plannedDoses, infusionState, singleBagDone, onceStatus, importCandidates, activeObservationPlan } from '../ehr/model.js';
 import { createDemoClock } from './ehr-clock.mjs';
 import { getStaffItems, staffStatuses, withWorkflowHistory, partnerLab, partnerLabs } from '../ehr/staff.js';
@@ -646,7 +646,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
   }
   const billing = createBilling(db, { fail, fields, text, change, currentTime, nextId, volumePages });
   // r3: interfaces, FHIR/CDA, attachments and the patient portal; inbound messages act through mutate() like people do.
-  const interop = createInterop(db, { defaultLanguage: () => settings().defaultLanguage, disclose: accessLog.disclose, fail, fields, text, change, currentTime, nextId, roleRequired, post: (route, body, role, user) => mutate('POST', route, body, role, user), workspace: selectedSnapshot, currentSnapshot, byCode: adt.byCode, patientBatches, audit: appendAudit, readJson: json, send, readableBy: (user, snapshot) => readableBy(user, snapshot), fileDetail: (patientId, field, value) => saveDetail.run(patientId, field, JSON.stringify(value)), labResultRows: labResults.rows, labPayload: labResults.payload, demoSignIn: () => demoSignIn(), event: (...args) => security.event(...args), locked: (...args) => security.locked(...args), notice: (...args) => teamwork.notice(...args) });
+  const interop = createInterop(db, { clockMode: () => clock.current().mode, scheduling: { outpatient, orders: () => orderBook, radiology, people: allStaff, canRead }, defaultLanguage: () => settings().defaultLanguage, disclose: accessLog.disclose, fail, fields, text, change, currentTime, nextId, roleRequired, post: (route, body, role, user) => mutate('POST', route, body, role, user), workspace: selectedSnapshot, currentSnapshot, byCode: adt.byCode, patientBatches, audit: appendAudit, readJson: json, send, readableBy: (user, snapshot) => readableBy(user, snapshot), fileDetail: (patientId, field, value) => saveDetail.run(patientId, field, JSON.stringify(value)), labResultRows: labResults.rows, labPayload: labResults.payload, demoSignIn: () => demoSignIn(), event: (...args) => security.event(...args), locked: (...args) => security.locked(...args), notice: (...args) => teamwork.notice(...args) });
   // r5: order catalogue, service orders, order sets, consilia, forms and bed bookings; their nested saves reuse mutate() like the ED does.
   const post = (route, body, user) => mutate('POST', route, body, 'clinician', user);
   const beds = createBeds(db, { capacity, fail, fields, text, change, currentTime, nextId, roleRequired, post, config: () => orderBook.config(), notify: (...args) => orderBook.notify(...args) });
@@ -670,7 +670,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     if (storedAccess(id).disabled) return false;
     const stored = storedProfile(id).passwordHash || (demoSignIn() ? hashOfDemoPassword : null);
     if (security.locked(id, activeAddress)) { secondFailures.push({ account: id, reason: 'second checker locked' }); return false; }
-    const matches = passwordMatches(password, stored || hashOfDemoPassword) && Boolean(stored);
+    const matches = checkPassword(password, stored || hashOfDemoPassword) && Boolean(stored);
     if (!matches) secondFailures.push({ account: id, reason: 'wrong second-checker password' });
     return matches;
   }
@@ -1768,7 +1768,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         }
       }
     }
-    const clinical = scrub({ teamwork: staffWork, ...patientCase.payload(user), billing: billing.payload(snapshot.billing, user), ...interop.payload(), ...orderBook.payload(user, base) });
+    const clinical = scrub({ teamwork: staffWork, ...patientCase.payload(user), billing: billing.payload(snapshot.billing, user), ...interop.payload(user), ...orderBook.payload(user, base) });
     const visible = scopeNoteValues({ ...snapshot, now: getDemoNow(), clock: clock.current(), currentUser: user, environment: ops.environment, staffTag, ...people, settings: settings(), voiceModel: ai.voiceModel(), ...(isAdmin(user) ? { aiKeySet: ai.keySet() } : {}), roles: security.roles(), session: { idleMinutes: idleMinutesOf(user) }, ...departmental, ...clinical, careTransitions: { ...scrub(snapshot.careTransitions), flow: careTransitions.flow(snapshot, user) }, admin: snapshot.admin, ...scrub(beds.payload()) }, user, denied);
     visible.catalogueSelections = linkedCatalogues(visible);
     return visible;
@@ -2177,6 +2177,27 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       const updated = { ...note, status: 'Voided', editable: false, version: note.version + 1, updatedAt: currentTime() };
       saveNote.run(JSON.stringify(updated), note.id);
       return change('note.voided', 'note', note.id, note.patientId, note, updated);
+    }
+    // A finished entry that should not exist (duplicate, wrong visit) is marked entered in error with a reason.
+    // It leaves the chart with its addenda; the text stays in the revision history. A draft is deleted instead.
+    match = route.match(/^\/notes\/([^/]+)\/error$/);
+    if (method === 'POST' && match) {
+      roleRequired(role, 'clinician');
+      fields(body, ['expectedVersion', 'reason']);
+      const note = noteById(match[1]);
+      if (!note || note.movedOut) fail(404, 'The note was not found.');
+      if (documentAccessLevel(user, note.kind) !== 'write') fail(403, 'Your role cannot change this document type.');
+      if (!noteReadable(note, user)) fail(403, 'This note is not in your selected audience.');
+      if (!ownsNote(note, user) && !isAdmin(user)) fail(403, 'Only the note author or an administrator can mark this note as entered in error.');
+      const reason = text(body.reason, 'Reason', 200);
+      if (body.expectedVersion !== note.version || ['Draft', 'Voided'].includes(note.status)) fail(409, note.status === 'Draft' ? 'Delete the draft instead.' : 'This note was changed in another session. Review the saved version before merging.', { code: 'version_conflict' });
+      const error = { status: 'Voided', editable: false, voidedAt: currentTime(), voidedBy: user.name, voidReason: reason };
+      const addenda = note.addendumTo ? [] : readAddenda.all(note.id).map(row => JSON.parse(row.data)).filter(item => item.status !== 'Voided' && !item.movedOut);
+      return [note, ...addenda].map(entry => {
+        const updated = { ...entry, ...error, version: entry.version + 1, updatedAt: error.voidedAt };
+        saveNote.run(JSON.stringify(updated), entry.id);
+        return change('note.voided', 'note', entry.id, entry.patientId, entry, updated);
+      });
     }
     // An entry saved under the wrong patient moves to the right one with a reason, keeping its id, author and time.
     // The wrong chart keeps an "entered in error" placeholder without the text; both charts' histories record the move.
@@ -3176,7 +3197,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     const profile = found ? storedProfile(found.id) : {};
     const stored = profile.passwordHash || (found && demoSignIn() ? hashOfDemoPassword : null);
     // The password is checked even when there is nothing to match, so the answer takes as long for an unknown account.
-    const matches = passwordMatches(body.password, stored || hashOfDemoPassword) && Boolean(stored);
+    const matches = checkPassword(body.password, stored || hashOfDemoPassword) && Boolean(stored);
     if (!found) refuse('unknown account');
     if (!matches) refuse(stored ? 'wrong password' : 'no own password');
     const user = withProfile(found);
@@ -3198,6 +3219,11 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     return startSession(req, res, user, context, needsSecondFactor(user) ? 'password+totp' : 'password');
   }
   const hashOfDemoPassword = hashPassword(demoPassword);
+  // Where the sign-in page shows the shared password and lists the accounts, the slow hash protects nothing.
+  const demoDigest = createHash('sha256').update(demoPassword).digest();
+  const checkPassword = (password, stored) => stored === hashOfDemoPassword && openSignIn()
+    ? typeof password === 'string' && timingSafeEqual(createHash('sha256').update(password).digest(), demoDigest)
+    : passwordMatches(password, stored);
   // Without the shared password, the first administrator signs in with EHR_ADMIN_PASSWORD until they set their own;
   // administrators then issue one-time passwords to the others.
   if (!demoSignIn() && process.env.EHR_ADMIN_PASSWORD) {
@@ -3374,6 +3400,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       if (ids) result.directoryPaged = true;
       if (clinical && (expanded || compact)) result.aiSummaries = ai.chartSummaries(result);
       if (summarize) projectCharts(result, expanded, check === 'navigate');
+      if (summarize && allows(result.currentUser, 'orderLab')) result.labOverview = labOverview(result.admin.config);
       // Only include charts that passed the workspace's current care and role checks.
       const readable = new Set(result.records.filter(record => !record.restricted).map(record => record.patient.id));
       result.recentChartIds = recent.filter(id => readable.has(id));
@@ -3553,7 +3580,9 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
           db.exec('BEGIN');
           let before, after;
           try {
+            db.prepare('SELECT pg_advisory_xact_lock(hashtext(?),hashtext(?))').get(db.schema, 'clinical');
             ({ before, after } = clock.advance(body.now));
+            interop.reconcile();
             recordRoutingChanges();
             db.exec('COMMIT');
           } catch (error) { db.exec('ROLLBACK'); clock.refresh(); throw error; }
@@ -3577,7 +3606,8 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
       if (route === '/catalogues/search') {
         if (req.method !== 'POST') fail(405, 'Use POST for catalogue searches.');
         const input = await json(req, 4096);
-        send(res, 200, searchCatalogues(input, { workspace: () => selectedSnapshot([]), orderConfig: orderBook.config, fail }));
+        send(res, 200, searchCatalogues(input, { publishedCatalogue: admin.publishedCatalogue,
+          theatreConfig: orIcu.configuration, orderConfig: orderBook.config, fail }));
         return true;
       }
       if (req.method === 'GET' && route === '/teamwork/reminders') {
@@ -3604,7 +3634,9 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         fields(body, ['mode', 'now', 'expectedVersion']);
         db.exec('BEGIN');
         try {
+          db.prepare('SELECT pg_advisory_xact_lock(hashtext(?),hashtext(?))').get(db.schema, 'clinical');
           const { before, after } = clock.update(body);
+          interop.reconcile();
           recordRoutingChanges();
           appendAudit(change('clock.updated', 'clock', 'demo', '', before, after), 'clinician', user, context);
           db.exec('COMMIT');
@@ -3951,6 +3983,8 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         // Log derived responsibility changes separately. Scheduling staff never receive the affected charts.
         if (['/teamwork/coverage','/teamwork/absences'].includes(route) || route.startsWith('/admin/users/') || route.startsWith('/admin/roles/')) recordRoutingChanges(user,context);
         for (const entry of changes) appendAudit(entry, user.supportRole || role, user, context, reason);
+        if (!lockPatient && changes.some(entry => ['appointment', 'serviceOrder', 'imagingOrder', 'calendar', 'studySlot', 'studyHours', 'staffUpdate', 'teamwork', 'orderCatalogue'].includes(entry.entityType)
+          || entry.action.startsWith('reservation.') || route.startsWith('/study-') || route.startsWith('/specialties') || route.startsWith('/calendar/') || route.startsWith('/teamwork/'))) interop.reconcile();
         if (changes.some(item => item.entityType === 'location' || item.entityType === 'bed' ||
           item.entityType === 'encounter' && [item.before, item.after].some(stay => stay?.type === 'Inpatient'))) {
           const census = currentSnapshot().capacity;
@@ -4046,6 +4080,7 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
         if (clock.current().mode !== 'live' || observedMinute === minute || !beginWrite(db.schema,'clinical',Infinity)) return;
         try {
           recordRoutingChanges();
+          interop.reconcile();
           db.exec('COMMIT');
           observedMinute = minute;
         } catch (error) { db.exec('ROLLBACK'); throw error; }
@@ -4059,5 +4094,5 @@ export function createEhrApi({ deferStartup = false, background = true, postgres
     if (deferStartup && !timer) timer = setInterval(flushLogs, 100).unref();
   }
   if (!deferStartup) start();
-  return { handle, start, privatePaths: { files: privateFiles, folders: ops.privateFolders }, integrity: () => ({ ...security.verify(), sync_events: sync.verify() }), workspace: currentSnapshot, history: (...args) => clock.run(() => history(...args)), ops, isDatabaseFile: filename => privateFiles.includes(normalizePath(filename)) || ops.privateFolders.some(folder => normalizePath(filename).startsWith(normalizePath(folder) + path.sep)), close: () => { clearInterval(timer); clearInterval(routingTimer); ops.close(); db.close(); } };
+  return { handle, start, warmUp: () => db.warmUp(), privatePaths: { files: privateFiles, folders: ops.privateFolders }, integrity: () => ({ ...security.verify(), sync_events: sync.verify() }), workspace: currentSnapshot, history: (...args) => clock.run(() => history(...args)), ops, isDatabaseFile: filename => privateFiles.includes(normalizePath(filename)) || ops.privateFolders.some(folder => normalizePath(filename).startsWith(normalizePath(folder) + path.sep)), close: () => { clearInterval(timer); clearInterval(routingTimer); ops.close(); db.close(); } };
 }

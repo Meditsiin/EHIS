@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { comparisonEncounters, encounterRows, encounterObservationRecord, linkEncounters } from '../ehr/adt.js';
 import { chronologyEvents, filterChronology } from '../ehr/chronology.js';
-import { reviewSummary, resultReference, resultFlag, sampleColumns } from '../ehr/lab-results.js';
+import { entryValues, reviewSummary, resultReference, resultFlag, sampleColumns } from '../ehr/lab-results.js';
 
 test('samples collected at the same instant remain individually accessible', () => {
   const time = '2026-12-04T08:30:00Z';
@@ -12,7 +12,7 @@ test('samples collected at the same instant remain individually accessible', () 
   const columns = sampleColumns(observations);
   assert.deepEqual(columns.map(column => column.cells.get('hb').resultId), ['one', 'two', 'three']);
   assert.equal(columns[0].cells.size, 2);
-  assert.deepEqual(reviewSummary({ observations }, time, 'A').labs, [{ testId: 'hb', latest: next, previous: first }]);
+  assert.deepEqual(reviewSummary({ observations }, time, 'A').labs.filter(item => item.testId === 'hb').map(({ latest, previous }) => [latest, previous]), [[next, first]]);
 });
 
 test('summary and timeline follow the admission, including linked emergency care until the transfer is cancelled', t => {
@@ -79,4 +79,11 @@ test('observation rounds use the selected visit start and readings without chang
   assert.equal(record.patient.admission, '2026-12-01T08:00:00Z');
   assert.equal(record.vitals.length, 2);
   assert.equal(encounterObservationRecord(record, 'all'), record);
+});
+
+test('a chart entry never hides an abnormal value and names critical ones first', () => {
+  const high = Array.from({ length: 13 }, (_, index) => ({ testId: 'alt', value: 100 + index, flag: 'high' }));
+  const values = [{ testId: 'sodium', value: 140 }, ...high, { testId: 'lactate', value: 4.1, flag: 'high' }];
+  assert.deepEqual(entryValues(values).map(item => item.value), [4.1, ...high.map(item => item.value)], 'All flagged values, then no room for normal ones');
+  assert.deepEqual(entryValues([...Array(20).fill({ testId: 'sodium', value: 140 }), high[0]]).length, 12);
 });

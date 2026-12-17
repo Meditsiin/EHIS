@@ -74,6 +74,28 @@ function groupedLabs(rows) {
   return { groups, byGroup, all: groups.flatMap(({ id }) => byGroup.get(id)) };
 }
 const registryLabs = labIndex(false), allLabs = labIndex(true);
+function pricesFor(ids, config, today) {
+  if (!config) return {};
+  return Object.fromEntries(ids.map(id => [id, labTestPrice(id, config, today)]).filter(([, price]) => price != null));
+}
+function labPage(rows, total, prices) {
+  return { total, rows: rows.map(item => item.id), details: rows.map(item => item.row || null),
+    rowGroups: rows.map(item => item.group), prices };
+}
+// One page's worth of small, complete groups for the default picker. Keep
+// larger groups, national browsing and searches on the paged endpoint.
+export function labOverview(config) {
+  const index = allLabs.get('in-house'), day = tallinnDate(getDemoNow());
+  const small = {};
+  let remaining = 40;
+  for (const { id, count } of index.groups.toSorted((a, b) => a.count - b.count)) {
+    if (count > 8 || count > remaining) break;
+    const rows = index.byGroup.get(id);
+    small[id] = labPage(rows, count, pricesFor(rows.map(row => row.id), config, day));
+    remaining -= count;
+  }
+  return { groups: index.groups, total: index.all.length, small, day };
+}
 // Short test names such as ANA can also occur inside hundreds of unrelated names.
 function labRows(query) {
   const term = foldTerm(query.trim());
@@ -94,7 +116,7 @@ const match = (query, ...values) => textMatches(values.filter(Boolean).map(foldT
 const pageOf = (matches, page, size) => ({ total: matches.length, rows: matches.slice(page * size, (page + 1) * size) });
 
 // The request never controls the result limit or chooses arbitrary object fields.
-export function searchCatalogues(input, { workspace, orderConfig, fail }) {
+export function searchCatalogues(input, { workspace, publishedCatalogue, theatreConfig, orderConfig, fail }) {
   const { kind, query = '', system = '', page = 0, filter = '', modality = 'all', hospital = '', labRoute = '', language, date } = input || {};
   if (![kind, query, system, filter, modality, hospital].every(s => typeof s === 'string' && s.length <= 160)
     || !['', 'in-house', 'external'].includes(labRoute)
@@ -102,10 +124,11 @@ export function searchCatalogues(input, { workspace, orderConfig, fail }) {
     fail(400, 'Invalid catalogue query.');
   const today = tallinnDate(getDemoNow());
   // Each test's billed price today, shown as order metadata (SIM14 decision 2).
+  const published = key => publishedCatalogue ? publishedCatalogue(key) : workspace?.().admin?.config?.[key];
+  const operations = () => theatreConfig ? theatreConfig().services : workspace().orIcu.config.services;
   const labPrices = ids => {
-    const config = workspace?.().admin?.config;
-    if (!config) return {};
-    return Object.fromEntries(ids.map(id => [id, labTestPrice(id, config, today)]).filter(([, price]) => price != null));
+    const services = ids.length && published('services');
+    return services ? pricesFor(ids, { services }, today) : {};
   };
   switch (kind) {
     case 'systems': return { systems, sample };
@@ -122,14 +145,14 @@ export function searchCatalogues(input, { workspace, orderConfig, fail }) {
       return { rows: query.trim().length < 2 ? [] : searchProducts(query).slice(0, 20)
         .map(item => [item.name, item.strength, item.form].filter(Boolean).join(' ')) };
     case 'rhk10': {
-      const codes = workspace().admin.config.diagnosisCodes;
+      const codes = published('diagnosisCodes');
       return pageOf(query.trim() ? searchIcd10(query, Infinity, codes, today) : validIcd10(codes, today), page, 20);
     }
     case 'rfk': return pageOf(searchRfk(query, Infinity), page, 20);
     case 'ncsp':
     case 'ncsp-primary': return pageOf(searchProcedures(query, Infinity, kind === 'ncsp-primary'), page, 20);
     case 'operation': {
-      const services = workspace().orIcu.config.services;
+      const services = operations();
       const local = sample ? services : services.filter(item => item.id === 'cvc');
       const cvc = local.find(item => item.id === 'cvc');
       const direct = cvc && query.trim() && match(query, cvc.label, cvc.ncsp, ...cvcTerms) ? [cvc] : [];
@@ -160,9 +183,7 @@ export function searchCatalogues(input, { workspace, orderConfig, fail }) {
       const index = (system === 'elhr' ? registryLabs : allLabs).get(labRoute);
       if (kind === 'lab-groups') return { groups: index.groups, total: index.all.length };
       const result = pageOf(filter ? index.byGroup.get(filter) || [] : index.all, page, 40);
-      return { total: result.total, groups: page ? undefined : index.groups,
-        rows: result.rows.map(item => item.id), details: result.rows.map(item => item.row || null),
-        rowGroups: result.rows.map(item => item.group), prices: labPrices(result.rows.map(item => item.id)) };
+      return { ...labPage(result.rows, result.total, labPrices(result.rows.map(item => item.id))), groups: page ? undefined : index.groups };
     }
     case 'lab': {
       const panels = labRoute === 'external' ? [] : orderGroups.filter(panel => !query.trim() || match(query, panel.label, ...panelSearchTerms(panel), ...(labs.get(panel.code) || [])));
@@ -193,7 +214,7 @@ export function searchCatalogues(input, { workspace, orderConfig, fail }) {
       if (typeof group !== 'string' || group.length > 160 || ((kind === 'order-groups' || group) && !['radiology', 'endoscopy', 'services', 'surgery'].includes(filter))) fail(400, 'Invalid catalogue query.');
       if (filter && !['laboratory', 'radiology', 'endoscopy', 'consultations', 'services', 'surgery'].includes(filter)) fail(400, 'Unknown order section.');
       if (modality !== 'all' && (filter !== 'radiology' || !imagingModalities.some(item => item.label === modality))) fail(400, 'Invalid catalogue query.');
-      const entries = orderCatalogue(orderConfig(), sample ? workspace().orIcu.config.services : [])
+      const entries = orderCatalogue(orderConfig(), sample ? operations() : [])
         .filter(item => details[item.type]?.has(item.open.studyId || item.open.serviceId) || query.trim() && item.type === 'laboratory')
         .filter(item => (!filter || orderSection(item) === filter) && (modality === 'all' || modality === item.modality));
       // Browse national studies in the same clinical groups as configured choices.

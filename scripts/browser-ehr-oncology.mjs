@@ -42,7 +42,8 @@ try {
     const workspace = async () => (await page.request.get(url + '/api/ehr/workspace')).json();
     const currentPathway = async () => (await workspace()).infectionOncology.rows.find(row => row.type === 'pathway' && row.patientId === patientId);
     const close = async () => {
-      if (await page.locator('dialog[open]').count()) await page.locator('dialog[open] .dialog-footer [data-action="close-dialog"]').click();
+      // A changed entry warns once; closing again discards it.
+      for (let i = 0; i < 2; i++) if (await page.locator('dialog[open]').count()) await page.locator('dialog[open] .dialog-footer [data-action="close-dialog"]').click();
     };
     const workarea = async id => {
       const target = page.locator(`.workarea-nav [data-care="${id}"]`);
@@ -51,12 +52,14 @@ try {
     };
     assert.equal((await page.request.post(url + '/api/ehr/session', { data: { userId: 'demo-andres', password: demoPassword } })).status(), 200);
     // Populate the actual oncology picker with a large read-only UI fixture; writes still use real patients.
+    const blank = {};
     await page.route('**/api/ehr/workspace', async route => {
       const response = await route.fetch(), data = await response.json(), source = data.records[0];
+      // Only the patient matters here; a thousand full charts would exceed what the browser can load.
+      for (const [key, value] of Object.entries(source)) if (Array.isArray(value)) blank[key] = [];
       data.records.push(...Array.from({ length: 1000 }, (_, index) => ({
-        ...source,
+        ...source, ...blank,
         patient: { ...source.patient, id: `SCALE-${index}`, name: `Scale patient ${String(index).padStart(4, '0')}`, personalCode: `SCALE-CODE-${index}` },
-        encounters: [], observations: [], medications: [], notes: [], events: [],
       })));
       await route.fulfill({ response, json: data });
     }, { times: 1 });
@@ -143,9 +146,16 @@ try {
     const concurrent = await page.request.post(url + `/api/ehr/oncology/pathways/${before.id}/step`, { headers: { 'X-Demo-Role': 'clinician' }, data: { stepId: 'staging', status: 'Not needed', expectedVersion: pending.version } });
     assert.equal(concurrent.status(), 200, await concurrent.text());
     await page.locator('button[form="io-step-form"]').click();
-    await page.waitForFunction(() => document.querySelector('#io-step-status')?.value === 'Not needed');
-    assert.equal(await page.locator('button[form="io-step-form"]').isDisabled(), true, 'A stale save reopens the current status for review');
-    assert.equal((await currentPathway()).version, pending.version + 1, 'A stale save is not retried automatically');
+    const review = page.locator('[data-pathway-conflict]');
+    await review.waitFor();
+    assert.equal(await page.locator('#io-step-status').inputValue(), 'Done', 'A stale save keeps the unsaved choice');
+    await page.locator('button[form="io-step-form"]').click();
+    assert.equal((await currentPathway()).version, pending.version + 1, 'A stale save is not sent again before the review');
+    await review.locator('input[value="saved"]').check();
+    await review.locator('[data-apply-review]').click();
+    await review.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('#io-step-status').inputValue(), 'Not needed');
+    assert.equal(await page.locator('button[form="io-step-form"]').isDisabled(), true, 'The saved status has nothing left to save');
     await page.locator('#io-step-status').selectOption('Pending');
     await page.locator('button[form="io-step-form"]').click();
     await page.locator('#io-step-form').waitFor({ state: 'hidden' });

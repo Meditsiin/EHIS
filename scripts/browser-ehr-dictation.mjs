@@ -8,6 +8,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { demoPassword } from '../server/ehr-security.mjs';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 // A stand-in OpenAI API: the dictation flow runs end to end without a real key.
 const transcriptions = [], replies = [];
@@ -296,7 +297,7 @@ try {
     await page.evaluate(value => localStorage.setItem('ehis.language', value), language);
     await openChart();
     await page.locator('.care-nav [data-care="chart"]').click();
-    await page.locator('.encounter-item[data-encounter="current"]').first().click();
+    await clickChartControl(page.locator('.encounter-item[data-encounter="current"]').first());
     await page.locator('#chat-launcher').click();
     transcript = language === 'et' ? 'Kui vana on patsient?' : 'How old is the patient?';
     await page.locator('#chat-ask').click();
@@ -431,9 +432,7 @@ try {
     await sourceLinks.first().click();
     assert.match(await page.locator('#detail-dialog').innerText(), /Fictional social history/);
     await closeReview();
-    const visits = page.locator('#chart-visit-history');
-    if (!await visits.evaluate(el => el.open)) await visits.locator('summary').first().click();
-    await visits.locator('[data-encounter="visit-july"]').click();
+    await clickChartControl(page.locator('[data-encounter="visit-july"]'));
     await page.locator('#chat-launcher').click();
     await page.locator('#chat-start-visit').click();
     assert.equal(await page.locator('#visit-kind').inputValue(), 'outpatient');

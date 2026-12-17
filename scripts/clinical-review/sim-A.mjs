@@ -208,7 +208,7 @@ await r.task(2, async step => {
     const { context, page } = await signIn('demo-andres');
     const started = performance.now();
     await openPatient(page, maya);
-    await page.locator('.encounter-panel').waitFor();
+    await page.locator('[popovertarget="chart-visits"]').click();
     const chart = await page.locator('body').innerText();
     step('UI: Chart lists earlier visits and hospitalisations', /Previous admission/.test(chart) && /Outpatient/.test(chart), 'encounter list on the chart');
     step('UI: Chart lists the diagnoses of the case', /K80\.2/.test(chart) && /Main/.test(chart), 'Diagnoses block under the encounter list');
@@ -280,9 +280,8 @@ await r.task(4, async step => {
     await api('/appointments', 'POST', { patientId: nora, templateId: 'TPL-ELENA-ECHO', start: '2026-12-04T11:00:00.000Z', visitType: 'Procedure', priority: 'Routine', reason: 'Echocardiography', confirmWarnings: true });
     await page.reload(); await page.locator('.user-menu[data-action="profile"]').waitFor();
     await openPatient(page, nora);
-    await page.locator('.encounter-panel').waitFor();
-    const filters = await page.locator('.encounter-panel .encounter-list').locator('xpath=preceding-sibling::*').locator('select, input[type="search"], input[type="date"]').count()
-      + await page.locator('[data-encounter-filter], #encounter-type, #encounter-specialty, #encounter-period').count();
+    await page.locator('[popovertarget="chart-visits"]').click();
+    const filters = await page.locator('[data-encounter-filter], #encounter-type, #encounter-specialty, #encounter-period').count();
     step('UI: the visit list can be filtered by specialty or clinic, visit type and period, or sorted', filters > 0, `${filters} filter controls: ${(await page.locator('.encounter-filters select').evaluateAll(items => items.map(item => item.getAttribute('aria-label')))).join(', ')}`);
     step('UI: visits are drawn on a timeline over the years', await page.locator('.encounter-timeline, [data-timeline="encounters"], .visit-timeline').count() > 0, 'chronological list only');
     const started = performance.now();

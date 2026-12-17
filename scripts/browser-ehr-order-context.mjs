@@ -150,9 +150,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     }
   }
   await close();
-  const event = page.locator(`[data-timeline-event="imaging-${xray.id}"]`);
-  await event.locator('[data-timeline-toggle]').click();
-  await event.locator('[data-care-event]').click();
+  await page.locator(`.chart-pending [data-care-event="imaging-${xray.id}"]`).click();
   await checkImagingOrder();
   await page.locator('#img-new-priority').selectOption('Urgent');
   await page.locator('#order-comment').fill(note);

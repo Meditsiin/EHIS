@@ -57,7 +57,7 @@
     "test:exchange": "node scripts/test-postgres.mjs tests/ehr-quarantine.test.mjs tests/ehr-hospital-incidents.test.mjs tests/ehr-outside-records.test.mjs tests/ehr-rehearse-recovery.test.mjs && npm run test:browser:ehr:exchange && npm run test:browser:ehr:outside-records",
     "test:browser:ehr:exchange": "node scripts/browser-ehr-exchange.mjs",
     "test:browser:ehr:outside-records": "node scripts/browser-ehr-outside-records.mjs",
-    "test:browser:ehr:session-privacy": "node scripts/browser-ehr-staff-privacy.mjs && node scripts/browser-ehr-staff-navigation.mjs && node scripts/browser-ehr-portal-privacy.mjs",
+    "test:browser:ehr:session-privacy": "node scripts/browser-ehr-staff-privacy.mjs && node scripts/browser-ehr-staff-navigation.mjs && node scripts/browser-ehr-workspace-refresh.mjs && node scripts/browser-ehr-portal-privacy.mjs",
     "ops:load": "node scripts/ehr-load.mjs",
     "test:browser:scale": "node scripts/browser-ehr-scale.mjs",
     "test:browser:ehr:concurrent-edits": "node scripts/browser-ehr-concurrent-edits.mjs",

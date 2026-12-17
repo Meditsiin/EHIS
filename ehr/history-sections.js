@@ -4,26 +4,29 @@ import { mayCompileNote } from './note-access.js';
 
 export const background = ['Past medical history', 'Family history', 'Social history'];
 export const previousHeading = 'Medications and allergies';
-const histories = new Map();
-export function historyForm(kind) {
-  if (!['medical-history', 'nursing-history'].includes(kind)) return null;
-  if (histories.has(kind)) return histories.get(kind);
+const forms = new Map();
+export const historyForm = kind => ['medical-history', 'nursing-history'].includes(kind) ? sectionForm(kind) : null;
+// Every note type with section headings; null for free-form notes.
+export function sectionForm(kind) {
+  if (forms.has(kind)) return forms.get(kind);
   const headings = documentationType(kind).sections;
+  if (!headings) return null;
   const medical = kind === 'medical-history';
   const keys = medical ? [...headings, previousHeading] : headings;
   const labels = new Map(keys.flatMap(key => [key, translate('et', key)].map(label => [label.toLowerCase(), key])));
   // Admission reason and current problems are specific to this stay.
   const reusable = medical ? background : headings.filter(key => !['Reason for admission', 'Nursing problems'].includes(key));
-  histories.set(kind, { headings, labels, reusable });
-  return histories.get(kind);
+  forms.set(kind, { headings, labels, reusable });
+  return forms.get(kind);
 }
 
 // Read both older free-text templates and new sectioned entries. Unstructured text
 // and repeated headings stay in the original full editor, without conversion.
-export function readAnamnesis(body, kind = 'medical-history') {
-  const { labels } = historyForm(kind);
-  const values = {};
-  let heading;
+// With `lead`, text before the first heading is returned under an empty key.
+export function readAnamnesis(body, kind = 'medical-history', { lead = false } = {}) {
+  const { labels } = sectionForm(kind);
+  const values = lead ? { '': '' } : {};
+  let heading = lead ? '' : undefined;
   for (const line of String(body || '').split(/\r?\n/)) {
     const match = line.match(/^\s*(?:#{1,4}\s+)?(?:\*\*)?([^:]+):(?:\*\*)?\s*(.*)$/);
     const key = match && labels.get(match[1].trim().replace(/\*\*$/, '').toLowerCase());
@@ -31,7 +34,7 @@ export function readAnamnesis(body, kind = 'medical-history') {
       if (Object.hasOwn(values, key)) return null;
       heading = key;
       values[key] = match[2];
-    } else if (heading) values[heading] += '\n' + line;
+    } else if (heading !== undefined) values[heading] += '\n' + line;
     else if (line.trim()) return null;
   }
   return Object.fromEntries(Object.entries(values).map(([key, value]) => [key, value.trim()]));

@@ -37,6 +37,8 @@ const paths = {
   dutyPhone: '<path d="M6 3H4a2 2 0 0 0-2 2c1 9 8 16 17 17a2 2 0 0 0 2-2v-3l-5-2-2 2a16 16 0 0 1-7-7l2-2-2-5zM17 2v10m-5-5h10"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/>',
   pill: '<path d="m9 4-5 5a5 5 0 0 0 7 7l5-5a5 5 0 0 0-7-7ZM7 7l7 7" transform="translate(2 2)"/>',
+  home: '<path d="m3 10 9-7 9 7v11h-7v-7h-4v7H3Z"/>',
+  warning: '<path d="M12 3 2 21h20L12 3Zm0 6v5m0 3v.1"/>',
   note: '<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   arrowLeft: '<path d="M20 12H4m7-7-7 7 7 7"/>',
@@ -86,9 +88,10 @@ export const searchableSelect = (id, label, options, selected, attributes = '') 
 export const cancel = (label = 'Cancel') => `<button class="secondary-button" data-action="close-dialog">${h(t(label))}</button>`;
 export const footer = (form, label, extra = '') => `${cancel()}${extra}<button type="submit" form="${form}" class="primary-button">${h(t(label))}</button>`;
 export const addButton = (label, attributes) => `<button type="button" class="secondary-button record-action" ${attributes}>${icon('plus')}${h(t(label))}</button>`;
-// A section in a side column: title with its actions, then a list or one muted line when empty.
 export const sectionHeader = (title, actions = '') => `<div class="panel-header spread"><h2>${h(t(title))}</h2>${actions ? `<div class="row wrap">${actions}</div>` : ''}</div>`;
-export const sectionList = (items, empty) => `<div class="encounter-list">${items.join('') || `<p class="empty">${h(t(empty))}</p>`}</div>`;
+// Chart menus use one row for every entry: what it opens, with its state on the right. Headings group long menus.
+export const menuItem = (label, attributes, { state = '', glyph = '' } = {}) => `<button type="button" ${attributes}>${glyph ? icon(glyph) : ''}<span>${h(t(label))}</span>${state ? `<small>${h(state)}</small>` : ''}</button>`;
+export const menuGroup = (title, items) => items.trim() ? `<div class="menu-heading">${h(t(title))}</div>${items}` : '';
 // Occasional actions of a view sit behind one More menu so the view keeps its space for content.
 let actionMenuId = 0;
 export function actionMenu(items, buttonClass = 'text-button') {
@@ -109,7 +112,7 @@ export function installActionMenus() {
     const anchor = trigger.getBoundingClientRect(), box = menu.getBoundingClientRect();
     const below = innerHeight - anchor.bottom - 12, above = anchor.top - 12;
     const top = box.height <= below || below >= above ? anchor.bottom + 4 : anchor.top - box.height - 4;
-    const left = menu.matches('.pc-popover') ? anchor.left : anchor.right - box.width;
+    const left = menu.matches('.pc-popover,.chart-menu') ? anchor.left : anchor.right - box.width;
     menu.style.left = `${Math.max(12, Math.min(left, innerWidth - box.width - 12))}px`;
     menu.style.top = `${Math.max(12, Math.min(top, innerHeight - box.height - 12))}px`;
   };

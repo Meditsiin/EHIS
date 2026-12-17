@@ -98,7 +98,7 @@ test('ordering help uses the configured local choices, without sending the catal
   const config = { ...defaultOrderConfig, services: [service] };
   const lookup = (question, permissions) => chatGuide({ role: 'doctor', permissions }, 'en', question, [], 'lab all admission', () => ({}), () => config).ui.orderSearch;
   const result = lookup('How do I order Taara spirometry?');
-  assert.deepEqual(result.cataloguePath, ['Chart', 'Summary', 'New order', 'Search the order catalogue']);
+  assert.deepEqual(result.cataloguePath, ['Chart', 'New order', 'Search the order catalogue']);
   assert.equal(result.matches[0].name, service.label);
   assert.equal(result.matches[0].type, 'service');
   assert.ok(result.matches[0].fields.some(field => field.name === 'Mobility and transport needs'));

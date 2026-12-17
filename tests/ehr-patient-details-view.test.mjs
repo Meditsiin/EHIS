@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installPatientCase, headerStrip, caseDetailRows, caseDetailEditor, readCaseDetail, observationSchedule } from '../ehr/patient-case-view.js';
+import { allergyBadge, installPatientCase, headerStrip, caseDetailRows, caseDetailEditor, readCaseDetail, observationSchedule } from '../ehr/patient-case-view.js';
 import { installInfectionOncology, infectionBadge } from '../ehr/infection-oncology-view.js';
 import { caseDetailValue } from '../ehr/patient-case.js';
 import { setLanguage } from '../ehr/i18n.js';
 import { fieldAccessLevel } from '../ehr/permissions.js';
+import { menuGroup, menuItem } from '../ehr/views.js';
+import { caseNoticesBlock, installDischarge, summaryActions } from '../ehr/discharge.js';
 
 const leo = {
   patient: { id: 'DEMO-2051', name: 'Leo Anders', observationTimes: [{ time: '06:00' }, { time: '14:00' }, { time: '22:00' }] },
@@ -38,6 +40,61 @@ function mounted(record = leo, currentUser = { role: 'doctor' }, infectionOncolo
 }
 const row = (label, value, key) => `<dt>${label}</dt><dd${key ? ` data-edit="${key}"` : ''}>${value}</dd>`;
 const timeForm = times => ({ querySelectorAll: () => times.map(value => ({ querySelector: () => ({ value, matches: () => false }) })) });
+
+test('the allergy chip names the substances, severe ones first, and counts the rest', () => {
+  const badge = (allergyDetails, most = 2) => allergyBadge({ allergyDetails }, most);
+  const rash = { allergen: 'Penicillin', reaction: 'Rash', severity: 'Mild', certainty: 'Confirmed' }, severe = { allergen: 'Latex', reaction: 'Anaphylaxis', certainty: 'Confirmed' };
+  assert.equal(badge([rash]), 'Allergy: Penicillin (rash)');
+  assert.equal(badge([rash], 1), 'Allergy: Penicillin', 'a narrow header keeps the name');
+  assert.equal(badge([rash, { ...rash, allergen: 'Ibuprofen' }, severe]), '⚠ Allergies: Latex, Penicillin +1 · Severe (1)');
+  assert.equal(allergyBadge({ allergies: ['Penicillin · rash'] }, 2), 'Allergy: Penicillin (rash)', 'a free-text entry reads the same');
+});
+
+test('the header tells "no known allergies" from "nobody asked"', () => {
+  const header = allergies => { const record = { patient: { id: leo.patient.id, allergies }, encounters: [], diagnoses: [] }; mounted(record); return headerStrip(record).secondary; };
+  assert.match(header(['No known drug allergies']), /class="pc-chip " data-action="manage-allergies">No known allergies</);
+  assert.match(header([]), /class="pc-chip amber" data-action="manage-allergies">Allergies not recorded</);
+  assert.doesNotMatch(header(['Penicillin · rash']), /No known allergies|Allergies not recorded/);
+});
+
+test('chart menu rows escape their text and a heading without rows is left out', () => {
+  assert.equal(menuItem('Interim summary', 'data-x', { state: '<b>' }), '<button type="button" data-x><span>Interim summary</span><small>&lt;b&gt;</small></button>');
+  assert.equal(menuGroup('Visit', ''), '');
+});
+
+test('the chart row opens the stay’s summaries directly and offers a missing one only to its writers', () => {
+  const target = { addEventListener() {} }, { addEventListener: listener, document: page } = globalThis;
+  globalThis.addEventListener = () => {};
+  globalThis.document = { head: { append() {} }, createElement: () => ({}) };
+  try {
+    const state = { role: 'clinician', encounterId: 'old', currentUser: { id: 'demo-andres', role: 'doctor' } };
+    const record = { encounters: [{ id: 'old', type: 'Inpatient', status: 'Completed', dischargedBy: 'Doctor' }, { id: 'now', type: 'Inpatient', status: 'Active' }, { id: 'imported', type: 'Inpatient', status: 'Completed' }], dischargeDocuments: [], events: [], notes: [{ id: 'N1', title: 'September discharge summary' }] };
+    installDischarge({ root: target, dialog: target, state, record: () => record, records: () => [record], date: value => value.slice(0, 10), icon: () => '', careContext: () => ({ teams: [], assignments: [] }) });
+    const actions = id => { state.encounterId = id; return summaryActions((menu, label, items) => `MENU ${label} ${items}`); };
+    assert.match(actions('old'), /data-epi-new="epicrisis"/);
+    assert.equal(actions('imported'), '', 'Imported history is not an unfinished backlog');
+    state.currentUser = { id: 'demo-jaana', role: 'nurse' };
+    assert.equal(actions('old'), '');
+    const doc = (id, kind, encounterId, signedAt, status = 'Signed') => ({ id, kind, encounterId, status, signedAt, createdAt: signedAt });
+    record.dischargeDocuments = [doc('E1', 'epicrisis', 'old', '2026-11-01T10:00:00Z'), doc('I1', 'interim', 'now', '2026-12-01T10:00:00Z')];
+    assert.match(actions('old'), /^<button[^>]*data-epi-open="E1">Discharge summary<\/button>$/);
+    assert.match(actions('now'), /data-epi-open="I1">Interim summary · 2026-12-01</);
+    record.dischargeDocuments.push(doc('I2', 'interim', 'now', '2026-12-03T10:00:00Z', 'Draft'));
+    record.events = [{ id: 'V1', encounterId: 'imported', noteId: 'N1', label: 'Discharge summary', time: '2026-09-14T08:00:00Z' }];
+    assert.match(actions('imported'), /^<button[^>]*data-note="N1">Discharge summary</, 'An imported summary stored as a note opens the same way');
+    assert.match(actions('now'), /^MENU Summaries .*data-epi-open="I2".*data-epi-open="I1"/, 'Newest first');
+  } finally { globalThis.addEventListener = listener; globalThis.document = page; }
+});
+
+test('the Tasks page renders case notifications for a doctor', () => {
+  const target = { addEventListener() {} }, { addEventListener: listener, document: page } = globalThis;
+  globalThis.addEventListener = () => {};
+  globalThis.document = { head: { append() {} }, createElement: () => ({}) };
+  try {
+    installDischarge({ root: target, dialog: target, state: { currentUser: { id: 'demo-andres', role: 'doctor' } }, records: () => [], careContext: () => ({ teams: [], assignments: [] }) });
+    assert.match(caseNoticesBlock(), /Case notifications[\s\S]*No case notifications/);
+  } finally { globalThis.addEventListener = listener; globalThis.document = page; }
+});
 
 test('header keeps each register precaution on its organism and labels only additional isolation types', () => {
   const record = { patient: { id: leo.patient.id }, encounters: [], diagnoses: [{ code: 'N17.9', status: 'Active' }] };

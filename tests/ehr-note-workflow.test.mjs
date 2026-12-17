@@ -252,6 +252,28 @@ test('SIM12 drafts: the author deletes an own draft; untouched form headings cou
   assert.equal(noteIsEmpty(documentTemplate('nursing') + 'Slept well.', 'nursing'), false);
 });
 
+test('a finished note is marked entered in error with a reason by its author or an administrator', async () => {
+  const { app, doctor, resident, student } = await setup();
+  try {
+    const mine = createdNote(ok(await resident('/notes', 'POST', { ...base, body: 'Duplicate entry' })), 'Duplicate entry');
+    const error = (client, note, values = {}) => client(`/notes/${note.id}/error`, 'POST', { expectedVersion: note.version, reason: 'Duplicate', ...values });
+    assert.equal((await error(student, mine)).status, 403, 'Not another author');
+    assert.equal((await error(resident, mine, { reason: ' ' })).status, 400, 'A reason is required');
+    assert.equal((await error(resident, mine, { expectedVersion: mine.version + 1 })).status, 409);
+    const voided = noteIn(ok(await error(resident, mine)), mine.id);
+    assert.equal(voided.status, 'Voided');
+    assert.equal(voided.voidReason, 'Duplicate');
+    assert.equal((await error(resident, voided)).status, 409, 'Only once');
+    const draft = createdNote(ok(await resident('/notes', 'POST', { ...base, body: 'Draft stays a draft', status: 'Draft' })), 'Draft stays a draft');
+    assert.equal((await error(resident, draft)).status, 409, 'A draft is deleted instead');
+    const other = createdNote(ok(await doctor('/notes', 'POST', { ...base, body: 'Wrong visit' })), 'Wrong visit');
+    const parent = noteIn(ok(await doctor(`/notes/${other.id}/addendum`, 'POST', { body: 'Addendum goes too' })), other.id);
+    const data = ok(await error(doctor, parent));
+    assert.equal(noteIn(data, other.id).status, 'Voided');
+    assert.equal(createdNote(data, 'Addendum goes too').status, 'Voided', 'Addenda leave with the note');
+  } finally { await app.close(); }
+});
+
 test('SIM12 3S1: a nursing student documents as a nurse and a mentor nurse countersigns', async () => {
   const { app, doctor, nurse } = await setup();
   try {

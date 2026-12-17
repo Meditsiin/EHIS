@@ -130,6 +130,8 @@ try {
     }
     await snapshot(page, `${language}-${width}-template-preview`);
     await page.locator('.dialog-footer [data-action="close-dialog"]').click();
+    // A changed guide warns once; cancelling again discards it.
+    if (await page.locator('#order-guide-form').count()) await page.locator('.dialog-footer [data-action="close-dialog"]').click();
     await sameOrder(page, order.id);
     assert.equal((await call('workspace')).orderGuides.length, before.length, 'Cancel returns to the same order without creating a guide');
 
@@ -167,6 +169,7 @@ try {
       assert.equal(await page.locator('#order-guide-text').inputValue(), unsaved, 'A stale save keeps the clinician\'s unsaved review text');
       assert.equal(lockedDuringRefresh, true, 'Cancel must wait for the latest revision');
       await cancel.click();
+      if (await page.locator('#order-guide-form').count()) await cancel.click();
       await sameOrder(page, order.id);
       assert.ok((await page.locator(`[data-order-guide-id="${guide.id}"]`).innerText()).includes(reviewed.split('\n').at(-1)), 'Cancel reveals the refreshed current guide');
       await page.locator(`[data-order-guide-edit="${guide.id}"]`).click();

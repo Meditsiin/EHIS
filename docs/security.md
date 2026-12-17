@@ -147,9 +147,9 @@ The shared `demo` environment lists its accounts on the sign-in page but accepts
 
 ### Browser history and shared workstations
 
-Back and Forward stay available. The HTML pages and API responses use `Cache-Control: no-store`. Staff can compare charts in two visible windows. Returning to a tab or switching windows checks access in the background. During that check, previously displayed data can remain visible until the server responds. If verification fails or the local session deadline passes, the workspace is covered. Sign-out and confirmed loss of access clear the previous workspace.
+Back and Forward stay available. The HTML pages and API responses use `Cache-Control: no-store`. Staff can compare charts in two visible windows. Both the staff workspace and the patient portal check access in the background when you return to a tab or window. During that check, previously displayed data can remain visible until the server responds. If verification fails or the local session deadline passes, the view is covered. Sign-out and confirmed loss of access clear the previous view.
 
-Leaving the page covers the staff workspace before browser history restoration. Restoring a browser snapshot or traversing history requires a fresh server response before the view is shown. The portal removes its view when hidden or left. Staff access changes can require a fresh workspace, which can discard an unsaved form.
+Leaving the page covers the staff workspace and removes the portal view. Restoring a browser snapshot or traversing history requires a fresh server response before the view is shown. Staff access changes can require a fresh workspace, which can discard an unsaved form.
 
 An unfocused window or its taskbar preview may still show patient data. The server checks the existing session, so anyone at an unlocked workstation can return to a still-authorized session.
 

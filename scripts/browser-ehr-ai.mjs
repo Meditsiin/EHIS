@@ -11,6 +11,7 @@ import { chromium } from 'playwright';
 import { demoPassword } from '../server/ehr-security.mjs';
 import { PostgresDatabase } from '../server/ehr-postgres.mjs';
 import { createAi } from '../server/ehr-ai.mjs';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 const directory = await createTestSite(path.join(tmpdir(), 'ehr-ai-browser-'));
 const server = spawn(process.execPath, ['scripts/serve.mjs', '--port', '0'], {
@@ -261,6 +262,12 @@ try {
   }
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await notice.filter({ hasText: '2 entries' }).waitFor();
+  const toggle = page.locator('[data-ai-toggle]');
+  await toggle.press('Enter');
+  assert.equal(await page.locator('#ai-summary-text').isVisible(), false);
+  assert.ok(await notice.isVisible(), 'New information remains visible when the narrative is collapsed');
+  await toggle.click();
+  assert.ok(await page.locator('#ai-summary-text').isVisible());
   assert.match(await notice.innerText(), /^New information · 2 entries$/);
   for (const language of ['et', 'en']) {
     await page.locator('.user-menu').click();
@@ -275,7 +282,31 @@ try {
       await page.setViewportSize({ width, height: 1000 });
       assert.ok(await summary.evaluate(box => box.scrollWidth <= box.clientWidth + 1));
       assert.ok(await summary.locator('[data-ai-refresh]').isVisible());
+      // Simulate long lists in the browser only. They must not move the overview or the clinical course below it.
+      const layout = await summary.evaluate(box => {
+        const chart = box.closest('.chart-layout'), course = chart.querySelector('.events-panel');
+        const before = box.getBoundingClientRect(), gap = course.getBoundingClientRect().top - before.bottom;
+        const rows = ['.chart-medication', '.chart-home-medicine'].map(selector => chart.querySelector(selector));
+        const copies = rows.flatMap(row => Array.from({ length: 20 }, () => {
+          const copy = row.closest('li').cloneNode(true);
+          row.closest('ul').append(copy);
+          return copy;
+        }));
+        const after = box.getBoundingClientRect();
+        const summaryTop = chart.querySelector('.chart-diagnoses').getBoundingClientRect();
+        const text = box.querySelector('.rich-text').getBoundingClientRect(), panel = box.querySelector('.panel-body').getBoundingClientRect();
+        copies.forEach(copy => copy.remove());
+        return {
+          gap, filled: panel.width - text.width,
+          alongside: summaryTop.left > after.right && summaryTop.top === after.top,
+          stable: summaryTop.left < after.right || before.top === after.top && before.height === after.height,
+        };
+      });
+      assert.ok(layout.stable && layout.gap >= 0 && layout.gap <= 10, 'The clinical course stays directly below the AI overview even with long medicine lists');
+      assert.ok(layout.filled <= 24, 'The overview text uses the whole card');
+      if (width === 1400) assert.ok(layout.alongside, 'Diagnoses start beside the AI overview');
       await summary.screenshot({ path: `artifacts/ehr-summary-changes-${language}-${width}.png` });
+      if (width === 1400) await page.locator('.summary-panel').screenshot({ path: `artifacts/ehr-overview-ai-${language}.png` });
     }
   }
   assert.equal(requests.filter(item => item.kind === 'summary' && !item.body.saved).length, written);
@@ -304,7 +335,7 @@ try {
 
   // A diagnosis suggestion opens the diagnosis form with the code chosen; nothing is saved.
   await page.locator('.care-nav [data-care="chart"]').click();
-  await page.locator('.encounter-item[data-encounter="current"]').first().click();
+  await clickChartControl(page.locator('.encounter-item[data-encounter="current"]').first());
   await page.locator('[data-dx-ai]').evaluate(button => button.click());
   await page.locator('[data-dx-ai-pick="I10"]').click();
   assert.equal(await page.locator('#dx-code').inputValue(), 'I10');
@@ -340,7 +371,7 @@ try {
   const courseTop = (await page.locator('[data-epi-part="course"]').boundingBox()).y;
   assert.ok(courseTop > (await page.locator('[data-epi-jump]').boundingBox()).y && courseTop < position.y + position.height / 2);
   await page.locator('[data-epi-tab="documentation"]').click();
-  assert.match(await page.locator('#epi-section-anamnesis').inputValue(), /Admission assessment/);
+  assert.match(await page.locator('#epi-section-anamnesis').inputValue(), /^Three days of episodic right upper abdominal pain/, 'The history carries over without an attribution line');
   const history = page.locator('.epi-field:has(#epi-section-anamnesis)');
   assert.equal(await history.locator('[data-epi-generate], [data-ai-format], [data-ai-interpret], [data-epi-suggestion]').count(), 0);
   assert.ok(await history.locator('[data-epi-refresh="anamnesis"]').isVisible());

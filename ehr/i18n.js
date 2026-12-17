@@ -76,7 +76,8 @@ const templatesOf = source => Object.entries(source).filter(([key]) => /\{\w+\}/
   const names = [...key.matchAll(/\{(\w+)\}/g)].map(match => match[1]);
   // {number} and {score} are one token with a digit ("Bed 14", "Ward 4B"), so "Bed plan" or "Score name must…" do not match "Bed {number}" or "Score {score}".
   const pattern = key.split(/(\{\w+\})/).map(part => ['{number}', '{score}'].includes(part) ? '(\\S*\\d\\S*?)' : /^\{\w+\}$/.test(part) ? '(.+?)' : escapeRegex(part)).join('');
-  return { expression: new RegExp('^' + pattern + '$', 'u'), names, value, literal: key.replace(/\{\w+\}/g, '').length };
+  const prefix = key.slice(0, key.search(/\{\w+\}/));
+  return { prefix, expression: new RegExp('^' + pattern + '$', 'u'), names, value, literal: key.replace(/\{\w+\}/g, '').length };
 }).sort((a, b) => b.literal - a.literal); // the most specific template wins over generic ones such as "{question}: {answer}"
 const catalogues = { et: catalogue };
 const templates = { et: templatesOf(catalogue) };
@@ -103,7 +104,7 @@ export function translate(selected, key, variables = {}) {
   if (catalogue) {
     if (own(catalogue, text)) translated = catalogue[text];
     else {
-      const template = templates[code].find(item => item.expression.test(text));
+      const template = templates[code].find(item => text.startsWith(item.prefix) && item.expression.test(text));
       if (template) {
         const values = text.match(template.expression).slice(1);
         translated = template.value.replace(/\{(\w+)\}/g, (match, name) => {

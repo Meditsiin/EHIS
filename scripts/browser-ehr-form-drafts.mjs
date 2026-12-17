@@ -100,6 +100,7 @@ try {
       await page.locator('#access-form').waitFor({ state: 'hidden' });
     }
     await page.locator('.care-nav [data-care="chart"]').click();
+    await page.locator('.care-nav [data-care="specialties"]').click();
   }
   async function mutate(route, action) {
     const pending = page.waitForResponse(response => response.url().endsWith('/api/ehr/' + route) && response.request().method() === 'POST');

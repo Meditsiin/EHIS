@@ -51,7 +51,7 @@ export function createAdmin(db, { fail, fields, text, change, currentTime, nextI
   const rows = read => read.all().map(row => JSON.parse(row.data));
   // The assistant only needs published definitions. Avoid loading patient form values,
   // incident reports, or other administrative catalogues for an instructional question.
-  const readPublishedFields = db.prepare("SELECT data::jsonb->>'items' AS items, data::jsonb->>'schema' AS schema FROM admin_config WHERE id='fields'");
+  const readPublished = db.prepare("SELECT data::jsonb->>'items' AS items, data::jsonb->>'schema' AS schema FROM admin_config WHERE id=?");
   const readOrganisation = db.input('organisation', "SELECT data FROM admin_config WHERE id='orgUnits'");
   function organisation() {
     const row = readOrganisation.get();
@@ -59,11 +59,12 @@ export function createAdmin(db, { fail, fields, text, change, currentTime, nextI
     const saved = JSON.parse(row.data);
     return migrateCatalogue('orgUnits', saved.items, saved.schema || 0);
   }
-  function publishedFields() {
-    const saved = readPublishedFields.get();
-    if (!saved) return initialConfig.fields;
-    return migrateCatalogue('fields', JSON.parse(saved.items), Number(saved.schema) || 0);
+  function publishedCatalogue(key) {
+    const saved = readPublished.get(key);
+    if (!saved) return initialConfig[key];
+    return migrateCatalogue(key, JSON.parse(saved.items), Number(saved.schema) || 0);
   }
+  const publishedFields = () => publishedCatalogue('fields');
 
   function data({ chart = false } = {}) {
     const saved = rows(readConfig), config = { versions: {}, history: {} };
@@ -236,5 +237,5 @@ export function createAdmin(db, { fail, fields, text, change, currentTime, nextI
     return null;
   }
 
-  return { data, payload, publishedFields, organisation, mutate, reset: () => db.exec('DELETE FROM form_values; DELETE FROM incidents;') };
+  return { data, payload, publishedFields, publishedCatalogue, organisation, mutate, reset: () => db.exec('DELETE FROM form_values; DELETE FROM incidents;') };
 }

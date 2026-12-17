@@ -69,8 +69,7 @@ await withEhrBrowser(async ({ browser, url }) => {
       const popup = page.locator('#' + await button.getAttribute('aria-controls'));
       assert.equal(await popup.evaluate(node => node.matches(':popover-open')), true, 'Picker button opens the shared 24-hour date/time popup');
       await popup.locator(`[data-calendar-day="${date}"]`).click();
-      await popup.locator('[data-picker-hour]').fill(clock.slice(0, 2));
-      await popup.locator('[data-picker-minute]').fill(clock.slice(3, 5));
+      await popup.locator('[data-picker-time]').fill(clock);
       await popup.locator('[data-picker-apply]').click();
     };
     await signIn('demo-andres');

@@ -8,7 +8,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import { chartEncounterId } from '../ehr/adt.js';
 import { documentationType } from '../ehr/documents.js';
 import { jsonLines } from '../ehr/ai-stream.js';
-import { aiDocumentSection, canWriteSummary, caseItems, documentTitles, hasParts } from '../ehr/discharge.js';
+import { aiDocumentSection, aiDraftSection, canWriteSummary, caseItems, documentTitles } from '../ehr/discharge.js';
 import { encounterDiagnoses } from '../ehr/diagnoses.js';
 import { findIcd10, validIcd10 } from '../ehr/icd10.js';
 import { mayCompileNote, noteReadable } from '../ehr/note-access.js';
@@ -669,7 +669,7 @@ export function createAi(db, { billingAllowed, roles = () => [], scoreConfig = (
         const { record, workspace } = patientContext(user, body.patientId);
         const { encounterId, kind, section } = body;
         if (!record.encounters.some(item => item.id === encounterId && item.status !== 'Cancelled')) fail(400, 'Choose an encounter of this patient.');
-        const field = hasParts(kind) && aiDocumentSection(kind, section);
+        const field = aiDraftSection(kind, section);
         if (!field) fail(400, 'Choose a section of this document.');
         // A shared document cannot inherit the reader's access to private or unsigned notes.
         const sources = summaryEvidence({ ...record, notes: (record.notes || []).filter(mayCompileNote) }, workspace, user, encounterId);
@@ -708,9 +708,10 @@ Keep the chronology and diagnostic uncertainty. Distinguish orders from complete
         provider(config);
         logRequest(record.patient.id);
         const task = previous
-          ? `Update the previous summary below, written ${previous.createdAt}. Keep what is still accurate, revise what changed, add what is new in the record and remove what no longer applies.\n\nPrevious summary:\n<<<\n${previous.text}\n>>>`
+          ? `Update the previous summary below, written ${previous.createdAt}. Retain only the key facts that still apply and incorporate significant changes.\n\nPrevious summary:\n<<<\n${previous.text}\n>>>`
           : `Summarise ${scope ? 'this encounter' : 'all encounters'} of the record.`;
-        const result = await complete({ system, schema: summarySchema, effort: 'medium', prompt: `${task}\n\nRecord:\n${chart}` });
+        const overview = 'For the chart overview, aim for one paragraph of 2–4 short sentences, about 40–60 words or fewer. Prioritise the reason for care, the most significant change and the current situation, including unresolved problems. Preserve important uncertainty.';
+        const result = await complete({ system, schema: summarySchema, effort: 'medium', prompt: `${task}\n${overview}\n\nRecord:\n${chart}` });
         const draft = providers && typeof result === 'string' ? { text: result.trim() } : citedSummary(result, sources.length, fail);
         // Keep only the cited excerpts. Later additions must not renumber the original references.
         const entry = { ...draft, snapshot, savedAt: Date.now(), createdAt: currentTime(), model: aiModel, createdById: user.id,

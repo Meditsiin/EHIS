@@ -1,7 +1,15 @@
 import { encounterRows } from './adt.js';
 
 // Derived rows retain their source ids and recorded timestamps; they never create clinical records.
-export const chronologyCategories = [['all', 'All events'], ['notes', 'Notes'], ['orders', 'Orders'], ['results', 'Results'], ['procedures', 'Procedures'], ['medications', 'Medications'], ['encounters', 'Visits and transfers']];
+export const chronologyCategories = [['all', 'All'], ['notes', 'Notes'], ['orders', 'Orders'], ['results', 'Results'], ['procedures', 'Procedures'], ['medications', 'Medications'], ['encounters', 'Visits and transfers']];
+// The time that matters for open work: the planned one, else the requested date, else when it was ordered. An order for "now" has
+// no later plan. Only work nobody has started is overdue: a specimen already taken or a study under way is not.
+export function pendingTime(event, now) {
+  if (event.status !== 'Ordered') return { time: event.plannedAt || event.time, label: '', overdue: false };
+  const ordered = event.orderedAt || event.time, planned = Date.parse(event.plannedAt);
+  if (planned > Date.parse(ordered)) return { time: event.plannedAt, label: '', overdue: planned < now };
+  return event.desiredAt ? { time: event.desiredAt, label: 'requested for {time}', overdue: false } : { time: ordered, label: 'ordered {time}', overdue: false };
+}
 const recorded = value => Boolean(value && Number.isFinite(Date.parse(value)));
 function categoryOf(event) {
   if (event.category) return event.category;

@@ -109,14 +109,17 @@ try {
   assert.match(await latestNews.innerText(), /2\s*4 Dec · 10:25/);
   await nurse.setViewportSize({ width: 390, height: 844 });
   assert.ok(await latestNews.evaluate(element => { const box = element.getBoundingClientRect(); return box.left >= 0 && box.right <= innerWidth && element.scrollWidth <= element.clientWidth; }), 'Latest observations fit a phone without scrolling the chart');
-  // Display-only fixture: add a dated DNR decision to the isolated workspace response.
+  // Keep the display-only fixture consistent across workspace and chart refreshes.
   const headerContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'et-EE', timezoneId: 'Europe/Tallinn' });
   await headerContext.addInitScript(() => localStorage.setItem('ehis.language', 'et'));
   await headerContext.route('**/api/ehr/**', async route => {
     const response = await route.fetch();
+    // History arrives after the reader has opened a header panel.
+    if (new URL(route.request().url()).pathname.endsWith('/DEMO-2048/chart')) await new Promise(resolve => setTimeout(resolve, 600));
     if (!(response.headers()['content-type'] || '').includes('application/json')) return route.fulfill({ response });
     const data = await response.json();
-    const patient = data.records?.find(row => row.patient.id === 'DEMO-2048')?.patient;
+    const patient = data.record?.patient?.id === 'DEMO-2048' ? data.record.patient :
+      data.records?.find(row => row.patient.id === 'DEMO-2048')?.patient;
     if (patient) patient.directives = { resuscitation: 'Do not attempt resuscitation', limitations: [], organDonor: 'Not recorded', decidedAt: '2026-12-01T10:00:00+02:00', decidedBy: 'Test physician' };
     await route.fulfill({ response, json: data });
   });
@@ -151,7 +154,10 @@ try {
         assert.doesNotMatch(await header.locator('.pc-header-strip').innerText(), /Tervisekassa|Plaaniline ravijuht/);
         await header.locator('[popovertarget="pc-pop-context"]').click();
         await header.locator('#pc-pop-context:popover-open').waitFor();
-        assert.match(await header.locator('#pc-pop-context').innerText(), /Tervisekassa/);
+        await header.locator('[data-history-loading]').waitFor({ state: 'detached' });
+        assert.equal(await header.locator('#pc-pop-context:popover-open').count(), 1, 'Loading history keeps the open header panel');
+        assert.match(await header.locator('#pc-pop-context').innerText(), /Plaaniline ravijuht/);
+        assert.equal(await header.locator('.pc-header-strip .pc-insurance').count(), 0, 'Valid insurance takes no space in the header');
         await header.locator('[popovertarget="pc-pop-context"]').click();
         if (view === 'chart' && [800, 1024].includes(width)) {
           assert.ok(await header.locator('.pc-alert-directives').isVisible());

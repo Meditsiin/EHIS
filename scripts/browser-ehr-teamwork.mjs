@@ -69,7 +69,7 @@ try {
   }
 
   const record = async (page, id = maya) => (await workspace(page)).records.find(item => item.patient.id === id);
-  async function more(page, selector) { await page.locator('.summary-panel>.panel-header .action-menu > button, .summary-panel>.panel-header details.action-menu summary').click(); await page.locator(selector).click(); }
+  async function more(page, selector) { await clickChartControl(page.locator(selector)); }
   async function submit(page, id) { await page.locator(`button[form="${id}"]`).click(); await page.locator('#' + id).waitFor({ state: 'hidden' }); }
 
   async function team(page, tab = 'messages') { await workarea(page, 'teamwork'); await page.locator(`[data-tw-tab="${tab}"]`).click(); }
@@ -183,8 +183,8 @@ try {
       await save('#portal-message');
       await chart(doctor);
       await care(doctor, 'exchange');
+      await doctor.locator('#workspace').getByText('Home readings sent').first().waitFor();
       assert.match(await doctor.locator('#workspace').innerText(), /138.*84/);
-      assert.match(await doctor.locator('#workspace').innerText(), /Home readings sent/);
       const reply = 'Readings reviewed. Continue the diary.';
       await doctor.locator('.rich-text-editor:has(#ix-reply-text) .rich-text-surface').fill(reply);
       await doctor.locator('#ix-reply button[type="submit"]').click();
@@ -288,7 +288,7 @@ try {
     assert.equal(note.encounterId, referral.encounterId);
   });
   await check([149], 'Booked virtual encounter records authentication, visit note and distinct DEMOVID billing', async()=>{
-    const changed=await doctor.request.post(url+'/api/ehr/simulation/clock',{data:{now:'2026-12-07T08:00'}}); assert.equal(changed.status(),200); await next.reload(); await workarea(next,'schedule'); await next.locator('#op-by').selectOption('doctor'); await selectStaff(next, 'op-id', 'demo-eleri'); const appointment=await book(next,'DEMO-2062','TPL-ELENA-IM','2026-12-07T06:00','Virtual visit'); await next.locator('#op-by').selectOption('patient'); await next.locator('#op-id').selectOption('DEMO-2062'); await next.locator(`[data-op-action="arrive"][data-op-id="${appointment.id}"]`).click(); await chart(next,'DEMO-2062'); await care(next,'chart'); await clickChartControl(next.locator('[data-spc-hub="all"]').first()); await clickChartControl(next.locator('[data-spc-hub="telemedicine"]')); await next.locator('[data-spc-video]').click(); await next.locator('#spc-v-appointment').selectOption(appointment.id); await next.locator('#spc-v-confirmed').check(); await next.locator('.rich-text-editor:has(#spc-v-note) .rich-text-surface').fill('Remote symptom and medication review.'); await submit(next,'spc-video-form'); await close(next); const data=await workspace(next),visit=data.records.find(row=>row.patient.id==='DEMO-2062').specialties.find(row=>row.kind==='telemedicine'); assert.equal(visit.values.appointmentId,appointment.id); await billing(next); assert.match(await next.locator('dialog').innerText(),/DEMOVID/);
+    const changed=await doctor.request.post(url+'/api/ehr/simulation/clock',{data:{now:'2026-12-07T08:00'}}); assert.equal(changed.status(),200); await next.reload(); await workarea(next,'schedule'); await next.locator('#op-by').selectOption('doctor'); await selectStaff(next, 'op-id', 'demo-eleri'); const appointment=await book(next,'DEMO-2062','TPL-ELENA-IM','2026-12-07T06:00','Virtual visit'); await next.locator('#op-by').selectOption('patient'); await next.locator('#op-id').selectOption('DEMO-2062'); await next.locator(`[data-op-action="arrive"][data-op-id="${appointment.id}"]`).click(); await chart(next,'DEMO-2062'); await care(next,'chart'); await clickChartControl(next.locator('.care-nav [data-care="specialties"]')); await clickChartControl(next.locator('[data-spc-hub="telemedicine"]')); await next.locator('[data-spc-video]').click(); await next.locator('#spc-v-appointment').selectOption(appointment.id); await next.locator('#spc-v-confirmed').check(); await next.locator('.rich-text-editor:has(#spc-v-note) .rich-text-surface').fill('Remote symptom and medication review.'); await submit(next,'spc-video-form'); await close(next); const data=await workspace(next),visit=data.records.find(row=>row.patient.id==='DEMO-2062').specialties.find(row=>row.kind==='telemedicine'); assert.equal(visit.values.appointmentId,appointment.id); await billing(next); assert.match(await next.locator('dialog').innerText(),/DEMOVID/);
   });
   await check([151], 'External e-consultation is answered and inbound referral is triaged in the receiving clinic', async()=>{
     await chart(doctor); await care(doctor,'chart'); await catalogue(doctor,'consultation:internal-medicine',tr('Internal medicine'));
@@ -297,7 +297,7 @@ try {
     const sent=(await workspace(doctor)).referrals.at(-1); assert.equal(sent.exchange.status,'Delivered');
     await workarea(doctor,'tasks'); await doctor.locator(`[data-referral="${sent.id}"]`).click();
     await doctor.locator('.rich-text-editor:has(#referral-external-answer) .rich-text-surface').fill('Repeat ALT in four weeks.');
-    await doctor.locator('[data-referral-action="external-answer"]').click(); await doctor.locator('#referral-external-answer').waitFor({state:'hidden'});
+    await doctor.locator('[data-referral-action="external-answer"]').click(); await doctor.locator('.rich-text-editor:has(#referral-external-answer)').waitFor({state:'hidden'});
     assert.equal((await workspace(doctor)).referrals.find(row=>row.id===sent.id).status,'Answered');
     const patientId = 'DEMO-2062';
     await chart(doctor, patientId);

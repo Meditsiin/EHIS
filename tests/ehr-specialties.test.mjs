@@ -143,7 +143,8 @@ test('nurses order diets, the seeded records show in charts, tasks and badges, a
     const nurse = await app.as('demo-jaana');
     let { data } = await nurse('/workspace');
     assert.deepEqual(recordOf(data, maya).specialties.map(item => item.kind), ['nutritionScreening', 'nutritionPlan', 'dietOrder', 'screening']);
-    assert.ok(recordOf(data, maya).events.some(event => event.specialtyId === 'SPC-MAYA-DIET'));
+    const eventDetail = id => recordOf(data, maya).events.find(event => event.specialtyId === id).detail;
+    assert.deepEqual(['SPC-MAYA-DIET', 'SPC-MAYA-NRS', 'SPC-MAYA-PLAN'].map(eventDetail), ['Low-fat', 'NRS-2002 score 3', 'Signed'], 'A chart event names the diet or score');
     assert.deepEqual(data.specialties.versions.menus, 0);
     const leoRecord = recordOf(data, leo);
     assert.deepEqual(specialtyBadges(leoRecord).map(badge => badge.text), ['Clinical study: {study}', 'Screening due: {programme}']);

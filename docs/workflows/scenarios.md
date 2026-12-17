@@ -13,7 +13,7 @@
 
 1. Vali **Analüüsid → Uus analüüsitellimus**. Määra **Visiidita: seotakse proovi võtmisel** ja **Proovivõtu aeg → Muu aeg…**. Esita tellimus. Kui proov võetakse haiglaravi ajal, võib tellimus seostuda selle haiglaraviga.
 2. Ainult plaani jaoks täida väljakirjutamisel **Jälgimine → Järelravi juhis**. Kirjuta, kes helistab ja millal. Juhis ei loo broneeringut.
-3. Ootejärjekorra jaoks vali **Kokkuvõte → Uus tellimus → Konsultatsioonid** ja klõpsa eriala nimel. Vali saatekirja saajaks eriala rühmast **Ambulatoorne vastuvõtt**, kirjelda telefonikontakti ja saada saatekiri.
+3. Ootejärjekorra jaoks vali **Haiguslugu → Uus tellimus → Konsultatsioonid** ja klõpsa eriala nimel. Vali saatekirja saajaks eriala rühmast **Ambulatoorne vastuvõtt**, kirjelda telefonikontakti ja saada saatekiri.
 4. Aja selgumisel vali **Vastuvõtuajad → Broneerimata saatekirjad → Broneeri**. **Kaugvisiit** nõuab vaba aega. **Uus ambulatoorne visiit** alustab visiiti kohe.
 
 ### Kriitiline või parandatud vastus valvevahetusel
@@ -39,13 +39,13 @@
 
 1. Operatsioonitoas märgi proovi tunnus ja üleandmine. Kontrolli, et patoloogia tellimus kuulub sama patsiendi ravijuhtu.
 2. Üleviimisel dokumenteeri tegelik aeg ja asukoht. Intensiivravis kontrolli monitori seost, infusioone ja hingamistoetust.
-3. Kui histoloogia jääb väljakirjutamisel ootele, vali **Üleviimised ja järelkontroll → Veel → Oodatav vastus**. Seo tellimus, vastutav arst ja tähtaeg.
+3. Kui histoloogia jääb väljakirjutamisel ootele, vali **Väljakirjutamine ja üleviimine → Ootel vastuse jälgimine**. Seo tellimus, vastutav arst ja tähtaeg.
 4. Lisa järeltegevus epikriisi. Vastutaja vaatab saabunud vastuse läbi ja dokumenteerib jätkuplaani.
 
 ### Dialüüsipatsiendi isolatsioon ja naasmine raviplaanile
 <!-- - | PD peritonitis isolation dialysis return peritoniit isolatsioon dialüüsipatsient -->
 
-1. Ava **Erialakirjed → Sirvi erialasid → Dialüüs**. Kontrolli juurdepääsu ja seosta peritoniidi episood õige külviga.
+1. Ava **Erialakirjed → Dialüüs**. Kontrolli juurdepääsu ja seosta peritoniidi episood õige külviga.
 2. Kanna isolatsiooniotsus infektsioonikontrolli vaatesse. Kontrolli voodikohta ja anna nõuded edasi dialüüsimeeskonnale.
 3. Kontrolli juba broneeritud seanssi. Muuda vajadusel aega või kohta ja dokumenteeri toimunud seanss sama broneeringu kaudu.
 4. Tagasi osakonda suunamisel kontrolli isolatsiooni olekut, järgmise seansi aega ja külvivastuse eest vastutajat.

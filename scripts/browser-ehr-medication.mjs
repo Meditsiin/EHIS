@@ -87,7 +87,7 @@ try {
   await click(doctor.locator('[data-import="hospital"]'));
   const override = doctor.locator('#import-override'), justification = doctor.locator('#import-justification');
   const ibuprofen = doctor.locator('[name="import-med"][value="home-maya-ibuprofen"]');
-  assert.ok(await justification.isVisible());
+  await justification.waitFor();
   assert.ok(await doctor.locator('#import-end').isVisible());
   await fill(justification, 'Demo justification');
   await click(doctor.locator(`[name="import-med"][value="${entry.id}"]`));

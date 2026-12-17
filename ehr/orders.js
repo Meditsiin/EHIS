@@ -137,7 +137,8 @@ export function orderCatalogues(config) {
     rooms: { label: 'Procedure rooms', fields: [name, field('specialty', 'Default for specialty', { options: serviceSpecialties, optional: true }), gap] },
     services: { label: 'Service orders', fields: [name, field('specialty', 'Specialty', { options: serviceSpecialties }), field('roomId', 'Procedure room', { options: (config.rooms || []).map(room => room.id), optional: true }), field('filler', 'Performed by', { options: serviceFillers }), field('minutes', 'Duration (min)', { number: [5, 480] }), field('approval', 'Approval', { options: approvalOptions }), field('approvalChain', 'Approval chain', { list: true, optional: true }), field('instructions', 'Instructions', { list: true, optional: true })] },
     imaging: { label: 'Imaging studies', fields: [name, field('modality', 'Modality', { options: imagingModalities.map(item => item.label) }), field('approvalChain', 'Approval chain', { list: true, optional: true }), field('minutes', 'Duration (min)', { number: [5, 480] })] },
-    imagingSites: { label: 'Hospital imaging availability (demo)', fields: [field('label', 'Hospital', { options: imagingHospitals.map(item => item.label) }), field('modalities', 'Available modalities', { list: true, pattern: /^(Radiograph|Ultrasound|CT|MRI|Nuclear medicine)$/ })] },
+    imagingSites: { label: 'Hospital imaging availability (demo)', fields: [field('label', 'Hospital', { options: imagingHospitals.map(item => item.label) }), field('modalities', 'Available modalities', { list: true, pattern: /^(Radiograph|Ultrasound|CT|MRI|Nuclear medicine)$/ }),
+      field('portalHours', 'Partner booking hours (Mon–Fri, 08:00-16:00)', { optional: true, pattern: /^(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d$/ })] },
     machines: { label: 'Imaging machines', fields: [name, field('modality', 'Modality', { options: imagingModalities.map(item => item.label) }), field('fieldStrength', 'Field strength (optional)', { optional: true }), gap] },
     // The questions of an order form; for a study they are its prerequisites, asked of one study or of every study of a unit.
     fields: { label: 'Order form fields', fields: [name, field('form', 'Form', { options: ['All service orders', 'Consultation', 'MDT decision', 'Aftercare', ...studyUnits.map(allStudiesForm), ...config.services.map(item => item.label), ...config.imaging.map(item => item.label)] }), field('type', 'Type', { options: ['Text', 'Number', 'Yes/No'] }), field('required', 'Required', { options: ['Yes', 'No'] })] },
@@ -165,10 +166,10 @@ export const defaultOrderConfig = {
   nationalStudies: true,
   // Synthetic teaching configuration; these are not verified real-world hospital capabilities.
   imagingSites: [
-    { id: 'imaging-site-central', label: 'Taara Regional Hospital', modalities: 'Radiograph; Ultrasound; CT; MRI; Nuclear medicine' },
-    { id: 'imaging-site-lakeside', label: 'Uku General Hospital', modalities: 'Radiograph; Ultrasound; CT' },
-    { id: 'imaging-site-north-coast', label: 'Ilmarine General Hospital', modalities: 'Radiograph; Ultrasound; CT' },
-    { id: 'imaging-site-harbour-rehab', label: 'Koit General Hospital', modalities: 'Radiograph; Ultrasound' },
+    { id: 'imaging-site-central', portalHours: '08:00-16:00', label: 'Taara Regional Hospital', modalities: 'Radiograph; Ultrasound; CT; MRI; Nuclear medicine' },
+    { id: 'imaging-site-lakeside', portalHours: '08:00-16:00', label: 'Uku General Hospital', modalities: 'Radiograph; Ultrasound; CT' },
+    { id: 'imaging-site-north-coast', portalHours: '08:00-16:00', label: 'Ilmarine General Hospital', modalities: 'Radiograph; Ultrasound; CT' },
+    { id: 'imaging-site-harbour-rehab', portalHours: '08:00-16:00', label: 'Koit General Hospital', modalities: 'Radiograph; Ultrasound' },
   ],
   rooms: [{ id: 'room-endoscopy', label: 'Endoscopy room', specialty: 'Endoscopy', gap: 0 }],
   machines: [

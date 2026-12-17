@@ -3,7 +3,7 @@ import { queueSearch, cancelSearch } from './catalogue-client.js';
 // legacy archive, overview and score configuration, prescription-change notices, task tools, polling and deep links.
 // installPatientCase receives the app helpers once; the exported renderers return HTML for app.js to place.
 import { t, recordText, getLanguage, localeTag } from './i18n.js';
-import { getDemoNow, tallinnDate, activeObservationPlan } from './model.js';
+import { getDemoNow, tallinnDate, activeObservationPlan, emptyListText } from './model.js';
 import { activeEncounter } from './adt.js';
 import { staff, canAdminister, defaultNurse } from './care-teams.js';
 import { wristbandCode, noteTemplate } from './emergency.js';
@@ -16,7 +16,7 @@ import { study, canWrite as canWriteSpecialty } from './specialties.js';
 import { enabledScores, scoreCatalogue, findScore, calculateScore, partialScore, prefillScore, prefillSources, recordedScore } from './scores.js';
 import { openScoreEditor } from './score-editor.js';
 import {
-  insuranceAt, caseDetails, caseDetailTypes, caseDetail, ageParts, admissionKind, caseDuration, patientAlerts, overviewIcons, overviewFields, hourUnitChoices, defaultOverview,
+  insuranceAt, caseDetails, caseDetailTypes, caseDetail, ageParts, admissionKind, caseDuration, patientAlerts, allergyEntries, isSevereAllergy, overviewIcons, overviewFields, hourUnitChoices, defaultOverview,
   bmiOf, bodyViews, markKinds, bodyRegion, prescriptionNotices, allergenCatalogue, decidesLimits, limitsDecision, treatmentLimits, observationTimesEvery, taskNeedsOutcome,
 } from './patient-case.js';
 import { addButton, inputValue, h, r, field, select, footer, errorBox, showError, icon, sectionHeader, decimal, decimalText, decimalInput } from './views.js';
@@ -51,6 +51,15 @@ function entryText(entry) {
   const decided = entry.date ? ` <span class="muted">· ${h(t('decided {time} by {name}', { time: /T/.test(entry.date) ? app.stamp(entry.date) : day(entry.date), name: entry.by || '–' }))}${entry.confirmedBy ? ' · ' + h(t('confirmed by {name}', { name: entry.confirmedBy })) : ''}${entry.consiliumId ? ' · ' + h(t('Consilium')) + ' ' + h(entry.consiliumId) : ''}</span>` : '';
   return `${entry.user ? h(entry.text) : r(entry.text)}${entry.detail ? ` <span class="muted">· ${h(entry.detail)}</span>` : ''}${decided}`;
 }
+// The header names the substances, severe ones first. Reactions and everything that does not fit open on click.
+export function allergyBadge(patient, most) {
+  const entries = allergyEntries(patient).toSorted((a, b) => Number(isSevereAllergy(b)) - Number(isSevereAllergy(a))), severe = entries.filter(isSevereAllergy).length;
+  const short = (text, length) => text.length > length ? text.slice(0, length - 1).trimEnd() + '…' : text;
+  const names = entries.slice(0, most).map(entry => short(recordText(entry.allergen.replace(/\s*\(ATC [^)]*\)$/, '')), 20));
+  const [first] = entries, reaction = entries.length === 1 && most > 1 && (first.reaction && first.reaction !== 'Unknown' ? recordText(first.reaction).toLocaleLowerCase() : first.reactionDetails && recordText(first.reactionDetails));
+  return `${severe ? symbols.allergy + ' ' : ''}${t(entries.length === 1 ? 'Allergy' : 'Allergies')}: ${names.join(', ')}${reaction ? ` (${short(reaction, 24)})` : ''}${entries.length > most ? ` +${entries.length - most}` : ''}`
+    + (severe && most > 1 ? ` · ${t('Severe')}${entries.length > 1 ? ` (${severe})` : ''}` : '');
+}
 function fieldChips(record) {
   const { patient } = record, fields = config().overview.fields, encounter = activeEncounter(record), chips = [], details = [];
   let duration = '';
@@ -61,7 +70,8 @@ function fieldChips(record) {
     const insurance = insuranceAt(patient);
     const status = insurance?.status || 'Insurance unknown';
     const title = insurance ? t('EHIF insurance (demo)') + ' · ' + app.stamp(insurance.checkedAt) : t('EHIF: not checked');
-    chip(h(t(status)), 'pc-insurance ' + (status === 'Insured' ? 'teal' : 'amber'), false, title);
+    // Patient details keep the last check; the header names only a problem with the cover.
+    if (status !== 'Insured') chip(h(t(status)), 'pc-insurance amber', false, title);
   }
   if (fields.includes('otherInsurance')) for (const item of caseDetail(patient, 'otherInsurance')) chip(h(item.insurer));
   if (fields.includes('bloodType') && patient.bloodType) chip(`${h(t('Blood type'))} ${r(patient.bloodType)}`);
@@ -104,10 +114,15 @@ export function headerStrip(record, badges = '', clinicalContext = '', primaryBa
     }
     if (alert.kind === 'allergy') text = `${label} (${alert.entries.length})` + (severe ? ` · ${symbols.allergy} ${t('Severe')} (${severe})` : '');
     if (clinicalContext && alert.kind === 'directives' && limits) text = [limits.dnr ? 'DNR' : '', ...limits.limitations.map(item => item === 'No intubation' ? 'DNI' : recordText(item))].filter(Boolean).join(' · ');
-    const visible = alert.kind === 'allergy' ? `<span class="pc-alert-expanded">${h(text)}</span><span class="pc-alert-compact">${h(`${label} (${alert.entries.length})` + (severe ? ` · ${symbols.allergy} ${severe}` : ''))}</span>` : h(text);
+    const visible = alert.kind === 'allergy' ? `<span class="pc-alert-expanded">${h(allergyBadge(record.patient, 2))}</span><span class="pc-alert-compact">${h(allergyBadge(record.patient, 1))}</span>` : h(text);
     const accessible = alert.kind === 'isolation' ? text : (alert.kind === 'allergy' ? text : label) + ': ' + summary;
     const button = `<button type="button" class="pc-alert pc-alert-${alert.kind}${severe ? ' pc-alert-severe' : ''}" popovertarget="pc-pop-${alert.kind}" title="${h(accessible)}" aria-label="${h(accessible)}"><span aria-hidden="true">${visible}</span></button><div popover id="pc-pop-${alert.kind}" class="pc-popover"><strong>${h(label)}</strong><ul>${alert.entries.map(entry => `<li>${entry.severe ? `<strong class="pc-allergy-severe-entry">${symbols.allergy} ${h(t('Severe'))}</strong> · ` : ''}${entryText(entry)}</li>`).join('')}</ul><button type="button" class="text-button" data-action="${alert.kind === 'allergy' ? 'manage-allergies' : 'patient-details'}">${h(t(alert.kind === 'allergy' ? 'Allergies and drug reactions' : 'Patient details'))}</button></div>`;
     icons[alert.kind === 'study' ? 'primary' : 'secondary'].push(button);
+  }
+  // Without a badge nobody could tell "none known" from "nobody asked".
+  if (config().overview.icons.includes('allergy') && !record.restricted && fieldAccessLevel(user(), 'allergies') !== 'none' && !allergyEntries(record.patient).length) {
+    const asked = record.patient.allergies?.includes(emptyListText.allergies);
+    icons.secondary.push(`<button type="button" class="pc-chip ${asked ? '' : 'amber'}" data-action="manage-allergies">${h(t(asked ? 'No known allergies' : 'Allergies not recorded'))}</button>`);
   }
   // SIM13 4N2: staff alerts lead the clinical badges, in words; the add path sits in the ⋯ details.
   const staffAlerts = caseDetail(record.patient, 'staffAlerts'), editAlerts = app.state.role === 'clinician' && !record.restricted && allows(user(), 'editPatient');
@@ -487,7 +502,7 @@ export function taskControls(task) {
 const workspaceContent = data => JSON.stringify({ ...data, session: { accessVersion: data.session?.accessVersion, idleMinutes: data.session?.idleMinutes } });
 export function invalidateWorkspace() { lastWorkspace = Symbol(); workspaceTag = undefined; }
 export function noteWorkspace(data) { lastWorkspace = workspaceContent(data); workspaceTag = data.workspaceTag; }
-function workspaceBusy() {
+export function workspaceBusy() {
   const { state } = app;
   // Only unsaved typing holds the redraw back: a focused list filter, choice or empty field does not.
   const active = document.activeElement, typing = active?.tagName === 'TEXTAREA' || active?.isContentEditable || (active?.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit'].includes(active.type) && active.value !== '');
@@ -497,13 +512,13 @@ function workspaceBusy() {
 async function poll() {
   if (workspaceBusy()) return;
   try {
-    const before = lastWorkspace;
+    const before = lastWorkspace, view = app.root.querySelector('#workspace');
+    const current = () => lastWorkspace === before && view?.isConnected && !workspaceBusy();
     const data = await app.api('workspace', undefined, 'GET', workspaceTag ? { 'X-EHR-Workspace-Version': workspaceTag } : {});
     if (data.unchanged) return;
     // F172: a change saved while this request was out (a completed task) already applied a newer workspace; this one is stale.
-    if (lastWorkspace !== before || workspaceBusy() || workspaceContent(data) === lastWorkspace) return;
-    app.applyWorkspace(data);
-    app.render();
+    if (!current() || workspaceContent(data) === lastWorkspace) return;
+    await app.refreshWorkspace(data, current);
   } catch { /* The next poll tries again; saving still reports connection errors. */ }
 }
 const linkViews = ['chart', 'documentation', 'medications'];

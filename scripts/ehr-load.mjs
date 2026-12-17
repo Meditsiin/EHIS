@@ -16,6 +16,7 @@ import { createEhrApi } from '../server/ehr-api.mjs';
 import { demoPassword } from '../server/ehr-security.mjs';
 import { generateData } from './ehr-generate.mjs';
 import { timingStats as stats, timingResult } from '../ehr/load-report.js';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const { values } = parseArgs({ options: {
@@ -135,8 +136,8 @@ async function browserTimings() {
       }
       times.overview.push(performance.now() - begin);
       begin = performance.now();
-      await page.locator('.encounter-overview[data-encounter="all"]').click();
-      await page.locator('.encounter-overview[aria-pressed="true"]').first().waitFor();
+      await clickChartControl(page.locator('.encounter-overview[data-encounter="all"]'));
+      await page.locator('.encounter-overview[aria-pressed="true"]').first().waitFor({ state: 'attached' });
       times.allCases.push(performance.now() - begin);
       await page.locator('.care-nav [data-care="documentation"]').click();
       begin = performance.now();

@@ -333,5 +333,5 @@ export function createOutpatient(db, { canRead, notifyPatient, mutateAdt, fail, 
     return calendar ? calendarChange(calendar[1], route, body, user, snapshot) : null;
   }
 
-  return { data, mutate, reset: () => db.exec('DELETE FROM appointments; DELETE FROM calendar_entries;') };
+  return { data, mutate, move, reset: () => db.exec('DELETE FROM appointments; DELETE FROM calendar_entries;') };
 }

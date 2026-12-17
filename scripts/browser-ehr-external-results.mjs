@@ -51,7 +51,9 @@ for (const language of ['et', 'en']) await withEhrBrowser(async ({ browser, url 
     await source.fill('Demo lab');
     assert.deepEqual(await time.boundingBox(), before);
     assert.ok(await lab.locator('.dialog-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
-    await lab.locator('#detail-dialog .close-button').click();
+    const close = lab.locator('#detail-dialog .close-button');
+    await close.click();
+    if (await lab.locator('dialog[open] .dialog-error[data-validation]:visible').count()) await close.click();
   }
   await entry('custom');
   await lab.locator('#lab-external-lab').fill('Demo lab');
@@ -67,8 +69,18 @@ for (const language of ['et', 'en']) await withEhrBrowser(async ({ browser, url 
   await lab.close();
   const doctor = await login('demo-andres');
   await chart(doctor);
-  for (const width of [1440, 820, 390]) {
+  await doctor.locator('[data-order="fbc"]').click();
+  await doctor.locator('[data-action="confirm-order"]').click();
+  await doctor.locator('#draft-components').waitFor({ state: 'hidden' });
+  const order = doctor.locator('#orders-panel .order-item:has([data-collect]):has([data-cancel-order])').first();
+  for (const width of [1440, 820, 320, 390]) {
     await doctor.setViewportSize({ width, height: 844 });
+    const collect = await order.locator('[data-collect]').boundingBox();
+    const cancel = await order.locator('[data-cancel-order]').boundingBox();
+    assert.ok(cancel.x >= collect.x + collect.width + 12 || cancel.y >= collect.y + collect.height,
+      `${language} lab actions need horizontal spacing or separate rows at ${width}px`);
+    assert.ok(await order.locator('.order-details').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    if (process.env.EHR_PREVIEW) await order.screenshot({ path: `artifacts/lab-order-${language}-${width}.png` });
     const report = doctor.locator('[data-text-result]').filter({ hasText: 'Demo marker <A> ' + language });
     assert.ok(await report.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   }

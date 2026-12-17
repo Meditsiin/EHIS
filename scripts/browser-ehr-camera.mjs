@@ -45,6 +45,8 @@ await withEhrBrowser(async ({ browser, url }) => {
     };
     const close = async () => {
       await click('#detail-dialog .close-button');
+      // A changed entry warns once; closing again discards it.
+      if (await page.locator('#detail-dialog[open]').count()) await click('#detail-dialog .close-button');
       await page.locator('#detail-dialog[open]').waitFor({ state: 'detached' });
     };
     const fit = async selector => assert.ok(await page.locator(selector).evaluate(el => el.scrollWidth <= el.clientWidth + 1), selector);

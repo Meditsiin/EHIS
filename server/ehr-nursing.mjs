@@ -6,7 +6,7 @@ import { isAdmin, staff } from '../ehr/care-teams.js';
 import { activeEncounter, encounterRows } from '../ehr/adt.js';
 import {
   canNurse, urinePlan, seedNursingEntries, seedNursingConfig, configuredVitalSigns, checkAssessment, checkProblem, checkPerformed, checkEvaluation,
-  checkDevice, checkDeviceCheck, checkRemoval, checkFluid, checkEscalation, checkDismissal, checkNursingConfig, diagnosisById, interventionById, deviceType,
+  checkDevice, checkDeviceCheck, checkRemoval, checkFluid, checkEscalation, checkDismissal, checkObservationsNotDone, checkNursingConfig, diagnosisById, interventionById, deviceType,
   canPlanCare, checkMedicalResponse, checkDiet, canRegisterDevice, checkDeviceCorrection, checkAcknowledgement, checkEducation,
 } from '../ehr/nursing.js';
 
@@ -37,6 +37,8 @@ export function createNursing(db, { fail, fields, change, currentTime, nextId, r
         ...history.map(item => ({ at: item.at, ...(item.frequency ? { frequency: item.frequency } : { times: item.after }), recordedAt: item.recordedAt })),
         ...monitoring.map(item => ({ at: item.calledAt, frequency: item.frequency, recordedAt: item.recordedAt })),
       ].sort((a, b) => (a.at ? Date.parse(a.at) : -Infinity) - (b.at ? Date.parse(b.at) : -Infinity) || Date.parse(a.recordedAt || 0) - Date.parse(b.recordedAt || 0));
+      const notDone = own.filter(item => item.kind === 'observationsNotDone');
+      if (notDone.length) record.observationsNotDone = notDone.map(({ since, time }) => ({ since, time }));
       for (const item of own) {
         const base = { patientId: item.patientId, encounterId: item.encounterId, type: 'observation', status: item.status === 'Entered in error' ? 'Cancelled' : 'Done' };
         if (item.kind === 'assessment') record.events.push({ ...base, id: `nursing-${item.id}`, time: item.time, label: 'Nursing assessment recorded', detail: item.by });
@@ -49,6 +51,7 @@ export function createNursing(db, { fail, fields, change, currentTime, nextId, r
         if (item.kind === 'alertAck') record.events.push({ ...base, id: `nursing-${item.id}`, time: item.time, label: item.alert === 'sepsis' ? 'Sepsis alert acknowledged' : item.scoreName === 'Bedside PEWS' ? 'Bedside PEWS alert acknowledged' : 'NEWS2 alert acknowledged', detail: [item.comment, item.by].filter(Boolean).join(' · ') });
         if (item.kind === 'education') record.events.push({ ...base, id: `nursing-${item.id}`, time: item.time, label: `Patient education · ${item.topic}`, detail: [item.recipient, item.teachBack, item.by].join(' · ') });
         if (item.kind === 'alertDismissal') record.events.push({ ...base, id: `nursing-${item.id}`, time: item.time, label: item.alert === 'sepsis' ? 'Sepsis alert dismissed' : item.scoreName === 'Bedside PEWS' ? 'Bedside PEWS alert dismissed' : 'NEWS2 alert dismissed', detail: [item.reason, item.by].join(' · ') });
+        if (item.kind === 'observationsNotDone') record.events.push({ ...base, id: `nursing-${item.id}`, time: item.time, label: 'Observations not done', detail: [item.reason, item.by].join(' · ') });
         if (item.kind === 'device') {
           record.events.push({ ...base, id: `nursing-${item.id}`, time: item.insertedAt, label: `Device inserted · ${deviceType(item.typeId).label}`, detail: [item.site, item.size, item.by].filter(Boolean).join(' · ') });
           if (item.removedAt) record.events.push({ ...base, id: `nursing-${item.id}-removed`, time: item.removedAt, label: `Device removed · ${deviceType(item.typeId).label}`, detail: item.removalReason });
@@ -89,7 +92,7 @@ export function createNursing(db, { fail, fields, change, currentTime, nextId, r
     // Physiotherapists reach only the care plan routes, where the diagnosis decides (canPlanCare).
     if (!canNurse(user) && !(user?.role === 'physiotherapist' && /^\/nursing\/(patients\/[^/]+\/(problems|interventions)|entries\/[^/]+\/plan)$/.test(route)) && !(canRegisterDevice(user) && /^\/nursing\/patients\/[^/]+\/devices$/.test(route))) fail(403, 'Only nurses, doctors and residents document nursing care.');
     const newId = () => `NUR-${String(nextId('nursing')).padStart(6, '0')}`;
-    let match = route.match(/^\/nursing\/patients\/([^/]+)\/(assessment|problems|interventions|devices|fluids|urine-monitoring|escalation|dismissal|diet|acknowledge|education)$/);
+    let match = route.match(/^\/nursing\/patients\/([^/]+)\/(assessment|problems|interventions|devices|fluids|urine-monitoring|escalation|dismissal|observations-not-done|diet|acknowledge|education)$/);
     if (match) {
       const record = patientOf(snapshot, match[1]), kind = match[2];
       const base = { id: newId(), patientId: record.patient.id, encounterId: encounterOf(record, body.encounterId), by: user.name, recordedAt: time };
@@ -161,6 +164,11 @@ export function createNursing(db, { fail, fields, change, currentTime, nextId, r
           saveTask.run(task.id, JSON.stringify(task));
           return [change('nursing.escalation', 'nursing', entry.id, entry.patientId, null, entry), change('task.created', 'task', task.id, task.patientId, null, task)];
         }
+      }
+      if (kind === 'observations-not-done') {
+        fields(body, ['since', 'count', 'reason']);
+        if (!allows(user, 'recordVitals')) fail(403, 'Your role cannot record observations.');
+        entry = { ...base, kind: 'observationsNotDone', ...checkObservationsNotDone(body, record), status: 'Recorded' };
       }
       if (kind === 'diet') { fields(body, ['encounterId', 'diet', 'from', 'note', 'fluidLimitMl']); entry = { ...base, kind: 'diet', ...checkDiet(body, time), status: 'Recorded' }; }
       if (kind === 'fluids') { fields(body, ['encounterId', 'direction', 'route', 'volume', 'bristol', 'time', 'note']); entry = { ...base, kind: 'fluid', ...checkFluid(body, time), status: 'Recorded' }; }

@@ -26,7 +26,8 @@ await withEhrBrowser(async ({ browser, url }) => {
       assert.equal(response.status(), 200, route + ': ' + JSON.stringify(body));
       return body;
     };
-    const close = async () => { if (await page.locator('dialog[open]').count()) await page.locator('dialog[open] .dialog-header .close-button').click(); };
+    // A changed entry warns once; closing again discards it.
+    const close = async () => { for (let i = 0; i < 2; i++) if (await page.locator('dialog[open]').count()) await page.locator('dialog[open] .dialog-header .close-button').click(); };
     const navigation = async selector => {
       await close();
       const control = page.locator(selector);
@@ -95,7 +96,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     assert.equal(await page.locator('#op-id-search').getAttribute('aria-expanded'), 'false', 'Selecting a calendar owner closes the staff picker');
     await page.locator('#op-by').selectOption('room');
     await page.locator('#op-id-search').scrollIntoViewIfNeeded();
-    const calendarSelectors = ['#op-by', '#op-id-search', '.op-main-calendar > .panel-body', '.op-main-calendar > .panel-body + *'];
+    const calendarSelectors = ['#op-by', '#op-id-search', '.op-main-calendar > .panel-body', '.op-main-calendar .table-scroll'];
     const calendarBefore = await boxes(calendarSelectors);
     await page.locator('#op-id-search').click();
     await wrapper('op-id').locator('.search-popup:popover-open').waitFor();
@@ -166,7 +167,9 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator('#pc-task-patient-search').press('Enter');
     assert.equal(await page.locator('#pc-task-patient').inputValue(), 'DEMO-2048');
     await selectStaff(page, 'pc-task-assignee', 'demo-jaana');
-    await page.locator('#pc-task-label').fill('Search selected patient ' + language);
+    // Typed with real keys: the form once swallowed the space bar.
+    await page.locator('#pc-task-label').pressSequentially('Search selected patient ' + language);
+    assert.equal(await page.locator('#pc-task-label').inputValue(), 'Search selected patient ' + language);
     const taskData = await save('tasks', () => page.locator('button[form="pc-task-create-form"]').click());
     assert.equal(taskData.tasks.find(item => item.label === 'Search selected patient ' + language).patientId, 'DEMO-2048');
     await page.locator('#pc-task-create-form').waitFor({ state: 'hidden' });
@@ -322,7 +325,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     assert.equal(await page.locator('#rx-dose').inputValue(), '875/125 mg');
     assert.equal(await page.locator('#rx-frequency').inputValue(), 'Every 12 hours');
     await page.locator('#rx-route').selectOption('IV');
-    assert.equal(await page.locator('#rx-dose').inputValue(), '1.2 g');
+    assert.equal(await page.locator('#rx-dose').inputValue(), language === 'et' ? '1,2 g' : '1.2 g');
     assert.equal(await page.locator('#rx-frequency').inputValue(), 'Every 8 hours');
     await page.locator('#rx-route').selectOption('Oral');
     assert.equal(await page.locator('#rx-dose').inputValue(), '875/125 mg');

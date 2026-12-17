@@ -1,10 +1,10 @@
 import { dischargeDelayReasons } from './patient-case.js';
-import { t, recordText } from './i18n.js';
+import { t } from './i18n.js';
 import { getDemoNow, isCurrentMedication } from './model.js';
 import { departments, canReadWard, canReadWardPatient } from './wards.js';
-import { consultationFieldInputs, readConsultationFields, openReferrals, referralLabel } from './referrals.js';
+import { consultationFieldInputs, readConsultationFields } from './referrals.js';
 import { staffPicker } from './staff-search.js';
-import { h, r, field, select, searchableSelect, input, footer, errorBox, value, decimal, decimalInput, sectionHeader, richText, actionMenu } from './views.js';
+import { h, r, field, select, searchableSelect, input, footer, errorBox, value, decimal, decimalInput, menuItem, richText } from './views.js';
 import { activeEncounter } from './adt.js';
 
 let app;
@@ -14,22 +14,14 @@ const people = () => app.state.demoUsers.filter(person => ['doctor', 'resident',
 const recordOf = id => app.records().find(record => record.patient.id === id);
 const stamp = entry => entry ? `${h(entry.by)} · ${app.stamp(entry.at)}` : '–';
 export const flowButton = () => `<button class="text-button" data-care-flow>${h(t('Patient flow'))}</button>`;
-export function transitionsBlock() {
+// Handover and follow-up requests of this patient, with their status, and the ways to start one.
+// A clinic visit has no bed, so it offers no ward transfer or discharge delay.
+export function transitionItems(outpatient = false) {
   if (!app || app.state.role !== 'clinician') return '';
-  const rows = data().rows.filter(row => row.patientId === app.state.patientId), buttons = ['Transfer', 'Level change', 'Aftercare', 'Discharge delay', 'Pending result', 'Follow-up'].map(kind => `<button class="text-button" data-care-transition-new="${kind}">${h(t(kind))}</button>`).join('');
-  // Starting a transition, the readiness check and transport are occasional, so they share one menu instead of three rows of buttons.
-  return sectionHeader('Transitions and follow-up', actionMenu(`${canOrder() ? buttons : ''}<button class="text-button" data-care-readiness>${h(t('Discharge readiness'))}</button><button class="text-button" data-transport-calendar>${h(t('Transport calendar'))}</button>`)) + `<div class="stack">${rows.map(row => `<button class="encounter-item" data-care-transition="${h(row.id)}"><span class="encounter-heading"><strong>${h(t(row.kind))}</strong><span>${h(t(row.resultReady && row.status === 'Active' ? 'Response received' : row.status))}</span></span><span>${h(row.reason)}</span><small>${stamp(row.requested)}</small></button>`).join('') + bookedFollowUp(app.state.patientId) || `<p class="small muted">${h(t('No transitions or follow-ups recorded.'))}</p>`}</div>`;
-}
-// Follow-up booked elsewhere in the record, listed read-only: future appointments, imaging and laboratory orders scheduled
-// after now, and outpatient referrals not yet booked.
-function bookedFollowUp(patientId) {
-  const state = app.state, later = time => Date.parse(time) > Date.parse(getDemoNow()), mine = rows => (rows || []).filter(row => row.patientId === patientId);
-  const rows = [
-    ...mine(state.outpatient?.appointments).filter(item => item.status === 'Booked' && later(item.start)).map(item => [[t('Appointment'), recordText(item.clinic || ''), recordText(item.visitType || '')].filter(Boolean).join(' · '), item.status, item.start]),
-    ...[...mine(state.imagingOrders), ...mine(state.orders)].filter(order => order.status !== 'cancelled' && later(order.scheduledAt)).map(order => [recordText(order.label), 'Scheduled', order.scheduledAt]),
-    ...openReferrals(state.referrals, { patientId }).map(item => [recordText(referralLabel(item)), item.status, item.createdAt]),
-  ].toSorted((a, b) => Date.parse(a[2]) - Date.parse(b[2]));
-  return rows.map(([label, status, time]) => `<div class="encounter-item"><span class="encounter-heading"><strong>${h(label)}</strong><span>${h(t(status))}</span></span><small>${app.stamp(time)}</small></div>`).join('');
+  const labels = { Transfer: 'Transfer request with handover', 'Pending result': 'Follow up a pending result', 'Follow-up': 'Follow-up instruction' };
+  return data().rows.filter(row => row.patientId === app.state.patientId).map(row => menuItem(row.kind, `data-care-transition="${h(row.id)}" title="${h(row.reason)}"`, { state: t(row.resultReady && row.status === 'Active' ? 'Response received' : row.status) })).join('')
+    + (canOrder() ? (outpatient ? ['Aftercare', 'Pending result', 'Follow-up'] : ['Transfer', 'Level change', 'Aftercare', 'Discharge delay', 'Pending result', 'Follow-up']).map(kind => menuItem(labels[kind] || kind, `data-care-transition-new="${kind}"`, { glyph: 'plus' })).join('') : '')
+    + (outpatient ? '' : menuItem('Discharge readiness', 'data-care-readiness')) + menuItem('Transport calendar', 'data-transport-calendar');
 }
 function newTransition(kind) {
   const record = recordOf(app.state.patientId), advanced = ['Transfer', 'Level change', 'Aftercare'].includes(kind), orders = app.state.orders.filter(order => order.patientId === record.patient.id && order.status !== 'cancelled');

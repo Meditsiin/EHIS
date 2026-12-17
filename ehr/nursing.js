@@ -4,7 +4,7 @@ import { assessmentItems, nursingAssessments } from './history-sections.js';
 // R6 nursing process and chart: needs assessment, a demo nursing-diagnosis catalogue written for this demo (not NANDA-I),
 // care plan, interventions and evaluation; inserted devices with dwell times and reminders; fluid balance; the flowsheet
 // (configurable rows, limits and timeline) and compiled handover and nursing discharge summaries. Shared by the browser and the API.
-import { formulary, getDemoNow, tallinnDate, tallinnTimeToISO, addDays, infusionState, activeEncounter, latestMeasuredWeight, ageMonths, vitalSigns, vitalSummary, earlyWarningScore, newsApplies, hasVitalSigns, ageVitalSigns, isNewborn, tests as labTests, doseSchedule, getCareEvents, observationIntervals, oxygenText, reflexGrades } from './model.js';
+import { formulary, getDemoNow, tallinnDate, tallinnTimeToISO, addDays, infusionState, activeEncounter, latestMeasuredWeight, ageMonths, vitalSigns, vitalSummary, earlyWarningScore, newsApplies, hasVitalSigns, overdueObservations, ageVitalSigns, isNewborn, tests as labTests, doseSchedule, getCareEvents, observationIntervals, oxygenText, reflexGrades } from './model.js';
 import { plainText as unformatText } from './rich-text.js';
 import { treatmentLimits } from './patient-case.js';
 import { respiratoryTimeline, respiratoryText, kinds as specialtyKinds, ctgLabels as specialtyLabels } from './specialties.js';
@@ -419,6 +419,12 @@ export function checkDismissal(input, record) {
   if (!['news2', 'sepsis'].includes(input?.alert)) fail(400, 'Choose the alert to dismiss.');
   if (!record.vitals.some(set => set.id === input.vitalsId)) fail(404, 'The observation set was not found.');
   return { vitalsId: input.vitalsId, alert: input.alert, ...(input.alert === 'news2' && !newsApplies(record.patient, record.vitals.find(set => set.id === input.vitalsId).time) && { scoreName: 'Bedside PEWS' }), reason: plainText(input.reason, 'Reason', 500, false) };
+}
+// Missed observations are marked not done with a reason, only as the user saw them: a round missed meanwhile needs its own decision.
+export function checkObservationsNotDone(input, record, now = getDemoNow()) {
+  const overdue = activeEncounter(record) && overdueObservations(record, now);
+  if (!overdue || overdue.since !== input?.since || overdue.count !== input.count) fail(409, 'The missed observations have changed. Review the chart and try again.');
+  return { since: overdue.since, reason: plainText(input.reason, 'Reason', 500, false), time: new Date(now).toISOString() };
 }
 // The medical response to an escalation: when the patient was reviewed, by whom, and the plan.
 export function checkMedicalResponse(input, escalation, now = getDemoNow()) {

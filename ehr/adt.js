@@ -170,17 +170,21 @@ export function encounterHistoryAction() {
   const historyIds = [...(current.patient.registeredAt ? [current.patient.id] : []), ...(current.patient.mergedFrom || []), ...current.encounters.map(item => item.id), `${current.patient.id}-location`, ...(current.careTransitions || []).map(item => item.id)].join(' ');
   return `<button class="secondary-button" data-history="${h(historyIds)}">${h(t('Encounter history'))}</button>`;
 }
-// group: 'header' (admission and identity) with 'more' (occasional), or 'discharge' (ending the stay) with 'stay-more' (moving the patient).
+// group: 'header' (the next step, in view) with 'more' (occasional, in the chart's More menu), or 'discharge' and 'transfer' (ending or moving the stay, in its discharge menu).
 export function encounterActions(group = 'header') {
   const current = record();
   if (!current || app.state.role !== 'clinician') return '';
   const user = app.state.currentUser, deceased = hasRecordedDeath(current), admitted = activeEncounter(current, 'Inpatient'), emergency = activeEncounter(current, 'Emergency'), visit = activeEncounter(current, 'Outpatient');
   const wardTransfer = admitted && current.emergency?.find(item => item.transfer?.admissionId === admitted.id && !item.transfer.cancelledAt);
   const responsibleId = admitted && (admitted.responsibleUserId ?? doctors().find(person => person.name === current.patient.clinician)?.id);
-  return ({ 'stay-more': [
+  const moves = ['doctor', 'resident', 'nurse'].includes(user?.role) && admitted && current.patient.location.bed;
+  return ({ transfer: [
+    canRegister(user) && admitted && current.patient.location.setting === 'Inpatient' ? `<button class="text-button" data-adt="ward-transfer" data-encounter-id="${h(admitted.id)}">${h(t('Transfer within hospital'))}</button>` : '',
     canAdmit(user) && (admitted || emergency) ? `<button class="text-button" data-adt="provider-transfer" data-encounter-id="${h((admitted || emergency).id)}">${h(t('Transfer to another provider (demo)'))}</button>` : '',
     wardTransfer && canRegister(user) ? `<button class="text-button" data-ed-cancel-transfer="${h(`${current.patient.id}|${wardTransfer.encounterId}`)}">${h(t('Cancel ward transfer'))}</button>` : '',
   ], more: [
+    canAdmit(user) && admitted && responsibleId !== user.id && current.patient.location.setting === 'Inpatient' ? `<button class="text-button" data-adt="take-over" data-encounter-id="${h(admitted.id)}">${h(t('Take over responsibility'))}</button>` : '',
+    moves && !current.patient.location.away ? `<button class="text-button" data-adt="away">${h(t('Temporary location'))}</button>` : '',
     canAdmit(user) && !deceased && !visit ? `<button class="text-button" data-adt="visit">${app.icon('plus')}${h(t('New outpatient visit'))}</button>` : '',
     // SIM14 0O3: beside an open visit, a separate admission is the occasional choice; Change to inpatient continues the visit.
     canAdmit(user) && !deceased && !admitted && !emergency && visit && visit.label !== 'Day hospital' ? `<button class="text-button" data-adt="admit">${app.icon('plus')}${h(t('Admit as a separate stay'))}</button>` : '',
@@ -190,15 +194,12 @@ export function encounterActions(group = 'header') {
     // An emergency patient is admitted through the visit's departure (W7), which also closes the visit.
     emergency && canRegister(user) ? `<button class="text-button" data-ed-visit="${h(`${current.patient.id}|${emergency.id}`)}">${h(t('Manage visit'))}</button>` : '',
   ], header: [
-    // Moving and handing over an admitted patient stay in view, not in the collapsed discharge section (IT1, ID5, IP4).
-    canRegister(user) && admitted && current.patient.location.setting === 'Inpatient' ? `<button class="text-button" data-adt="ward-transfer" data-encounter-id="${h(admitted.id)}">${h(t('Transfer within hospital'))}</button>` : '',
-    canAdmit(user) && admitted && responsibleId !== user.id && current.patient.location.setting === 'Inpatient' ? `<button class="text-button" data-adt="take-over" data-encounter-id="${h(admitted.id)}">${h(t('Take over responsibility'))}</button>` : '',
-    ['doctor', 'resident', 'nurse'].includes(user?.role) && admitted && current.patient.location.bed ? `<button class="text-button" data-adt="${current.patient.location.away ? 'returned' : 'away'}">${h(t(current.patient.location.away ? 'Back on the ward' : 'Temporary location'))}</button>` : '',
+    // The next step for a patient who is away stays in view.
+    moves && current.patient.location.away ? `<button class="secondary-button" data-adt="returned">${h(t('Back on the ward'))}</button>` : '',
     // SIM12 1D25: the ED doctor admits or discharges from the chart, not via the board or an older visit's "Finish visit".
     emergency && canAdmit(user) ? `<button class="primary-button" data-ed-action="depart" data-ed-key="${h(`${current.patient.id}|${emergency.id}`)}">${h(t('ED departure or admission'))}</button>` : '',
     // A visit left open from an earlier day says so, so it is not mistaken for today's stay (SIM12 1D25).
     canAdmit(user) && visit ? `<button class="text-button" data-adt="discharge" data-encounter-id="${h(visit.id)}">${h(tallinnDate(visit.start) < tallinnDate(getDemoNow()) ? t('Finish the visit open since {date}', { date: app.date(visit.start) }) : t('Finish visit'))}</button>` : '',
-    ...appointmentActions(current, user),
     deceased && canAdmit(user) ? `<span class="small muted">${h(t('Death is recorded. To correct it, reverse the discharge in Encounter history.'))}</span>` : '',
     (current.patient.unknown || (current.patient.identityDocument && !parsePersonalCode(current.patient.personalCode))) && canRegister(user) ? `<button class="text-button" data-adt="identify">${h(t('Identify patient'))}</button>` : '',
     // A day care visit continues as the inpatient stay instead of a second case beside it.
@@ -208,12 +209,13 @@ export function encounterActions(group = 'header') {
 }
 // Appointments needing a step from the chart (SIM12 0N3, 0N43, 5O3): today's booking is checked in here, an arrived visit is
 // finished here (nurses too; doctors use Finish visit), and a past booking never closed asks for arrival or no-show.
-function appointmentActions(current, user) {
+// They head the chart's pending list.
+export function appointmentSteps(current, user) {
   if (!allows(user, 'book')) return [];
   const today = tallinnDate(getDemoNow());
   return (app.state.outpatient?.appointments || []).filter(item => item.patientId === current.patient.id && (item.status === 'Booked' ? tallinnDate(item.start) <= today : ['Arrived', 'Called in'].includes(item.status) && !canAdmit(user))).map(item => {
-    const label = item.status !== 'Booked' ? 'Appointment {time}: finish visit' : tallinnDate(item.start) < today ? 'Appointment {time} not closed: arrived or no-show?' : 'Appointment {time}: record arrival';
-    return `<button class="${item.status === 'Booked' && tallinnDate(item.start) === today ? 'primary-button' : 'text-button'}" data-op-show="${h(item.id)}">${h(t(label, { time: app.stamp(item.start) }))}</button>`;
+    const label = item.status !== 'Booked' ? 'Finish visit' : tallinnDate(item.start) < today ? 'Arrived or no-show?' : 'Record arrival';
+    return { id: item.id, time: item.start, html: `${[item.visitType, item.clinic].filter(Boolean).map(value => h(recordText(value))).join(' · ')} <button class="secondary-button" data-op-show="${h(item.id)}">${h(t(label))}</button>` };
   });
 }
 // Possible duplicates: anyone who registers marks a record registered here; administrators merge it, clear the mark or correct the identity.

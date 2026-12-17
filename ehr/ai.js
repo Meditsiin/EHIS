@@ -96,7 +96,7 @@ export function summaryProbe() {
       summaries.set(key, { ...current, changes, version });
       if (box?.dataset.aiKey !== key || JSON.stringify(current.changes) === JSON.stringify(changes)) return;
       box.querySelector('.ai-summary-changes')?.remove();
-      box.querySelector('[data-ai-written]')?.insertAdjacentHTML('afterend', changeNotice(changes));
+      box.querySelector('#ai-summary-text')?.insertAdjacentHTML('beforebegin', changeNotice(changes));
     },
   };
 }
@@ -179,10 +179,13 @@ export function aiSummaryBlock() {
   }
   const entry = summaries.get(key);
   // Once written, Update summary is an icon beside the heading, disabled while the update runs.
-  const header = entry.text ? `<div class="panel-header ai-summary-header"><h2>${h(t('AI summary'))}</h2><button class="icon-button" data-ai-refresh aria-label="${h(t('Update summary'))}" title="${h(t('Update summary'))}" ${entry.pending ? 'disabled' : ''}>${icon('refresh')}</button></div>`
-    : sectionHeader('AI summary', entry.pending || entry.checking ? '' : `<button class="text-button" data-ai-summary>${h(t('Generate summary'))}</button>`);
+  const header = entry.text ? `<div class="panel-header ai-summary-header">
+    <h2><button type="button" data-ai-toggle aria-expanded="true" aria-controls="ai-summary-text">${icon('sparkle')}${h(t('AI summary'))}${icon('chevronDown')}</button></h2>
+    <div class="row"><span class="small muted" data-ai-written title="${h(t('Written {time} · {model}', { time: app.stamp(entry.createdAt), model: entry.modelName }))}">${app.stamp(entry.createdAt)}</span>
+    <button class="icon-button" data-ai-refresh aria-label="${h(t('Update summary'))}" title="${h(t('Update summary'))}" ${entry.pending ? 'disabled' : ''}>${icon('refresh')}</button></div></div>`
+    : sectionHeader('AI summary', entry.pending || entry.checking ? '' : `<button class="text-button" data-ai-summary>${h(t('Generate summary'))}</button>`, 'sparkle');
   const status = entry.pending ? `<p class="small muted" role="status">${h(t(entry.refresh ? 'Updating the summary…' : 'Writing the summary…'))}</p>` : entry.error ? `<p class="dialog-error" role="alert">${h(t(entry.error))}</p>` : '';
-  const text = entry.text ? `<p class="small muted" data-ai-written title="${h(t('Written {time} · {model}', { time: app.stamp(entry.createdAt), model: entry.modelName }))}">${app.stamp(entry.createdAt)}</p>${changeNotice(entry.changes)}${summaryText(entry)}<div class="row wrap"><button type="button" class="text-button" data-ai-copy>${h(t('Copy'))}</button><span class="small muted" role="status" data-ai-copied></span></div>` : '';
+  const text = entry.text ? `${changeNotice(entry.changes)}<div id="ai-summary-text">${summaryText(entry)}<div class="row wrap"><button type="button" class="text-button" data-ai-copy>${h(t('Copy'))}</button><span class="small muted" role="status" data-ai-copied></span></div></div>` : '';
   return `<div id="ai-summary" data-ai-key="${h(key)}" ${entry.pending ? 'aria-busy="true"' : ''}>${header}${status || text ? `<div class="panel-body">${status}${text}</div>` : ''}</div>`;
 }
 async function generate(refresh) {
@@ -402,6 +405,13 @@ function openInterpreter(button) {
 export function installAi(context) {
   app = context;
   const click = event => {
+    const toggle = event.target.closest('[data-ai-toggle]');
+    if (toggle) {
+      const text = app.root.querySelector('#ai-summary-text');
+      text.hidden = !text.hidden;
+      toggle.setAttribute('aria-expanded', String(!text.hidden));
+      return;
+    }
     const reference = event.target.closest('[data-ai-reference]');
     if (reference) return showSources(reference);
     const target = event.target.closest('[data-ai-summary], [data-ai-refresh], [data-ai-format], [data-ai-undo], [data-ai-copy], [data-ai-interpret]');

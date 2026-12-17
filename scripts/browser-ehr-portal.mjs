@@ -240,10 +240,12 @@ try {
   await tab('messages');
   assert.equal(await messageField().inputValue(), draft, 'Message draft survives navigation');
   assert.ok((await page.locator('#portal-message .rich-text-surface').innerText()).includes(draft), 'The visible editor restores the message draft');
+  await page.locator('.portal-user').click();
   await page.locator('[data-language="et"]').click();
   assert.equal(await messageField().inputValue(), draft, 'Message draft survives language change');
   assert.ok((await page.locator('#portal-message .rich-text-surface').innerText()).includes(draft), 'The visible editor restores the draft after changing language');
   assert.equal(await page.locator('html').getAttribute('lang'), 'et');
+  await page.locator('.portal-user').click();
   await page.locator('[data-language="en"]').click();
   await mutate('messages', () => page.locator('#portal-message button[type="submit"]').click());
   assert.equal(await messageField().inputValue(), '', 'Sent message draft clears');
@@ -259,6 +261,48 @@ try {
 
   // A refused measurement keeps the patient input so it can be corrected.
   await tab('measurements');
+  assert.equal(await page.locator('[data-measurement="pdExchange"]').count(), 0, 'No PD action without ongoing PD');
+  await page.locator('[data-measurement="glucose"]').click();
+  for (const [width, language] of [[1440, 'en'], [820, 'et'], [390, 'et']]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.locator('.portal-user').click();
+    await page.locator(`[data-language="${language}"]`).click();
+    const measuredAt = page.locator('#portal-measured-at');
+    await measuredAt.fill('03122026 9');
+    await measuredAt.press('Tab');
+    assert.equal(await measuredAt.inputValue(), language === 'et' ? '03.12.2026 09:00' : '03/12/2026 09:00');
+    await page.locator('#portal-measurement .date-time-picker-button').click();
+    const picker = page.locator('#portal-measurement .date-picker-popover:popover-open');
+    await picker.waitFor();
+    assert.ok(await picker.evaluate(node => node.scrollWidth <= node.clientWidth + 1), 'Shared calendar fits the popup');
+    assert.ok(await picker.locator('[data-calendar-day="2026-12-05"]').isDisabled());
+    await page.screenshot({ path: path.join(screenshots, 'measurement-picker-' + width + '.png') });
+    await picker.locator('[data-calendar-day="2026-12-03"]').click();
+    await picker.locator('[data-clock-toggle]').click();
+    await page.screenshot({ path: path.join(screenshots, 'measurement-options-' + width + '.png') });
+    await picker.locator('[data-clock-hour="09"]').click();
+    await picker.locator('[data-clock-minute="15"]').click();
+    await picker.locator('[data-picker-apply]').click();
+    assert.match(await page.locator('#portal-measured-at').inputValue(), /09:15$/);
+  }
+  await page.locator('[data-value="glucose"]').fill('6,2');
+  const manual = await mutate('measurements', () => page.locator('#portal-measurement button[type="submit"]').click());
+  assert.ok(manual.measurements.some(row => row.values.glucose === 6.2 && row.at === '2026-12-03T07:15:00.000Z'));
+  await page.locator('[data-value="glucose"]').fill('5,7');
+  await mutate('measurements', () => page.locator('#portal-measurement button[type="submit"]').click());
+  await mutate('measurements/demo-cgm', () => page.locator('[data-sync-cgm]').click());
+  const sensor = '[data-home-series="demoCGM"]';
+  await page.locator(sensor).waitFor();
+  assert.equal(await page.locator(sensor + ' circle').count(), 12);
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await snapshot('measurements-et-mobile');
+  await page.locator('.portal-user').click();
+  await page.locator('#portal-profile [data-tab="profile"]').click();
+  await page.locator('nav [data-tab="profile"][aria-current="page"]').waitFor();
+  await tab('measurements');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.locator('.portal-user').click();
+  await page.locator('[data-language="en"]').click();
   await page.locator('[data-measurement="bloodPressure"]').click();
   await page.locator('[data-value="systolic"]').fill('80');
   await page.locator('[data-value="diastolic"]').fill('96');
@@ -276,6 +320,26 @@ try {
   await mutate('measurements', () => page.locator('#portal-measurement button[type="submit"]').click());
   assert.ok((await me()).measurements.some(item => item.type === 'weight' && item.values.weight === 72.5));
   await snapshot('measurements-en-desktop');
+  const clinician = await staff.newPage();
+  clinician.on('pageerror', error => errors.push(error.message));
+  await clinician.goto(url + '/');
+  await clinician.locator('.workarea-nav [data-care="patients"]').click();
+  await clinician.locator('#patient-scope').selectOption('all');
+  await clinician.locator('tr [data-patient="DEMO-2062"]').first().click();
+  await clinician.locator('.care-nav [data-care="flowsheet"]').click();
+  await clinician.locator('[data-nu-home]').click();
+  const chart = clinician.locator('#detail-dialog ' + sensor);
+  await chart.waitFor();
+  assert.equal(await chart.locator('circle').count(), 12);
+  assert.equal(await clinician.locator('#detail-dialog [data-home-series="glucose"] circle').count(), 2);
+  await clinician.screenshot({ path: path.join(screenshots, 'home-flowsheet.png') });
+  await chart.locator('summary').click();
+  assert.equal(await chart.locator('details time').count(), 12);
+  await clinician.keyboard.press('Escape');
+  await clinician.locator('.care-nav [data-care="exchange"]').click();
+  await clinician.locator('.ix-exchange ' + sensor + ' svg').waitFor();
+  assert.ok(await clinician.locator('.ix-exchange [data-home-series="bloodPressure"]').isVisible());
+  await clinician.close();
 
   await tab('consents');
   await page.locator('#portal-consents [name="research"]').check();
@@ -324,6 +388,46 @@ try {
   assert.ok(calendar.endsWith('END:VEVENT\r\nEND:VCALENDAR\r\n'));
   assert.equal(/(?<!\r)\n/.test(calendar), false, 'Calendar uses RFC 5545 CRLF line endings');
   await page.reload();
+  const report = page.locator('#report-APT-NORA');
+  await report.waitFor({ state: 'attached' });
+  assert.equal(await page.locator('[data-cancel="APT-NORA"]').count(), 0);
+  await report.locator('xpath=ancestor::details[1]/summary').click();
+  await report.locator('[name="reason"]').fill('Transport unavailable');
+  await mutate('appointments/APT-NORA/report', () => report.locator('button[type="submit"]').click());
+  assert.equal((await me()).appointments.find(item => item.id === 'APT-NORA').status, 'Booked');
+  await staffCall('/patients/DEMO-2062/access', { reason: { kind: 'treatment' } });
+  const scheduler = await staff.newPage();
+  scheduler.on('pageerror', error => errors.push(error.message));
+  await scheduler.goto(url + '/');
+  await scheduler.locator('.workarea-nav [data-care="schedule"]').click();
+  const reportCard = scheduler.locator('[data-resolve-request="reservation:APT-NORA"]');
+  assert.match(await reportCard.locator('xpath=ancestor::article[1]').innerText(), /Transport unavailable/);
+  await reportCard.click();
+  const resolution = scheduler.waitForResponse(response => response.url().endsWith('/reservations/resolve'));
+  await scheduler.locator('button[form="resolve-request"]').click();
+  assert.equal((await resolution).status(), 200);
+  await scheduler.close();
+  await staffCall('/appointments/APT-NORA/move', { expectedVersion: 1, start: '2026-12-16T09:00:00+02:00', confirmWarnings: true });
+  await page.reload();
+  const preferences = page.locator('[id^="preferences-APT-NORA"]');
+  for (const language of ['et', 'en']) {
+    await page.locator('.portal-user').click();
+    await page.locator(`[data-language="${language}"]`).click();
+    await preferences.locator('xpath=ancestor::details[1]/summary').click();
+    for (const width of [390, 820, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await snapshot('reservation-' + language + '-' + width);
+    }
+  }
+  await preferences.locator('[name="auto"]').check();
+  await preferences.locator('[name="exchange"]').check();
+  await preferences.locator('[name="notice"]').fill('96');
+  await mutate('appointments/APT-NORA/request', () => preferences.locator('button[type="submit"]').click());
+  assert.equal((await me()).appointments.find(item => item.id === 'APT-NORA').version, 3);
+  await page.locator('[data-times="APT-NORA"] summary').click();
+  const move = page.locator('#move-APT-NORA');
+  await move.locator('.reservation-times label').last().click();
+  await mutate('appointments/APT-NORA/move', () => move.locator('button[type="submit"]').click());
   await page.locator('[data-cancel="APT-NORA"]').waitFor({ state: 'attached' });
   await snapshot('appointments-en-desktop');
   const cancellation = page.locator('[data-cancel="APT-NORA"]');
@@ -343,6 +447,7 @@ try {
 
   // Every section remains reachable and contained on phones in either supported language.
   for (const language of ['en', 'et']) {
+    await page.locator('.portal-user').click();
     await page.locator(`[data-language="${language}"]`).click();
     assert.equal(await page.locator('html').getAttribute('lang'), language);
     for (const width of [1440, 390]) {
@@ -373,6 +478,10 @@ try {
       }
     }
   }
+  assert.ok((await staff.request.post(url + '/api/ehr/notes', { headers: { 'X-Demo-Role': 'clinician' }, data: {
+    patientId: 'DEMO-2048', encounterId: 'current', kind: 'patient-instructions', status: 'Signed',
+    body: 'Sinu raviplaan:\nPuhka ja joo piisavalt vett.\n\nRavimid ja kõrvaltoimed:\n- Võta ravimeid iga päev.\n- Iivelduse korral helista meile.\n\nMillal meiega ühendust võtta:\nKui palavik tõuseb üle 38 kraadi.\n\nJärgmine visiit:\n',
+  } })).ok());
   await signIn('DEMO-2048', 'mobile-id');
   await tab('health');
   await page.locator('[data-health="results"]').click();
@@ -382,6 +491,15 @@ try {
   assert.ok((await page.locator('main table tbody tr:visible').first().innerText()).includes(translatedTestName));
   await page.locator('#portal-health-search').fill('');
   await page.locator('[data-health="reports"]').click();
+  const instructions = page.locator('.portal-record-list .note-sections').first();
+  assert.deepEqual(await instructions.locator('h3').allInnerTexts(), ['Sinu raviplaan', 'Ravimid ja kõrvaltoimed', 'Millal meiega ühendust võtta']);
+  for (const width of [1440, 820, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    const title = await instructions.locator('h3').first().boundingBox(), text = await instructions.locator('section>.rich-text').first().boundingBox();
+    assert.ok(width === 390 ? text.y > title.y : text.x > title.x + 100, 'Section names sit beside the instructions, or above them on a phone');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+    await instructions.locator('xpath=ancestor::section[1]').screenshot({ path: path.join(screenshots, `instructions-et-${width}.png`), animations: 'disabled' });
+  }
   const discharge = page.locator('.portal-document').first();
   assert.equal(await discharge.getAttribute('open'), null, 'The print check starts with a collapsed discharge summary');
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -404,6 +522,81 @@ try {
   await signIn('DEMO-2051');
   await tab('appointments');
   assert.equal(await page.locator('[data-confirm], [data-cancel]').count(), 0, 'Past appointments offer no confirm or cancel action');
+  // A staff-booked dialysis session can change cities without a new-session permission.
+  const dialysisStart = '2026-12-16T05:30:00.000Z';
+  await staffCall('/appointments', { patientId: 'DEMO-2051', templateId: 'TPL-RILEY-HD1', start: dialysisStart, priority: 'Routine', reason: 'Haemodialysis session', visitType: 'Procedure', confirmWarnings: true });
+  await page.reload();
+  const dialysis = (await me()).appointments.find(item => item.start === dialysisStart);
+  // Exercise a busy shared calendar without creating a real booking on a mock station.
+  const availability = '**/api/ehr/portal/appointments/' + dialysis.id + '/slots?*';
+  await page.route(availability, async route => {
+    const response = await route.fetch(), data = await response.json();
+    for (let site = 1; site <= 24; site++) for (let hour = 5; hour < 15; hour++) {
+      data.slots.push({ room: 'Demo centre ' + site, templateId: 'DEMO-' + site, start: new Date(Date.UTC(2026, 11, 16, hour)).toISOString() });
+    }
+    await route.fulfill({ response, json: data });
+  });
+  const times = page.locator(`[data-times="${dialysis.id}"]`);
+  for (const language of ['en', 'et']) {
+    await page.locator('.portal-user').click();
+    await page.locator(`[data-language="${language}"]`).click();
+    await times.locator('summary').click();
+    const locations = times.locator('[data-hd-room]');
+    await locations.first().waitFor();
+    assert.equal(await locations.count(), 6);
+    await times.locator('[data-hd-page="1"]').click();
+    await times.locator('[data-hd-search]').fill('Demo centre 24');
+    assert.equal(await locations.count(), 1);
+    assert.equal(await times.locator('.reservation-times label').count(), 10);
+    await times.locator('[data-hd-period]').selectOption('am');
+    assert.equal(await times.locator('.reservation-times label').count(), 5);
+    await times.locator('[data-hd-period]').selectOption('');
+    await times.locator('[data-hd-search]').fill('');
+    await times.locator('[data-hd-room="Demo centre 1"]').click();
+    assert.equal(await times.locator('.reservation-times label').count(), 10);
+    if (language === 'et') assert.match(await times.locator('summary').innerText(), /Muuda aega või asukohta/);
+    for (const width of [1440, 820, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await snapshot('dialysis-transfer-' + language + '-' + width);
+    }
+  }
+  await times.locator('[data-hd-search]').fill('Parnu');
+  await times.locator('.reservation-times label').first().click();
+  await page.unroute(availability);
+  const movedDialysis = await mutate('appointments/' + dialysis.id + '/move', () => times.locator('button[type="submit"]').click());
+  assert.match(movedDialysis.appointments.find(item => item.id === dialysis.id).room, /Pärnu/);
+
+  await staffCall('/patients/DEMO-2051/access', { reason: { kind: 'treatment' } });
+  const ct = (await staffCall('/imaging-orders', { patientId: 'DEMO-2051', encounterId: 'current', studyId: 'imaging-ct',
+    modality: 'ct', region: 'head', contrast: false, priority: 'Routine', question: 'Demo follow-up.', fields: {},
+    scheduledAt: '2026-12-15T07:00:00.000Z' })).imagingOrders.at(-1);
+  await page.reload();
+  await tab('appointments');
+  const ctTimes = page.locator(`[data-times="${ct.id}"]`);
+  for (const language of ['en', 'et']) {
+    await page.locator('.portal-user').click();
+    await page.locator(`[data-language="${language}"]`).click();
+    await ctTimes.locator('summary').click();
+    await ctTimes.locator('[data-hd-room="Uku General Hospital"]').click();
+    assert.equal(await ctTimes.locator('[data-hd-room]').count(), 3);
+    await ctTimes.locator('[data-hd-hour="09"]').click();
+    assert.ok(await ctTimes.locator('.reservation-times label').count() <= 12);
+    for (const width of [1440, 820, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await fits('CT transfer/' + language + '/' + width);
+      await snapshot('ct-transfer-' + language + '-' + width);
+    }
+  }
+  await ctTimes.locator('.reservation-times label').first().click();
+  const movedCT = await mutate('appointments/' + ct.id + '/move', () => ctTimes.locator('button[type="submit"]').click());
+  const transferred = movedCT.appointments.find(item => item.id === ct.id);
+  assert.equal(transferred.hospitalId, 'lakeside');
+  assert.equal(transferred.start, ct.scheduledAt);
+  const card = page.locator('.portal-appointment').filter({ has: ctTimes });
+  await card.getByText(/Uku Üldhaigla/).first().waitFor();
+  assert.doesNotMatch(await card.innerText(), /Taara/);
+  await page.locator('.portal-user').click();
+  await page.locator('[data-language="en"]').click();
   await tab('access');
   await page.locator('#privacy-request select').selectOption('copy');
   const sentRequest = await mutate('privacy-requests', () => page.locator('#privacy-request button').click());
@@ -434,6 +627,15 @@ try {
   }
   assert.equal((await staffCall('/ops/status', undefined, 'GET')).retentionReview.length, 0);
   assert.equal((await me()).privacyRequests[0].decision, 'declined');
+  await reviewer.locator('[data-action="administration"]').first().click();
+  await reviewer.locator('[data-admin-view="settings"]').click();
+  await reviewer.locator('[data-reservation-policies]').click();
+  const policies = reviewer.locator('#reservation-policies');
+  await policies.locator('[name="move"]').fill('50');
+  assert.match(await policies.locator('[data-preview]').innerText(), /\d/);
+  const savedPolicies = reviewer.waitForResponse(response => response.url().endsWith('/admin/reservations'));
+  await reviewer.locator('button[form="reservation-policies"]').click();
+  assert.equal((await savedPolicies).status(), 200);
   await reviewer.close();
   await page.reload();
   await page.locator('#privacy-request').waitFor();

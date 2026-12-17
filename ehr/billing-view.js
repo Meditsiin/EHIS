@@ -11,7 +11,7 @@ import {
   billingCoverage, existingInvoice, fundingLabels, openAdvances, serviceRows, rowsForPayer, ruleFindings, blocking, invoiceRows, priceRows, invoiceTotal, rowDelta, volumeReport, volumeExceeded, debtStatus,
   canRecordService, canInitiateInvoice, canViewBilling, canRetryInvoice, canCreditInvoice, canCode, canCheckDebt,
 } from './billing.js';
-import { h, r, field, select, searchableSelect, footer, errorBox, icon, value, demoBadge, decimal, decimalInput } from './views.js';
+import { h, r, field, select, searchableSelect, footer, errorBox, icon, value, demoBadge, menuItem, decimal, decimalInput } from './views.js';
 
 let app;
 const billing = () => app.state.billing || { stored: [], invoices: [], messages: [], plans: [] };
@@ -35,7 +35,7 @@ function changedSince(invoice, record) {
   return delta.removed.length || delta.added.length ? delta : null;
 }
 
-// ---- Chart block ----
+// ---- Services, invoices and debt of the selected visit, for support staff ----
 export function billingBlock() {
   const current = selected();
   if (!current) return '';
@@ -45,6 +45,14 @@ export function billingBlock() {
   // Roles that record services but do not invoice (physiotherapists) see their services, not prices, invoices or debt.
   if (!canViewBilling(user())) return canRecordService(user()) ? `<div class="chart-billing"><button class="encounter-item" data-bil-open><span class="encounter-heading"><strong>${h(t('Services'))}</strong></span><span class="encounter-dates">${h(t('Record service'))}</span></button></div>` : '';
   return `<div class="chart-billing"><button class="encounter-item" data-bil-open><span class="encounter-heading"><strong>${h(t('Services and billing'))}</strong>${demoBadge()}</span><span class="encounter-dates">${h(t('{count} coded services · {total}', { count: rows.length, total: money(invoiceTotal(rows)) }))} · ${invoices.length ? invoices.map(item => `${h(item.number)} · ${h(t(item.status))}`).join(' / ') : h(t('Not invoiced'))}</span></button>${changed ? `<p class="small or-warning">${h(t('Data changed after invoicing.'))}</p>` : ''}${debt ? `<p class="small">${h(t('Debt check'))}: <span class="badge ${debt.answer.debt.status === 'No debt' ? 'teal' : 'amber'}">${h(t(debt.answer.debt.status))}</span> ${debt.answer.debt.total ? h(money(debt.answer.debt.total)) : ''}</p>` : ''}</div>`;
+}
+
+// The chart menu's entry to the same dialog.
+export function billingItem() {
+  const current = selected();
+  if (!current || !canViewBilling(user())) return current && canRecordService(user()) ? menuItem('Record service', 'data-bil-open') : '';
+  const changed = issued(current.record.patient.id, current.encounterId).some(item => changedSince(item, current.record));
+  return menuItem('Services and billing', 'data-bil-open', { state: changed ? t('Data changed after invoicing.') : '' });
 }
 
 function servicesDialog() {

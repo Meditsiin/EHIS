@@ -6,6 +6,7 @@ import { createEhrApi } from './ehr-api.mjs';
 // connection. No authorization, chart or transaction state crosses workers.
 const api = createEhrApi(workerData);
 parentPort.postMessage(api.privatePaths);
+api.warmUp();
 parentPort.on('message', async message => {
   if (message === 'start') { api.start(); return; }
   if (message === 'close') { api.close(); parentPort.close(); return; }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { linkedCatalogues, searchCatalogues } from '../server/ehr-catalogue-search.mjs';
+import { labOverview, linkedCatalogues, searchCatalogues } from '../server/ehr-catalogue-search.mjs';
 import { seedConfig } from '../ehr/or-icu.js';
 import { defaultOrderConfig, orderCatalogue, searchCatalogue } from '../ehr/orders.js';
 import { seedAdminConfig } from '../ehr/admin.js';
@@ -165,6 +165,18 @@ test('reloading the workspace resolves only linked identifiers and deduplicates 
   assert.deepEqual(visible.service.map(item => item.id), ['tk-6301']);
   assert.equal(visible.imaging.length, 1);
   assert.deepEqual(linkedCatalogues({ records: [] }), { sample });
+});
+
+test('the default picker carries at most one page of complete small in-house groups with current prices', () => {
+  const { groups, total, small } = labOverview(seedAdminConfig);
+  const labRoute = 'in-house';
+  assert.deepEqual({ groups, total }, search('lab-groups', { labRoute }));
+  assert.ok(small.coagulation);
+  assert.ok(Object.values(small).reduce((sum, group) => sum + group.rows.length, 0) <= 40);
+  for (const [filter, group] of Object.entries(small)) {
+    assert.ok(group.total <= 8 && group.total === group.rows.length);
+    assert.deepEqual({ ...group, groups }, search('lab-browse', { labRoute, filter }));
+  }
 });
 
 test('lab routing partitions every page before limiting results and keeps the configured forms in-house', () => {

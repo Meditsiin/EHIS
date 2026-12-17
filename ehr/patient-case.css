@@ -19,14 +19,12 @@
 .header-patient-context:has(.pc-alert-directives) {scroll-padding-left:3rem}
 .header-patient-context .pc-alert-directives {position:sticky;left:0;z-index:1}
 .header-patient-context.alerts-first .pc-alert-directives {order:-2}
-.header-patient-context.alerts-first .pc-alert-allergy {order:-1}
+.header-patient-context.alerts-first :is(.pc-alert-allergy,.pc-alert-isolation,.io-badge) {order:-1}
 .pc-alert-staff {max-width:30ch}
 .pc-alert-staff > span[aria-hidden] {overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pc-alert-severe,.pc-alert-isolation,.pc-alert-critical,.pc-alert-directives,.pc-alert-staff {border-color:var(--danger-border);background:var(--danger-soft);color:var(--danger)}
 .pc-alert-allergy:not(.pc-alert-severe) {border-color:var(--accent-border);background:var(--accent-soft);color:var(--accent)}
 .pc-allergy-severe-entry {color:var(--danger)}
-.chart-allergy-list {list-style:none;padding:0;margin:0;display:grid;gap:6px;font-size:.8125rem}
-.chart-allergy-list li {overflow-wrap:anywhere}
 .pc-alert-disability,.pc-alert-implant,.pc-alert-study {border-color:var(--accent-border);background:var(--accent-soft);color:var(--accent)}
 .pc-popover {position:fixed;inset:auto;margin:0;width:max-content;max-width:min(360px, 90vw);max-height:calc(100dvh - 24px);overflow-y:auto;padding:12px 14px;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 30px #24304a26;font-size:.875rem;background:var(--surface);color:var(--text)}
 .pc-popover ul {margin:6px 0;padding-left:18px}
@@ -48,6 +46,8 @@ button.header-patient-renal {font:inherit;font-weight:650;cursor:pointer}
 .header-patient-renal.renal-unknown {color:var(--muted);background:light-dark(#f3f5f8,var(--surface-alt));border-color:var(--control-border)}
 
 .pc-score-list {display:grid;grid-template-columns:repeat(auto-fill, minmax(220px, 1fr));gap:4px;margin-bottom:8px}
+/* A fixed height keeps the search field still while filtering and the recorded scores in view. */
+#pc-score-results {height:min(400px,45dvh)}
 .pc-score-items {display:grid;gap:8px}
 dialog:has(#pc-score-def) {width:min(820px,calc(100vw - 24px))}
 dialog:has(#pc-score-def) .dialog-footer {flex-wrap:wrap}

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installSpecialties, renderSpecialtyCare, specialtiesBlock } from '../ehr/specialties-view.js';
+import { installSpecialties, renderSpecialtyCare } from '../ehr/specialties-view.js';
 import { patientRecords } from '../ehr/model.js';
 import { groups, kinds } from '../ehr/specialties.js';
 import { getLanguage, setLanguage, t } from '../ehr/i18n.js';
@@ -25,10 +25,6 @@ test('specialty navigation opens dedicated patient pages with matching titles an
       closeDialog: () => { closes++; }, render: () => { body = renderSpecialtyCare(); },
     });
     const open = group => handlers.click({ target: { closest: selector => selector.includes('[data-spc-hub]') ? { dataset: { spcHub: group } } : null } });
-    const block = specialtiesBlock();
-    assert.match(block, /data-spc-hub="all">Browse specialties/);
-    assert.match(block, /data-spc-hub="screening">Screening records/);
-    assert.doesNotMatch(block, /data-spc-hub="nutrition"/);
     open('all');
     assert.equal(state.module, 'care');
     assert.equal(state.careView, 'specialties');

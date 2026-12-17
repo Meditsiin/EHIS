@@ -207,8 +207,8 @@ try {
     for (const type of ['tis-labs', 'imu-passport']) {
       await doctor.locator(`[data-ix-exchange="${type}"]`).click();
       await doctor.locator('button[form="ix-exchange-form"]').click();
-      await doctor.locator('#ix-exchange-form').waitFor({ state: 'hidden' });
-      if (await doctor.locator('dialog[open]').count()) await close(doctor);
+      await doctor.locator('dialog[open]:not(:has(#ix-exchange-form))').waitFor();
+      await close(doctor);
     }
     const data = await workspace(doctor);
     assert.equal(data.records.find(row => row.patient.id === maya).observations.filter(row => row.external).length, 4);

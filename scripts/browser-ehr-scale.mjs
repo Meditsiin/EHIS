@@ -56,14 +56,18 @@ try {
   await page.locator('#patient-scope').selectOption('ward');
   assert.equal((await ward).status(), 200);
   await page.locator('#patient-scope').selectOption('all');
+  await page.locator('#patient-status').selectOption('all');
   const expanded = [];
   page.on('request', request => {
     const url = new URL(request.url());
     if (url.pathname.endsWith('/workspace') && url.searchParams.getAll('patient').length > 1) expanded.push(url.pathname);
   });
   await page.locator('#patient-field').selectOption('name');
+  const searchInput = await page.locator('#patient-search').elementHandle();
   await page.locator('#patient-search').fill(patient.name);
   await page.locator('[data-patient="GEN-000001"]').first().waitFor();
+  assert(await searchInput.evaluate(input => input.isConnected && document.activeElement === input),
+    'Typing and receiving directory matches preserve the focused input');
   await page.locator('#patient-field').selectOption('');
   await page.locator('#patient-search').fill('GEN-*');
   await page.locator('[data-patient-page="50"]').click();
@@ -89,6 +93,44 @@ try {
   assert.equal(data.record.patient.id, 'GEN-000001');
   const same = await page.request.get(base + '/api/ehr/patients/GEN-000001/chart', { headers: { 'X-EHR-Chart-Version': data.version } });
   assert.equal((await same.json()).unchanged, true);
+  // Hold a real history read and leave its tab. The next view and its
+  // local controls must work without waiting for it or issuing another.
+  const historyUrl = '**/patients/GEN-000001/chart';
+  const pending = page.waitForRequest(historyUrl), resume = Promise.withResolvers();
+  await page.route(historyUrl, async route => {
+    await resume.promise;
+    await route.continue();
+  }, { times: 1 });
+  await page.locator('.care-nav [data-care="nursing-care"]').click();
+  await page.locator('[data-history-loading]').waitFor();
+  const history = await pending;
+  const cancelled = page.waitForEvent('requestfailed', request => request === history);
+  const requests = [];
+  const track = request => {
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/chart') || path.endsWith('/catalogues/search')) requests.push(path);
+  };
+  page.on('request', track);
+  try {
+    await page.locator('.care-nav [data-care="medications"]').click();
+    await page.locator('[data-med-view="list"]').click();
+    await page.locator('.care-nav [data-care="lab"]').click();
+    await page.locator('[data-action="toggle-sidebar"]').click();
+    await page.locator('[data-action="toggle-sidebar"]').click();
+    await page.locator('[data-action="patient-details"]').first().click();
+    await page.locator('dialog[open] .patient-details').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('[data-order="new"]').click();
+    const group = page.locator('[data-order-group="coagulation"]');
+    await group.locator('summary').click();
+    await group.locator('[data-order-test]').first().waitFor();
+    assert.deepEqual(requests, []);
+    await page.keyboard.press('Escape');
+  } finally {
+    page.off('request', track);
+    resume.resolve();
+  }
+  await cancelled;
   const notesRequest = page.waitForResponse(response => response.url().includes('/GEN-000001/notes?'));
   await page.locator('.care-nav [data-care="documentation"]').first().click();
   const bodies = await (await notesRequest).json();
@@ -160,6 +202,7 @@ try {
   await page.locator('[data-action="open-sidebar"]').click();
   await page.locator('.workarea-nav [data-care="patients"]').first().click();
   await page.locator('#patient-scope').selectOption('all');
+  await page.locator('#patient-status').selectOption('all');
   for (const [field, value] of [['dob', patient.dob], ['encounter', 'ENC-GEN-1-1']]) {
     await page.locator('#patient-search').clear();
     await page.locator('#patient-field').selectOption(field);

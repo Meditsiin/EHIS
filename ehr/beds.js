@@ -11,7 +11,7 @@ import { activeEncounter, canAdmit, canRegister } from './adt.js';
 import { patientPicker } from './patient-search.js';
 import { activeIsolation } from './infection-oncology.js';
 import { limitsLabel, limitsDecision, treatmentLimits, caseDetail } from './patient-case.js';
-import { inputValue, h, r, field, select, searchableSelect, footer, errorBox, showError, icon, decimal, decimalText, decimalInput } from './views.js';
+import { inputValue, h, r, field, select, searchableSelect, footer, errorBox, showError, icon, menuItem, decimal, decimalText, decimalInput } from './views.js';
 import { calendarNavigation, handleCalendarNavigation } from './scheduling.js';
 
 const fail = (status, message, details) => { throw Object.assign(new Error(message), { status, details }); };
@@ -263,7 +263,8 @@ export function bedPlanButton() {
   const record = app?.record?.();
   if (!record || state().role !== 'clinician' || !['doctor', 'resident', 'nurse'].includes(state().currentUser?.role) || !planEncounter(record)) return '';
   const plan = planFor(record, plans());
-  return `<div class="chart-bed-plan"><span>${h(t('Planned discharge'))} / ${h(t('Planned transfer'))}</span><button class="inline-edit" data-bed-plan aria-label="${h(t('Planned discharge'))}">${plan?.plannedDischarge ? app.stamp(plan.plannedDischarge) : h(t('Not recorded'))}${plan?.transfer && plan.transfer.from === record.patient.location.ward ? ' · ' + r(plan.transfer.ward) + ' ' + app.stamp(plan.transfer.at) : ''}${icon('edit')}</button></div>`;
+  const transfer = plan?.transfer?.from === record.patient.location.ward ? plan.transfer : null;
+  return menuItem(transfer ? 'Planned discharge and transfer' : 'Planned discharge', 'data-bed-plan', { glyph: 'edit', state: [plan?.plannedDischarge ? app.stamp(plan.plannedDischarge) : t('Not recorded'), transfer && `${recordText(transfer.ward)} ${app.stamp(transfer.at)}`].filter(Boolean).join(' · ') });
 }
 const planEncounter = record => activeEncounter(record, 'Inpatient') || (record.patient.location.setting === 'Inpatient' ? record.encounters.find(item => item.id === (record.patient.encounterId || 'current')) : null);
 function showPlan() {

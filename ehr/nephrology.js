@@ -12,7 +12,13 @@ export const accessTechniques = ['Open surgical', 'Laparoscopic', 'Percutaneous 
 // Timed events of a kidney replacement therapy record: start, modality changes, pauses (e.g. CRRT off for theatre) and hourly CRRT balance.
 export const krtEvents = ['Therapy started', 'Modality changed', 'Paused', 'Resumed', 'Hourly CRRT balance', 'Therapy stopped'];
 // The latest start, pause, resume or stop decides whether the therapy is running now.
-export const krtPaused = item => (item?.entries || []).filter(entry => ['Therapy started', 'Paused', 'Resumed', 'Therapy stopped'].includes(entry.event)).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1)?.event === 'Paused';
+const therapyState = item => (item?.entries || []).filter(entry => ['Therapy started', 'Paused', 'Resumed', 'Therapy stopped'].includes(entry.event)).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1)?.event;
+export const krtPaused = item => therapyState(item) === 'Paused';
+export const receivingPD = record => (record.specialties || []).some(item =>
+  item.kind === 'kidneyReplacement' && item.status === 'Active' && !item.values.predialysis &&
+  item.values.dialysisStart && item.values.dialysisStart <= tallinnDate(getDemoNow()) &&
+  ['Peritoneal dialysis (CAPD)', 'Peritoneal dialysis (APD)'].includes(item.values.dialysisMethod) &&
+  !['Paused', 'Therapy stopped'].includes(therapyState(item)));
 export const accessChanges = ['Revision operation', 'Angioplasty (PTA)', 'Thrombectomy', 'Catheter exchange', 'Catheter repositioning', 'Ligation or removal', 'Other change'];
 // [id, label, access type]: a permanent dialysis catheter is a tunnelled one; "other" complications need a description.
 export const accessComplications = [

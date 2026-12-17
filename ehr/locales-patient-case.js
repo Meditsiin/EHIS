@@ -152,7 +152,8 @@ export default {
   'No visits match these filters.': 'Nendele filtritele ei vasta ükski visiit.',
   'Active medicines': 'Kasutusel ravimid',
   'No active medicines.': 'Kasutusel ravimeid ei ole.',
-  'No known allergies': 'Teadaolevaid allergiaid ei ole',
+  'No known allergies': 'Allergiaid ei teata',
+  'Allergies not recorded': 'Allergiad küsimata',
   'Same name as another patient: check the birth date and code': 'Teisel patsiendil on sama nimi: kontrolli sünniaega ja isikukoodi',
   'This entry has unsaved text. Press Escape again to discard it, or save it.': 'Kandes on salvestamata tekst. Vajuta uuesti Escape, et see kõrvale heita, või salvesta.',
 

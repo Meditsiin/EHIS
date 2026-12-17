@@ -221,12 +221,13 @@ export function showNewOrder(labCommand = null) {
     ${!labOnly && user()?.admin ? `<button class="icon-button" data-orders="settings" title="${h(t('Order catalogue settings'))}" aria-label="${h(t('Order catalogue settings'))}">${icon('settings')}</button>` : ''}`);
   // The browser caches individual national choices for forms. Browse the complete
   // national lists from the server so cached choices never jump ahead of a page.
-  const entries = labOnly ? [] : catalogue().filter(entry => !/^(surgery|service|imaging):(tk|tehik|ncsp)-/.test(entry.id) &&
-    (sample || !config().nationalStudies || entry.procedure || entry.id === 'surgery:cvc' || !['imaging', 'service', 'surgery'].includes(entry.type)));
-  const previous = labOnly ? [] : patientOrders(state().patientId, orderData()).filter(item => ['laboratory', 'imaging'].includes(item.kind));
+  let entries, previous;
   const lab = dialog.querySelector('.order-lab'), navBar = dialog.querySelector('.order-picker nav');
   let section = 'all';
   function render() {
+    entries ??= catalogue().filter(entry => !/^(surgery|service|imaging):(tk|tehik|ncsp)-/.test(entry.id) &&
+      (sample || !config().nationalStudies || entry.procedure || entry.id === 'surgery:cvc' || !['imaging', 'service', 'surgery'].includes(entry.type)));
+    if (section === 'previous') previous ??= patientOrders(state().patientId, orderData()).filter(item => ['laboratory', 'imaging'].includes(item.kind));
     navBar.querySelector('[data-order-section="all"] span').textContent = search.value.trim() ? t('All results') : t('Quick access');
     renderCatalogue(results, entries, previous, section, search.value.trim());
   }

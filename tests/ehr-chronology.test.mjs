@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chronologyEvents, filterChronology } from '../ehr/chronology.js';
+import { chronologyEvents, filterChronology, pendingTime } from '../ehr/chronology.js';
 import { noteRevisionDetails } from '../ehr/note-revisions.js';
 
 const at = minute => `2026-12-04T08:${String(minute).padStart(2, '0')}:00Z`;
@@ -78,4 +78,16 @@ test('time-only note corrections show both clinical dates and clocks without cha
   const unchanged = { time: recorded, before: { time }, after: { time, eventTime: time } };
   assert.equal(noteRevisionDetails(unchanged, stamp).includes('Date and time'), false, 'Equivalent clinical times need no change row');
   assert.equal(noteRevisionDetails({ time: recorded, after: { time, eventTime: earlier } }, stamp).includes('Date and time'), false, 'Initial creation has no earlier time to compare');
+});
+
+test('open work shows its planned time, else the requested date, else the order time', () => {
+  const now = Date.parse('2026-12-03T14:00:00Z'), ordered = '2026-12-03T10:00:00Z', past = '2026-12-03T13:00:00Z', later = '2026-12-03T15:00:00Z';
+  const show = event => { const { time, label, overdue } = pendingTime({ status: 'Ordered', time: ordered, ...event }, now); return [time, label, overdue]; };
+  assert.deepEqual(show({ plannedAt: later, desiredAt: '2026-12-07' }), [later, '', false]);
+  assert.deepEqual(show({ plannedAt: past }), [past, '', true]);
+  assert.deepEqual(show({ plannedAt: past, status: 'Result pending' }), [past, '', false], 'The specimen is taken');
+  assert.deepEqual(show({ plannedAt: null, desiredAt: '2026-12-07' }), ['2026-12-07', 'requested for {time}', false]);
+  assert.deepEqual(show({}), [ordered, 'ordered {time}', false], 'An order time is not a deadline');
+  assert.deepEqual(show({ plannedAt: ordered }), [ordered, 'ordered {time}', false], 'An order for now has no later plan');
+  assert.deepEqual(show({ time: later, orderedAt: ordered, plannedAt: later }), [later, '', false], 'A service event already sits at its planned time');
 });

@@ -55,6 +55,8 @@ test('paged search, scoped chart reads and incremental note delivery across work
     };
   }
   const doctor = client(), colleague = client();
+  const picker = { kind: 'lab-browse', labRoute: 'in-house', filter: 'coagulation' };
+  await doctor(0, '/catalogues/search', picker, 401);
   await doctor(0, chart, undefined, 401);
   const anonymous = await doctor(0, '/session', undefined, 200, { 'X-EHR-Resume': 'current' });
   assert(!anonymous.currentUser);
@@ -119,6 +121,12 @@ test('paged search, scoped chart reads and incremental note delivery across work
   await doctor(1, '/patients/GEN-missing/chart', undefined, 404);
   await doctor(1, chart, undefined, 403);
   const brief = { 'X-EHR-Chart-Sections': 'summary' };
+  const searchStart = trace.mock.callCount();
+  const prices = await doctor(1, '/catalogues/search', picker);
+  assert.ok(prices.rows.length);
+  assert.ok(!trace.mock.calls.slice(searchStart).some(call =>
+    /\b(patients|encounters|lab_results|notes|imaging_reports|icu_stays|operations)\b/i.test(call.arguments[0])),
+  'Browsing lab prices should not assemble a clinical workspace');
   await doctor(1, chart, undefined, 403, brief);
   await doctor(1, chart, undefined, 400, { 'X-EHR-Chart-Sections': 'bad' });
   assert.deepEqual(clinicalReads, [], 'Cold directory and chart requests do not read entire clinical tables');
@@ -129,6 +137,9 @@ test('paged search, scoped chart reads and incremental note delivery across work
   assert.equal(next.nextOffset, null);
   assert.equal(new Set([...first.patients, ...next.patients].map(item => item.id)).size, 5);
   const before = await doctor(1, '/workspace');
+  assert.equal(before.labOverview, undefined);
+  const { labOverview } = await doctor(1, '/workspace', undefined, 200, brief);
+  assert.deepEqual({ ...labOverview.small.coagulation, groups: labOverview.groups }, prices);
   clinicalReads.length = 0;
   const poll = { 'X-EHR-Workspace-Version': before.workspaceTag };
   const checked = await doctor(0, '/workspace', undefined, 200, poll);

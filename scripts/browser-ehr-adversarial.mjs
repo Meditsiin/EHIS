@@ -125,8 +125,10 @@ try {
     for (const id of portalTabs) { await portal.locator(`[data-tab="${id}"]`).click(); assert.equal(await portal.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, 'Portal ' + id + ' fits viewport'); results.push({ language, width, component: 'Portal: ' + id, status: 'pass' }); }
     await portal.locator('[data-tab="messages"]').click();
     await portal.locator('.rich-text-surface').fill('Please retain this message after a network error');
+    await portal.locator('.portal-user').click();
     await portal.locator(`[data-language="${language === 'en' ? 'et' : 'en'}"]`).click();
     assert.equal(await portal.locator('#portal-message-text').inputValue(), 'Please retain this message after a network error', 'Changing language keeps the message');
+    await portal.locator('.portal-user').click();
     await portal.locator(`[data-language="${language}"]`).click();
     let release, submissions = 0;
     const pending = new Promise(resolve => { release = resolve; });
@@ -137,8 +139,10 @@ try {
     assert.equal(await portal.locator('#portal-message button[type="submit"]').evaluate(node => node === document.activeElement), true, 'A refused portal action restores keyboard focus');
     assert.equal(await portal.locator('#portal-message-text').inputValue(), 'Please retain this message after a network error');
     await portal.locator('[data-tab="measurements"]').click(); await portal.locator('[data-value]').first().fill('123');
+    await portal.locator('.portal-user').click();
     await portal.locator(`[data-language="${language === 'en' ? 'et' : 'en'}"]`).click();
     assert.equal(await portal.locator('[data-value]').first().inputValue(), '123', 'Changing language keeps measurements');
+    await portal.locator('.portal-user').click();
     await portal.locator(`[data-language="${language}"]`).click();
     await portal.route('**/api/ehr/portal/measurements', handler => handler.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: 'The change could not be saved.' }) }));
     await portal.locator('#portal-measurement button[type="submit"]').click(); await portal.locator('.dialog-error[role="alert"]').waitFor();

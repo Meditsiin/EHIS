@@ -53,12 +53,19 @@
 ### Korduva dialüüsi luba ja broneerimine
 <!-- 91 | recurring dialysis booking permission series calendar dialüüs broneerimisluba seeria kalender patsiendibroneering -->
 
-1. Ava arstina patsiendi **Erialakirjed → Sirvi erialasid → Dialüüs** ja loo dialüüsi broneerimisluba. Määra kehtivus, seansside arv nädalas ja vajaduse korral patsiendi enda broneerimise õigus.
+1. Ava arstina patsiendi **Erialakirjed → Dialüüs** ja loo dialüüsi broneerimisluba. Määra kehtivus, seansside arv nädalas ja vajaduse korral patsiendi enda broneerimise õigus.
 2. Vali **Broneeri dialüüsiseeria**. Määra dialüüsikoht, alguskuupäev, nädalapäevad ja seansside arv kuni 36.
 3. Kontrolli eelvaates vahele jäetavaid kuupäevi ja lahenda broneeringute konfliktid. Dialüüsikohtade puhul ei jäeta riigipühi automaatselt vahele.
 4. Kinnita seeria ja kontrolli patsiendi broneeritud seansside loendit. Kui ajad on vahepeal muutunud, jääb kogu seeria broneerimata. Värskenda kalendrit ja kontrolli aegu uuesti.
 5. Muuda asukohta või aega broneeringus. Märkusest ei piisa.
 6. Haiglavälise koha lisab osakonnajuhataja või administraator valikuga **Vastuvõtuajad → Veel → Ava vastuvõtuajad → Ruum → Uus haiglaväline dialüüsikoht**. Anna igale kohale oma nimi ning määra periood, päevad ja seansi kestus. See loob jagatud kalendri. Patsiendile broneeri seeria eraldi. Demo ei võta välise asutusega ühendust.
+
+### Dialüüsiaja või -koha vahetamine patsiendiportaalis
+<!-- - | dialysis portal change location city dialüüs aja muutmine asukoht linn patsiendiportaal -->
+
+1. Patsiendiportaalis vali **Vastuvõtud → Muuda aega või asukohta**. Otsi linna või dialüüsikohta ning vali päev. Kuupäeva all näed vabade kohtadega asukohtade arvu.
+2. Ava sobiv asukoht, vali sama kestusega seanss ja kinnita. Ka sama kellaaega võib kasutada teises kohas. **Soovin uut aega** võimaldab valida eelistatud dialüüsikoha.
+3. Kõik ühises kalendris avatud kohad kasutavad sama nädalapiirangut. Varasem broneering asendatakse. Kui patsiendile pole broneerimisluba vormistatud, saab töötaja broneeritud aega muuta sama nädala piires. Uute seansside lisamine nõuab luba.
 
 ### Dialüüsiseanss ja broneeringu lõpetamine
 <!-- 91 | dialysis session ultrafiltration Kt/V catheter lock dialüüsiseanss vedelikueemaldus kuivkaal kateetrilukk -->
@@ -72,7 +79,7 @@
 ### Neeruasendusravi plaan ja CRRT sündmused
 <!-- 91 | nephrology kidney replacement CRRT modality pause resume nefroloogia neeruasendusravi meetod paus jätkamine -->
 
-1. Ava arstina **Erialakirjed → Sirvi erialasid → Nefroloogia → Neeruasendusravi**. Vali pikaajaline plaan ja vastutav nefroloog.
+1. Ava arstina **Erialakirjed → Nefroloogia → Neeruasendusravi**. Vali pikaajaline plaan ja vastutav nefroloog.
 2. Dokumenteeri eraldi praegune dialüüsimeetod, kuivkaal, jääkdiurees ja siirdamiskandidaadi staatus. Sobimatuse otsusele lisa põhjus.
 3. Lisa ravi alustamine, meetodi muutus, paus, jätkamine ja lõpetamine ajastatud sündmustena. Pikaajaline plaan võib erineda intensiivravis hetkel kasutatavast meetodist.
 4. CRRT ajal täida selle meetodi väljad ning registreeri tegelik netovedelikueemaldus ja muud mõõdetud kontrollandmed sündmuste juures. Kontrolli nende jõudmist bilanssi.
@@ -136,7 +143,7 @@
 
 1. Registreeri invasiivne kardioloogiline protseduur **Operatsioonid ja saaliplaan** kaudu ning määra sobiv ruum, aeg, meeskond ja seadmed.
 2. Ava juhtumi **Ettevalmistus** ning täida nõusoleku ja teiste protseduurieelsete eelduste kontroll. Kontrolli neerufunktsiooni ja seotud tulemusi patsiendi haigusloost.
-3. Kontrolli protseduuri päeva plaani. Seadme töönimekirja demot näed patsiendi **Erialakirjed → Sirvi erialasid → Kardioloogia** kaudu.
+3. Kontrolli protseduuri päeva plaani. Seadme töönimekirja demot näed patsiendi **Erialakirjed → Kardioloogia** kaudu.
 4. Ava **Protseduur ja proovimaterjalid → Struktureeritud protseduuriprotokoll**. Dokumenteeri punktsioonikoht, kahjustused, kontrastaine maht, fluoroskoopia doos ja tüsistused.
 5. Lisa kasutatud materjalid ja stendid koos partii või seerianumbriga ning vali **Salvesta protseduuriprotokoll**. Kontrolli protokolli ja materjalide loendi seost sama protseduuriga.
 
@@ -247,7 +254,7 @@
 ### Organdoonorlus ja koordinaatori ülesanded
 <!-- 120 | organ donation braindeath brain coordinator decision organs organdoonorlus ajusurm koordinaator tahteavaldus elundid -->
 
-1. Ava arstina **Erialakirjed → Sirvi erialasid → Organdoonorlus**. Loo doonorlusjuhtum, määra koordinaator ja dokumenteeri olemasolevad uuringu- ning elundiandmed.
+1. Ava arstina **Erialakirjed → Organdoonorlus**. Loo doonorlusjuhtum, määra koordinaator ja dokumenteeri olemasolevad uuringu- ning elundiandmed.
 2. Lisa eraldi **Ajusurma protokoll**. Sisesta tegelikult toimunud hindamiste andmed, ajad ja hindajad ning salvesta või allkirjasta nõutud väljade täitumisel.
 3. Dokumenteeri lähedasega toimunud vestlus, teadaolev tahe, otsuse aeg ja muud juhtumi väljad. Need kirjed ei otsusta ise doonorluse õiguslikku alust.
 4. Lisa koordinaatori tegevused vastutaja ja tähtajaga. Märgi need tehtuks tegeliku täitmise järel ning uuenda juhtumi staatust vastavalt dokumenteeritud etapile.
@@ -277,7 +284,7 @@
 <!-- 149 | telemedicine video visit Smart-ID remote billing videovisiit kaugvastuvõtt autentimine teenus -->
 
 1. Broneeri patsiendile virtuaalne visiit vastuvõtuaegade kaudu ning ava arstina õige patsiendi haiguslugu.
-2. Ava **Erialakirjed → Sirvi erialasid → Telemeditsiin** ja käivita videovisiidi demo. Vali seotud broneering ja patsiendi autentimise viis.
+2. Ava **Erialakirjed → Telemeditsiin** ja käivita videovisiidi demo. Vali seotud broneering ja patsiendi autentimise viis.
 3. Kontrolli kuvatud kontrollkoodi ning märgi patsiendi kinnitus ainult demonstreeritud kinnituse korral. Kohalik Smart-ID ja videokõne on kohatäitjad, päris kõnet ei tehta.
 4. Dokumenteeri visiidi märkus ning lõpeta visiit salvestamisega. Kontrolli tekkinud kirjet ja seotud broneeringut.
 5. Kontrolli kaugvastuvõtu teenuserida enne arve koostamist ning lisa puuduv teenus lubatud arveldusvoos. Videovisiidi akna avamine üksi ei ole dokumenteeritud vastuvõtt.
@@ -287,7 +294,7 @@
 ### Uuringukandidaadid ja osalemine
 <!-- 168,169 | clinical study screening candidate enrolment blinded label uuringukandidaat kaasamine välistamine uuringus osalemine pimeuuring -->
 
-1. Ava **Erialakirjed → Sirvi erialasid → Kliinilised uuringud → Uuringute register ja kandidaatide otsing**. Kandidaadiotsing on arstile, residendile ja administraatorile.
+1. Ava **Erialakirjed → Kliinilised uuringud → Uuringute register ja kandidaatide otsing**. Kandidaadiotsing on arstile, residendile ja administraatorile.
 2. Vali uuring ning määra kaasamis- ja välistamisdiagnoosid, vanus, praegune ravim ning vajalik labori- või arvulise kliinilise välja lävend. Käivita otsing ja kontrolli tulemuse viimaste väärtuste kuupäevi.
 3. Ava leitud patsiendi haiguslugu ja kontrolli tegelikku sobivust. Otsingutulemus ei kinnita patsiendi uuringusse kaasamist ega asenda nõusolekut.
 4. Loo kliinilise uuringu osalemise kirje. Sisesta uuring, uuringuharu, uuringusisene tunnus ja nõusoleku kuupäev ning vii kirje sobivasse staatusesse. Kontrolli uuringu seadistusest tulevat kontaktisikut ja ravimipiiranguid.

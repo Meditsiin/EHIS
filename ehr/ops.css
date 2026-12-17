@@ -62,7 +62,8 @@ body:has(.flowsheet-panel) .ops-banner-env.ops-environment-only {left:0;bottom:1
 .field>input+.char-count {display:none}
 @supports (anchor-scope: --counted-field) {
   .field:has(>input[maxlength]) {anchor-scope:--counted-field}
-  .field>input[maxlength]:focus:has(+.char-count) {anchor-name:--counted-field;padding-right:5.5rem}
+  /* The negative margin cancels the padding in intrinsic sizing, so focus never widens the field and shifts its neighbours. */
+  .field>input[maxlength]:focus:has(+.char-count) {anchor-name:--counted-field;padding-right:5.5rem;margin-right:-5.5rem}
   .field>input[maxlength]:focus+.char-count {
     display:block;position:absolute;position-anchor:--counted-field;top:anchor(center);right:calc(anchor(right) + .5rem);
     transform:translateY(-50%);margin:0;pointer-events:none;white-space:nowrap

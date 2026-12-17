@@ -308,13 +308,15 @@ function saveReport(form) {
 
 // ---- Chart: configured forms of the selected encounter ----
 const storedValues = (patientId, encounterId) => data().formValues.filter(item => item.patientId === patientId && item.encounterId === encounterId);
-export function chartExtras() {
+export const incidentButton = () => `<button class="text-button" data-adm-incident-new="chart">${h(t('Report incident'))}</button>`;
+// The configured forms of the selected visit, shown with its specialty records.
+export function chartForms() {
   const record = app.record(), encounterId = app.state.encounterId;
   if (!record || encounterId === 'all' || !record.encounters.some(item => item.id === encounterId)) return '';
   const stored = storedValues(record.patient.id, encounterId);
   const forms = formNames(config()).map(form => [form, formFields(config(), form, record.patient)]).filter(([, fields]) => fields.length);
-  const header = sectionHeader('Forms', addButton('Report incident', 'data-adm-incident-new="chart"'));
-  return header + `<div class="encounter-list">${forms.map(([form, fields]) => `<button class="encounter-item" data-adm-form="${h(form)}"><span class="encounter-heading"><strong>${r(form)}</strong></span><span class="encounter-dates">${h(t('{filled} of {count} fields filled', { filled: fields.filter(item => stored.some(row => row.fieldId === item.id)).length, count: fields.length }))}</span></button>`).join('') || `<p class="empty">${h(t('No forms configured.'))}</p>`}</div>`;
+  if (!forms.length) return '';
+  return `<section class="panel">${sectionHeader('Forms')}<div class="encounter-list">${forms.map(([form, fields]) => `<button class="encounter-item" data-adm-form="${h(form)}"><span class="encounter-heading"><strong>${r(form)}</strong></span><span class="encounter-dates">${h(t('{filled} of {count} fields filled', { filled: fields.filter(item => stored.some(row => row.fieldId === item.id)).length, count: fields.length }))}</span></button>`).join('')}</div></section>`;
 }
 function control(definition, current, catalogue = config()) {
   const id = `adm-form-${definition.id}`, label = definition.label, value = current?.value;

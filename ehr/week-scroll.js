@@ -66,7 +66,7 @@ export function installWeekScroll(scroll, { date, offset, renderWeek, onDate, on
   function update() {
     if (!scroll.isConnected) return;
     const span = width(), shown = visible(), left = scroll.scrollLeft;
-    if (!span) return;
+    if (!span || shown <= 0) return;
     if (left < span - 0.5) fill(0);
     if (left + shown > span * 2 + 0.5) fill(2);
     const center = left + shown / 2;
@@ -76,6 +76,9 @@ export function installWeekScroll(scroll, { date, offset, renderWeek, onDate, on
       const index = Math.floor(center * 7 / span) - 7;
       const current = addDays(weeks[1].start, index);
       if (direction) {
+        // A fractional column edge can cross the centre before the half-pixel
+        // visibility threshold. Never promote an unfilled spacer to the middle.
+        fill(1 + direction);
         shift(direction);
         scroll.scrollLeft = left - direction * span;
         bar.sync();

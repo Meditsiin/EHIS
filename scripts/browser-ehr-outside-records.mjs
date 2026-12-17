@@ -11,7 +11,7 @@ await withPartner(async ({ page, url, remote, local, peerId }) => {
   const received = await local('/interop/exchange', { patientId, type: 'tis-labs', input: {}, clientRef: 'diagnostic-test' });
   const message = received.interop.messages.find(item => item.clientRef === 'diagnostic-test');
   const record = received.records.find(item => item.patient.id === patientId);
-  const sections = { course: 'Observed and treated.', recommendations: 'Surgical review.', anamnesis: 'Admitted with abdominal pain.', procedures: 'None recorded.', treatment: 'IV fluids.', condition: 'Stable, walking independently.', incapacity: 'None recorded.' };
+  const sections = { course: 'Observed and treated.', recommendations: 'Surgical review.', anamnesis: 'Admitted with abdominal pain.', treatment: 'IV fluids.', condition: 'Stable, walking independently.', incapacity: 'None recorded.' };
   await local('/discharge-documents', { patientId, encounterId: 'current', kind: 'epicrisis', sections,
     ...defaultSelection(epicrisisCandidates(record, 'current')), sign: true });
   const panel = page.locator('[data-outside-patient="DEMO-2048"]');

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PostgresDatabase } from '../server/ehr-postgres.mjs';
+import pg from 'pg';
+import { PostgresDatabase, postgresUrl, schemaFor } from '../server/ehr-postgres.mjs';
 import { createTestSite, removeTestSite } from '../scripts/test-site.mjs';
 import fs, { existsSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -89,6 +90,23 @@ test('browser teardown removes only the owned PostgreSQL schema and temporary fi
   } finally { await removeTestSite(directory); }
   assert.equal(existsSync(directory), false);
   assert.throws(() => new PostgresDatabase(prefix, { readOnly: true }), { code: '3F000' });
+});
+
+test('a new browser test site removes sites of killed runs and keeps live sites and other schemas', async () => {
+  const live = await createTestSite(path.join(tmpdir(), 'ehr-live-'));
+  const liveSchema = schemaFor(path.join(live, 'ehr'));
+  const client = new pg.Client({ connectionString: postgresUrl() });
+  await client.connect();
+  try {
+    await client.query("CREATE SCHEMA ehr_killed_site; COMMENT ON SCHEMA ehr_killed_site IS 'EHIS browser test site'; CREATE SCHEMA ehr_unmarked_site");
+    await removeTestSite(await createTestSite(path.join(tmpdir(), 'ehr-next-')));
+    const { rows } = await client.query("SELECT nspname FROM pg_namespace WHERE nspname IN ($1, 'ehr_killed_site', 'ehr_unmarked_site') ORDER BY nspname", [liveSchema]);
+    assert.deepEqual(rows.map(row => row.nspname), [liveSchema, 'ehr_unmarked_site'].sort());
+  } finally {
+    await client.query('DROP SCHEMA IF EXISTS ehr_killed_site, ehr_unmarked_site');
+    await client.end();
+    await removeTestSite(live);
+  }
 });
 
 test('PostgreSQL isolates concurrent sessions, snapshots committed data and drops temporary schemas', async () => {

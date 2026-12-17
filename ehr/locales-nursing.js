@@ -699,6 +699,13 @@ export default {
   'Oxygen flow': 'Hapniku vool',
   // Observations overdue and the routine times shortcut
   '{count} planned rounds missed since {time}': '{count} plaanilist mõõtmist tegemata alates {time}',
+  'Mark not done': 'Märgi tegemata',
+  'Mark observations not done': 'Mõõtmiste tegemata märkimine',
+  'Patient asleep': 'Patsient magab',
+  'Covers only the observations missed so far. The warning returns if the next ones are missed. Your name, the time and the reason are kept in the chart.': 'Kehtib ainult seni tegemata mõõtmiste kohta. Kui ka järgmine mõõtmine jääb tegemata, ilmub hoiatus uuesti. Sinu nimi, aeg ja põhjus jäävad haiguslukku.',
+  'Observations marked not done.': 'Mõõtmised märgitud tegemata.',
+  'Observations not done': 'Mõõtmised tegemata',
+  'The missed observations have changed. Review the chart and try again.': 'Tegemata mõõtmised on vahepeal muutunud. Vaata haiguslugu üle ja proovi uuesti.',
   'Fill times every': 'Täida ajad iga',
   // Assessment, risk scores and fluid output
   'Answer at least one assessment question.': 'Vasta vähemalt ühele hindamisküsimusele.',

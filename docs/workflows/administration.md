@@ -40,8 +40,10 @@
 <!-- 148 | patient message reply questionnaire home measurement patient portal küsimustik kodune mõõtmine patsiendile sõnum -->
 
 1. Töötaja avab patsiendi **Andmevahetus → Patsiendiportaal**, valib **Saada küsimustik**, määrab küsimustiku ja kontrollib saatmist. Kontrolli ka eelistatud keelt ja tõlgi vajadust.
-2. Patsient avab **Küsimustikud**, täidab vastused ja valib **Saada vastused**. Koduse mõõtmise puhul vali **Lisa mõõtmine**, liik, väärtus ja mõõtmise aeg ning **Salvesta mõõtmine**. Kontrolli ajaloost tulemust.
-3. Sõnumi jaoks vali ravimeeskonnast saaja ja **Saada sõnum**. Töötaja vaatab samas patsiendiportaaliga seotud jaotises vastused ja mõõtmised üle ning valib **Vasta patsiendile**. Erista kodust mõõtmist palatis registreeritud näidust.
+2. Patsient avab **Küsimustikud**, täidab vastused ja valib **Saada vastused**.
+3. Vali **Kodused mõõtmised**, mõõtmise liik, väärtus ja mõõtmise aeg ning **Salvesta mõõtmine**. Jaotises **Veresuhkur** saad ka sünkroonida demosensori viimase tunni väljamõeldud näidud.
+4. Arst näeb mõõtmisi ja graafikuid jaotises **Andmevahetus → Patsiendiportaal** või valides **Jälgimisleht → Kodused mõõtmised**. Täpseid väärtusi näeb valikust **Kõik näidud**. Käsitsi sisestatud ja demosensori näidud kuvatakse eraldi. Kodused mõõtmised ei muuda palati elulisi näitajaid ega NEWS-i skoori.
+5. Sõnumi jaoks vali ravimeeskonnast saaja ja **Saada sõnum**. Töötaja vaatab patsiendiportaali jaotises vastused üle ning valib **Vasta patsiendile**.
 
 ### Andmekaitsetaotlus, enda andmete koopia ja kasutusajalugu
 <!-- 148,153 | privacy request access history consent download portability patient portal andmekaitse taotlus koopia kes vaatas -->
@@ -55,7 +57,7 @@
 ### Ravijuhu teenuste sisestamine, kontroll ja tühistamine
 <!-- 154,156,158 | coding billing services procedure service code cancel unperformed Tervisekassa arveldus teenus kodeeri tühista arverida -->
 
-1. Arveldajana vali osakonna nimekirjast patsient ja ravijuht. Kliinilisel töökohal vali **Haiguslugu** ja konkreetne ravijuht. Ava **Teenused ja arveldus**. Kontrolli automaatselt tekkinud ridu ja allikat, et vältida sama teenuse korduvat lisamist. Teenuse võib registreerida arst, resident, õde või füsioterapeut.
+1. Arveldajana vali osakonna nimekirjast patsient ja ravijuht. Kliinilisel töökohal vali **Haiguslugu** ja konkreetne ravijuht. Ava **Veel → Teenused ja arveldus**. Kontrolli automaatselt tekkinud ridu ja allikat, et vältida sama teenuse korduvat lisamist. Teenuse võib registreerida arst, resident, õde või füsioterapeut.
 2. Puuduva rea jaoks vali **Sisesta teenus**. Vali kehtiv kood ja kuupäev, märgi koht, kogus, töömaht ning seotud protseduurikorraldus, materjalid ja ravimid. Kui korraldus on täitmata, kontrolli enne arveldamist täitmise olekut.
 3. Kontrolli koode ja blokeerivaid leide. Teenuseosutaja vahetusel kontrolli, millise episoodi ajal teenus osutati. Tegemata teenusel vaata üle ka algne korraldus. Eksliku manuaalse rea tühistamisel sisesta põhjus. Kodeerimisõigusega arveldaja või administraator saab kasutada **Kodeeri ümber**. Kontrolli juba koostatud arveid eraldi.
 
@@ -103,7 +105,7 @@
 
 1. Administraator valib **Haldus → Andmeväljad → Lisa väli**. Vali olemasolev või uus vorm. Määra välja nimi, tüüp, valikud, kohustuslikkus, piirväärtused ja nähtavus. Lisa sama vormi teised väljad. Salvesta mustand.
 2. Vali **Katseta mustandit**, vorm ja testpatsient. Kontrolli eri vanuse ja soo puhul nähtavaid välju. Sisesta ka puuduv ja piiridest väljuv väärtus ning vali **Kontrolli katseväärtusi**. Katse ei lisa patsiendikannet.
-3. Vali **Avalda mustand**, kontrolli mõjutatud vorme ja vali **Avalda vormid**. Kontrolli patsiendi haigusloos jaotisest **Erialakirjed ja vormid** vormi nähtavust ning kasutaja täitmisõigust. Täidetud vormi talletamiseks vali **Salvesta vorm**.
+3. Vali **Avalda mustand**, kontrolli mõjutatud vorme ja vali **Avalda vormid**. Kontrolli patsiendi haigusloos vahekaardilt **Erialakirjed** vormi nähtavust ning kasutaja täitmisõigust. Täidetud vormi talletamiseks vali **Salvesta vorm**.
 4. Varasema versiooni taastamiseks vali **Veel → Versioonid → Taasta**. Kontrolli taastatud mustandit enne uuesti avaldamist. Salvestatud väljade otsing ja statistika on andmeväljade halduses.
 
 ### Patsiendiohutuse juhtumi teatamine ja menetlemine
