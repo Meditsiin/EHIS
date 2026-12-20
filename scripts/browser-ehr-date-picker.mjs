@@ -1,6 +1,7 @@
 import { withEhrBrowser } from './browser-ehr-fixture.mjs';
 import assert from 'node:assert/strict';
 import { demoPassword } from '../server/ehr-security.mjs';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 await withEhrBrowser(async ({ browser, url }) => {
   const context = await browser.newContext({ locale: 'en-US', timezoneId: 'Europe/Tallinn', viewport: { width: 1440, height: 1000 } });
@@ -14,7 +15,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   assert.equal(await page.locator('html').getAttribute('lang'), 'et');
   const openComposer = async () => {
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2048"]').first().click();
     await page.locator('[data-action="new-document"]').first().click();
   };

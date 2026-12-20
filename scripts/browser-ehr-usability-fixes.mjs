@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = await createTestSite(path.join(tmpdir(), 'ehr-usability-'));
@@ -33,7 +34,7 @@ try {
   const opener = doctor.locator('[data-action="open-sidebar"]');
   if (await opener.isVisible()) await opener.click();
   await doctor.locator('.workarea-nav [data-care="patients"]').click();
-  await doctor.locator('#patient-scope').selectOption('all');
+  await clickChartControl(doctor.locator('[data-patient-scope="all"]'));
   await doctor.locator('[data-patient="DEMO-2048"]').first().click();
   await doctor.locator('.care-nav [data-care="lab"]').click();
   await doctor.locator('[data-order="renal"]').click();
@@ -92,7 +93,7 @@ try {
   assert.equal(measured.status(), 200, await measured.text());
   await nurse.reload();
   await nurse.locator('.workarea-nav [data-care="patients"]').click();
-  await nurse.locator('#patient-scope').selectOption('all');
+  await clickChartControl(nurse.locator('[data-patient-scope="all"]'));
   await nurse.locator('[data-patient="DEMO-2048"]').first().click();
   await nurse.locator('.care-nav [data-care="medications"]').click();
   for (const view of ['day', 'week']) {
@@ -130,7 +131,7 @@ try {
   await header.locator('.user-menu').waitFor();
   if (await header.locator('[data-action="open-sidebar"]').isVisible()) await header.locator('[data-action="open-sidebar"]').click();
   await header.locator('.workarea-nav [data-care="patients"]').click();
-  await header.locator('#patient-scope').selectOption('all');
+  await clickChartControl(header.locator('[data-patient-scope="all"]'));
   await header.locator('[data-patient="DEMO-2048"]').first().click();
   async function checkPopover(placement = 'below') {
     await header.waitForFunction(placement => {

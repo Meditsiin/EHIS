@@ -1,18 +1,21 @@
 // W10 Operating room and intensive care: catalogues, surgery requests and the operation plan, the shared case record
 // (assessment, timestamps, checklists, anaesthesia, operation note, materials, recovery) and ICU entries.
-import { getDemoNow, tallinnTimeToISO, tallinnDate } from '../ehr/model.js';
+import { getDemoNow, tallinnTimeToISO, tallinnDate, tallinnMinute } from '../ehr/model.js';
 import { readScan } from '../ehr/barcode.js';
 import { canAdmit, activeEncounter } from '../ehr/adt.js';
-import { getWardBeds } from '../ehr/wards.js';
+import { getWardBeds, wardIdOf } from '../ehr/wards.js';
 import { careTeamFor } from '../ehr/care-teams.js';
+import { isNurse } from '../ehr/permissions.js';
 import {
-  catalogues, seedConfig, seedOperations, blankCase, premedicationAllergies, checkCatalogue, checkFields, draftRequest, draftPlan, checkConfirm, draftAssessment, assessmentPrefill,
-  canRequestSurgery, isAnaesthetist, canManageTheatres, canDocumentTheatre, openStatuses, timestampEvents, eventTime, deviceParameters, defaultParameters, recoveryParameters,
-  drugUnits, deviceSamples, mergeSamples, preopFields, canPerformOutside, readinessGaps, consentGivers, consentMethods, consentItems, onCallAnaesthetists, phaseOf, phaseLabels, needsAnaesthetist, premedicationItems, independentActions, importWindow, pumpEntries, currentForm, anaesthesiaMissing, servicesFor, draftMaterial, draftCount, countDiscrepancies, autoSamples, checkTiss, checkActivity, monitorSets, pumpReadings, isIntensiveCare, monitorDevices,
+  catalogues, seedConfig, seedOperations, blankCase, premedicationAllergies, checkCatalogue, checkFields, draftRequest, draftPlan, checkConfirm, draftAssessment, assessmentPrefill, recoveryBeds, returnCases,
+  canRequestSurgery, isAnaesthetist, canManageTheatres, canDocumentTheatre, openStatuses, closedAdmission, bookingOnly, timestampEvents, eventTime, deviceParameters, defaultParameters, recoveryParameters,
+  drugUnits, deviceSamples, mergeSamples, sampleSource, preopFields, canPerformOutside, readinessGaps, consentGivers, consentMethods, consentItems, onCallAnaesthetists, phaseOf, phaseLabels, needsAnaesthetist, premedicationItems, independentActions, operationCodes, operationDescription, importWindow, pumpEntries, currentForm, anaesthesiaMissing, servicesFor, draftMaterial, draftCount, countPhases, countDiscrepancies, autoSamples, checkTiss, checkActivity, monitorSets, pumpReadings, isIntensiveCare, monitorDevices,
 } from '../ehr/or-icu.js';
 
 const overlay = (seed, saved) => [...seed.map(item => saved.find(row => row.id === item.id) || item), ...saved.filter(row => !seed.some(item => item.id === row.id))];
 const documenting = ['Scheduled', 'In progress', 'Completed'];
+// Task and message text is plain: Tallinn wall-clock time, not a UTC instant.
+const clock = iso => iso ? tallinnMinute(iso).replace('T', ' ') : '–';
 import { isProcedure } from '../ehr/procedure-codes.js';
 import { canScore } from './ehr-patient-case.mjs';
 import { findIcd10 } from '../ehr/icd10.js';
@@ -26,16 +29,18 @@ const actions = {
   'specimen-remove': { fields: ['container'], can: canDocumentTheatre, statuses: documenting },
   'specimen-correct': { fields: ['container', 'specimen', 'reason'], can: canDocumentTheatre, statuses: documenting },
   'post-care': { fields: ['nurseId', 'bedRestHours', 'punctureChecks', 'antithrombotic'], can: canRequestSurgery, statuses: documenting },
-  plan: { fields: ['theatreId', 'start', 'surgeonId', 'anaesthetistId', 'nurseId', 'nurseName', 'equipmentIds', 'reason'], can: canDocumentTheatre, statuses: openStatuses },
+  readmit: { fields: ['encounterId'], can: canRequestSurgery, statuses: openStatuses },
+  plan: { fields: ['theatreId', 'start', 'surgeonId', 'assistantIds', 'anaesthetistId', 'nurseId', 'nurseName', 'equipmentIds', 'reason', 'minutes'], can: canDocumentTheatre, statuses: openStatuses },
   prepare: { fields: ['itemId', 'done', 'time', 'na', 'givenBy', 'method', 'interpreter'], can: canDocumentTheatre, statuses: [...openStatuses, 'In progress'] },
-  assess: { fields: ['asa', 'airway', 'plannedForm', 'plannedBlock', 'risks', 'recommendations', 'fields', 'sign', ...preopFields], can: canAdmit, statuses: [...openStatuses, 'In progress'] },
+  // SIM17: an emergency assessment may be written after the surgeon completes, until the anaesthesia case is completed.
+  assess: { fields: ['asa', 'airway', 'plannedForm', 'plannedBlock', 'risks', 'recommendations', 'fields', 'sign', ...preopFields], can: canAdmit, statuses: [...openStatuses, 'In progress', 'Completed'] },
   // An emergency confirmed before the anaesthetist saw it can still be approved in the plan.
   approve: { fields: [], can: isAnaesthetist, statuses: ['Requested', 'Scheduled'] },
   confirm: { fields: ['override'], can: canDocumentTheatre, statuses: ['Requested', 'Approved'] },
   cancel: { fields: ['reasonId', 'reason'], can: canRequestSurgery, statuses: openStatuses },
   premedicate: { fields: ['setId', 'items'], can: canAdmit, statuses: openStatuses },
   // The ward records "Patient ready in ward" before the plan is confirmed; the rest needs a confirmed case.
-  event: { fields: ['key', 'time', 'destination'], can: canDocumentTheatre, statuses: ['Requested', 'Approved', ...documenting] },
+  event: { fields: ['key', 'time', 'destination', 'wardBed', 'returnOperationId'], can: canDocumentTheatre, statuses: ['Requested', 'Approved', ...documenting] },
   'event-correct': { fields: ['key', 'time', 'reason'], can: canDocumentTheatre, statuses: documenting },
   checklist: { fields: ['checklistId', 'item', 'done', 'time'], can: canDocumentTheatre, statuses: documenting },
   counts: { fields: ['phase', 'swabs', 'needles', 'instruments', 'explanation'], can: canDocumentTheatre, statuses: documenting },
@@ -47,13 +52,15 @@ const actions = {
   critical: { fields: ['eventId', 'note', 'time'], can: canDocumentTheatre, statuses: documenting },
   'complete-anaesthesia': { fields: [], can: canDocumentTheatre, statuses: documenting },
   note: { fields: ['primary', 'secondary', 'description', 'fields', 'sign'], can: canAdmit, statuses: documenting },
+  // SIM17: a further surgeon's own note in a combined operation (e.g. the orthopaedic fixation after a splenectomy).
+  'surgeon-note': { fields: ['primary', 'secondary', 'description', 'sign'], can: canAdmit, statuses: documenting },
   material: { fields: ['source', 'barcode', 'itemId', 'label', 'quantity', 'lot', 'serial', 'expiry', 'size', 'noTraceReason'], can: canDocumentTheatre, statuses: documenting },
   complete: { fields: ['override'], can: canAdmit, statuses: ['In progress'] },
 };
 // SIM14 2O20: an operation under way is "In progress", not a pending result; once the patient has left the room it is done.
 const chartStatus = op => op.status === 'In progress' ? (eventTime(op, 'out-room') ? 'Done' : 'In progress') : { Requested: 'Ordered', Approved: 'Ordered', Scheduled: 'Ordered', Completed: 'Done', Cancelled: 'Cancelled' }[op.status];
 
-export function createOrIcu(db, { fail, fields, text, change, currentTime, nextId, roleRequired, saveDetail, people, post, sterileKit }) {
+export function createOrIcu(db, { saveTask, theatreBedFilter, fail, fields, text, change, currentTime, nextId, roleRequired, saveDetail, people, post, sterileKit, profileFor = () => [] }) {
   db.exec(`CREATE TABLE IF NOT EXISTS or_config (id TEXT PRIMARY KEY, data TEXT NOT NULL CHECK(data IS JSON), rowid BIGINT GENERATED BY DEFAULT AS IDENTITY UNIQUE);
     CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY, data TEXT NOT NULL CHECK(data IS JSON), rowid BIGINT GENERATED BY DEFAULT AS IDENTITY UNIQUE);
     CREATE TABLE IF NOT EXISTS icu_entries (id TEXT PRIMARY KEY, data TEXT NOT NULL CHECK(data IS JSON), rowid BIGINT GENERATED BY DEFAULT AS IDENTITY UNIQUE);`);
@@ -83,11 +90,11 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
       for (const op of cases.get(record.patient.id) || []) {
         // SIM13 2C2: before a plan exists, the chart shows the requested time, not when the request was sent.
         const room = config.theatres.find(item => item.id === op.theatreId)?.label;
-        record.events.push({ id: `operation-${op.id}`, patientId: op.patientId, encounterId: op.encounterId, time: eventTime(op, 'incision') || op.start || (op.desiredTime ? tallinnTimeToISO(`${op.desiredDate}T${op.desiredTime}`) : op.requestedAt), type: 'procedure', label: op.label, status: chartStatus(op), operationId: op.id, orderedAt: op.requestedAt, plannedAt: op.start || null, desiredAt: op.desiredTime ? tallinnTimeToISO(`${op.desiredDate}T${op.desiredTime}`) : op.desiredDate, detail: [op.priority, op.urgency, room, op.status === 'In progress' ? phaseLabels[phaseOf(op)] : op.status].filter(Boolean).join(' · '), ...(op.note?.signedAt ? { result: op.note.description } : {}), ...(op.note ? { procedureCodes: [...new Set([op.note.primary || op.ncsp, ...(op.note.secondary || [])].filter(Boolean))] } : {}) });
+        record.events.push({ id: `operation-${op.id}`, patientId: op.patientId, encounterId: op.encounterId, time: eventTime(op, 'incision') || op.start || (op.desiredTime ? tallinnTimeToISO(`${op.desiredDate}T${op.desiredTime}`) : op.requestedAt), type: 'procedure', label: op.label, status: chartStatus(op), operationId: op.id, orderedAt: op.requestedAt, plannedAt: op.start || null, desiredAt: op.desiredTime ? tallinnTimeToISO(`${op.desiredDate}T${op.desiredTime}`) : op.desiredDate, detail: [op.priority, op.urgency, room, op.status === 'In progress' ? phaseLabels[phaseOf(op)] : op.status].filter(Boolean).join(' · '), ...(op.note?.signedAt ? { result: operationDescription(op) } : {}), ...(op.note ? { procedureCodes: operationCodes(op) } : {}) });
         record.events.push(...op.services.map((service, index) => ({ id: `operation-${op.id}-service-${index}`, patientId: op.patientId, encounterId: op.encounterId, time: service.at, type: 'workflow', label: `Service ${service.code} · ${service.label}`, status: 'Done', operationId: op.id, detail: service.trigger })));
       }
       for (const row of monitors.get(record.patient.id) || []) {
-        record.vitals.push(...row.sets.map((set, index) => ({ id: `${row.id}-${index}`, patientId: row.patientId, time: set.time, values: set.values, by: row.by, source: row.deviceLabel || 'Bedside monitor (demo)', status: 'Recorded' })));
+        record.vitals.push(...row.sets.map((set, index) => ({ id: `${row.id}-${index}`, patientId: row.patientId, encounterId: row.encounterId, time: set.time, values: set.values, by: row.by, source: row.deviceLabel || 'Bedside monitor (demo)', status: 'Recorded' })));
       }
     }
   }
@@ -106,15 +113,35 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
     return change('theatre.catalogue-updated', 'theatreCatalogue', key, 'theatre:config', { items: config[key] }, after);
   }
 
+  // Only the theatre service can attach a source. Ordinary tasks with the same wording stay independent.
+  function alert(op, kind, body, user) {
+    const entries = [post('/tasks', { patientId: op.patientId, priority: 'High', ...body }, user)].flat();
+    for (const { after } of entries) {
+      after.operationId = op.id;
+      after.operationAlert = kind;
+      saveTask.run(after.id, JSON.stringify(after));
+    }
+    return entries;
+  }
+
+  function withdrawAlerts(op, snapshot, user, time, reason, kinds) {
+    return snapshot.tasks.filter(task => task.patientId === op.patientId && task.operationId === op.id &&
+      task.status === 'open' && kinds.includes(task.operationAlert)).map(task => {
+      const after = { ...task, status: 'Cancelled', cancelReason: reason, cancelledBy: user.name, cancelledAt: time, version: task.version + 1 };
+      saveTask.run(task.id, JSON.stringify(after));
+      return change('task.cancelled', 'task', task.id, task.patientId, task, after);
+    });
+  }
+
   function request(body, user, snapshot) {
     if (!canRequestSurgery(user)) fail(403, 'Only doctors and residents register patients for surgery.');
-    fields(body, ['patientId', 'encounterId', 'priority', 'urgency', 'serviceId', 'surgeonId', 'desiredDate', 'desiredTime', 'indication', 'isolation', 'diagnosisCode', 'fields', 'duplicateReason']);
+    fields(body, ['patientId', 'encounterId', 'priority', 'urgency', 'serviceId', 'surgeonId', 'desiredDate', 'desiredTime', 'indication', 'isolation', 'diagnosisCode', 'fields', 'duplicateReason', 'minutes']);
     const record = snapshot.records.find(item => item.patient.id === body.patientId);
     const op = { ...blankCase(), id: `OP-${String(nextId('operation')).padStart(6, '0')}`, ...draftRequest(body, { record, config: snapshot.orIcu.config, people: people(), diagnosisCodes: snapshot.admin?.config?.diagnosisCodes, operations: snapshot.orIcu.operations }), status: 'Requested', requestedBy: user.name, requestedById: user.id, requestedAt: currentTime(), version: 1 };
     saveOperation.run(op.id, JSON.stringify(op));
     // SIM14 2An1: an emergency calls the on-call anaesthetist at once; the open task also gives her the chart, so the case is on her board.
     const anaesthetists = op.priority === 'Emergency' && needsAnaesthetist(op) && canScore(user) ? onCallAnaesthetists(snapshot.orIcu.config, people(), tallinnDate(op.requestedAt)).filter(person => person.id !== user.id) : [];
-    const called = anaesthetists.flatMap(person => [post('/tasks', { patientId: op.patientId, assignedTo: person.id, label: 'Emergency operation: anaesthetist called', body: `${op.label} · ${op.urgency}`, dueAt: op.requestedAt, priority: 'High' }, user)].flat());
+    const called = anaesthetists.flatMap(person => alert(op, 'anaesthetist', { assignedTo: person.id, label: 'Emergency operation: anaesthetist called', body: `${op.label} · ${op.urgency}`, dueAt: op.requestedAt }, user));
     return [...callIn(op, { surgeonId: op.surgeonId }, user, op.requestedAt), ...called, change('operation.requested', 'operation', op.id, op.patientId, null, op)];
   }
   // SIM13 3X11: an emergency (e.g. a thrombectomy at night) calls in the named operator and nurse through Tasks;
@@ -123,23 +150,33 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
   function callIn(op, team, user, time) {
     if (op.priority !== 'Emergency' || !canScore(user)) return [];
     return Object.entries(team).filter(([, id]) => id && id !== user.id && canScore(people().find(person => person.id === id)))
-      .flatMap(([, id]) => [post('/tasks', { patientId: op.patientId, assignedTo: id, label: 'Emergency procedure: you are called in', body: `${op.label} · ${op.urgency || ''}`, dueAt: time, priority: 'High' }, user)].flat());
+      .flatMap(([, id]) => alert(op, 'call', { assignedTo: id, label: 'Emergency procedure: you are called in', body: `${op.label} · ${op.urgency || ''}`, dueAt: time }, user));
+  }
+
+  // Tasks the theatre team (before and after a change) and the patient's ward nurses, not the person who made the change.
+  function notifyTeam(op, plan, snapshot, user, time, label, body) {
+    const wardNurses = careTeamFor(op.patientId, snapshot).filter(person => person.role === 'nurse').map(person => person.id);
+    return [...new Set([op.surgeonId, op.anaesthetistId, op.nurseId, plan.surgeonId, plan.anaesthetistId, plan.nurseId, ...wardNurses].filter(id => id && id !== user.id))]
+      .flatMap(assignedTo => alert(op, label === 'Operation plan changed' ? 'plan' : 'cancellation', { assignedTo, label, body, dueAt: time }, user));
   }
 
   // Moves an inpatient to a bed: the first free one of the recovery room or ICU, or back to the bed before recovery.
-  // The location revision becomes a transfer on the chart and can be reversed like any other move.
+  // The location revision becomes a transfer on the chart and can be reversed like any other move; the care profile follows the ward (SIM17).
   function move(record, target, snapshot) {
+    // SIM17: a patient still on the emergency board has no inpatient bed to leave; the ED departure admits them first.
+    if (record.patient.location.setting === 'Emergency') fail(409, 'Admit the patient from the emergency department first (ED departure: Admitted to ward).');
     if (Object.hasOwn(target, 'bed') && target.bed === null) {
       const after = { setting: 'Inpatient', ward: target.ward, bed: null };
       saveDetail.run(record.patient.id, 'location', JSON.stringify(after));
-      return change('location.updated', 'location', `${record.patient.id}-location`, record.patient.id, record.patient.location, after);
+      return [change('location.updated', 'location', `${record.patient.id}-location`, record.patient.id, record.patient.location, after), ...profileFor(record, target.ward)];
     }
-    const wardId = target.ward.replace(/^ward\s*/i, '').toLowerCase();
-    const bed = getWardBeds(wardId, snapshot.records, snapshot.bedStatuses).find(item => target.bed ? item.label === `Bed ${target.bed}` && !item.patient : !item.patient && item.status === 'Available');
+    const wardId = wardIdOf(target);
+    const eligible = theatreBedFilter(record, target.ward);
+    const bed = getWardBeds(wardId, snapshot.records, snapshot.bedStatuses).find(item => !item.patient && item.status === 'Available' && (!target.bed || item.number === target.bed) && eligible(item));
     if (!bed) fail(409, target.bed ? 'The earlier bed is no longer free. Move the patient from Patient details.' : wardId === 'recovery' ? 'No recovery room bed is free.' : 'No intensive care bed is free.');
     const before = record.patient.location, after = { setting: 'Inpatient', ward: target.ward, bed: bed.label.replace('Bed ', '') };
     saveDetail.run(record.patient.id, 'location', JSON.stringify(after));
-    return change('location.updated', 'location', `${record.patient.id}-location`, record.patient.id, before, after);
+    return [change('location.updated', 'location', `${record.patient.id}-location`, record.patient.id, before, after), ...profileFor(record, target.ward)];
   }
 
   // One labelled surgical specimen; its container must not be one of the taken ones.
@@ -197,6 +234,7 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
         if (!specimen || specimen.status !== 'Awaiting transfer') fail(409, 'Choose a specimen awaiting transfer.');
         // The laboratory's collection time is when the specimen was taken (if the lab still accepts it: within 24 hours).
         const sentAt = body.time === undefined ? time : when(body.time), takenAt = specimen.takenAt && Date.parse(specimen.takenAt) > Date.parse(time) - 24 * 3600000 ? specimen.takenAt : null;
+        if (specimen.takenAt && Date.parse(sentAt) < Date.parse(specimen.takenAt)) fail(400, 'The transfer cannot precede specimen collection.');
         const extra = post('/staff', { id: `order:${op.patientId}:${specimen.orderId}`, patientId: op.patientId, role: 'laboratory', status: 'Collected', ...(takenAt ? { at: takenAt } : {}) }, user);
         return { specimens: op.specimens.map(item => item === specimen ? { ...item, status: 'Transferred', transferredBy: user.name, transferredAt: sentAt } : item), extra: [extra].flat() };
       }
@@ -218,7 +256,7 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
       }
       case 'post-care': {
         if (op.postCare) fail(409, 'Post-procedure care has already been ordered.');
-        if (!people().some(person => person.id === body.nurseId && person.role === 'nurse') || !Number.isFinite(body.bedRestHours) || body.bedRestHours <= 0 || body.bedRestHours > 24) fail(400, 'Choose a nurse and bed rest duration up to 24 hours.');
+        if (!people().some(person => person.id === body.nurseId && isNurse(person)) || !Number.isFinite(body.bedRestHours) || body.bedRestHours <= 0 || body.bedRestHours > 24) fail(400, 'Choose a nurse and bed rest duration up to 24 hours.');
         const checks = text(body.punctureChecks, 'Puncture site checks', 500), antithrombotic = text(body.antithrombotic, 'Antithrombotic regimen', 500), extra = [];
         // SIM13 2N10: puncture checks are hourly check entries over the bed rest (a recorded check closes each), not one task closed at once.
         const hourly = { scoreId: 'puncture', repeat: { count: Math.min(14, Math.ceil(body.bedRestHours) + 1), everyHours: 1 } };
@@ -226,22 +264,43 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
         extra.push(...[post('/orders', { patientId: op.patientId, encounterId: op.encounterId, panelId: 'renal', timing: 'tomorrow', priority: 'routine' }, user)].flat());
         return { postCare: { nurseId: body.nurseId, bedRestHours: body.bedRestHours, punctureChecks: checks, antithrombotic, ...stamp }, extra };
       }
+      case 'readmit': {
+        const previous = closedAdmission(op, record), stay = activeEncounter(record, 'Inpatient');
+        if (!previous || !stay || stay.id !== body.encounterId || !(Date.parse(stay.start) >= Date.parse(previous.end))
+          || (previous.providerId || 'central') !== (stay.providerId || 'central')) fail(409, 'Choose the current admission of this patient.');
+        if (!bookingOnly(op)) fail(409, 'A case with operative documentation cannot change admissions.');
+        const admissionChanges = [...(op.admissionChanges || []), { ...stamp, from: previous.id, to: stay.id, version: op.version + 1 }];
+        // The preceding revision retains all old attestations and orders. Keep the booked slot and team.
+        return { encounterId: stay.id, admissionChanges, status: 'Requested', confirmation: null, approval: null,
+          preparation: {}, events: [], assessment: null, premedication: [], anaesthesia: blankCase().anaesthesia };
+      }
       case 'plan': {
         const plan = draftPlan(body, { config, people: people(), category: op.category });
         const moved = op.start && op.start !== plan.start;
         const reason = moved && op.status === 'Scheduled' ? text(body.reason, 'Postponement reason', 200) : body.reason ? text(body.reason, 'Postponement reason', 200) : '';
-        const history = moved ? [...(op.planChanges || []), { from: op.start, to: plan.start, reason, ...stamp }] : op.planChanges || [];
+        // Bedside readiness belongs to the operating day. Keep earlier attestations in the plan history.
+        const newDay = tallinnDate(op.start || op.desiredDate + 'T12:00:00Z') !== tallinnDate(plan.start);
+        const preparation = { ...op.preparation }, priorChecks = { preparation: {} };
+        if (newDay) {
+          for (const id of ['fasting', 'id-band', 'site', 'removables', 'preop-obs']) {
+            if (preparation[id]) priorChecks.preparation[id] = preparation[id];
+            delete preparation[id];
+          }
+          priorChecks.ready = op.events.find(item => item.key === 'ready-ward');
+        }
+        const reset = newDay && (priorChecks.ready || Object.keys(priorChecks.preparation).length > 0);
+        const history = moved || reset ? [...(op.planChanges || []), { from: op.start, to: plan.start, reason, ...stamp,
+          ...(reset ? { priorChecks } : {}) }] : op.planChanges || [];
         // The theatre team and the patient's ward nurses get a task; the patient a demo message when an e-mail address is known.
-        const wardNurses = careTeamFor(op.patientId, snapshot).filter(person => person.role === 'nurse').map(person => person.id);
-        const extra = moved && reason ? [...new Set([op.surgeonId, op.anaesthetistId, op.nurseId, plan.surgeonId, plan.anaesthetistId, plan.nurseId, ...wardNurses].filter(Boolean))].flatMap(assignedTo => [post('/tasks', { patientId: op.patientId, assignedTo, label: 'Operation plan changed', body: `${op.label}: ${op.start} → ${plan.start}. ${reason}`, dueAt: time, priority: 'High' }, user)].flat()) : [];
+        const extra = moved && reason ? notifyTeam(op, plan, snapshot, user, time, 'Operation plan changed', `${op.label}: ${clock(op.start)} → ${clock(plan.start)}. ${reason}`) : [];
         // Booking or changing the anaesthetist of an emergency operation calls her through Tasks.
         extra.push(...callIn(op, Object.fromEntries(['surgeonId', 'nurseId'].map(key => [key, plan[key] !== op[key] && plan[key]])), user, time));
         // SIM14: not herself, and not again when the request already called her.
-        const called = snapshot.tasks.some(task => task.status === 'open' && task.patientId === op.patientId && task.assignedTo === plan.anaesthetistId && task.label === 'Emergency operation: anaesthetist called');
-        if (op.priority === 'Emergency' && canScore(user) && plan.anaesthetistId && plan.anaesthetistId !== op.anaesthetistId && plan.anaesthetistId !== user.id && !called) extra.push(...[post('/tasks', { patientId: op.patientId, assignedTo: plan.anaesthetistId, label: 'Emergency operation: anaesthetist called', body: `${op.label} · ${op.urgency || ''} · ${plan.start}`, dueAt: time, priority: 'High' }, user)].flat());
-        if (moved && reason) try { extra.push(...[post('/order-instructions/send', { patientId: op.patientId, label: 'Operation time changed', instructions: `${op.label}: ${plan.start}. ${reason}` }, user)].flat()); } catch { /* no e-mail address: the ward nurse tells the patient */ }
+        const called = snapshot.tasks.some(task => task.status === 'open' && task.patientId === op.patientId && task.operationId === op.id && task.assignedTo === plan.anaesthetistId && task.operationAlert === 'anaesthetist');
+        if (op.priority === 'Emergency' && canScore(user) && plan.anaesthetistId && plan.anaesthetistId !== op.anaesthetistId && plan.anaesthetistId !== user.id && !called) extra.push(...alert(op, 'anaesthetist', { assignedTo: plan.anaesthetistId, label: 'Emergency operation: anaesthetist called', body: `${op.label} · ${op.urgency || ''} · ${clock(plan.start)}`, dueAt: time }, user));
+        if (moved && reason) try { extra.push(...[post('/order-instructions/send', { patientId: op.patientId, label: 'Operation time changed', instructions: `${op.label}: ${clock(plan.start)}. ${reason}` }, user)].flat()); } catch { /* no e-mail address: the ward nurse tells the patient */ }
         // A changed plan needs confirming again.
-        return { ...plan, planChanges: history, extra, ...(op.status === 'Scheduled' ? { status: op.approval ? 'Approved' : 'Requested', confirmation: null } : {}) };
+        return { ...plan, planChanges: history, extra, ...(reset ? { preparation, events: op.events.filter(item => item.key !== 'ready-ward') } : {}), ...(op.status === 'Scheduled' ? { status: op.approval ? 'Approved' : 'Requested', confirmation: null } : {}) };
       }
       case 'prepare': {
         const item = config.preparation.find(entry => entry.id === body.itemId);
@@ -258,6 +317,7 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
       }
       case 'assess': {
         if (op.assessment?.signedAt) fail(409, 'The assessment is signed.');
+        if (op.status === 'Completed') locked();
         if (typeof body.sign !== 'boolean') fail(400, 'The request contains an unsupported field.');
         const assessment = draftAssessment(body, { config, sign: body.sign, now: time });
         return { assessment: { ...assessment, savedBy: user.name, savedAt: time, ...(body.sign ? { signedBy: user.name, signedAt: time, prefill: assessmentPrefill(op, record, snapshot.orIcu.operations) } : {}) } };
@@ -274,7 +334,8 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
         // A catalogue reason is counted in the statistics; the free text adds detail and is enough on its own (counted as Other reason).
         const category = body.reasonId === undefined ? null : config.cancellationReasons.find(item => item.id === body.reasonId) || fail(400, 'Choose a cancellation reason from the list.');
         const reason = category && !body.reason ? category.label : text(body.reason, 'Cancellation reason', 200);
-        return { status: 'Cancelled', cancellation: { ...stamp, reason, category: category?.label || 'Other reason' } };
+        // SIM17 OR-4: the theatre team and the ward nurses learn of the cancellation as they learn of a move.
+        return { status: 'Cancelled', cancellation: { ...stamp, reason, category: category?.label || 'Other reason' }, extra: notifyTeam(op, {}, snapshot, user, time, 'Operation cancelled', `${op.label}${op.start ? ` (${clock(op.start)})` : ''}: ${reason}`) };
       }
       case 'premedicate': {
         const set = config.premedication.find(item => item.id === body.setId);
@@ -286,28 +347,67 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
         if (blocked) fail(409, 'This order set contains a medicine the patient is allergic to. Order an alternative instead.');
         // Each line becomes a timed task for the patient's ward nurses (by default an hour before the planned start), so the ward gives it.
         // shortcut: tasks, not chart prescriptions, because the premedication drugs are not in the demo formulary; prescribe when they are.
-        const extra = careTeamFor(op.patientId, snapshot).filter(person => person.role === 'nurse').flatMap(person => items.flatMap(item => [post('/tasks', { patientId: op.patientId, assignedTo: person.id, label: 'Premedication', body: `${item.text}${item.timing === 'on-call' ? ' · On call to theatre' : ''} · ${op.label}`, dueAt: item.dueAt, priority: 'High' }, user)].flat()));
+        const extra = careTeamFor(op.patientId, snapshot).filter(person => person.role === 'nurse').flatMap(person => items.flatMap(item => alert(op, 'premedication', { assignedTo: person.id, label: 'Premedication', body: `${item.text}${item.timing === 'on-call' ? ' · On call to theatre' : ''} · ${op.label}`, dueAt: item.dueAt }, user)));
         return { premedication: [...op.premedication, { setId: set.id, label: set.label, lines, items, ...stamp }], extra };
       }
       case 'event': {
         const definition = timestampEvents.find(item => item.id === body.key);
         if (!definition) fail(400, 'Choose a key event.');
         if (eventTime(op, body.key)) fail(409, 'This timestamp is already recorded.');
-        if (['Requested', 'Approved'].includes(op.status) && body.key !== 'ready-ward') fail(409, 'Confirm the operation into the plan first. Only “Patient ready in ward” can be recorded before.');
+        if (['Requested', 'Approved'].includes(op.status) && body.key !== 'ready-ward') fail(409, 'Confirm the operation into the plan first. Only “Patient ready in ward” can be recorded before.'); // an emergency is confirmed in update()
         // A missing anaesthesia time (extubation, anaesthesia end) can be added after the surgeon completed the operation, until the anaesthesia case is completed.
         if (op.status === 'Completed' && !body.key.startsWith('recovery-') && anaesthesia.completedAt) fail(409, 'The operation and its anaesthesia case are completed. Only recovery room events can be added.');
         const at = when(body.time ?? time), extra = [];
-        let changes = { events: [...op.events, { key: body.key, time: at, by: user.name, role: user.role }].toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)), ...(op.status === 'Scheduled' ? { status: 'In progress' } : {}) };
-        if (body.key !== 'recovery-discharge' && body.destination !== undefined) fail(400, 'The request contains an unsupported field.');
+        if (op.admissionChanges?.length && Date.parse(at) < Date.parse(record.encounters.find(row => row.id === op.encounterId)?.start)) {
+          fail(400, 'The operation event cannot precede readmission.');
+        }
+        let changes = { events: [...op.events, { key: body.key, time: at, by: user.name, role: user.role }].toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)), ...(op.status === 'Scheduled' && body.key !== 'ready-ward' ? { status: 'In progress' } : {}) };
+        if (!['recovery-discharge', 'out-room'].includes(body.key) && body.destination !== undefined) fail(400, 'The request contains an unsupported field.');
+        if (body.returnOperationId !== undefined && (body.key !== 'recovery-discharge' || body.destination !== 'theatre')) fail(400, 'The request contains an unsupported field.');
+        if (body.key === 'in-room') {
+          const previous = snapshot.orIcu.operations.find(item => item.patientId === op.patientId && item.encounterId === op.encounterId && item.returnOperationId === op.id);
+          if (previous && Date.parse(at) < Date.parse(eventTime(previous, 'recovery-discharge'))) fail(400, 'The return to theatre cannot precede leaving recovery.');
+        }
+        if (body.wardBed !== undefined && (body.key !== 'recovery-discharge' || body.destination !== 'ward' || typeof body.wardBed !== 'string' || !body.wardBed.trim())) fail(400, 'Choose a bed in this ward.');
+        if (body.key.startsWith('recovery-') && op.recoveryDestination === 'icu' && !eventTime(op, 'recovery-arrival')) {
+          fail(409, 'Went from the operating room straight to intensive care.');
+        }
+        // A direct move from theatre to ICU skips the recovery stay.
+        if (body.key === 'out-room' && body.destination !== undefined) {
+          if (!['recovery', 'icu'].includes(body.destination)) fail(400, 'Choose the recovery room or intensive care.');
+          if (body.destination === 'icu') {
+            if (record.patient.location.ward !== 'ICU') extra.push(...move(record, { ward: 'ICU' }, snapshot));
+            changes.recoveryDestination = 'icu';
+          }
+        }
         if (body.key === 'recovery-arrival') {
           changes.services = servicesFor(op, 'Recovery room arrival', config, at);
           // Arrival in the recovery room is a location change for an inpatient.
-          if (record.patient.location.setting === 'Inpatient' && record.patient.location.ward !== 'Recovery') { changes.recoveryFrom = record.patient.location; extra.push(move(record, { ward: 'Recovery' }, snapshot)); }
+          if (['Inpatient', 'Emergency'].includes(record.patient.location.setting) && record.patient.location.ward !== 'Recovery') { changes.recoveryFrom = record.patient.location; extra.push(...move(record, { ward: 'Recovery' }, snapshot)); }
         }
         if (body.key === 'recovery-discharge') {
           if (!eventTime(op, 'recovery-arrival')) fail(409, 'Record the arrival in the recovery room first.');
+          if (Date.parse(at) < Date.parse(eventTime(op, 'recovery-arrival'))) fail(400, 'Discharge cannot precede arrival in recovery.');
+          if (body.destination === 'theatre') {
+            if (record.patient.location.ward !== 'Recovery' || !canDocumentTheatre(user)
+              || !returnCases(op, snapshot.orIcu.operations, at).some(next => next.id === body.returnOperationId)) {
+              fail(409, 'Choose an open operation in this stay for the return to theatre.');
+            }
+            return { ...changes, recoveryDestination: 'theatre', returnOperationId: body.returnOperationId };
+          }
           if (!['ward', 'icu'].includes(body.destination)) fail(400, 'Choose the ward or intensive care.');
-          if (record.patient.location.ward === 'Recovery') extra.push(move(record, body.destination === 'icu' ? { ward: 'ICU' } : op.recoveryFrom || fail(409, 'The earlier bed is no longer free. Move the patient from Patient details.'), snapshot));
+          const inRecovery = record.patient.location.ward === 'Recovery';
+          if (!inRecovery && (body.wardBed !== undefined || op.recoveryFrom)) fail(409, 'The patient was moved meanwhile. Open the transfer again.');
+          if (inRecovery || record.patient.location.setting === 'Emergency') {
+            let target = { ward: 'ICU' };
+            if (body.destination === 'ward') {
+              const from = op.recoveryFrom || fail(409, 'The earlier bed is no longer free. Move the patient from Patient details.');
+              const bed = body.wardBed ?? from.bed ?? null;
+              if (bed !== null && !recoveryBeds(from, record, user, snapshot).some(item => item.number === bed)) fail(409, 'The bed is unavailable. Choose a ready bed on the original ward.');
+              target = { ward: from.ward, bed };
+            }
+            extra.push(...move(record, target, snapshot));
+          }
           changes.recoveryDestination = body.destination;
         }
         return { ...changes, extra };
@@ -372,7 +472,12 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
         const values = body.values && typeof body.values === 'object' && !Array.isArray(body.values) ? body.values : fail(400, 'Enter at least one value.');
         const entries = Object.entries(values);
         if (!entries.length || entries.some(([id, value]) => { const parameter = deviceParameters.find(item => item.id === id); return !inUse.includes(id) || typeof value !== 'number' || value < parameter.range[0] || value > parameter.range[1]; })) fail(400, 'Enter values of the parameters in use within their plausible range.');
-        return { anaesthesia: { ...anaesthesia, samples: mergeSamples(anaesthesia.samples, [{ time: when(body.time), phase: body.phase, source: 'manual', values }]) } };
+        const at = when(body.time), previous = anaesthesia.samples.find(item => item.phase === body.phase && item.time === at);
+        if (previous && body.expectedVersion !== op.version && entries.some(([id]) => Object.hasOwn(previous.values, id) && sampleSource(previous, id) === 'manual')) {
+          fail(409, 'This operation changed in another session. Review its current state.', { code: 'version_conflict', current: op });
+        }
+        const authors = Object.fromEntries(entries.map(([id]) => [id, stamp]));
+        return { anaesthesia: { ...anaesthesia, samples: mergeSamples(anaesthesia.samples, [{ time: at, phase: body.phase, source: 'manual', values, authors }]) } };
       }
       case 'import': {
         if (!['monitor', 'machine', 'pump'].includes(body.device) || !['anaesthesia', 'recovery'].includes(body.phase) || (body.phase === 'recovery' && body.device !== 'monitor')) fail(400, 'Choose a connected device.');
@@ -404,15 +509,23 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
         if (missing.length) fail(409, 'Fill in the mandatory fields before completing the anaesthesia case.', { code: 'missing', missing });
         return { anaesthesia: { ...anaesthesia, completedAt: time, completedBy: user.name }, services: servicesFor(op, 'Anaesthesia completed', config, time) };
       }
-      case 'note': {
-        if (op.note?.signedAt) fail(409, 'The operation note is signed.');
+      case 'note':
+      case 'surgeon-note': {
+        const second = action === 'surgeon-note', mine = (op.surgeonNotes || []).find(item => item.byId === user.id);
+        if (second && !op.note?.signedAt) fail(409, 'Sign the operation note first.');
+        if (second && op.note.signedBy === user.name) fail(409, 'You signed the operation note of this case.');
+        if ((second ? mine : op.note)?.signedAt) fail(409, 'The operation note is signed.');
         const codes = new Set([op.ncsp, ...config.services.map(item => item.ncsp)]);
         codes.delete('');
         if (!codes.has(body.primary) && !isProcedure(body.primary, true)) fail(400, 'Choose the primary procedure code.');
         if (!Array.isArray(body.secondary) || body.secondary.length > 10 || body.secondary.some(code => (!codes.has(code) && !isProcedure(code)) || code === body.primary) || new Set(body.secondary).size !== body.secondary.length) fail(400, 'Choose secondary procedure codes from the catalogue, each once.');
         if (typeof body.sign !== 'boolean') fail(400, 'The request contains an unsupported field.');
         const description = body.description === '' && !body.sign ? '' : text(body.description, 'Operation description', 4000, true);
-        return { note: { primary: body.primary, secondary: body.secondary, description, fields: checkFields(body.fields, config, 'Operation', op.serviceId), savedBy: user.name, savedAt: time, ...(body.sign ? { signedBy: user.name, signedAt: time } : {}) } };
+        const note = { primary: body.primary, secondary: body.secondary, description, ...(second ? { byId: user.id } : { fields: checkFields(body.fields, config, 'Operation', op.serviceId) }), savedBy: user.name, savedAt: time, ...(body.sign ? { signedBy: user.name, signedAt: time } : {}) };
+        if (!second) return { note };
+        const surgeonNotes = [...(op.surgeonNotes || []).filter(item => item !== mine), note];
+        // Signed after the operation was completed, its codes become services now; before that, completion adds them.
+        return { surgeonNotes, ...(body.sign && op.status === 'Completed' ? { services: servicesFor({ ...op, surgeonNotes }, 'Operation note signed · ' + user.name, config, time) } : {}) };
       }
       case 'material': {
         for (const key of ['barcode', 'itemId', 'lot', 'serial']) if (body[key] !== undefined && typeof body[key] !== 'string') fail(400, 'The request contains an unsupported field.');
@@ -439,17 +552,36 @@ export function createOrIcu(db, { fail, fields, text, change, currentTime, nextI
   function update(id, action, body, user, snapshot) {
     const definition = actions[action];
     fields(body, [...definition.fields, 'expectedVersion']);
-    const op = snapshot.orIcu.operations.find(item => item.id === id);
-    if (!op) fail(404, 'The operation was not found.');
-    if (!definition.can(user) && !(canPerformOutside(user, op) && !['approve', 'assess', 'premedicate'].includes(action))) fail(403, action === 'approve' ? 'Only an anaesthetist can approve an operation.' : 'Your staff role cannot change this part of the operation.');
+    const before = snapshot.orIcu.operations.find(item => item.id === id);
+    if (!before) fail(404, 'The operation was not found.');
+    let op = before;
+    if (!definition.can(user) && !(canPerformOutside(user, op) && !['approve', 'assess', 'premedicate', 'readmit'].includes(action))) fail(403, action === 'approve' ? 'Only an anaesthetist can approve an operation.' : 'Your staff role cannot change this part of the operation.');
     // Adding to the case (timestamps, drugs, values, materials) does not wait for another team member's save; replacing a section does.
-    if (!Number.isInteger(body.expectedVersion) || (body.expectedVersion !== op.version && !independentActions.includes(action))) fail(409, 'This operation changed in another session. Review its current state.', { code: 'version_conflict', current: op });
-    if (!definition.statuses.includes(op.status)) fail(409, ['Requested', 'Approved'].includes(op.status) && definition.statuses.includes('Scheduled') ? 'Confirm the operation into the plan on the Planning tab first.' : 'The operation is not in a state that allows this.');
+    // First entry of a separate count phase appends data. Recounts and explanations still require the current case.
+    const newCount = action === 'counts' && countPhases.includes(body.phase) && !op.counts?.[body.phase]
+      && !op.counts?.explanation && !body.explanation && body.expectedVersion > 0 && body.expectedVersion < op.version;
+    if (!Number.isInteger(body.expectedVersion) || body.expectedVersion < (op.admissionChanges?.at(-1)?.version ?? 0) || (body.expectedVersion !== op.version && !independentActions.includes(action) && !newCount)) fail(409, 'This operation changed in another session. Review its current state.', { code: 'version_conflict', current: op });
     const time = currentTime();
+    if (!['plan', 'cancel', 'readmit'].includes(action) && closedAdmission(op, snapshot.records.find(row => row.patient.id === op.patientId))) {
+      fail(409, 'Link this operation to the new admission first.');
+    }
+    // SIM17 OR-1 (owner Q1): an emergency is documented as it happens. Its first documenting entry confirms it into the plan
+    // (the 24/7 room when none is planned), logging the missing readiness items; consent is still enforced at completion.
+    if (op.priority === 'Emergency' && ['Requested', 'Approved'].includes(op.status) && (action === 'event' ? body.key !== 'ready-ward' : !definition.statuses.includes(op.status) && definition.statuses.includes('Scheduled'))) {
+      const room = op.category === 'Outside operating centre' ? null : snapshot.orIcu.config.theatres.find(item => item.weekdays === '1,2,3,4,5,6,7' && item.from === '00:00' && item.to === '23:59')?.id;
+      op = { ...op, status: 'Scheduled', theatreId: op.theatreId || room || null, start: op.start || (action === 'event' && Number.isFinite(Date.parse(body.time)) ? new Date(body.time).toISOString() : time), confirmation: { by: user.name, at: time, override: { gaps: readinessGaps(op), conflicts: [], override: 'Emergency: documented as it happened' } } };
+    }
+    if (!definition.statuses.includes(op.status)) fail(409, ['Requested', 'Approved'].includes(op.status) && definition.statuses.includes('Scheduled') ? 'Confirm the operation into the plan on the Planning tab first.' : 'The operation is not in a state that allows this.');
     const { extra = [], ...changes } = apply(action, op, body, user, snapshot, time);
     const after = { ...op, ...changes, version: op.version + 1, updatedBy: user.name, updatedAt: time };
+    const reason = { complete: 'Operation completed', cancel: 'Operation cancelled', readmit: 'Operation linked to new admission' }[action];
+    if (reason) extra.push(...withdrawAlerts(op, snapshot, user, time, reason,
+      ['anaesthetist', 'call', 'plan', ...(action === 'complete' ? [] : ['premedication'])]));
+    else if (action === 'plan' && op.start && op.start !== after.start) {
+      extra.push(...withdrawAlerts(op, snapshot, user, time, 'Operation plan superseded', ['plan']));
+    }
     saveOperation.run(after.id, JSON.stringify(after));
-    return [...extra, change(`operation.${action}`, 'operation', after.id, after.patientId, op, after)];
+    return [...extra, change(`operation.${action}`, 'operation', after.id, after.patientId, before, after)];
   }
 
   function icuEntry(patientId, kind, body, user, snapshot) {

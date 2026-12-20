@@ -1,12 +1,21 @@
 // R7 medication chart rules, shared by the browser and the API: register data of the demo formulary, decision support,
 // chart order and groups, the ward medication report, the prescription centre and national medication list mocks,
 // adverse drug reactions and blood products. Every value here is demonstration data, not dosing guidance.
+import { medicationFrequency } from './medication-frequency.js';
 import { findIcd10 } from './icd10.js';
 import { ageOn } from './adt.js';
 import { ehifResponse } from './patient-case.js';
-import { recordText } from './i18n.js';
+import { t, recordText } from './i18n.js';
 import { studies } from './specialties.js';
-import { formulary, tallinnMinute, defaultDoseTimes, doseAllowed, dosesPerDay, getDemoNow, isCurrentMedication, sameRoute, doseSchedule, plannedDoses, addDays, tallinnDate, infusionState, tallinnTimeToISO, homeSources, findAllergy, homeDetails, hospitalStop, tests, vitalSigns, homeCourseEnded } from './model.js';
+import { departments, locatedIn } from './wards.js';
+import { administrationTimes, prnLimits, formulary, tallinnMinute, defaultDoseTimes, doseAllowed, dosesPerDay, getDemoNow, isCurrentMedication, sameRoute, doseSchedule, plannedDoses, addDays, tallinnDate, infusionState, tallinnTimeToISO, homeSources, findAllergy, homeDetails, homeSequential, hospitalStop, tests, vitalSigns, homeCourseEnded, timedDose } from './model.js';
+
+export function doseEndLabel(timing, time) {
+  if (timing.outcome === 'closed') return t('Order ended {time} · dose end unconfirmed', { time });
+  if (timing.outcome === 'stop') return t('Stopped early {time}', { time });
+  if (timing.outcome === 'complete') return t('Finished {time}', { time });
+  return t('Expected end {time}', { time });
+}
 
 // ---------------------------------------------------------------- register extract (demo)
 // A demo extract shaped like the State Agency of Medicines register: ATC code, active ingredients, a pharmacy nomenclature
@@ -15,12 +24,12 @@ export const registerSource = 'State Agency of Medicines register (demo extract,
 export const registerLink = 'https://www.ravimiregister.ee/';
 export const adverseReactionLink = 'https://www.ravimiamet.ee/';
 const ean = body => body + (10 - [...body].reduce((sum, digit, index) => sum + Number(digit) * (index % 2 ? 3 : 1), 0) % 10) % 10;
-const entry = (atc, ingredients, number, routes, more = {}) => ({ atc, ingredients, nomenclature: `NOM-${number}`, hifCode: `HK-DEMO-${number}`, gtin: Object.fromEntries(routes.map((route, index) => [route, ean(`474000${number}${index}`.slice(0, 12).padEnd(12, '0'))])), inStock: true, restricted: false, highRisk: false, controlled: false, instructions: '', ...more });
+const entry = (atc, ingredients, number, routes, more = {}) => ({ atc, ingredients, nomenclature: `NOM-${number}`, hifCode: `HK-DEMO-${number}`, gtin: Object.fromEntries(routes.map((route, index) => [route, ean(`474000${number}${index}`.slice(0, 12).padEnd(12, '0'))])), inStock: true, restricted: false, highRisk: false, doubleCheck: false, controlled: false, instructions: '', ...more });
 export const register = {
   paracetamol: entry('N02BE01', ['paracetamol'], '10101', ['Oral', 'IV', 'Nasogastric'], { instructions: 'IV: infuse over 15 minutes.' }),
   ibuprofen: entry('M01AE01', ['ibuprofen'], '10102', ['Oral'], { instructions: 'Give with or after food.' }),
   naproxen: entry('M01AE02', ['naproxen'], '10169', ['Oral'], { instructions: 'Give with or after food.' }),
-  morphine: entry('N02AA01', ['morphine'], '10103', ['Oral', 'IV', 'Subcutaneous', 'IV infusion'], { highRisk: true, controlled: true, generalInstructions: 'Check respiratory rate and sedation before and after.', instructions: 'IV: give slowly over 4 to 5 minutes. Check respiratory rate and sedation before and after.' }),
+  morphine: entry('N02AA01', ['morphine'], '10103', ['Oral', 'IV', 'Subcutaneous', 'IV infusion'], { highRisk: true, doubleCheckAbove: '20 mg', controlled: true, generalInstructions: 'Check respiratory rate and sedation before and after.', instructions: 'IV: give slowly over 4 to 5 minutes. Check respiratory rate and sedation before and after.' }),
   ondansetron: entry('A04AA01', ['ondansetron'], '10104', ['Oral', 'IV'], { instructions: 'IV: give slowly over at least 30 seconds.' }),
   dexamethasone: entry('H02AB02', ['dexamethasone'], '10159', ['Oral', 'IV'], { instructions: 'Give in the morning with food; it raises blood glucose.' }),
   metoclopramide: entry('A03FA01', ['metoclopramide'], '10105', ['Oral', 'IV'], { instructions: 'IV: give as a slow bolus over at least 3 minutes.' }),
@@ -33,8 +42,8 @@ export const register = {
   furosemide: entry('C03CA01', ['furosemide'], '10112', ['Oral', 'IV'], { instructions: 'IV: give slowly, no faster than 4 mg per minute.' }),
   amlodipine: entry('C08CA01', ['amlodipine'], '10113', ['Oral', 'Nasogastric']),
   ramipril: entry('C09AA05', ['ramipril'], '10114', ['Oral', 'Nasogastric'], { instructions: 'Check blood pressure before giving.' }),
-  insulin: entry('A10AB01', ['insulin'], '10122', ['IV'], { highRisk: true }),
-  heparin: entry('B01AB01', ['heparin'], '10123', ['IV'], { highRisk: true }),
+  insulin: entry('A10AB01', ['insulin'], '10122', ['IV'], { highRisk: true, doubleCheckAbove: '30 IU' }),
+  heparin: entry('B01AB01', ['heparin'], '10123', ['IV'], { highRisk: true, doubleCheckAbove: '10000 IU' }),
   telmisartan: entry('C09CA07', ['telmisartan'], '10121', ['Oral']),
   atorvastatin: entry('C10AA05', ['atorvastatin'], '10115', ['Oral', 'Nasogastric']),
   lactulose: entry('A06AD11', ['lactulose'], '10116', ['Oral', 'Nasogastric']),
@@ -43,7 +52,7 @@ export const register = {
   'plasma-lyte': entry('B05BB01', ['sodium chloride', 'sodium gluconate', 'sodium acetate', 'potassium chloride', 'magnesium chloride'], '10158', ['IV']),
   glucose: entry('B05BA03', ['glucose'], '10119', ['IV']),
   noradrenaline: entry('C01CA03', ['noradrenaline'], '10120', ['IV'], { inStock: true, instructions: 'Central line preferred, on a dedicated lumen. Never flush the line.' }),
-  apixaban: entry('B01AF02', ['apixaban'], '10125', ['Oral', 'Nasogastric']), // high-alert, but an oral dose needs no second checker; pharmacy may set the flag
+  apixaban: entry('B01AF02', ['apixaban'], '10125', ['Oral', 'Nasogastric']), // high-alert; pharmacy may set the high-risk flag
   bisoprolol: entry('C07AB07', ['bisoprolol'], '10126', ['Oral'], { instructions: 'Check heart rate and blood pressure before giving; withhold if the pulse is under 50/min.' }),
   metoprolol: entry('C07AB02', ['metoprolol'], '10127', ['Oral', 'IV'], { instructions: 'IV: give slowly over 1 to 2 minutes with heart rate and blood pressure monitoring.' }),
   metformin: entry('A10BA02', ['metformin'], '10128', ['Oral'], { instructions: 'Give with meals. Withhold while fasting and before iodinated contrast.' }),
@@ -51,9 +60,9 @@ export const register = {
   cefazolin: entry('J01DB04', ['cefazolin'], '10130', ['IV'], { instructions: 'Surgical prophylaxis: give within 60 minutes before incision.' }),
   clindamycin: entry('J01FF01', ['clindamycin'], '10131', ['Oral', 'IV'], { instructions: 'IV: dilute and infuse over at least 20 minutes.' }),
   codeine: entry('R05DA04', ['codeine'], '10192', ['Oral'], { highRisk: true, controlled: true, generalInstructions: 'Check respiratory rate and sedation before and after.' }),
-  oxycodone: entry('N02AA05', ['oxycodone'], '10132', ['Oral'], { highRisk: true, controlled: true, generalInstructions: 'Check respiratory rate and sedation before and after.' }),
+  oxycodone: entry('N02AA05', ['oxycodone'], '10132', ['Oral'], { highRisk: true, doubleCheckAbove: '40 mg', controlled: true, generalInstructions: 'Check respiratory rate and sedation before and after.' }),
   // SIM14: the magnesium infusion for pre-eclampsia needs hourly toxicity checks.
-  'magnesium-sulfate': entry('A12CC02', ['magnesium sulfate'], '10133', ['IV', 'IV infusion'], { highRisk: true, instructions: 'Infuse a dose of 2 to 4 g over at least 20 minutes. During the infusion check patellar reflexes, respiratory rate and urine output every hour; stop and call the doctor if reflexes are absent, breathing is under 12/min or urine is under 30 mL/h. Keep calcium gluconate at the bedside.' }),
+  'magnesium-sulfate': entry('A12CC02', ['magnesium sulfate'], '10133', ['IV', 'IV infusion'], { highRisk: true, doubleCheckAbove: '4 g', instructions: 'Infuse a dose of 2 to 4 g over at least 20 minutes. During the infusion check patellar reflexes, respiratory rate and urine output every hour; stop and call the doctor if reflexes are absent, breathing is under 12/min or urine is under 30 mL/h. Keep calcium gluconate at the bedside.' }),
   haloperidol: entry('N05AD01', ['haloperidol'], '10134', ['Oral', 'Subcutaneous'], { instructions: 'Check the QT interval before regular use.' }),
   'potassium-chloride': entry('A12BA01', ['potassium chloride'], '10136', ['Oral'], { instructions: 'Swallow whole with a glass of water, with or after food. Check the latest potassium result.' }),
   'alendronic-acid': entry('M05BA04', ['alendronic acid'], '10137', ['Oral'], { instructions: 'Give on waking with a full glass of plain water, at least 30 minutes before food or other medicines; the patient stays upright for 30 minutes.' }),
@@ -71,8 +80,8 @@ export const register = {
   ceftazidime: entry('J01DD02', ['ceftazidime'], '10143', ['IV', 'Intraperitoneal'], { instructions: 'IV: inject over 3 to 5 minutes or infuse over 15 to 30 minutes.' }),
   clarithromycin: entry('J01FA09', ['clarithromycin'], '10144', ['Oral']),
   warfarin: entry('B01AA03', ['warfarin'], '10145', ['Oral'], { highRisk: true, instructions: 'Give at 18:00. Check the latest INR before giving.' }),
-  'insulin-glargine': entry('A10AE04', ['insulin glargine'], '10146', ['Subcutaneous'], { highRisk: true, instructions: 'Check capillary glucose before giving.' }),
-  'insulin-aspart': entry('A10AB05', ['insulin aspart'], '10147', ['Subcutaneous'], { highRisk: true, instructions: 'Give with the meal; correction doses by the capillary glucose scale.', correctionScale: '8: 1; 10: 2; 12: 3; 14: 4; 16: 5; 18: 6; 20: 8' }),
+  'insulin-glargine': entry('A10AE04', ['insulin glargine'], '10146', ['Subcutaneous'], { highRisk: true, doubleCheckAbove: '80 IU', instructions: 'Check capillary glucose before giving.' }),
+  'insulin-aspart': entry('A10AB05', ['insulin aspart'], '10147', ['Subcutaneous'], { highRisk: true, doubleCheckAbove: '30 IU', instructions: 'Give with the meal; correction doses by the capillary glucose scale.', correctionScale: '8: 1; 10: 2; 12: 3; 14: 4; 16: 5; 18: 6; 20: 8' }),
   phytomenadione: entry('B02BA01', ['phytomenadione'], '10148', ['Oral', 'IV', 'Intramuscular'], { instructions: 'IV: give slowly over at least 30 seconds.' }),
   'glucose-20': entry('B05BA03', ['glucose'], '10149', ['IV'], { instructions: 'Recheck capillary glucose 15 minutes after the dose.' }),
   darbepoetin: entry('B03XA02', ['darbepoetin alfa'], '10150', ['Subcutaneous', 'IV']),
@@ -109,10 +118,30 @@ export const register = {
   betamethasone: entry('H02AB01', ['betamethasone'], '10183', ['Intramuscular'], { instructions: 'Deep intramuscular injection; the second dose 24 hours after the first.' }),
   oxytocin: entry('H01BB02', ['oxytocin'], '10184', ['IV', 'Intramuscular', 'IV infusion'], { highRisk: true, instructions: 'IV: give 5 IU slowly over 1 to 2 minutes. Check uterine tone and blood loss.' }),
   carbetocin: entry('H01BB03', ['carbetocin'], '10185', ['IV'], { inStock: false, instructions: 'IV: give slowly over 1 minute, once only.' }),
-  'tranexamic-acid': entry('B02AA02', ['tranexamic acid'], '10186', ['IV'], { instructions: 'IV: give slowly over 10 minutes (1 mL per minute).' }),
+  'tranexamic-acid': entry('B02AA02', ['tranexamic acid'], '10186', ['IV', 'IV infusion'], { instructions: 'IV: give slowly over 10 minutes (1 mL per minute).' }),
   'anti-d': entry('J06BB01', ['anti-D immunoglobulin'], '10187', ['Intramuscular'], { batch: true, instructions: 'Give within 72 hours of birth or a sensitising event. Record the batch number.' }),
   'ferrous-sulfate': entry('B03AA07', ['ferrous sulfate'], '10188', ['Oral'], { instructions: 'Give 1 hour before food; not with antacids or calcium.' }),
   'folic-acid': entry('B03BB01', ['folic acid'], '10189', ['Oral']),
+  // SIM16: influenza treatment and anticoagulant reversal.
+  oseltamivir: entry('J05AH02', ['oseltamivir'], '10301', ['Oral', 'Nasogastric'], { instructions: 'Nasogastric: give the oral suspension and flush the tube with water.' }),
+  ropivacaine: entry('N01BB09', ['ropivacaine'], '10350', ['Perineural infusion', 'Epidural infusion'], { highRisk: true, instructions: 'Label the line "Regional only". Check the block, sensation and blood pressure every 4 hours; stop the infusion and call the anaesthetist for numb lips, tinnitus, confusion or a falling blood pressure.' }),
+  lidocaine: entry('N01BB02', ['lidocaine'], '10351', ['Local infiltration']),
+  naloxone: entry('V03AB15', ['naloxone'], '10352', ['IV'], { instructions: 'Give 0.1 mg every 2 minutes until breathing is adequate; the effect can wear off before the opioid, so keep observing.' }),
+  // Poisoning and alcohol withdrawal.
+  acetylcysteine: entry('V03AB23', ['acetylcysteine'], '10370', ['IV'], { highRisk: true, instructions: 'Bag 1: 100 mg/kg in glucose 5 % 200 mL over 2 hours. Bag 2: 200 mg/kg in glucose 5 % 1,000 mL over 10 hours. Further bags as bag 2. The dosing weight is capped at 110 kg. Watch for flushing, rash or wheeze in the first hour.' }),
+  charcoal: entry('A07BA01', ['activated charcoal'], '10371', ['Oral'], { instructions: 'Only within 1 hour of a toxic ingestion and with a protected airway.' }),
+  diazepam: entry('N05BA01', ['diazepam'], '10372', ['Oral', 'IV'], { controlled: true, generalInstructions: 'Check sedation and respiratory rate before each dose.', instructions: 'IV: give slowly, 5 mg per minute, into a large vein.' }),
+  lorazepam: entry('N05BA06', ['lorazepam'], '10373', ['Oral', 'IV'], { controlled: true, generalInstructions: 'Check sedation and respiratory rate before each dose.' }),
+  thiamine: entry('A11DA01', ['thiamine'], '10374', ['IV', 'Oral'], { instructions: 'IV: give before glucose infusions; dilute in 100 mL sodium chloride 0.9 % and infuse over 30 minutes.', infuseOverMinutes: 30 }),
+  // SIM17: trauma resuscitation, rapid sequence intubation and sedation, and the massive transfusion adjuncts.
+  ketamine: entry('N01AX03', ['ketamine'], '10360', ['IV'], { highRisk: true, doubleCheckAbove: '200 mg', controlled: true, generalInstructions: 'Check breathing and sedation before and after.', instructions: 'IV: give over 1 minute. Check breathing and sedation; keep airway equipment at hand.' }),
+  rocuronium: entry('M03AC09', ['rocuronium'], '10361', ['IV'], { highRisk: true, instructions: 'Stops breathing: give only with the airway secured or intubation ready.' }),
+  fentanyl: entry('N01AH01', ['fentanyl'], '10362', ['IV', 'Intranasal', 'IV infusion'], { highRisk: true, controlled: true, generalInstructions: 'Check respiratory rate and sedation before and after.', instructions: 'Intranasal: half the dose in each nostril. Check respiratory rate and sedation before and after.' }),
+  propofol: entry('N01AX10', ['propofol'], '10363', ['IV infusion'], { highRisk: true, instructions: 'For a ventilated patient only. Change the syringe and line every 12 hours.' }),
+  midazolam: entry('N05CD08', ['midazolam'], '10364', ['IV', 'IV infusion'], { highRisk: true, controlled: true, generalInstructions: 'Check respiratory rate and sedation before and after.' }),
+  'calcium-gluconate': entry('A12AA03', ['calcium gluconate'], '10365', ['IV'], { instructions: 'IV: give slowly over 10 minutes.' }),
+  'fibrinogen-concentrate': entry('B02BB01', ['human fibrinogen'], '10366', ['IV'], { batch: true, instructions: 'Record the batch number; recheck fibrinogen after the dose.' }),
+  pcc: entry('B02BD01', ['prothrombin complex concentrate'], '10302', ['IV'], { highRisk: true, batch: true, instructions: 'Dose by body weight in IU/kg. Inject slowly over 10 to 20 minutes. Record the batch number; recheck the INR after the dose.' }),
   oxygen: entry('V03AN01', ['oxygen'], '10157', ['Nasal cannula', 'Simple face mask', 'Non-rebreather mask'], { instructions: 'Titrate the flow within the prescribed range to keep SpO₂ in the target range; record the device and flow with the observations.' }),
 };
 // Demo summaries for healthy term infants. Sources: LactMed (https://www.ncbi.nlm.nih.gov/books/NBK501922/)
@@ -146,7 +175,7 @@ export function breastfeeding(record) {
   return Boolean(latest && latest.status !== 'Closed' && ['Breastfeeding', 'Expressing for the neonatal unit', 'Mixed'].includes(latest.values.feedingPlan));
 }
 // Admin-maintained values (restricted, ward stock, nurse instructions) override the extract.
-export const configurableFields = ['restricted', 'inStock', 'instructions', 'highRisk', 'controlled', 'correctionScale'];
+export const configurableFields = ['restricted', 'inStock', 'instructions', 'highRisk', 'doubleCheck', 'doubleCheckAbove', 'controlled', 'correctionScale'];
 export const drugInfo = (drugId, config = {}) => register[drugId] ? { ...register[drugId], ...(config.formulary?.[drugId] || {}), ...(lactation[drugId] ? { breastfeeding: lactation[drugId] } : {}) } : null;
 export const administrationInstructions = (info, route) => /^IV:/i.test(info?.instructions || '') && !/^IV(?: infusion)?$/i.test(route || '') ? info?.generalInstructions || '' : info?.instructions || '';
 
@@ -158,10 +187,13 @@ export function checkFormularyConfig(items) {
     if (typeof value.restricted !== 'boolean' || typeof value.inStock !== 'boolean') throw new Error('Choose yes or no for restricted and ward stock.');
     const instructions = typeof value.instructions === 'string' ? value.instructions.trim() : null;
     if (instructions === null || instructions.length > 300 || /[\u0000-\u001f\u007f]/.test(instructions)) throw new Error('Enter administration instructions of up to 300 characters.');
-    if (['highRisk', 'controlled'].some(key => value[key] !== undefined && typeof value[key] !== 'boolean')) throw new Error('Choose yes or no for medicine safety flags.');
+    if (['highRisk', 'doubleCheck', 'controlled'].some(key => value[key] !== undefined && typeof value[key] !== 'boolean')) throw new Error('Choose yes or no for medicine safety flags.');
+    // A single dose above this amount ("20 mg", "30 IU") needs a second checker; empty = no limit.
+    const above = typeof value.doubleCheckAbove === 'string' ? value.doubleCheckAbove.trim() : value.doubleCheckAbove;
+    if (above !== undefined && above !== '' && !(doseAmount(above)?.value > 0)) throw new Error('Enter the second-check dose limit as an amount and unit, such as 20 mg or 30 IU.');
     // The organisation's standard insulin correction scale ("from: units; ..."), offered in one click when prescribing; empty = none.
     if (value.correctionScale !== undefined && (register[drugId].correctionScale === undefined || typeof value.correctionScale !== 'string' || !/^(\s*\d+([.,]\d+)?\s*:\s*\d+\s*(;|$))*$/.test(value.correctionScale) || value.correctionScale.length > 120)) throw new Error('Enter the standard correction scale as glucose from: units, separated by semicolons.');
-    return [drugId, { restricted: value.restricted, inStock: value.inStock, instructions, highRisk: value.highRisk ?? register[drugId].highRisk, controlled: value.controlled ?? register[drugId].controlled, ...(value.correctionScale !== undefined ? { correctionScale: value.correctionScale.trim() } : {}) }];
+    return [drugId, { restricted: value.restricted, inStock: value.inStock, instructions, highRisk: value.highRisk ?? register[drugId].highRisk, doubleCheck: value.doubleCheck ?? register[drugId].doubleCheck, ...(above !== undefined ? { doubleCheckAbove: above && `${doseAmount(above).value} ${doseAmount(above).unit}` } : {}), controlled: value.controlled ?? register[drugId].controlled, ...(value.correctionScale !== undefined ? { correctionScale: value.correctionScale.trim() } : {}) }];
   }));
 }
 
@@ -183,15 +215,31 @@ export function groupOf(drugId) {
   if (atc.startsWith('C')) return 'cardiovascular';
   return 'other';
 }
+// SIM16: current anticoagulants (ATC B01A without the antiplatelets B01AC), e.g. to fill in a fall event.
+export const currentAnticoagulants = record => (record.medications || []).filter(item => isCurrentMedication(item) && /^B01A[^C]/.test(register[item.drugId]?.atc || ''));
 export const chartViews = ['list', 'day', 'week'];
 export const chartOrders = ['atc', 'start', 'prn'];
 export const defaultChartSettings = { view: 'list', order: 'atc', group: true };
 export const chartSettingsFor = (config, departmentId) => ({ ...defaultChartSettings, ...(config?.chart?.[departmentId] || {}) });
+// SIM16 decision 3: a department's medication round times, the default times of new prescriptions on its wards.
+export const roundFrequencies = ['Once daily', 'Twice daily', 'Three times daily', 'Every 12 hours', 'Every 8 hours', 'Every 6 hours'];
+const plainObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 export function checkChartSettings(value) {
-  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['view', 'order', 'group'].includes(key))) throw new Error('The chart settings could not be read.');
+  if (!plainObject(value) || Object.keys(value).some(key => !['view', 'order', 'group', 'times'].includes(key))) throw new Error('The chart settings could not be read.');
   if (!chartViews.includes(value.view) || !chartOrders.includes(value.order) || typeof value.group !== 'boolean') throw new Error('Choose a default view, an order and whether to group medicines.');
-  return { view: value.view, order: value.order, group: value.group };
+  if (value.times !== undefined && (!plainObject(value.times) || Object.keys(value.times).some(key => !roundFrequencies.includes(key)))) throw new Error('The chart settings could not be read.');
+  let times;
+  try { times = Object.entries(value.times || {}).map(([frequency, list]) => [frequency, administrationTimes(list, null, frequency)]); }
+  catch { throw new Error('Give one round time as HH:MM for each dose, all different, and evenly spaced for doses every 6, 8 or 12 hours.'); }
+  return { view: value.view, order: value.order, group: value.group, ...(times.length ? { times: Object.fromEntries(times) } : {}) };
 }
+// The round times of the department whose ward the patient lies on (an overflow patient follows the ward they are on).
+export const roundTimes = (config, record) => config?.chart?.[departments.find(unit => unit.wards.some(ward => locatedIn(record?.patient?.location?.ward, ward)))?.id]?.times || null;
+// SIM13 0D10b: a first dose now moves a single daily time to the start hour, so the next dose follows about 24 hours later.
+// SIM16 decision 3: a department with its own round time for the frequency keeps that time for the later doses instead.
+export const firstDoseMovesTime = (times, frequency, rounds) => times.length === 1 && !rounds?.[frequency];
+// SIM16 decision 3: a new antimicrobial (ATC J01-J05, antivirals such as oseltamivir included) gives its first dose now.
+export const firstDoseNowByDefault = drugId => /^J0[1-5]/.test(register[drugId]?.atc || '');
 const groupIndex = drugId => chartGroups.findIndex(([id]) => id === groupOf(drugId));
 // Sorts medications (or rows holding one) by group when grouping, then ATC code or start time.
 export function chartOrder(items, settings, medicationOf = item => item) {
@@ -243,6 +291,8 @@ const renalRules = {
   clarithromycin: [{ below: 30, when: d => mg(d.dose) > 250, text: 'eGFR {egfr}: halve the clarithromycin dose.' }],
   oxycodone: [{ below: 30, text: 'eGFR {egfr}: oxycodone and its metabolites accumulate. Start with a low dose at a longer interval, or choose another opioid.' }],
   paracetamol: [{ below: 30, when: d => d.frequency === 'Every 4 hours as needed', text: 'eGFR {egfr}: give paracetamol at least 6 hours apart.' }],
+  // SIM16: treatment doses (demo bands).
+  oseltamivir: [{ below: 30, when: d => mg(d.dose) > 30 || d.frequency !== 'Once daily', text: 'eGFR {egfr}: give oseltamivir 30 mg once daily.' }, { below: 60, when: d => mg(d.dose) > 30, text: 'eGFR {egfr}: give oseltamivir 30 mg twice daily.' }],
 };
 renalRules.naproxen = renalRules.ibuprofen;
 // SIM12 5Ph8: a renally dosed medicine is approved on renal function from the last 72 hours.
@@ -288,6 +338,8 @@ export const interactions = [
   { drugs: ['noradrenaline', 'bisoprolol'], severity: 'moderate', text: 'A beta-blocker during vasopressor-dependent shock lowers cardiac output: hold it unless it is needed for rate control.' },
   { drugs: ['noradrenaline', 'metoprolol'], severity: 'moderate', text: 'A beta-blocker during vasopressor-dependent shock lowers cardiac output: hold it unless it is needed for rate control.' },
   { drugs: ['ramipril', 'furosemide'], severity: 'moderate', text: 'Started together, a loop diuretic and an ACE inhibitor can cause first-dose hypotension and kidney injury. Monitor blood pressure and creatinine.' },
+  // SIM17 owner decision: a sedative or anaesthetic with an opioid is minor and informational, so RSI and ICU sedation need no override.
+  ...['ketamine', 'propofol', 'midazolam'].flatMap(sedative => ['morphine', 'oxycodone', 'fentanyl', 'codeine'].map(opioid => ({ drugs: [sedative, opioid], severity: 'info', text: 'Opioid with a sedative: additive respiratory depression. Monitor breathing and sedation; keep naloxone at hand.' }))),
 ].flatMap(rule => rule.drugs[1] === 'ibuprofen' ? [rule, { ...rule, drugs: [rule.drugs[0], 'naproxen'] }] : [rule]);
 const penicillinAllergy = /penicillin|penitsilliin|amoxicillin|amoksitsilliin|ampicillin|ampitsilliin|\bJ01C/i;
 const crossAllergy = { ceftriaxone: 'cephalosporin', cefazolin: 'cephalosporin', meropenem: 'carbapenem', ertapenem: 'carbapenem', ceftazidime: 'cephalosporin' };
@@ -348,8 +400,10 @@ function localChecks(draft, record, { config = {}, replacingId = null, reactions
     const same = (record.medications || []).filter(item => item.drugId === draft.drugId && item.id !== replacingId && item.status !== 'Entered in error'), since = Date.parse(getDemoNow()) - 24 * 3600000;
     const given = (record.doseRecords || []).filter(dose => dose.action === 'given' && Date.parse(dose.time) >= since && same.some(item => item.id === dose.medicationId));
     const due = same.filter(item => item.frequency === 'Once' && isCurrentMedication(item) && !(record.doseRecords || []).some(dose => dose.medicationId === item.id && dose.action === 'given'));
-    const times = [...given.map(dose => dose.time), ...due.map(item => item.start)].toSorted((a, b) => Date.parse(a) - Date.parse(b)).map(at => tallinnMinute(at).slice(11)).join(', ');
-    if (times) alerts.push({ kind: 'repeat-dose', severity: 'moderate', text: 'Also given or ordered once in the last 24 hours: {times}. Check that another dose is intended.', params: { times } });
+    // Given times and planned starts are named apart: a next bag's start is not a dose given.
+    const clock = list => list.toSorted((a, b) => Date.parse(a) - Date.parse(b)).map(at => tallinnMinute(at).slice(11)).join(', ');
+    if (given.length) alerts.push({ kind: 'repeat-dose', severity: 'moderate', text: 'Also given in the last 24 hours: {times}. Check that another dose is intended.', params: { times: clock(given.map(dose => dose.time)) } });
+    if (due.length) alerts.push({ kind: 'repeat-dose', severity: 'moderate', text: 'Also ordered once, not yet given, planned for {times}. Check that another dose is intended.', params: { times: clock(due.map(item => item.start)) } });
   }
   // SIM13 2C10: a P2Y12 loading dose needs its maintenance dose prescribed too.
   const maintenance = { ticagrelor: ['90 mg', 'Twice daily'], clopidogrel: ['75 mg', 'Once daily'] }[draft.drugId];
@@ -403,7 +457,7 @@ function dosingChecks(draft, record) {
     const alert = coAmoxiclavAlert(draft, record, renal);
     if (alert) alerts.push(alert);
   } else if (band) {
-    const suggestion = draft.drugId === 'amoxicillin' ? { dose: draft.dose, frequency: 'Every 12 hours' } : draft.drugId === 'meropenem' ? { dose: renal.egfr < 26 ? '500 mg' : draft.dose, frequency: 'Every 12 hours' } : draft.drugId === 'ertapenem' ? { dose: '500 mg', frequency: 'Once daily' } : null;
+    const suggestion = draft.drugId === 'amoxicillin' ? { dose: draft.dose, frequency: 'Every 12 hours' } : draft.drugId === 'meropenem' ? { dose: renal.egfr < 26 ? '500 mg' : draft.dose, frequency: 'Every 12 hours' } : draft.drugId === 'ertapenem' ? { dose: '500 mg', frequency: 'Once daily' } : draft.drugId === 'oseltamivir' ? { dose: '30 mg', frequency: renal.egfr < 30 ? 'Once daily' : 'Twice daily' } : null;
     alerts.push({ kind: 'renal', severity: 'major', text: band.text, params: { egfr: renal.egfr }, ...(suggestion ? { suggestion } : {}) });
   } else if (renal && renal.egfr < renalCheckBelow && !renalRules[draft.drugId] && register[draft.drugId] && !/^(B05|V03AN)/.test(register[draft.drugId].atc)) {
     alerts.push({ kind: 'renal-check', severity: 'info', text: 'eGFR {egfr}: the demo dosing database has no renal rule for this medicine. Check the product information before prescribing.', params: { egfr: renal.egfr } });
@@ -430,6 +484,40 @@ export function currentAlerts(record, context = {}) {
   }).filter(item => item.alerts.length);
 }
 
+// SIM16: Anticholinergic Cognitive Burden (ACB) scale, demo extract by ATC, with the substance names a home list is typed with (English, Estonian).
+// shortcut: a home medicine typed by brand name only is not scored; record it from the formulary or by substance name.
+const acbScale = [
+  [3, 'G04BD04', 'oxybutynin', 'oksübutüniin'], [3, 'N06AA09', 'amitriptyline', 'amitriptüliin'], [3, 'G04BD08', 'solifenacin', 'solifenatsiin'], [3, 'G04BD07', 'tolterodine', 'tolterodiin'],
+  [3, 'N06AB05', 'paroxetine', 'paroksetiin'], [3, 'N05AH04', 'quetiapine', 'kvetiapiin'], [3, 'N05AH03', 'olanzapine', 'olansapiin'], [3, 'N05AH02', 'clozapine', 'klosapiin'],
+  [3, 'R06AB04', 'chlorphenamine', 'kloorfenamiin'], [3, 'R06AD02', 'promethazine', 'prometasiin'], [3, 'N05BB01', 'hydroxyzine', 'hüdroksüsiin'], [3, 'R06AA04', 'clemastine', 'klemastiin'],
+  [2, 'N03AF01', 'carbamazepine', 'karbamasepiin'], [2, 'N04BB01', 'amantadine', 'amantadiin'],
+  [1, 'C03CA01', 'furosemide', 'furosemiid'], [1, 'C07AB02', 'metoprolol', 'metoprolool'], [1, 'B01AA03', 'warfarin', 'varfariin'], [1, 'C01AA05', 'digoxin', 'digoksiin'],
+  [1, 'H02AB06', 'prednisolone', 'prednisoloon'], [1, 'N05AD01', 'haloperidol', 'haloperidool'], [1, 'N05AX08', 'risperidone', 'risperidoon'], [1, 'N06AX05', 'trazodone', 'trasodoon'],
+  [1, 'N05BA01', 'diazepam', 'diasepaam'], [1, 'N02AA01', 'morphine', 'morfiin'], [1, 'R05DA04', 'codeine', 'kodeiin'],
+];
+// Current prescriptions and the home medicines still taken; a substance counts once. The alert starts at a total of 3.
+// SIM16 3d: medicines stopped during the current stay are named too, so the review sees the burden the patient came in with.
+export function anticholinergicBurden(record) {
+  const score = items => {
+    const found = new Map();
+    for (const item of items) {
+      const atc = register[item.drugId]?.atc, name = String(item.name || '').toLowerCase();
+      const row = acbScale.find(([, code, ...names]) => code === atc || names.some(term => name.includes(term)));
+      if (row) found.set(row[1], row);
+    }
+    const rows = [...found.values()];
+    return { rows, total: rows.reduce((sum, [value]) => sum + value, 0), medicines: rows.map(([value, , name]) => `${name} ${value}`).join(', ') };
+  };
+  const current = score([...(record.medications || []).filter(isCurrentMedication), ...(record.homeMedications || []).filter(entry => entry.status === 'Taking')]);
+  if (current.total >= 3) return { kind: 'anticholinergic', severity: 'moderate', text: 'Anticholinergic burden {total} ({medicines}): review for deprescribing, especially with delirium, falls or urinary retention.', params: { total: current.total, medicines: current.medicines } };
+  // The stay starts with its emergency visit: the day before the active inpatient or emergency encounter began.
+  const stay = (record.encounters || []).filter(item => item.status === 'Active' && ['Inpatient', 'Emergency'].includes(item.type)).map(item => Date.parse(item.start)).toSorted((a, b) => a - b)[0];
+  const since = stay - 86400000, stoppedNow = item => item.status === 'Stopped' && Date.parse(item.end) >= since;
+  const stopped = Number.isFinite(stay) ? score([...(record.medications || []), ...(record.homeMedications || [])].filter(stoppedNow)) : { rows: [] };
+  const before = current.total + stopped.rows.filter(([, atc]) => !current.rows.some(row => row[1] === atc)).reduce((sum, [value]) => sum + value, 0);
+  return stopped.rows.length && before >= 3 ? { kind: 'anticholinergic', severity: 'info', text: 'Anticholinergic burden {total} now; {before} before this stay. Stopped during the stay: {stopped}. Do not restart them without a review.', params: { total: current.total, before, stopped: stopped.medicines } } : null;
+}
+
 // Latest values checked before giving a medicine: its drug level, potassium and creatinine, INR, glucose, pulse and blood pressure,
 // and whatever its hold parameter names. Keys are lab test ids, "vital:<sign>" and "glucose" (capillary observation, point-of-care or laboratory).
 const checkedValues = {
@@ -444,7 +532,7 @@ function latestValue(record, key) {
     const id = key.slice(6), sign = vitalSigns.find(item => item.id === id), set = (record.vitals || []).filter(item => item.status !== 'Entered in error' && typeof item.values?.[id] === 'number').toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
     return set ? { key, label: sign.label, value: set.values[id], unit: sign.unit, time: set.time } : null;
   }
-  const lab = (key === 'glucose' ? [latest(record, 'pocglucose'), latest(record, 'glucose')] : [latest(record, key)]).filter(Boolean).map(item => ({ key, label: tests[item.testId].shortLabel, value: item.value, unit: tests[item.testId].unit, time: item.time }));
+  const lab = (key === 'glucose' ? [latest(record, 'pocglucose'), latest(record, 'glucose')] : [latest(record, key)]).filter(Boolean).map(item => ({ key, label: tests[item.testId].shortLabel, value: item.value, ...(item.decimals ? { decimals: item.decimals } : {}), unit: tests[item.testId].unit, time: item.time }));
   // Glucose: the nurses' capillary glucose observation first, a laboratory glucose when it is newer.
   const capillary = key === 'glucose' ? latestValue(record, 'vital:capillaryGlucose') : null;
   return [...(capillary ? [{ ...capillary, key }] : []), ...lab].toSorted((a, b) => Date.parse(b.time) - Date.parse(a.time))[0] || null;
@@ -523,7 +611,7 @@ export function prescriptionDefaults(drug, product, record, { direct = false, tr
 export const supplyStatuses = ['Pending approval', 'Ordered', 'Compounding', 'Supplied'];
 // Pharmacist recommendations: their kind, and the doctor's answers. Superseded: no longer relevant (the order changed).
 // Forwarded: handed over to another doctor, still pending.
-export const interventionTypes = ['Dose change', 'Stop medicine', 'Start medicine', 'Monitoring or level', 'Interaction', 'Other'];
+export const interventionTypes = ['Dose change', 'Stop medicine', 'Start medicine', 'Switch medicine', 'Limit supply', 'Avoid medicine', 'Monitoring or level', 'Interaction', 'Deprescribing', 'Other'];
 export const interventionDecisions = ['Accepted', 'Declined', 'Superseded', 'Forwarded'];
 // A protocol (standing) order is started by the nurse under a hospital protocol and countersigned by the doctor named.
 export const verbalModes = ['Verbal', 'Telephone', 'Protocol order'];
@@ -556,10 +644,36 @@ export function orderWorkflow(drugId, config) {
 export function pharmacyMessage(kind, medication, at) {
   const system = kind === 'Compounding' ? 'CATO compounding (demo)' : 'Pharmacy, Business Central (demo)';
   const type = { Ordered: 'Supply order', Compounding: 'Compounding request', Supplied: 'Supply confirmation', Approved: 'Approval notice', Rejected: 'Cancellation' }[kind];
-  return { at, system, type, text: `${type} · ${medication.id} · ${medication.name} ${medication.dose} ${medication.route} ${medication.frequency} · ${register[medication.drugId]?.nomenclature || '-'} · patient ${medication.patientId}` };
+  return { at, system, type, text: `${type} · ${medication.id} · ${medication.name} ${medication.dose} ${medication.route} ${medicationFrequency(medication, 'en')} · ${register[medication.drugId]?.nomenclature || '-'} · patient ${medication.patientId}` };
 }
 
 // ---------------------------------------------------------------- barcode scan at administration
+// A restart repeats any previous bedside checks on the dose, including when
+// the formulary has changed since the bag was started.
+// A second checker is required only for medicines flagged for it and for doses above the medicine's limit, not for every high-risk medicine.
+export function bedsideChecks(medication, config, dose) {
+  const checks = dose ? [dose, ...(dose.interruptions || [])] : [];
+  const info = drugInfo(medication?.drugId, config);
+  return {
+    wristband: checks.some(check => check.wristband),
+    second: Boolean(info?.doubleCheck || largeDose(medication, info) || checks.some(check => check.secondChecker)),
+  };
+}
+// "20 mg", "0,5 g", "30 IU" (or the Estonian "30 RÜ") as { value, unit }; null for anything else (ranges, "By correction scale").
+function doseAmount(text) {
+  const match = String(text ?? '').trim().match(/^(\d+(?:[.,]\d+)?) ?(mcg|mg|g|IU|RÜ|mmol)$/);
+  return match ? { value: Number(match[1].replace(',', '.')), unit: match[2] === 'RÜ' ? 'IU' : match[2] } : null;
+}
+const massUnits = { mcg: 0.001, mg: 1, g: 1000 };
+// A correction-scale dose counts as the scale's largest step, so the requirement is known before the glucose is entered.
+function largeDose(medication, info) {
+  const limit = doseAmount(info?.doubleCheckAbove);
+  const given = medication?.correctionScale?.length ? { value: Math.max(...medication.correctionScale.map(row => row.units)), unit: 'IU' } : doseAmount(medication?.dose);
+  if (!limit || !given) return false;
+  const value = given.unit === limit.unit ? given.value : massUnits[given.unit] && massUnits[limit.unit] ? given.value * massUnits[given.unit] / massUnits[limit.unit] : null;
+  return value !== null && value > limit.value;
+}
+
 // Empty means the optional check was omitted. A supplied but mismatched code returns null.
 export function doseWristband(patient, code) {
   const band = String(code || '').trim().toUpperCase().replace(/^PAT:/, '');
@@ -587,31 +701,47 @@ export function checkScan(medication, code) {
 
 // ---------------------------------------------------------------- medication report
 const dayCount = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
-// Administrations per medicine for the inpatients of a ward (or all wards) between two dates, both included.
+// Administrations per medicine for the inpatients of a ward label, a department ('unit:<id>') or all wards between two dates, both included.
 export function medicationReport(records, { from, to, ward = 'all' }) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to) || to < from) throw new Error('Choose a period that ends on or after its start.');
   const days = dayCount(from, to);
   if (days > 31) throw new Error('Choose a period of up to 31 days.');
-  const patients = records.filter(record => record.patient.location?.setting === 'Inpatient' && (ward === 'all' || record.patient.location.ward === ward));
+  const unitWards = ward.startsWith('unit:') ? departments.find(unit => unit.id === ward.slice(5))?.wards || [] : null;
+  const inScope = location => ward === 'all' || (unitWards ? unitWards.some(item => locatedIn(location.ward, item)) : location.ward === ward);
+  const patients = records.filter(record => record.patient.location?.setting === 'Inpatient' && inScope(record.patient.location));
   const rows = new Map(), missed = [], antimicrobial = new Map();
   const startISO = tallinnTimeToISO(from + 'T00:00'), endISO = tallinnTimeToISO(addDays(to, 1) + 'T00:00');
   for (const record of patients) {
+    // A single signature may both appear on its own order and cover a later slot.
+    // Count administrations by the signed order and actual Tallinn date.
+    const given = Map.groupBy([...new Map((record.doseRecords || []).map(item => [item.id, item])).values()]
+      .filter(item => item.action === 'given' && tallinnDate(item.time) >= from && tallinnDate(item.time) <= to), item => item.medicationId);
     for (const { medication, doses } of doseSchedule(record, from, days)) {
       if (!medication.drugId) continue;
       const row = rows.get(medication.drugId) || { drugId: medication.drugId, name: medication.name, atc: register[medication.drugId]?.atc || '', group: groupOf(medication.drugId), patients: new Set(), given: 0, skipped: 0, missed: 0, held: 0, planned: 0, amountMg: 0, volumeMl: 0 };
+      const administrations = given.get(medication.id) || [];
+      for (const item of administrations) {
+        row.given++;
+        row.amountMg += item.quantity || mg(item.prescribedDose || medication.dose) || 0;
+      }
       for (const dose of doses) {
-        if (dose.status === 'Given') { row.given++; row.amountMg += mg(dose.prescribedDose || medication.dose) || 0; }
         if (dose.status === 'Skipped') row.skipped++;
         if (dose.status === 'Held') row.held++;
         if (['Planned', 'Rescheduled'].includes(dose.status)) row.planned++;
-        if (dose.status === 'Not recorded') { row.missed++; missed.push({ patientId: record.patient.id, patient: record.patient.name, name: medication.name, dose: dose.prescribedDose || medication.dose, plannedAt: dose.plannedAt }); }
-        if (dose.status === 'Given' && row.group === 'antimicrobial') {
-          const key = `${record.patient.id}|${medication.drugId}`, item = antimicrobial.get(key) || { patient: record.patient.name, name: medication.name, atc: row.atc, days: new Set(), doses: 0 };
-          item.days.add(dose.date); item.doses++; antimicrobial.set(key, item);
-        }
+        if (dose.status !== 'Not recorded') continue;
+        row.missed++;
+        // The list holds only doses a nurse can still record; a stopped or changed order's slots stay in the counts (as unrecordedDoses).
+        if (['Active', 'Scheduled'].includes(medication.status)) missed.push({ patientId: record.patient.id, patient: record.patient.name, ward: record.patient.location.ward, name: medication.name, dose: dose.prescribedDose || medication.dose, plannedAt: dose.plannedAt });
       }
-      if (medication.infusion) row.volumeMl += infusionState(record, medication, startISO, endISO).volume;
-      if (doses.length || row.volumeMl) row.patients.add(record.patient.id);
+      if (administrations.length && row.group === 'antimicrobial') {
+        const key = `${record.patient.id}|${medication.drugId}`, item = antimicrobial.get(key) || { patient: record.patient.name, name: medication.name, atc: row.atc, days: new Set(), doses: 0 };
+        for (const entry of administrations) item.days.add(tallinnDate(entry.time));
+        item.doses += administrations.length;
+        antimicrobial.set(key, item);
+      }
+      const volume = medication.infusion ? infusionState(record, medication, startISO, endISO).volume : 0;
+      row.volumeMl += volume;
+      if (administrations.length || doses.some(dose => dose.status !== 'Given') || volume) row.patients.add(record.patient.id);
       if (row.patients.size) rows.set(medication.drugId, row);
     }
   }
@@ -639,7 +769,7 @@ export function draftOtherHomeMedicine(input, record, replacing = null) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('The medicine could not be read.');
   const name = plain(input.name, 'the medicine name', 100);
   if (formulary.some(drug => drug.name.toLowerCase() === name.toLowerCase()) && name.toLowerCase() !== replacing?.name.toLowerCase()) throw new Error('This medicine is in the formulary. Choose it from the medicine search instead.');
-  if ((record.homeMedications || []).some(item => item.id !== replacing?.id && item.status === 'Taking' && item.name.toLowerCase() === name.toLowerCase())) throw Object.assign(new Error(`${name} is already on the home medication list.`), { code: 'duplicate' });
+  if ((record.homeMedications || []).some(item => item.id !== replacing?.id && item.status === 'Taking' && item.name.toLowerCase() === name.toLowerCase() && !homeSequential(item, input))) throw Object.assign(new Error(`${name} is already on the home medication list. To change the dose from a date, give the current row a last day and the new row a first day.`), { code: 'duplicate' });
   if (!homeCategories.includes(input.category)) throw new Error('Choose whether it is a prescription medicine, an over-the-counter medicine or a supplement.');
   if (!otherRoutes.includes(input.route)) throw new Error('Choose a route.');
   if (!homeSources.includes(input.source)) throw new Error('Choose where the medicine information comes from.');
@@ -651,8 +781,14 @@ const monitoredBy = { warfarin: ['inr'], vancomycin: ['creatinine'], gentamicin:
 export function drugLevels(record, medication) {
   const ids = [...Object.values(tests).filter(test => test.drugId && test.drugId === medication.drugId).map(test => test.id), ...(monitoredBy[medication.drugId] || [])];
   const given = (record.doseRecords || []).filter(dose => dose.action === 'given' && (record.medications || []).find(item => item.id === dose.medicationId)?.drugId === medication.drugId);
-  return ids.map(id => latest(record, id)).filter(Boolean).map(result => ({ testId: result.testId, value: result.value, unit: tests[result.testId].unit, time: result.time, level: Boolean(tests[result.testId].drugId),
+  return ids.map(id => latest(record, id)).filter(Boolean).map(result => ({ testId: result.testId, value: result.value, ...(result.decimals ? { decimals: result.decimals } : {}), unit: tests[result.testId].unit, time: result.time, level: Boolean(tests[result.testId].drugId),
     lastDoseBefore: tests[result.testId].drugId ? given.filter(dose => Date.parse(dose.time) <= Date.parse(result.time)).map(dose => dose.time).toSorted((a, b) => Date.parse(a) - Date.parse(b)).at(-1) || null : null }));
+}
+// A printed prescription names the product, not the dose: a catalogue strength (or a form that carries its own, e.g. a suspension) and the form.
+export function productStrengthForm(item) {
+  const product = formulary.find(drug => drug.id === item.drugId)?.products.find(entry => sameRoute(entry, item));
+  const form = item.form || product?.form || '';
+  return [!/\d/.test(form) && product?.doses.includes(item.dose) ? item.dose : '', form].filter(Boolean);
 }
 // Fictional valid prescriptions in the national prescription centre, by personal identification code.
 // dispensedAt null: prescribed but not bought at a pharmacy.
@@ -726,10 +862,10 @@ export function draftEPrescription(medication, record, user, id, at, options = {
   const assessment = prescriptionDiscount(prescriptionCoverage(record.patient, at), medication.drugId, diagnosisCode);
   if (diagnosisCode && assessment.rate === null && options.fullPrice !== true) throw new Error('Confirm prescribing at full price when the demo rate is unknown.');
   const discount = assessment.rate ?? 0;
-  // Freeze the home-list last day with the dosing fields. The prescription's dispensing validity is independent.
+  // Freeze the home-list start and last day with the dosing fields. The prescription's dispensing validity is independent.
   const home = medication.status === 'Taking' ? medication : record.homeMedications?.find(item => item.importedFrom?.id === medication.id || item.ePrescription?.fromMedicationId === medication.id);
   if (homeCourseEnded(home, at)) throw new Error('The last day cannot be in the past.');
-  return erx(id, medication.drugId, medication.name, medication.form || null, medication.dose, medication.route, medication.frequency, medication.indication || '', tallinnDate(at), user.name, null, { patientId: record.patient.id, fromMedicationId: medication.id, ...(home?.until ? { until: home.until } : {}), issuedAt: at, discount, diagnosisCode, quantity, quantityUnit: options.quantityUnit === 'Packages' ? 'Packages' : 'Units', validUntil: addDays(tallinnDate(at), validDays), repeats, prescribingBy: options.prescribingBy === 'Product' ? 'Product' : 'Active ingredient', status: options.response === 'Rejected' ? 'Rejected (demo)' : options.response === 'Unavailable' ? 'Unsent (demo)' : 'Accepted (demo)' });
+  return erx(id, medication.drugId, medication.name, medication.form || null, medication.dose, medication.route, medication.frequency, medication.indication || '', tallinnDate(at), user.name, null, { patientId: record.patient.id, fromMedicationId: medication.id, ...prnLimits(medication), ...(home?.from ? { from: home.from, fromTime: home.fromTime } : {}), ...(home?.until ? { until: home.until } : {}), issuedAt: at, discount, diagnosisCode, quantity, quantityUnit: options.quantityUnit === 'Packages' ? 'Packages' : 'Units', validUntil: addDays(tallinnDate(at), validDays), repeats, prescribingBy: options.prescribingBy === 'Product' ? 'Product' : 'Active ingredient', status: options.response === 'Rejected' ? 'Rejected (demo)' : options.response === 'Unavailable' ? 'Unsent (demo)' : 'Accepted (demo)' });
 }
 
 // ---------------------------------------------------------------- national medication list (FHIR R4) export
@@ -741,15 +877,36 @@ export function fhirMedicationBundle(record) {
   const subject = { identifier: { system: 'https://fhir.ee/sid/pid/est/ni', value: record.patient.personalCode }, display: record.patient.name };
   const medicationConcept = item => code(item.drugId) || { text: item.name };
   const requests = (record.medications || []).filter(item => item.status !== 'Entered in error').map(item => ({ resource: {
-    resourceType: 'MedicationRequest', id: item.id, status: fhirStatus[effectiveStatus(item)] || 'unknown', intent: 'order', medicationCodeableConcept: medicationConcept(item), subject, authoredOn: item.start,
-    requester: { display: item.author }, dosageInstruction: [{ text: `${item.firstDose ? `First ${item.firstDose}, then ` : ''}${item.dose} ${item.route} ${item.frequency}${item.nursingInstructions ? ` · ${item.nursingInstructions}` : ''}`, route: { text: item.route }, ...(item.end ? { timing: { repeat: { boundsPeriod: { start: item.start, end: item.end } } } } : {}) }],
+    resourceType: 'MedicationRequest', id: item.id, status: item.frequency === 'Once' && item.status === 'Replaced' ? 'cancelled' : fhirStatus[effectiveStatus(item)] || 'unknown', intent: 'order', medicationCodeableConcept: medicationConcept(item), subject, authoredOn: item.start,
+    requester: { display: item.author }, dosageInstruction: [{ text: `${item.firstDose ? `First ${item.firstDose}, then ` : ''}${item.dose} ${item.route} ${medicationFrequency(item, 'en')}${item.startCondition ? ` · Give only if: ${item.startCondition}` : ''}${item.nursingInstructions ? ` · ${item.nursingInstructions}` : ''}`, route: { text: item.route }, ...(item.end && Date.parse(item.end) >= Date.parse(item.start) && !(item.frequency === 'Once' && item.status === 'Replaced') ? { timing: { repeat: { boundsPeriod: { start: item.start, end: item.end } } } } : {}) }],
   } }));
   const statements = (record.homeMedications || []).filter(item => item.status !== 'Entered in error').map(item => ({ resource: {
-    resourceType: 'MedicationStatement', id: item.id, status: item.status === 'Taking' ? 'active' : 'stopped', medicationCodeableConcept: medicationConcept(item), subject, dosage: [{ text: `${item.dose} ${item.route} ${item.frequency}` }], informationSource: { display: item.source },
+    resourceType: 'MedicationStatement', id: item.id, status: item.status === 'Taking' ? 'active' : 'stopped', medicationCodeableConcept: medicationConcept(item), subject, dosage: [{ text: `${item.dose} ${item.route} ${medicationFrequency(item, 'en')}` }], informationSource: { display: item.source },
   } }));
   const administrations = (record.doseRecords || []).filter(item => item.action === 'given').map(item => {
     const medication = (record.medications || []).find(entry => entry.id === item.medicationId);
-    return { resource: { resourceType: 'MedicationAdministration', id: item.id.replace(/[^A-Za-z0-9.-]/g, '-').slice(0, 64), status: 'completed', medicationCodeableConcept: medication ? medicationConcept(medication) : { text: item.medicationId }, subject, effectiveDateTime: item.time, performer: [{ actor: { display: item.by } }], request: { reference: `MedicationRequest/${item.medicationId}` }, dosage: medication ? { text: item.prescribedDose || medication.dose, route: { text: medication.route } } : undefined } };
+    const timing = timedDose(medication, item);
+    let status = 'completed';
+    if (['stop', 'closed'].includes(timing?.outcome)) status = 'stopped';
+    else if (timing?.paused) status = 'on-hold';
+    else if (timing && !timing.outcome) {
+      status = Date.parse(timing.endTime) > Date.parse(getDemoNow()) ? 'in-progress' : 'unknown';
+    }
+    // A projected end is not a witnessed stop. Keep it separate from any recorded end.
+    const effective = timing || item.endTime
+      ? { effectivePeriod: { start: item.time, ...(item.endTime ? { end: item.endTime } : {}) } }
+      : { effectiveDateTime: item.time };
+    const note = (item.interruptions || []).map(event => ({
+      time: event.time, authorString: event.by, text: (event.action === 'pause' ? 'Paused' : 'Resumed') + ': ' + event.reason,
+    }));
+    if (item.conditionMet === true && item.conditionEvidence) note.push({
+      time: item.recordedAt || item.time, authorString: item.recordedBy || item.by, text: 'Condition met: ' + item.conditionEvidence,
+    });
+    if (item.finish) note.push({ time: item.endTime, authorString: item.finish.by,
+      text: (item.finish.action === 'stop' ? 'Stopped early' : 'Finished') + (item.finish.reason ? ': ' + item.finish.reason : '') });
+    if (timing?.outcome === 'closed') note.push({ time: medication.end, text: 'Order ended. Dose end unconfirmed.' });
+    if (timing?.endTime && !timing.outcome) note.push({ text: 'Expected end: ' + timing.endTime });
+    return { resource: { resourceType: 'MedicationAdministration', id: item.id.replace(/[^A-Za-z0-9.-]/g, '-').slice(0, 64), status, medicationCodeableConcept: medication ? medicationConcept(medication) : { text: item.medicationId }, subject, ...effective, ...(note.length ? { note } : {}), performer: [{ actor: { display: item.by } }], request: { reference: `MedicationRequest/${item.medicationId}` }, dosage: medication ? { text: item.prescribedDose || medication.dose, route: { text: medication.route } } : undefined } };
   });
   return { resourceType: 'Bundle', type: 'collection', timestamp: getDemoNow(), meta: { tag: [{ code: 'demo', display: 'Demonstration data, not sent' }] }, entry: [...requests, ...statements, ...administrations] };
 }
@@ -789,7 +946,8 @@ export function checkMtpRatio(ratio) {
   return { rbc: ratio.rbc, plasma: ratio.plasma, platelets: ratio.platelets };
 }
 // Uncrossmatched emergency units: group O red cells, plasma compatible with the patient (AB when unknown), any platelets.
-export const emergencyGroupAllowed = (productId, patientGroup, unitGroup) => unitGroups.includes(unitGroup) && (productId === 'rbc' ? unitGroup.startsWith('O') : compatible(productId, patientGroup, unitGroup));
+// Emergency red cells are group O; a patient known to be RhD negative gets RhD-negative cells.
+export const emergencyGroupAllowed = (productId, patientGroup, unitGroup) => unitGroups.includes(unitGroup) && (productId === 'rbc' ? unitGroup.startsWith('O') && !(unitGroups.includes(patientGroup) && patientGroup.endsWith('-') && unitGroup.endsWith('+')) : compatible(productId, patientGroup, unitGroup));
 export const bloodAttributes = ['Irradiated', 'Washed'];
 export const bloodUrgencies = ['Routine', 'Urgent', 'Emergency'];
 export const unitGroups = ['O-', 'O+', 'A-', 'A+', 'B-', 'B+', 'AB-', 'AB+'];
@@ -863,8 +1021,8 @@ export function bloodMessage(type, order, at, detail = '') {
 }
 // SIM12 1E11: the diastolic pressure is recorded too (optional, so older entries and quick checks stay valid).
 export const transfusionVitals = [['temperature', 'Temperature', '°C', 34, 42], ['heartRate', 'Heart rate', '/min', 20, 250], ['systolic', 'Systolic blood pressure', 'mmHg', 50, 260], ['diastolic', 'Diastolic blood pressure', 'mmHg', 20, 160, true]];
-export function checkVitals(values) {
+export function checkVitals(values, { partial = false } = {}) {
   if (!values || typeof values !== 'object' || Array.isArray(values) || Object.keys(values).some(key => !transfusionVitals.some(([id]) => id === key))) throw new Error('Enter temperature, heart rate and systolic blood pressure.');
-  for (const [id, label, , min, max, optional] of transfusionVitals) if (!(optional && [undefined, null].includes(values[id])) && (typeof values[id] !== 'number' || !Number.isFinite(values[id]) || values[id] < min || values[id] > max)) throw new Error(`Enter ${label.toLowerCase()} from ${min} to ${max}.`);
+  for (const [id, label, , min, max, optional] of transfusionVitals) if (!((optional || partial) && [undefined, null].includes(values[id])) && (typeof values[id] !== 'number' || !Number.isFinite(values[id]) || values[id] < min || values[id] > max)) throw new Error(`Enter ${label.toLowerCase()} from ${min} to ${max}.`);
   return Object.fromEntries(transfusionVitals.filter(([id]) => typeof values[id] === 'number').map(([id]) => [id, values[id]]));
 }

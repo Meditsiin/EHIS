@@ -106,7 +106,7 @@ test('restoring explicit staff values refreshes chips without emitting change ev
   assert.deepEqual(ui.changes, [], 'Programmatic restoration must not trigger event loops');
 });
 
-test('SIM11 NN13: leaving a single picker takes a typed name with one match; several matches stay unchosen', () => {
+test('leaving a single picker takes a typed name with one match; several matches stay unchosen', () => {
   const ui = mounted('single-blur', null, { required: true });
   ui.input.value = 'Mägi'; ui.emit('input'); ui.emit('focusout', ui.input, { relatedTarget: null });
   assert.equal(ui.value.value, doctor.id);

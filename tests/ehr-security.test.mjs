@@ -593,7 +593,7 @@ test('log tampering without the key is detected: cleared seals, a cut tail, a mo
   } finally { await app.close(); }
 });
 
-test('the ward pharmacist reads the ward patients without a reason, other wards stay withheld (SIM13 4F3)', async () => {
+test('the ward pharmacist reads the ward patients without a reason, other wards stay withheld', async () => {
   const app = await fixture();
   try {
     const records = (await (await app.as('demo-apteek'))('/workspace')).data.records;
@@ -612,5 +612,37 @@ test('the workspace leaves out theatre and appointment rows of charts the person
     assert.ok(hidden.size > 0);
     const patientIds = value => Array.isArray(value) ? value.flatMap(patientIds) : value && typeof value === 'object' ? [value.patientId, ...Object.values(value).flatMap(patientIds)] : [];
     for (const section of ['orIcu', 'outpatient']) assert.deepEqual(patientIds(workspace[section]).filter(id => hidden.has(id)), [], section);
+  } finally { await app.close(); }
+});
+
+test('whole-record export, discharge destination planning and per-person laboratory counts each need their own right', async () => {
+  const app = await fixture();
+  try {
+    const admin = await app.as(), nurse = await app.as('demo-jaana'), lab = await app.as('demo-anneli');
+    const assign = (id, roles, change = {}) => admin(`/admin/users/${id}`, 'PUT', { roles, admin: false, headOf: null, grants: [], revokes: [], idleMinutes: null, ...change });
+    const extract = `/patients/${maya}/extract?recipient=${encodeURIComponent('Patient (access request)')}`;
+    assert.equal((await (await app.as('demo-rasmus'))(extract)).status, 200, 'A resident exports');
+    assert.equal((await admin(`/patients/${maya}/extract?recipient=${'x'.repeat(121)}`)).status, 400);
+    assert.equal((await nurse(extract)).status, 403);
+    assert.equal((await assign('demo-jaana', ['nurse'], { grants: ['exportRecord'] })).status, 200);
+    assert.equal((await nurse(extract)).status, 200, 'An administrator grants the right');
+    // A right removed from a seeded role stays removed.
+    const resident = builtInRoles.find(role => role.id === 'resident');
+    const saved = await admin('/admin/roles/resident', 'PUT', { label: resident.label, basedOn: resident.basedOn, permissions: resident.permissions.filter(key => key !== 'exportRecord'), adGroup: '', idleMinutes: null });
+    assert.equal(saved.status, 200, saved.data.error);
+    assert.equal((await (await app.as('demo-rasmus'))(extract)).status, 403);
+
+    const plan = body => nurse(`/patients/${maya}/bed-plan`, 'PUT', { encounterId: 'current', profile: null, plannedDischarge: null, ...body });
+    const careHome = { destination: 'Care home', receiving: 'Fictional Pines Care Home' };
+    assert.equal((await assign('demo-jaana', ['nurse'], { revokes: ['planPlacement'] })).status, 200);
+    assert.equal((await plan(careHome)).status, 403);
+    assert.equal((await plan({ plannedDischarge: '2026-12-06T08:00:00.000Z' })).status, 200, 'The rest of the plan still saves');
+    assert.equal((await assign('demo-jaana', ['nurse'])).status, 200);
+    assert.equal((await plan(careHome)).status, 200);
+
+    const workload = async () => { const response = await lab('/workspace', 'GET', undefined, { 'X-Demo-Role': 'laboratory' }); assert.equal(response.status, 200); return response.data.labWorkload; };
+    assert.equal(await workload(), undefined, 'Laboratory staff get no per-person counts');
+    assert.equal((await assign('demo-anneli', ['laboratory'], { grants: ['manageLabCatalogues'] })).status, 200);
+    assert.ok(Object.values(await workload()).every(row => Number.isInteger(row.steps) && Number.isInteger(row.released)), 'The laboratory lead does');
   } finally { await app.close(); }
 });

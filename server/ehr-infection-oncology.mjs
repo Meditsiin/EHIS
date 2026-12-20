@@ -9,7 +9,7 @@ import { workItemTestIds, releasedStatuses } from '../ehr/lab-results.js';
 import {
   catalogues, seedConfig, checkCatalogue, canEditCatalogue, canRecordInfection, canTreat, seedCultures, isolatesFrom, draftInfection, draftHai, draftNotification, healthBoardAnswer,
   highRiskReasons, preventionBundle, draftStaging, draftPerformance, draftBoardReferral, draftDecision, draftRadiotherapy, draftCourse, nextMeeting, oncologyCodes, tnmText,
-  stepBlocked, treatmentCalendar, pathologySteps, draftBlocks, slideCount, analyserIndices, qualityFindings, activeIsolation, replacedEntry,
+  stepBlocked, treatmentCalendar, pathologySteps, hasPathologyInterpretation, draftBlocks, slideCount, analyserIndices, qualityFindings, activeIsolation, replacedEntry,
 } from '../ehr/infection-oncology.js';
 import { activeEncounter } from '../ehr/adt.js';
 
@@ -38,7 +38,9 @@ export function createInfectionOncology(db, { fail, fields, change, currentTime,
   const rows = () => overlay(seedRows, decode(readRows));
   // Seeded cultures plus released culture results entered in the laboratory.
   const cultures = () => [...seedCultures, ...labRows().filter(row => row.micro && releasedStatuses.includes(row.status))];
-  const data = () => ({ config: config(), rows: rows(), cultures: cultures() });
+  // SIM16: released PCR results with a positive register agent (influenza), which propose a register entry like alert organisms.
+  const detections = () => labRows().filter(row => row.qualitative && isolatesFrom([row]).length);
+  const data = () => ({ config: config(), rows: rows(), cultures: cultures(), detections: detections() });
   const save = row => { saveRow.run(row.id, JSON.stringify(row)); return row; };
   const newId = (prefix, sequence) => `${prefix}-${String(nextId(sequence)).padStart(5, '0')}`;
   const recordOf = (snapshot, patientId) => snapshot.records.find(item => item.patient.id === patientId) || fail(404, 'The patient was not found.');
@@ -81,7 +83,7 @@ export function createInfectionOncology(db, { fail, fields, change, currentTime,
       fields(body, ['items', 'expectedVersion']);
       const key = match[1], current = config();
       if (!Object.hasOwn(catalogues, key)) fail(404, 'The catalogue was not found.');
-      if (!canEditCatalogue(key, user, role)) fail(403, catalogues[key].owner === 'laboratory' ? 'Only laboratory staff change laboratory catalogues.' : 'Only an administrator can change this catalogue.');
+      if (!canEditCatalogue(key, user, role)) fail(403, catalogues[key].owner === 'laboratory' ? 'Only the laboratory lead or an administrator changes laboratory catalogues.' : 'Only an administrator can change this catalogue.');
       if (body.expectedVersion !== current.versions[key]) fail(409, 'This catalogue changed in another session. Review the current entries.', { code: 'version_conflict' });
       const items = check(checkCatalogue, key, body.items);
       const after = { id: key, items, version: current.versions[key] + 1, updatedBy: user.name, updatedAt: currentTime() };
@@ -110,25 +112,42 @@ export function createInfectionOncology(db, { fail, fields, change, currentTime,
         const after = save({ ...previous, decision: 'Cancelled', decidedBy: user.name, decidedAt: currentTime(), version: previous.version + 1 });
         return [change('quality.cancelled', 'labQuality', id, item.patientId, previous, after), post('/staff', { id: item.id, patientId: item.patientId, role: 'laboratory', status: 'Cancelled', reason: 'Sample unsuitable (haemolysed)' }, user, 'laboratory')].flat();
       }
-      fields(body, ['patientId', 'action', 'blocks', 'storage', 'expectedVersion']);
+      fields(body, ['patientId', 'action', 'blocks', 'blockId', 'pieces', 'reason', 'storage', 'expectedVersion']);
       if (!testIds.some(id => ['histology', 'cytology'].includes(id))) fail(400, 'Only pathology specimens have a case workflow.');
       const id = `PAT-${item.id}`, previous = rows().find(row => row.id === id) || null;
       if (previous) versioned(previous, body); else if (body.expectedVersion !== 0) fail(409, 'This case changed in another session.', { code: 'version_conflict' });
+      const reported = releasedStatuses.includes(result?.status);
+      const editable = !reported && item.status !== 'Cancelled';
+      if (body.action === 'correct-pieces') {
+        if (body.blocks !== undefined || body.storage !== undefined) fail(400, 'The request contains an unsupported field.');
+        if (!editable || hasPathologyInterpretation(result) || !['Grossed', 'Stained'].includes(previous?.status)) fail(409, 'Correct tissue-piece counts after grossing and before diagnostic findings are saved or the report is released.');
+        const block = previous.blocks.find(entry => entry.id === body.blockId);
+        if (!block) fail(400, 'Choose a block from this case.');
+        if (!Number.isInteger(body.pieces) || body.pieces < 1 || body.pieces > 20) fail(400, 'Enter 1 to 20 tissue pieces per block.');
+        if (block.pieces === body.pieces) fail(400, 'Enter a different tissue-piece count.');
+        if (typeof body.reason !== 'string' || !body.reason.trim() || body.reason.length > 200) fail(400, 'Enter a correction reason of up to 200 characters.');
+        const blocks = previous.blocks.map(entry => entry === block ? { ...entry, pieces: body.pieces } : entry);
+        const correction = { status: previous.status, blockId: block.id, fromPieces: block.pieces, toPieces: body.pieces, reason: body.reason, ...stamp(user) };
+        const after = save({ ...previous, blocks, log: [...previous.log, correction], version: previous.version + 1 });
+        return change('pathology.correct-pieces', 'pathologyCase', id, item.patientId, previous, after);
+      }
+      if ([body.blockId, body.pieces, body.reason].some(value => value !== undefined)) fail(400, 'The request contains an unsupported field.');
       const step = { accession: 'Accessioned', gross: 'Grossed', stain: 'Stained', archive: 'Archived' }[body.action];
       if (typeof step !== 'string') fail(400, 'Choose a pathology step.');
-      const at = pathologySteps.indexOf(previous?.status ?? ''), reported = releasedStatuses.includes(result?.status);
-      const allowed = { accession: !previous && ['Specimen received', 'In progress'].includes(item.status), gross: previous?.status === 'Accessioned', stain: ['Grossed', 'Stained'].includes(previous?.status), archive: reported && at >= 2 && previous?.status !== 'Archived' }[body.action];
+      const at = pathologySteps.indexOf(previous?.status ?? '');
+      const allowed = { accession: !previous && editable && ['Specimen received', 'In progress'].includes(item.status), gross: editable && !result?.report && previous?.status === 'Accessioned', stain: editable && ['Grossed', 'Stained'].includes(previous?.status), archive: reported && at >= 2 && previous?.status !== 'Archived' }[body.action];
       if (!allowed) fail(409, { accession: 'Accession the case once the specimen is received.', gross: 'Gross the case after accessioning.', stain: 'Record stains after grossing.', archive: 'Archive the case after the report is signed and released.' }[body.action]);
       const stains = config().stains, extra = {};
       if (['gross', 'stain'].includes(body.action)) {
         extra.blocks = check(draftBlocks, body.blocks, stains);
+        if (body.action === 'stain' && (extra.blocks.length !== previous.blocks.length || previous.blocks.some(block => !extra.blocks.some(entry => entry.id === block.id && entry.pieces === block.pieces)))) fail(400, 'Staining must preserve the recorded blocks and tissue-piece counts.');
         if (body.action === 'stain' && !slideCount(extra)) fail(400, 'Add at least one stained slide.');
       } else if (body.blocks !== undefined) fail(400, 'The request contains an unsupported field.');
       if (body.action === 'archive') {
         if (typeof body.storage !== 'string' || !body.storage.trim() || body.storage.length > 120) fail(400, 'Enter the storage location of blocks and slides.');
         extra.storage = body.storage.trim();
       } else if (body.storage !== undefined) fail(400, 'The request contains an unsupported field.');
-      const base = previous || { id, type: 'pathology', patientId: item.patientId, itemId: item.id, caseNumber: `P26-${String(nextId('pathologyCase')).padStart(4, '0')}`, specimen: item.specimen, label: item.label, blocks: [], storage: null, log: [], version: 0 };
+      const base = previous || { id, type: 'pathology', patientId: item.patientId, itemId: item.id, caseNumber: `P${tallinnDate(getDemoNow()).slice(2, 4)}-${String(nextId('pathologyCase')).padStart(4, '0')}`, specimen: item.specimen, label: item.label, blocks: [], storage: null, log: [], version: 0 };
       const after = save({ ...base, ...extra, status: step, log: [...base.log, { status: step, ...stamp(user), ...(extra.blocks ? { slides: slideCount(extra) } : {}) }], version: base.version + 1 });
       return change(`pathology.${body.action}`, 'pathologyCase', id, item.patientId, previous, after);
     }
@@ -171,15 +190,16 @@ export function createInfectionOncology(db, { fail, fields, change, currentTime,
       fields(body, ['patientId', 'encounterId', 'isolateId', 'type', 'device', 'onset', 'decision', 'note']);
       if (!canRecordInfection(user)) fail(403, 'Doctors, residents and nurses record infection and carrier status.');
       const record = recordOf(snapshot, body.patientId), { patientId, encounterId, ...input } = body, entry = check(draftHai, input, time);
-      if (entry.isolateId && !isolatesFrom(cultures()).some(item => item.id === entry.isolateId && item.patientId === patientId)) fail(400, 'The culture result was not found for this patient.');
+      const isolate = entry.isolateId && isolatesFrom(cultures()).find(item => item.id === entry.isolateId && item.patientId === patientId);
+      if (entry.isolateId && !isolate) fail(400, 'The culture result was not found for this patient.');
       if (entry.isolateId && rows().some(row => row.type === 'hai' && row.isolateId === entry.isolateId)) fail(409, 'This culture result has already been assessed.');
-      return created('haiCase', save({ id: newId('HAI', 'hai'), type: 'hai', patientId, encounterId: encounterOf(record, encounterId), ward: record.patient.location?.ward || record.patient.location?.clinic || '', ...entry, ...stamp(user), version: 1 }));
+      return created('haiCase', save({ id: newId('HAI', 'hai'), type: 'hai', patientId, encounterId: encounterOf(record, encounterId), ward: isolate ? isolate.ward : record.patient.location?.ward || record.patient.location?.clinic || '', ...entry, ...stamp(user), version: 1 }));
     }
     if (route === '/infection/notifications') {
       fields(body, ['patientId', 'encounterId', 'code', 'onset', 'certainty', 'source']);
       if (!canTreat(user)) fail(403, 'Doctors and residents notify communicable diseases.');
       const record = recordOf(snapshot, body.patientId), { patientId, encounterId, ...input } = body, entry = check(draftNotification, input, time);
-      const id = newId('NOT', 'notification'), answer = healthBoardAnswer(record.patient, nextId('healthBoard'));
+      const id = newId('NOT', 'notification'), answer = healthBoardAnswer(record.patient, nextId('healthBoard'), 'TA', time);
       const sent = message(record.patient, 'Health Board', 'ADT^A08', `DG1|1||${entry.code}^^I10|||${entry.certainty}\nOBX|1|TX|ONSET||${entry.onset}\nNTE|1||${entry.source}`, answer, id);
       const row = save({ id, type: 'notification', patientId, encounterId: encounterOf(record, encounterId), ...entry, status: answer.status, reference: answer.reference || null, error: answer.error || null, messageId: sent.id, ...stamp(user), version: 1 });
       return [created('notification', row), created('message', sent)];
@@ -244,7 +264,7 @@ export function createInfectionOncology(db, { fail, fields, change, currentTime,
         const { expectedVersion, ...input } = body, decision = { ...check(draftDecision, input, time), signedBy: user.name, signedAt: time };
         const after = save({ ...before, decision, version: before.version + 1 });
         // The signed decision goes to the cancer registry; a radiotherapy decision also to the radiotherapy systems.
-        const registry = message(patient, 'Cancer registry', 'MDM^T02', `TXA|1|MDT|TX|${hl7Time(time)}|||||||${user.name}\nDG1|1||${before.summary.code}^^I10||${before.summary.tnm}\nOBX|1|TX|DECISION||${decision.treatments.join(', ')}: ${decision.decision}`, healthBoardAnswer(patient, nextId('cancerRegistry'), 'VR'), before.id);
+        const registry = message(patient, 'Cancer registry', 'MDM^T02', `TXA|1|MDT|TX|${hl7Time(time)}|||||||${user.name}\nDG1|1||${before.summary.code}^^I10||${before.summary.tnm}\nOBX|1|TX|DECISION||${decision.treatments.join(', ')}: ${decision.decision}`, healthBoardAnswer(patient, nextId('cancerRegistry'), 'VR', time), before.id);
         const messages = [registry, ...(decision.radiotherapy ? rtMessages(patient, after, user, 'ORM^O01') : [])], sessions = decision.radiotherapy ? bookFractions(patient.id, decision.radiotherapy, user, snapshot) : [];
         return [change('board.decided', 'tumourBoard', after.id, after.patientId, before, after), ...messages.map(row => created('message', row)), ...sessions];
       }
@@ -302,7 +322,7 @@ export function createInfectionOncology(db, { fail, fields, change, currentTime,
     match = route.match(/^\/oncology\/courses\/([^/]+)\/(cycle|precheck|pharmacy|administer)$/);
     if (match) {
       const before = rowOf(match[1], 'course'), action = match[2];
-      const allowed = { cycle: ['number', 'status', 'date', 'dosePercent', 'reason', 'endCourse', 'holdCourse', 'expectedVersion'], precheck: ['number', 'neutrophils', 'platelets', 'egfr', 'toxicity', 'riskReview', 'dosePercent', 'expectedVersion'], pharmacy: ['number', 'note', 'expectedVersion'], administer: ['number', 'drugId', 'action', 'time', 'secondCheckerId', 'secondPassword', 'wristband', 'barcode', 'reaction', 'expectedVersion'] };
+      const allowed = { cycle: ['number', 'status', 'date', 'dosePercent', 'reason', 'endCourse', 'holdCourse', 'expectedVersion'], precheck: ['number', 'neutrophils', 'platelets', 'egfr', 'toxicity', 'riskReview', 'dosePercent', 'expectedVersion'], pharmacy: ['number', 'note', 'expectedVersion'], administer: ['number', 'drugId', 'action', 'time', 'secondCheckerId', 'secondPassword', 'secondCheckToken', 'wristband', 'barcode', 'reaction', 'expectedVersion'] };
       fields(body, allowed[action]); versioned(before, body);
       const cycle = before.cycles.find(item => item.number === body.number);
       if (!cycle || ['Given', 'Cancelled'].includes(cycle.status)) fail(409, 'Choose an open treatment cycle.');
@@ -342,7 +362,7 @@ export function createInfectionOncology(db, { fail, fields, change, currentTime,
         if (body.action === 'start' ? started : !started || stopped) fail(409, 'The product administration event is out of sequence.');
         // SIM12 0N21/0N33: starting a cytotoxic product needs an independent second check (another nurse or doctor signs in), like high-risk medicines.
         const second = starting ? people().find(item => item.id === body.secondCheckerId) : null;
-        if (starting && (!second || second.id === user.id || !canAdminister(second) || !verifySecond(second.id, body.secondPassword))) fail(409, 'A different nurse or doctor must sign in to confirm the chemotherapy product.');
+        if (starting && (!second || second.id === user.id || !canAdminister(second) || !verifySecond(second.id, body.secondPassword, body.secondCheckToken))) fail(409, 'A different nurse or doctor must sign in to confirm the chemotherapy product.');
         // SIM12 0N19/0N37: an event may be documented late (up to 24 h), but not in the future or before the product's previous event.
         const lastAt = Math.max(0, ...administrations.filter(item => item.drugId === drug.id).map(item => Date.parse(item.at)));
         const eventAt = body.time === undefined || body.time === '' ? null : Date.parse(body.time);

@@ -7,7 +7,7 @@ export function reusedOrderSource(kind, id, patientId, orders) {
 }
 
 // Only timestamps actually stored by the order, work item or result become lifecycle events.
-export function orderLifecycle(kind, order, { workItem = {}, update = {}, result, notifications = [], acknowledgements = [], status = order.status, inpatient = true } = {}) {
+export function orderLifecycle(kind, order, { workItem = {}, update = {}, result, reviewer, notifications = [], acknowledgements = [], status = order.status, inpatient = true } = {}) {
   const steps = [];
   const add = (label, at, by, reason) => {
     if (label && at && Number.isFinite(Date.parse(at)) && !steps.some(item => item.label === label && item.at === at)) steps.push({ label, at, by: by || null, reason: reason || null });
@@ -18,7 +18,7 @@ export function orderLifecycle(kind, order, { workItem = {}, update = {}, result
   for (const item of update.history || workItem.history || []) add(item.status, item.at, item.by, item.reason);
   add('Collected', update.collectedAt || workItem.collectedAt, update.collectedBy || workItem.collectedBy);
   add(update.status || workItem.status, update.at || workItem.statusAt, update.by || workItem.statusBy, update.reason || workItem.reason);
-  add('Released', result?.releasedAt || result?.signedAt, result?.releasedBy || result?.signedBy);
+  add(result?.pending?.length ? 'Partially released' : 'Released', result?.releasedAt || result?.signedAt, result?.releasedBy || result?.signedBy);
   const reviewed = result && acknowledgements.find(item => item.patientId === order.patientId && item.sourceType === (kind === 'laboratory' ? 'lab' : 'imaging') && item.sourceId === result.id && item.sourceVersion === result.version);
   if (reviewed) add('Reviewed', reviewed.at, reviewed.userName);
   add('Cancelled', order.cancelledAt, order.cancelledBy, order.cancelReason || order.reason);
@@ -30,12 +30,14 @@ export function orderLifecycle(kind, order, { workItem = {}, update = {}, result
   if (closed) {
     nextActor = order.repeatedBy ? 'Ward nurse' : 'Requesting clinician';
     nextAction = order.repeatedBy ? 'Collect the replacement specimen' : 'Review the rejection or cancellation';
+  } else if (kind === 'laboratory' && result?.pending?.length) {
+    nextActor = 'Laboratory staff'; nextAction = 'Complete pending analyses';
   } else if (reviewed) {
     nextAction = 'No further action recorded';
   } else if (['Released', 'Amended'].includes(status)) {
-    nextActor = 'Requesting clinician'; nextAction = 'Review results';
+    nextActor = reviewer || 'Requesting clinician'; nextAction = 'Review results';
   } else if (['Done', 'Completed'].includes(status)) {
-    nextActor = 'Requesting clinician';
+    nextActor = reviewer || 'Requesting clinician';
     nextAction = ['laboratory', 'imaging'].includes(kind) || result || order.result ? 'Review results' : 'Review the completed service';
   } else if (status === 'Awaiting approval') {
     nextActor = order.approvalChain?.[order.approvals?.length || 0] || 'Approver'; nextAction = 'Review the order';

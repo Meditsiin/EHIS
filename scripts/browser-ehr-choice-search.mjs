@@ -192,7 +192,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     console.log(language + ': multi-patient handover search passed');
 
     await work('patients');
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2048"]').first().click();
     await page.locator('.care-nav [data-care="chart"]').click();
     const checkLayout = async (input, neighbour) => {

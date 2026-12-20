@@ -3,7 +3,7 @@ import { withEhrBrowser } from './browser-ehr-fixture.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { selectSchedulingTime, schedulingTimeValues } from './browser-ehr-controls.mjs';
+import { selectSchedulingTime, schedulingTimeValues, clickChartControl } from './browser-ehr-controls.mjs';
 import { demoNow, tallinnDate, addDays, tallinnTimeToISO } from '../ehr/model.js';
 import { studiesOf, bookOf, freeTimes } from '../ehr/orders.js';
 import { demoPassword } from '../server/ehr-security.mjs';
@@ -116,7 +116,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     }
     const { context: doctorContext, page: doctor } = await createStaffPage('demo-andres');
     await workarea(doctor, 'patients');
-    await doctor.locator('#patient-scope').selectOption('all');
+    await clickChartControl(doctor.locator('[data-patient-scope="all"]'));
     await doctor.locator('[data-patient="DEMO-2048"]').first().click();
     await doctor.locator('.care-nav [data-care="imaging"]').click();
     const before = new Set((await workspace(doctor)).imagingOrders.map(order => order.id));

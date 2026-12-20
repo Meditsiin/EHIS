@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { patientRecords } from '../ehr/model.js';
 import { bedWait } from '../ehr/bed-wait.js';
 import { h } from '../ehr/views.js';
-import { departments, getWardBeds, wardRooms, validBedName, renderWardWorkspace, findBed } from '../ehr/wards.js';
+import { departments, bedDepartments, hasBeds, viewableWard, wardPicker, getWardBeds, wardRooms, validBedName, renderWardWorkspace, findBed } from '../ehr/wards.js';
 
 test('ward beds derive occupied patients and preserve operational availability', () => {
   const beds = getWardBeds('4b', patientRecords);
@@ -93,7 +93,9 @@ test('both ward views put urgent handovers then longest waits first and show thr
 });
 
 test('sample ward plans name beds after their room and place every bed inside a patient room', () => {
-  for (const ward of departments.filter(item => !item.emergency).flatMap(item => item.wards)) {
+  // A staff unit without beds (Radiology) has no plan; every other ward has one.
+  assert.deepEqual(departments.flatMap(item => item.wards).filter(ward => !hasBeds(ward.id)).map(ward => ward.id), ['radiology-unit']);
+  for (const ward of bedDepartments().filter(item => !item.emergency).flatMap(item => item.wards)) {
     const beds = getWardBeds(ward.id, []), rooms = wardRooms(ward.id).filter(room => ['patient', 'intensive'].includes(room.kind));
     assert.ok(beds.length && rooms.length, ward.label);
     assert.equal(new Set(beds.map(bed => bed.number)).size, beds.length, `${ward.label}: bed names are unique`);
@@ -167,4 +169,17 @@ test('a moved bed snaps to a nearby bed or wall line, otherwise to half a percen
   assert.deepEqual(snapPosition(30.3, lines, 0.8), { value: 30.5 });
   assert.deepEqual(snapPosition(-4, [], 0.8), { value: 0 });
   assert.deepEqual(snapPosition(104, [{ at: 101, guide: 100 }], 3), { value: 100, guide: 100 });
+});
+
+test('a unit without beds stays out of ward pickers and the ward view, except for a bed manager', () => {
+  const radiologist = { id: 'demo-indrek', role: 'radiologist', wardId: 'radiology-unit' }, admin = { id: 'a', role: 'doctor', admin: true };
+  assert.ok(bedDepartments().some(item => item.emergency), 'The emergency department keeps its bays');
+  assert.ok(!bedDepartments().some(item => item.id === 'radiology'));
+  assert.equal(viewableWard('radiology-unit', radiologist), '4b', 'Radiology staff open the first ward');
+  assert.equal(viewableWard('3a', radiologist), '3a');
+  assert.equal(viewableWard('ed', radiologist), 'ed');
+  assert.equal(viewableWard('radiology-unit', admin), 'radiology-unit', 'An administrator can still draw its plan');
+  assert.doesNotMatch(wardPicker('ward-filter', '4b', 'Ward', radiologist), /radiology-unit/);
+  assert.match(wardPicker('unit-ward', 'radiology-unit', 'Ward', radiologist), /value="radiology-unit" selected/, 'The current unit stays selectable');
+  assert.match(wardPicker('ward-filter', '4b', 'Ward', admin), /radiology-unit/);
 });

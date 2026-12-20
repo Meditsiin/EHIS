@@ -1,5 +1,5 @@
 // Shared by the interface and API: working roles select a view without changing assigned rights.
-import { allows, roleLabels } from './permissions.js';
+import { allows, roleLabels, isCareAssistant, isRadiographer } from './permissions.js';
 import { departments } from './wards.js';
 
 const clinicalRoles = ['doctor', 'nurse', 'resident', 'student', 'physiotherapist', 'laboratory', 'radiologist', 'pharmacist'];
@@ -57,8 +57,21 @@ const shownTo = {
 };
 export const showsDestination = (user, id, role = workingRoleFor(user)) => user?.admin === true || !shownTo[id] || shownTo[id](user, role);
 // Reports (evaluations, report builder, record search) are management work: department heads and administrators.
-export const showsReports = user => user?.admin === true || Boolean(user?.headOf);
+export const showsReports = user => user?.admin === true || Boolean(user?.headOf) || allows(user, 'manageBeds');
 
+export const adminTabs = [['catalogues', 'Catalogues'], ['organisation', 'Organisation'], ['fields', 'Data fields'], ['safety', 'Patient safety'], ['duplicates', 'Possible duplicates']];
+// Administration keeps few tabs: each groups related views, and its first view names it and opens with it.
+// Patient safety shows its two short work lists on one page; the other pairs switch at the right of the tab row.
+const adminGroups = [[['staff', 'Staff'], ['roles', 'Roles']], [['organisation', 'Organisation'], ['billing', 'Billing (demo)']],
+  [['catalogues', 'Catalogues'], ['fields', 'Data fields']], [['safety', 'Patient safety'], ['duplicates', 'Possible duplicates']],
+  [['audit', 'Audit log']], [['settings', 'Settings'], ['interfaces', 'Interfaces']]];
+export const administrationGroupsFor = user => user?.admin ? adminGroups : [[['audit', 'Audit log']]];
+export const administrationTabsFor = user => administrationGroupsFor(user).flat();
+
+// SIM16: a role based on physiotherapist names the worklist after its own discipline.
+const therapyWorklists = { 'speech-therapist': 'Speech and language therapy', 'occupational-therapist': 'Occupational therapy', dietitian: 'Dietetics', 'social-worker': 'Social work', psychologist: 'Clinical psychology', 'addiction-counsellor': 'Addiction counselling' };
+const therapyWorklist = user => { const label = therapyWorklists[user.roles?.find(id => therapyWorklists[id])];
+  return label ? { label, description: label } : { label: 'Physiotherapy', description: 'Physiotherapy tasks' }; };
 export function navigationFor(user, workspace = 'clinician') {
   if (!canUseWorkspace(user, workspace)) return [];
   if (workspace === 'support') return [{ id: 'support', label: roleLabels[user.supportRole], icon: 'people' }];
@@ -67,7 +80,10 @@ export function navigationFor(user, workspace = 'clinician') {
   const student = role === 'student' || user.supervised === true;
   const ids = workspace === 'laboratory' ? ['worklist'] : workspace === 'radiology' ? ['worklist', 'schedule']
     : student ? ['patients', 'ward', 'tasks']
-    : role === 'radiologist' ? ['patients']
+    // SIM16 (owner decision 8): radiology staff find their patients on the imaging worklist; the radiographer has no clinician area.
+    : role === 'radiologist' ? []
+    // SIM17: the records office finds charts by search; Tasks holds its court notices of involuntary treatment.
+    : user.roles?.includes('records-office') ? ['patients', 'tasks']
     : role === 'pharmacist' ? ['medicines', 'tasks', 'patients', 'ward', 'oncology']
     : role === 'nurse' ? ['tasks', 'patients', 'ward', 'schedule', 'theatre', 'infection', 'oncology', 'medicines']
     : role === 'physiotherapist' ? ['worklist', 'patients', 'ward'] : ['patients', 'ward', 'schedule', 'tasks', 'theatre', 'infection', 'oncology', 'medicines'];
@@ -75,14 +91,14 @@ export function navigationFor(user, workspace = 'clinician') {
     schedule: workspace === 'radiology' ? { label: 'Imaging times', description: 'Imaging schedule' } : null,
     worklist: workspace === 'laboratory' ? { label: 'Lab tests', description: 'Laboratory worklist' }
       : workspace === 'radiology' ? { label: 'Imaging worklist', description: 'Radiology worklist' }
-        : role === 'physiotherapist' ? { label: 'Physiotherapy', description: 'Physiotherapy tasks' } : null,
+        : role === 'physiotherapist' ? therapyWorklist(user) : null,
   };
   const shown = workspace === 'clinician' ? ids.filter(id => showsDestination(user, id, role)) : ids;
   // ED staff start in their own unit through the same Ward beds destination.
   if (workspace === 'clinician' && user.wardId === 'ed' && ['doctor', 'resident', 'nurse', 'student'].includes(role))
     shown.unshift(...shown.splice(shown.indexOf('ward'), 1));
   // SIM13 4P9: physiotherapists request no consultations; Teamwork (rota, absence, notices) is for all staff.
-  return [...shown, ...(workspace === 'clinician' && !student ? [...(role === 'physiotherapist' ? [] : ['consultants']), 'teamwork'] : [])].map(id => labels[id] ? { ...destinations[id], ...labels[id] } : destinations[id]);
+  return [...shown, ...(workspace === 'clinician' && !student && !isRadiographer(user) ? [...(role === 'physiotherapist' ? [] : ['consultants']), 'teamwork'] : [])].map(id => labels[id] ? { ...destinations[id], ...labels[id] } : destinations[id]);
 }
 
 export const defaultDestination = (user, workspace = workspacesFor(user)[0]?.id) => navigationFor(user, workspace)[0]?.id ?? null;
@@ -96,7 +112,8 @@ export function chartTabsFor(user, language, intensiveCare = false) {
     ['lab', 'Lab results'], ['imaging', 'Imaging'], ['flowsheet', 'Flowsheet'],
     ...(intensiveCare ? [['icu', 'Intensive care monitoring']] : []),
     ['nursing-care', nursing], ['specialties', 'Specialty records'], ['exchange', 'Data exchange'],
-  ].filter(([id]) => !(role === 'radiologist' && ['nursing-care', 'exchange'].includes(id)));
+  // SIM16: a care assistant and a social worker exchange no data and attach no documents, so Data exchange has nothing for them (SIM17: nor the records office).
+  ].filter(([id]) => !((role === 'radiologist' && ['nursing-care', 'exchange'].includes(id)) || (id === 'exchange' && (isCareAssistant(user) || ['social-worker', 'records-office'].some(item => user?.roles?.includes(item))))));
 }
 
 export const signInAreas = user => navigationFor(user, workspacesFor(user)[0]?.id);

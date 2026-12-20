@@ -63,7 +63,7 @@ export function createDischarge({ db, fail, fields, change, currentTime, nextId,
     mutate(method, route, body, role, user, snapshot) {
       if (method === 'POST' && route === '/discharge-documents') {
         roleRequired(role, 'clinician'); writer(user);
-        fields(body, ['patientId', 'encounterId', 'kind', 'sections', 'sign', 'diagnosisIds', 'procedureIds', 'labIds', 'imagingIds']);
+        fields(body, ['patientId', 'encounterId', 'kind', 'sections', 'sign', 'diagnosisIds', 'procedureIds', 'labIds', 'imagingIds', 'language', 'addressee', 'portalHoldUntil', 'portalHoldReason']);
         const record = patientOf(snapshot, body.patientId), values = draft(() => draftDocument(body, record)), time = currentTime();
         const doc = { id: id('EPI', 'discharge-document'), patientId: record.patient.id, encounterId: body.encounterId, kind: body.kind, ...values, status: body.sign ? 'Signed' : 'Draft', authorId: user.id, author: user.name, createdAt: time, signedAt: body.sign ? time : null, ...(body.sign ? { signedById: user.id, signedBy: user.name } : {}), version: 1 };
         // An autopsy referral goes to the pathology department when it is signed.
@@ -74,7 +74,7 @@ export function createDischarge({ db, fail, fields, change, currentTime, nextId,
       let match = route.match(/^\/discharge-documents\/([^/]+)$/);
       if (method === 'PUT' && match) {
         roleRequired(role, 'clinician'); writer(user);
-        fields(body, ['sections', 'sign', 'expectedVersion', 'diagnosisIds', 'procedureIds', 'labIds', 'imagingIds']);
+        fields(body, ['sections', 'sign', 'expectedVersion', 'diagnosisIds', 'procedureIds', 'labIds', 'imagingIds', 'language', 'addressee', 'portalHoldUntil', 'portalHoldReason']);
         const record = snapshot.records.find(item => item.dischargeDocuments.some(doc => doc.id === match[1] && !doc.external));
         const current = record?.dischargeDocuments.find(doc => doc.id === match[1]);
         if (!current) fail(404, 'The document was not found.');
@@ -115,7 +115,7 @@ export function createDischarge({ db, fail, fields, change, currentTime, nextId,
       }
       if (method === 'POST' && route === '/work-certificates') {
         roleRequired(role, 'clinician'); writer(user);
-        fields(body, ['patientId', 'encounterId', 'type', 'start', 'diagnosisCode', 'confirmOverlap']);
+        fields(body, ['patientId', 'encounterId', 'type', 'start', 'diagnosisCode', 'caregiver', 'confirmOverlap']);
         const record = patientOf(snapshot, body.patientId), values = draft(() => draftCertificate(body, record));
         const overlaps = certificateOverlaps(record, values.start);
         if (overlaps.length && body.confirmOverlap !== true) fail(409, 'The Health Insurance Fund check found a certificate covering these dates.', { code: 'certificate_overlap', overlaps });

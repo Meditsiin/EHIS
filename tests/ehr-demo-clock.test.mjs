@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { demoNow, setDemoNow, setDemoClock, tickDemoClock, getDemoNow, setDemoNowProvider, today, tomorrowMorning, tallinnTimeToISO, patientRecords } from '../ehr/model.js';
+import { demoNow, setDemoNow, setDemoClock, tickDemoClock, getDemoNow, setDemoNowProvider, today, tomorrowMorning, tallinnTimeToISO, patientRecords, draftOrder, addDays } from '../ehr/model.js';
 import { activeOn } from '../ehr/admin.js';
 import { minutesSince } from '../ehr/emergency.js';
 import { seedSlots } from '../ehr/orders.js';
@@ -101,4 +101,10 @@ test('invalid clock snapshots do not replace the active fixed clock', () => {
   setDemoNow(initial);
   for (const snapshot of [{ mode: 'fast', now: initial }, { mode: 'live', now: 'not a date' }, { mode: 'fixed', now: '2026-12-07T10:00' }]) assert.throws(() => setDemoClock(snapshot), /valid demo clock/);
   assert.equal(getDemoNow(), initial);
+});
+
+test('tomorrow\'s blood collection is planned for the 06:00 round on the Tallinn calendar', () => {
+  assert.equal(draftOrder({ panelId: 'renal', timing: 'tomorrow', priority: 'routine' }, 'DEMO-2048').scheduledAt, tallinnTimeToISO(`${addDays(today(), 1)}T06:00`));
+  setDemoNow('2027-03-27T23:00:00+02:00');
+  assert.equal(draftOrder({ panelId: 'fbc', timing: 'tomorrow', priority: 'routine' }).scheduledAt, '2027-03-28T03:00:00.000Z', 'across the spring clock change');
 });

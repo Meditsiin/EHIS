@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createTestSite, removeTestSite } from './test-site.mjs';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 const full = process.argv.includes('--full');
 const prompt = full && process.argv.includes('--prompt');
@@ -52,7 +53,7 @@ try {
   assert.ok(Buffer.byteLength(JSON.stringify(workspace.catalogueSelections)) < 32768);
   assert.ok((workspace.admin?.config?.diagnosisCodes || []).length < 500);
   await page.reload();
-  await page.locator('#patient-scope').waitFor();
+  await page.locator('#patient-search').waitFor();
   for (const asset of ['/catalogues.json', '/reference/rhk10.json', '/national-products.js', '/ehis-snomed.json', '/ehis-lab-tariffs.json']) {
     assert.ok([403, 404].includes((await page.request.get(address + asset)).status()), asset);
   }
@@ -80,7 +81,7 @@ try {
   assert.equal((await search({ kind: 'ncsp-primary', query: 'AAA00' })).rows[0][0], 'AAA00');
   assert.ok((await search({ kind: 'lab', query: '718-7' })).rows.includes('panel:fbc'));
   assert.ok((await search({ kind: 'imaging', query: 'MRI brain contrast' })).rows.length);
-  await page.locator('#patient-scope').selectOption('all');
+  await clickChartControl(page.locator('[data-patient-scope="all"]'));
   await page.locator('[data-patient="DEMO-2048"]').first().click();
   await page.locator('.care-nav [data-care="chart"]').click();
   await page.locator('[data-dx-new]').first().click();
@@ -246,7 +247,7 @@ try {
     await lab.close();
   }
   await page.locator('[data-ops-module="help"]').first().click();
-  await page.locator('[data-reference-browser]').click();
+  await clickChartControl(page.locator('[data-reference-browser]'));
   await page.locator('#reference-page tbody tr').first().waitFor();
   if (full) {
     await page.locator('#reference-page [data-step="1"]').click();
@@ -261,7 +262,7 @@ try {
   // Check the actual Estonian controls, including narrow single-column layouts.
   await page.evaluate(() => localStorage.setItem('ehis.language', 'et'));
   await page.reload();
-  await page.locator('#patient-scope').selectOption('all');
+  await clickChartControl(page.locator('[data-patient-scope="all"]'));
   await page.locator('[data-patient="DEMO-2048"]').first().click();
   await page.locator('.care-nav [data-care="lab"]').click();
   await page.locator('[data-order="new"]').click();

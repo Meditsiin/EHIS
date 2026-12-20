@@ -1,9 +1,10 @@
 // Referrals and consultation requests: storage, validation and status changes for the EHR API.
 // Requested → Accepted → Answered (by a linked consultation note), or Declined (recipient, with reason) / Cancelled (requester).
-import { canRefer, referralColleagues, referralSpecialties, referralPriorities, referralTargetTypes, referralDue, isReferralRecipient, canForwardReferral, externalInstitutions, referralRiskFactors, openReferrals, serviceConsultants } from '../ehr/referrals.js';
+import { canReferTo, referralColleagues, referralSpecialties, referralPriorities, referralTargetTypes, referralDue, isReferralRecipient, canForwardReferral, externalInstitutions, referralRiskFactors, openReferrals, serviceConsultants } from '../ehr/referrals.js';
 import { getDemoNow } from '../ehr/model.js';
 import { consultationOrigin, consultationRoute, eligibleCoordinator, eligibleConsultant, isAllocator, isSupervisor, openConsultation, teamMembers, absent } from '../ehr/consultation-coverage.js';
 import { allows } from '../ehr/permissions.js';
+import { referralAnswerKinds } from '../ehr/documents.js';
 
 const transitions = {
   accept: { from: ['Requested'], status: 'Accepted' },
@@ -86,7 +87,7 @@ export function createReferrals(db, { fail, fields, text, change, currentTime, n
   }
 
   function create(body, user, snapshot) {
-    if (!canRefer(user)) fail(403, 'Only doctors and residents can send referrals.');
+    if (!canReferTo(user, body.targetType, body.targetId)) fail(403, 'Only doctors and residents can send referrals.');
     fields(body, ['patientId', 'encounterId', 'targetType', 'targetId', 'consultantId', 'priority', 'question', 'fields', 'procedure', 'riskFactors']);
     const record = snapshot.records.find(item => item.patient.id === body.patientId);
     if (!record) fail(400, 'Choose a known demo patient.');
@@ -190,8 +191,8 @@ export function createReferrals(db, { fail, fields, text, change, currentTime, n
     // A resident's answer is countersigned by a supervising doctor, who need not be a recipient too.
     if (referral.routing ? referral.status !== 'Accepted' || (note.authorId === user.id ? !isReferralRecipient(referral, user) : !maySign(referral, user, note)) : !isReferralRecipient(referral, user) && !isReferralRecipient(referral, { id: note.authorId })) fail(403, 'Only a recipient of this referral can answer it.');
     if (note.patientId !== referral.patientId) fail(400, 'Answer the referral in the referred patient’s chart.');
-    // SIM13 4P: a physiotherapist answers a therapy referral with their own physiotherapy note.
-    if (!['consultation', 'physiotherapy'].includes(note.kind)) fail(400, 'Answer a referral with a consultation note.');
+    // SIM13 4P, SIM16: a therapist answers a therapy referral with their own discipline's note.
+    if (!referralAnswerKinds.includes(note.kind)) fail(400, 'Answer a referral with a consultation note.');
     if (!['Requested', 'Accepted'].includes(referral.status)) fail(409, 'This referral is closed and cannot be answered.');
     return update(referral, 'answered', { status: 'Answered', noteId: note.id, answeredAt: note.time, handledBy: user.name, handledById: user.id, ...(reply ? { reply: { messageId: reply.id, status: reply.status, at: reply.at } } : {}) });
   }

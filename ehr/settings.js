@@ -1,5 +1,6 @@
 import { staff } from './care-teams.js';
-import { hospitals, departments } from './wards.js';
+import { canTeamwork } from './teamwork.js';
+import { hospitals, bedDepartments } from './wards.js';
 import { triageSystems, triageTargetMinutes, doctorMinutesKey } from './emergency.js';
 
 // Environments with fictional data, where the shared demo password and the ID-card and phone sign-in stand-ins work.
@@ -40,8 +41,8 @@ export const settingDefinitions = {
   },
   defaultHospitalId: { label: 'Default hospital', default: hospitals[0].id, options: () => hospitals.map(item => [item.id, item.label]) },
   defaultWardId: {
-    label: 'Default ward', default: departments[0].wards[0].id,
-    options: () => departments.flatMap(department => department.wards.map(ward => [ward.id, ward.label])),
+    label: 'Default ward', default: '',
+    options: () => [['', 'No default ward'], ...bedDepartments().flatMap(department => department.wards.map(ward => [ward.id, ward.label]))],
   },
   identificationCheck: {
     label: 'Wristband check in the emergency department', description: 'Triage and departure stop until the patient’s wristband code is scanned or typed and matches the record.', default: 'required',
@@ -66,13 +67,18 @@ export const settingDefinitions = {
   referralHoursUrgent: { label: 'Urgent referrals due within (hours)', default: 2, min: 1, max: 24 },
   referralHoursSameDay: { label: 'Same-day referrals due within (hours)', default: 8, min: 1, max: 24 },
   referralHoursRoutine: { label: 'Routine referrals due within (hours)', default: 72, min: 1, max: 720 },
-  // R6: the balance day and its three 8-hour shifts start here; the flowsheet, lab results and intensive care tables follow the direction.
-  fluidBalanceDayStart: { label: 'Fluid balance day starts at', description: 'Balances are totalled per 8-hour shift and per 24 hours from this time.', default: '07:00', options: () => [['06:00', '06:00'], ['07:00', '07:00'], ['08:00', '08:00']] },
-  fluidBalanceDayShift: { label: 'Fluid balance day-time total', description: 'A 12-hour day-time total is shown beside the shifts and the 24 hours.', default: '08:00', options: () => [['06:00', '06:00–18:00'], ['07:00', '07:00–19:00'], ['08:00', '08:00–20:00']] },
+  // R6: the balance day and its shifts start here (`/12`: two 12-hour shifts); the flowsheet, lab results and intensive care tables follow the direction.
+  fluidBalanceDayStart: {
+    label: 'Nursing shifts', description: 'Fluid balance is totalled per shift and per 24 hours from the first shift start. Handovers follow the same shifts.', default: '08:00/12',
+    options: () => [['06:00', '3 × 8 h from 06:00'], ['07:00', '3 × 8 h from 07:00'], ['08:00', '3 × 8 h from 08:00'], ['06:00/12', '2 × 12 h from 06:00'], ['07:00/12', '2 × 12 h from 07:00'], ['08:00/12', '2 × 12 h from 08:00']],
+  },
   timelineDirection: { label: 'Timeline direction', description: 'Order of the time columns in the flowsheet, lab results and intensive care tables.', default: 'newest', options: () => [['newest', 'Newest first'], ['oldest', 'Oldest first']] },
   // Emergency department time limits: the board marks a patient over target when waiting longer.
   edTriageMinutes: { label: 'Triage within (minutes)', description: 'Arrived patients waiting longer for triage are marked over target on the emergency board.', default: triageTargetMinutes, min: 1, max: 240, unit: 'minutes' },
   ...Object.fromEntries(triageSystems.flatMap(system => system.levels.map(level => [doctorMinutesKey(system.id, level.level), { label: `Minutes to a doctor · ${system.label} · ${level.label}`, default: level.minutes, min: 0, max: 1440, unit: 'minutes' }]))),
+  // SIM17: "Call trauma team" on an emergency visit sends these people one urgent message about the patient.
+  // Only staff who receive patient messages (teamwork canTeamwork); one ineligible recipient would refuse the whole call.
+  traumaTeamIds: { label: 'Trauma team', description: 'Call trauma team on an emergency visit sends an urgent message about the patient to these people.', default: [], list: true, staff: true, maxItems: 20 },
   edExtraFlags: { label: 'Additional patient characteristics', description: 'Extra characteristics offered in the emergency department, separated by commas.', default: [], list: true, maxItems: 10 },
   // r5: the data fields printed on Code 128 wristbands and labels.
   wristbandBarcode: { label: 'Wristband barcode', description: 'What the barcode on wristbands and patient labels carries. The emergency department wristband check reads the record number.', default: 'recordNumber', options: () => [['recordNumber', 'Record number'], ['personalCode', 'Personal identification code']] },
@@ -115,8 +121,8 @@ export const settingGroups = [
   { label: 'Data protection', settings: ['changeReason', 'breakGlassHours'] },
   { label: 'Security monitoring', description: 'Rules that mark unusual activity in the audit log.', settings: ['alertReasonOpenings', 'alertEmergencyOpenings', 'alertPatientViewers', 'alertFailedSignIns', 'alertRefusals'] },
   { label: 'Referral priorities', description: "How soon a referral of each priority is due in the recipient's tasks.", settings: ['referralHoursUrgent', 'referralHoursSameDay', 'referralHoursRoutine'] },
-  { label: 'Nursing chart', settings: ['fluidBalanceDayStart', 'fluidBalanceDayShift', 'timelineDirection'] },
-  { label: 'Emergency department', description: 'Time limits on the emergency board: triage after arrival, then the time to a doctor for each triage level.', settings: ['edTriageMinutes', ...triageSystems.flatMap(system => system.levels.map(level => doctorMinutesKey(system.id, level.level))), 'edExtraFlags'] },
+  { label: 'Nursing chart', settings: ['fluidBalanceDayStart', 'timelineDirection'] },
+  { label: 'Emergency department', description: 'Time limits on the emergency board: triage after arrival, then the time to a doctor for each triage level.', settings: ['edTriageMinutes', ...triageSystems.flatMap(system => system.levels.map(level => doctorMinutesKey(system.id, level.level))), 'edExtraFlags', 'traumaTeamIds'] },
   { label: 'Labels and wristbands', description: 'Data fields printed with Code 128 barcodes.', settings: ['wristbandBarcode', 'labelBirthDate', 'labelAllergies', 'labelLocation'] },
   { label: 'AI assistant', description: 'Chat, summaries, note formatting and diagnosis suggestions send text to the selected service. Configure chat models and thinking effort under Roles.', settings: ['aiProvider', 'aiModel', 'codexEffort', 'dictation'] },
   { label: 'Deterioration alerts', description: 'When observations and results warn of deterioration, acute kidney injury or sepsis.', settings: ['criticalResultMinutes', 'criticalResultDoctor', 'news2Trigger', 'akiRise', 'akiRatio', 'sepsisCrp', 'sepsisLactate'] },
@@ -146,6 +152,7 @@ export function chatOptions(user, roles, settings) {
 // Returns the reason a value is refused, or null when it is valid.
 export function settingError(key, value, context) {
   const definition = settingDefinitions[key];
+  if (definition.staff) return Array.isArray(value) && value.length <= definition.maxItems && new Set(value).size === value.length && value.every(id => staff.some(person => person.id === id && canTeamwork(person))) ? null : 'Choose staff members from the list.';
   if (definition.list) return Array.isArray(value) && value.length <= definition.maxItems && value.every(item => typeof item === 'string' && item.trim() === item && item.length >= 1 && item.length <= 40 && !/[\u0000-\u001f\u007f,]/.test(item)) && new Set(value.map(item => item.toLocaleLowerCase())).size === value.length ? null : `Enter at most ${definition.maxItems} different entries of 1 to 40 characters, separated by commas.`;
   if (definition.options) return definition.options(context).some(([id]) => id === value) ? null : 'Choose one of the listed options.';
   if (definition.step) return Number.isFinite(value) && Number.isInteger(Math.round(value / definition.step * 1e6) / 1e6) && value >= definition.min && value <= definition.max ? null : `Enter a number from ${definition.min} to ${definition.max}.`;

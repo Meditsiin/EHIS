@@ -1,3 +1,4 @@
+import { accessActionLabel, accessReasonText } from '../ehr/access-log.js';
 import { sample } from '../ehr/catalogue-data.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -86,6 +87,39 @@ test('ward meal exports require ward access and include only readable charts, in
     assert.equal((await admin('/admin/users/demo-eleri', 'PUT', { ...assignment, wardId: '3a' })).status, 200);
     assert.equal((await doctor(`/interface-messages/${message.id}`)).status, 403, 'The original sender loses raw-log access with the ward grant');
     assert.equal((await doctor(`/interface-messages/${message.id}/retry`, 'POST', {})).status, 403, 'Retries recheck the current ward grant');
+  } finally { await app.close(); }
+});
+
+test('portal exposes just the reviewed version of the stool assay to its patient', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), lab = await app.as('demo-anneli');
+    const order = await doctor('/orders', 'POST', { patientId: maya, testIds: ['cdiff'], timing: 'now', priority: 'urgent' });
+    assert.equal(order.status, 200, order.data.error);
+    const id = `order:${maya}:${order.data.orders.filter(row => row.patientId === maya).at(-1).id}`;
+    for (const status of ['Collected', 'Specimen received']) {
+      const step = await (status === 'Collected' ? doctor : lab)('/staff', 'POST', { id, patientId: maya, role: 'laboratory', status }, status === 'Collected' ? 'clinician' : 'laboratory');
+      assert.equal(step.status, 200, step.data.error);
+    }
+    const session = await app.request('/portal/session', { method: 'POST', body: { personalCode: patientOf(maya).personalCode } });
+    const panel = async () => (await app.request('/portal/me', { cookie: session.cookie })).data.results.filter(row => row.testId.startsWith('cdiff-'));
+    const publish = async (cdiff, expectedVersion) => {
+      const method = expectedVersion ? 'amend' : 'release';
+      const response = await lab(`/lab-results/${encodeURIComponent(id)}/${method}`, 'POST', { patientId: maya, expectedVersion, ...(expectedVersion ? { reason: 'Corrected fictional assay' } : {}),
+        micro: { material: 'Stool', cdiff, comment: 'Internal result note' } }, 'laboratory');
+      assert.equal(response.status, 200, response.data.error);
+    };
+    const review = expectedVersion => doctor('/acknowledgements', 'POST', { sourceType: 'lab', sourceId: id, expectedVersion });
+    await publish({ toxin: 'Negative', pcr: 'Negative' }, 0);
+    assert.deepEqual(await panel(), []);
+    assert.equal((await review(1)).status, 200);
+    assert.deepEqual((await panel()).map(item => [item.testId, item.value]), [['cdiff-toxin', 'Negative'], ['cdiff-pcr', 'Negative']]);
+    await publish({ pcr: 'Positive' }, 1);
+    assert.deepEqual(await panel(), []);
+    assert.equal((await review(2)).status, 200);
+    const rows = await panel();
+    assert.deepEqual(rows.map(item => [item.testId, item.value]), [['cdiff-pcr', 'Positive']]);
+    assert.ok(!JSON.stringify(rows).includes('Internal result note'));
   } finally { await app.close(); }
 });
 
@@ -479,7 +513,114 @@ test('laboratory results arrive from the LIS; a failed analysis opens a re-colle
   } finally { await app.close(); }
 });
 
-// SIM12 0H3, 5H4, 5H5: signed patient instructions, everyday diagnosis names and a message to a named clinician.
+test('LIS orders and results carry blood gas specimen codes and reject mismatched samples', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), patient = patientOf(maya);
+    const orders = [];
+    for (const [material, code, testId] of [['Arterial blood', 'BLDA', 'ph'], ['Venous blood', 'BLDV', 'pco2'], ['Capillary blood', 'BLDC', 'po2']]) {
+      const placed = await doctor('/orders', 'POST', { patientId: maya, material, testIds: [testId], timing: 'now', priority: 'routine' });
+      assert.equal(placed.status, 200, placed.data.error);
+      orders.push({ orderId: placed.data.orders.at(-1).id, material, code, testId });
+    }
+    const messages = async () => (await doctor(`/patients/${maya}/hl7`)).data.messages;
+    const orderMessages = (await messages()).filter(row => row.type === 'ORM^O01').map(row => parseHl7(row.text));
+    for (const { orderId, material, code } of orders) {
+      const orderMessage = orderMessages.find(parsed => parsed.first('ORC')[2] === orderId);
+      assert.equal(orderMessage.first('OBR')[15], `${code}&${material}&HL70070`);
+    }
+    const { orderId, testId } = orders[1], id = `order:${maya}:${orderId}`;
+    const incoming = inboundSample('lis', { patient, at, labItem: { id, testIds: [testId] }, refTests: tests });
+    const submit = code => doctor('/interfaces/lis/messages', 'POST', { message: incoming + `\nSPM|1|||${code}^^HL70487` });
+    const rejected = await submit('BLDA');
+    assert.match(rejected.data.interop.messages.at(-1).reason, /specimen type does not match/);
+    const accepted = await submit('BLDV');
+    assert.equal(accepted.data.interop.messages.at(-1).status, 'Processed', accepted.data.interop.messages.at(-1).reason);
+    assert.equal(accepted.data.labResults.find(row => row.id === id).material, 'Venous blood');
+    const result = (await messages()).filter(row => row.type === 'ORU^R01').map(row => parseHl7(row.text)).find(parsed => parsed.first('OBR')[3] === id);
+    assert.equal(result.first('OBR')[15], 'BLDV&Venous blood&HL70070');
+  } finally { await app.close(); }
+});
+
+test('partial laboratory reports stay open on export and accept only pending LIS values', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), lab = await app.as('demo-anneli');
+    const patient = patientOf(maya);
+    const ordered = await doctor('/orders', 'POST', { patientId: maya, testIds: ['creatinine', 'urea', 'potassium'], timing: 'now', priority: 'routine' });
+    assert.equal(ordered.status, 200, ordered.data.error);
+    const orderId = ordered.data.orders.at(-1).id, id = `order:${maya}:${orderId}`;
+    const collected = await doctor('/staff', 'POST', { id, patientId: maya, role: 'laboratory', status: 'Collected' }, 'clinician');
+    assert.equal(collected.status, 200, collected.data.error);
+    const received = await lab('/staff', 'POST', { id, patientId: maya, role: 'laboratory', status: 'Specimen received' }, 'laboratory');
+    assert.equal(received.status, 200, received.data.error);
+    const partial = await lab(`/lab-results/${encodeURIComponent(id)}/release`, 'POST', {
+      patientId: maya, values: { creatinine: 100 }, censored: { creatinine: '>' }, pending: ['urea', 'potassium'], expectedVersion: 0,
+    }, 'laboratory');
+    assert.equal(partial.status, 200, partial.data.error);
+    const report = async () => (await doctor(`/fhir/DiagnosticReport?patient=${maya}`)).data.entry.map(entry => entry.resource)
+      .find(row => row.result?.some(item => item.reference.includes(orderId)));
+    const hl7 = async () => parseHl7((await doctor(`/patients/${maya}/hl7`)).data.messages.find(row => row.type === 'ORU^R01' && row.text.includes(id)).text);
+    assert.equal((await report()).status, 'partial');
+    assert.equal((await hl7()).first('OBR')[25], 'A');
+    const session = await app.request('/portal/session', { method: 'POST', body: { personalCode: patient.personalCode } });
+    await app.request('/portal/consents', { cookie: session.cookie, method: 'POST', body: { consents: { research: true } } });
+    const transfer = await send(doctor, 'registry-lab', maya, undefined, { resultId: id });
+    assert.equal(transfer.status, 200, transfer.data.error);
+    const message = transfer.data.interop.messages.findLast(row => row.exchange === 'registry-lab');
+    const exported = JSON.parse((await doctor(`/interface-messages/${message.id}`)).data.request);
+    assert.equal(exported.status, 'Partially released');
+    assert.deepEqual(exported.pending, ['urea', 'potassium']);
+
+    const submit = (testIds, status) => {
+      const sample = inboundSample('lis', { patient, at, labItem: { id, testIds }, refTests: tests });
+      const message = status ? sample.replace(/^OBR\|.*$/m, obr => {
+        const fields = obr.split('|');
+        fields[25] = status;
+        return fields.join('|');
+      }) : sample;
+      return doctor('/interfaces/lis/messages', 'POST', { message });
+    };
+    const rejected = await submit(['creatinine', 'urea']);
+    assert.match(rejected.data.interop.messages.at(-1).reason, /only the remaining pending/);
+    const incompleteFinal = await submit(['urea'], 'F');
+    assert.match(incompleteFinal.data.interop.messages.at(-1).reason, /A final report must resolve all pending analyses/);
+    const unchanged = incompleteFinal.data.labResults.find(row => row.id === id);
+    assert.equal(unchanged.version, 1);
+    assert.deepEqual(unchanged.pending, ['urea', 'potassium']);
+    const completed = await submit(['urea', 'potassium'], 'F');
+    assert.equal(completed.data.interop.messages.at(-1).status, 'Processed', completed.data.interop.messages.at(-1).reason);
+    const result = completed.data.labResults.find(row => row.id === id);
+    assert.equal(result.version, 2);
+    assert.equal(result.pending, undefined);
+    assert.equal(result.values.creatinine, 100);
+    assert.equal(result.censored.creatinine, '>');
+    assert.ok(Number.isFinite(result.values.urea));
+    assert.equal((await report()).status, 'final');
+    assert.equal((await hl7()).first('OBR')[25], 'F');
+  } finally { await app.close(); }
+});
+
+// Signed patient instructions, everyday diagnosis names and a message to a named clinician.
+test('portal discloses the prescribed PRN limits without disclosing internal instructions', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres');
+    const order = { patientId: maya, drugId: 'diazepam', route: 'Oral', dose: '10 mg', frequency: 'Every 4 hours as needed', minimumIntervalHours: 1, maximumDailyMg: 40, maximumDoses: 6 };
+    const inpatient = await doctor('/medications', 'POST', { ...order, encounterId: 'current', nursingInstructions: 'Internal bedside checks' });
+    assert.equal(inpatient.status, 200, inpatient.data.error);
+    const home = await doctor('/home-medications', 'POST', { ...order, source: 'Patient' });
+    assert.equal(home.status, 200, home.data.error);
+    const session = await app.request('/portal/session', { method: 'POST', body: { personalCode: patientOf(maya).personalCode } });
+    const view = (await app.request('/portal/me', { cookie: session.cookie })).data;
+    for (const list of [view.medications, view.homeMedications]) {
+      const row = list.find(item => item.name === 'Diazepam');
+      assert.deepEqual([row.minimumIntervalHours, row.maximumDailyMg, row.maximumDoses], [1, 40, 6]);
+      assert.equal(Object.hasOwn(row, 'nursingInstructions'), false);
+    }
+  } finally { await app.close(); }
+});
+
 test('portal shows signed patient instructions and lay diagnosis names, and routes a message to a named clinician', async () => {
   const app = await fixture();
   try {
@@ -661,7 +802,7 @@ test('patient portal: own data, access log, consents, messages, measurements, qu
     assert.ok(mayaView.homeMedications.every(item => item.status === 'Taking' && !Object.hasOwn(item, 'patientId')), 'Home medicines contain the patient-facing projection');
     assert.deepEqual([procedure.ncsp, procedure.signedBy, procedure.attachments], ['JKE18', 'Siim Pärn', ['ERCP report scan']]);
     assert.match(procedure.description, /two small stones/);
-    // SIM13 5P2, 5P3: a home medicine stopped during the stay reaches the patient with its reason.
+    // A home medicine stopped during the stay reaches the patient with its reason.
     assert.deepEqual(mayaView.stoppedMedications, []);
     assert.equal((await alex('/home-medications/home-maya-ibuprofen/stop', 'POST', { expectedVersion: 1, reason: 'Kidney function' })).status, 200);
     const afterStop = (await app.request('/portal/me', { cookie: mayaLogin.cookie })).data;
@@ -795,6 +936,7 @@ test('study dataset extract: administrators only, one pseudonymised row per enro
     await app.request('/portal/consents', { cookie: session.cookie, method: 'POST', body: { consents: { objectResearch: true } } });
     assert.equal((await alex(route)).data.toString().trim().split('\r\n').length, 1);
     await app.request('/portal/consents', { cookie: session.cookie, method: 'POST', body: { consents: { objectResearch: false } } });
+    assert.equal((await app.request('/portal/consents', { cookie: session.cookie, method: 'POST', body: { consents: { relatives: true } } })).status, 400, 'Information for relatives is set per contact person, not portal-wide');
     const [header, ...rows] = response.data.toString('utf8').replace(/^﻿/, '').trim().split('\r\n');
     assert.equal(header, 'record_id,age,consent_date,lab_creatinine,lab_creatinine_unit,lab_creatinine_measured_at,lab_creatinine_source');
     assert.match(rows.join('|'), /^HEE-014,\d+,2026-11-20,\d+/);
@@ -844,4 +986,120 @@ test('study extracts keep value metadata from the same released observation and 
   assert.deepEqual([values.main_diagnosis, values.main_diagnosis_certainty], ['I50.9', 'Suspected']);
   assert.equal(values.active_diagnoses_certainty, 'I50.9: Suspected; I10: Confirmed; I10: Suspected');
   assert.ok(!row.join('').includes('DEMO-PATIENT') && !row.join('').includes('Private name'), 'Metadata cannot introduce chart identifiers');
+});
+
+test('portal hold on a diagnosis, information given by phone and the privacy officer resolving an access review', async () => {
+  const app = await fixture();
+  try {
+    const alex = await app.as('demo-andres'), kai = await app.as('demo-kai'), billing = await app.as('demo-billing');
+    const sitter = await app.as('demo-hooldaja');
+    const dx = extra => alex('/diagnoses', 'POST', { patientId: maya, encounterId: 'current', code: 'J18.9', kind: 'Secondary', certainty: 'Confirmed', onset: null, status: 'Active', onProblemList: false, ...extra });
+    assert.equal((await dx({ portalHoldUntil: '2026-12-04', portalHoldReason: 'Discuss first' })).status, 400, 'The hold date must be after today');
+    assert.equal((await dx({ portalHoldUntil: '2026-12-06' })).status, 400, 'A hold needs a reason');
+    const held = await dx({ portalHoldUntil: '2026-12-06', portalHoldReason: 'Discuss with the patient first' });
+    assert.equal(held.status, 200);
+    const audit = (await alex(`/admin/audit?patient=${maya}`)).data.entries.find(entry => entry.action === 'diagnosis.recorded' && entry.after.code === 'J18.9');
+    assert.equal(audit.after.portalHoldReason, 'Discuss with the patient first', 'The hold is audited with the diagnosis');
+    const record = (await alex('/workspace')).data.records.find(item => item.patient.id === maya);
+    const sections = { course: 'Observed and treated.', recommendations: 'Outpatient review.', anamnesis: 'Admitted with cough.', treatment: 'Supportive care.', condition: 'Stable.', incapacity: 'None recorded.' };
+    const signed = await alex('/discharge-documents', 'POST', { patientId: maya, encounterId: 'current', kind: 'epicrisis', sections, ...defaultSelection(epicrisisCandidates(record, 'current')), sign: true });
+    assert.equal(signed.status, 200, JSON.stringify(signed.data));
+    const summary = signed.data.records.find(item => item.patient.id === maya).dischargeDocuments.find(item => !item.external);
+    assert.ok(summary.diagnoses.some(item => item.code === 'J18.9'));
+    const login = await app.request('/portal/session', { method: 'POST', body: { personalCode: patientOf(maya).personalCode } });
+    const portal = (route, body) => app.request('/portal' + route, { method: body === undefined ? 'GET' : 'POST', body, cookie: login.cookie });
+    assert.equal((await portal('/me')).data.diagnoses.some(item => item.code === 'J18.9'), false, 'Held until the date');
+    assert.equal((await portal('/me')).data.documents.some(item => item.id === summary.id), false, 'The signed summary is held with its diagnosis');
+    const previousDiagnosis = await dx({ encounterId: 'previous' });
+    assert.equal(previousDiagnosis.status, 200);
+    assert.equal((await portal('/me')).data.diagnoses.filter(item => item.code === 'J18.9').length, 1, 'An unheld diagnosis with the same code in another encounter stays visible');
+    const previousRecord = previousDiagnosis.data.records.find(item => item.patient.id === maya);
+    const previousSummary = await alex('/discharge-documents', 'POST', { patientId: maya, encounterId: 'previous', kind: 'epicrisis', sections, ...defaultSelection(epicrisisCandidates(previousRecord, 'previous')), sign: true });
+    assert.equal(previousSummary.status, 200, JSON.stringify(previousSummary.data));
+    const previousDocument = previousSummary.data.records.find(item => item.patient.id === maya).dischargeDocuments.find(item => item.encounterId === 'previous' && !item.external);
+    assert.ok(previousDocument.diagnoses.some(item => item.code === 'J18.9' && item.id !== summary.diagnoses.find(row => row.code === item.code).id));
+    assert.ok((await portal('/me')).data.documents.some(item => item.id === previousDocument.id), 'A summary referencing the unheld diagnosis stays visible');
+    const externalSummary = (await portal('/me')).data.documents.find(item => item.id === 'ext-maya-2024');
+    assert.ok(externalSummary?.diagnoses.some(item => item.code === 'K29.7' && !item.id));
+    assert.equal((await dx({ code: 'K29.7', portalHoldUntil: '2026-12-06', portalHoldReason: 'Discuss first' })).status, 200);
+    assert.equal((await portal('/me')).data.documents.some(item => item.id === externalSummary.id), false, 'A code-only diagnosis in a legacy summary respects the hold');
+
+    // Information given by phone, or a caller turned away, reaches the patient's access log.
+    const told = body => alex(`/patients/${maya}/disclosure`, 'POST', { action: 'told', ...body });
+    assert.equal((await told({ recipient: 'Mother (demo)', basis: 'Rumour' })).status, 400);
+    assert.equal((await billing(`/patients/${maya}/disclosure`, 'POST', { action: 'told', recipient: 'Mother (demo)', basis: 'Patient consent' })).status, 403);
+    assert.equal((await sitter(`/patients/${maya}/chart`)).status, 200, 'The sitter can read the ward chart');
+    assert.equal((await sitter(`/patients/${maya}/disclosure`, 'POST', { action: 'told', recipient: 'Mother (demo)', basis: 'Patient consent' })).status, 403);
+    for (const occurredAt of [null, '2026-02-30T09:00', '2026-03-29T03:30', '2026-10-25T03:30', '2026-12-05T18:30']) {
+      assert.equal((await told({ recipient: 'Mother (demo)', basis: 'Patient consent', occurredAt })).status, 400, String(occurredAt));
+    }
+    assert.equal((await told({ recipient: 'Mother (demo)', basis: 'Patient consent', occurredAt: '2026-12-04T09:30', detail: 'Doing well, visiting 14-16' })).status, 200);
+    assert.equal((await told({ recipient: 'Former partner (demo)', basis: 'Declined' })).status, 200);
+    const police = body => alex(`/patients/${maya}/disclosure`, 'POST', { action: 'released', basis: 'Police request', recipient: 'Demo investigator', ...body });
+    assert.equal((await police({ scope: [], decision: 'Internal decision note' })).status, 200);
+    const access = (await portal('/me')).data.access;
+    const refusal = access.find(item => item.recipient === 'Demo investigator');
+    assert.equal(accessActionLabel(refusal.action, refusal.basis, refusal.declined), 'Document release declined');
+    assert.equal(accessActionLabel(refusal.action, refusal.basis), 'Released (release of information)');
+    assert.ok(!('decision' in refusal) && !('scope' in refusal));
+    const given = access.find(item => item.action === 'record.told' && item.recipient === 'Mother (demo)' && item.basis === 'Patient consent');
+    assert.equal(given?.occurredAt, '2026-12-04T07:30:00.000Z');
+    assert.equal(given.unit, 'Ward 4B', 'The patient sees the ward of the staff member');
+    assert.ok(Date.parse(given.time) > Date.parse(given.occurredAt));
+    const refused = access.find(item => item.action === 'record.told' && item.recipient === 'Former partner (demo)' && item.basis === 'Declined');
+    assert.ok(refused?.time);
+    assert.equal(refused.occurredAt, undefined);
+
+    // The privacy officer (auditor) sees and resolves the request by patient id and type, without chart access.
+    assert.equal((await portal('/privacy-requests', { kind: 'accessReview', details: 'x'.repeat(501) })).status, 400);
+    const request = (await portal('/privacy-requests', { kind: 'accessReview', details: 'The look at my record on 4 December' })).data.privacyRequests[0];
+    assert.equal(request.details, 'The look at my record on 4 December');
+    // Each fixed-clock event receives a sequence offset in milliseconds.
+    const demoMinute = time => Math.floor(Date.parse(time) / 60000);
+    assert.equal(demoMinute(request.requested), demoMinute(demoNow));
+    assert.equal((await alex('/admin/users/demo-eleri', 'PUT', { roles: ['auditor'], admin: false, headOf: null, grants: [], revokes: [], idleMinutes: null })).status, 200);
+    const auditor = await app.as('demo-eleri');
+    assert.ok((await auditor('/workspace')).data.records.every(record => record.restricted), 'No chart content');
+    assert.equal((await kai('/privacy-reviews')).status, 403);
+    assert.deepEqual((await auditor('/privacy-reviews')).data.privacyRequests.map(({ patientId, kind, details }) => ({ patientId, kind, details })), [{ patientId: maya, kind: 'accessReview', details: request.details }]);
+    const entries = (await auditor(`/admin/audit?types=access&patient=${maya}`)).data.entries;
+    const directAudit = `/admin/audit?types=access&accessView=direct&patient=${maya}`;
+    assert.equal((await kai(directAudit)).status, 403);
+    assert.equal((await auditor('/admin/audit?types=access&accessView=wrong')).status, 400);
+    assert.equal((await auditor('/admin/audit?types=note&accessView=direct')).status, 400);
+    assert.ok(entries.some(row => row.action === 'record.workspace'));
+    const direct = (await auditor(directAudit)).data.entries;
+    assert.deepEqual(direct, entries.filter(row => row.action !== 'record.workspace'));
+    const loggedGiven = entries.find(entry => entry.action === 'record.told' && entry.after?.basis === 'Patient consent');
+    assert.equal(loggedGiven.after.occurredAt, given.occurredAt);
+    assert.equal(loggedGiven.time, given.time);
+    const log = entries.find(entry => entry.action === 'record.told' && entry.after?.basis === 'Declined');
+    assert.equal(log.after.recipient, 'Former partner (demo)', 'The access log shows the caller who was refused');
+    assert.equal(accessActionLabel(log.action, log.after.basis), 'Verbal disclosure declined');
+    assert.equal(accessActionLabel(log.action, 'Patient consent'), 'Information given verbally');
+    assert.equal(accessReasonText(log.after), 'Verbal disclosure declined · Former partner (demo)');
+    const resolution = { id: request.id, decision: 'completed', reference: 'PRIV-2027-018' };
+    assert.equal((await auditor('/privacy-reviews', 'POST', { ...resolution, outcome: 'x'.repeat(501) })).status, 400);
+    for (const notifyId of ['demo-unknown', 'demo-eleri', 'demo-billing']) assert.equal((await auditor('/privacy-reviews', 'POST', { ...resolution, notifyId })).status, 400, notifyId);
+    assert.equal((await auditor('/privacy-reviews', 'POST', { ...resolution, outcome: 'Checked: every view was part of your care.', notifyId: 'demo-siim' })).status, 200);
+    // The colleague told of the decision gets the reference and decision only, with no chart link.
+    const notified = (await (await app.as('demo-siim'))('/workspace')).data.teamwork.notices.find(row => row.sourceId === request.id);
+    assert.deepEqual([notified.label, notified.reference, notified.patientId], ['Privacy request completed', 'PRIV-2027-018', undefined]);
+    assert.ok(!JSON.stringify(notified).includes('The look at my record'));
+    const reviewed = (await portal('/me')).data.privacyRequests[0];
+    assert.equal(reviewed.decision, 'completed');
+    assert.equal(reviewed.outcome, 'Checked: every view was part of your care.', 'The patient sees the outcome');
+    assert.ok(!JSON.stringify((await portal('/me')).data).includes('PRIV-2027-018'), 'The internal reference stays internal');
+    assert.equal((await alex(`/admin/audit?patient=${maya}`)).data.entries.find(entry => entry.action === 'privacy.reviewed')?.after?.outcome, reviewed.outcome, 'The decision is audited with its outcome');
+    assert.equal((await alex(`/admin/audit?patient=${maya}`)).data.entries.find(entry => entry.action === 'privacy.reviewed')?.after?.notified?.id, 'demo-siim', 'The audit names who was told');
+    assert.equal(demoMinute(reviewed.decided), demoMinute(demoNow));
+    assert.ok(Date.parse(reviewed.decided) >= Date.parse(request.requested));
+    assert.match(accessReasonText(entries.find(row => row.after?.recipient === 'Demo investigator').after), /^Document release declined/);
+
+    const clock = (await alex('/clock')).data;
+    assert.equal((await alex('/admin/clock', 'PUT', { mode: 'fixed', now: '2026-12-06T09:00', expectedVersion: clock.version })).status, 200);
+    assert.equal((await portal('/me')).data.diagnoses.filter(item => item.code === 'J18.9').length, 2, 'The held diagnosis appears alongside the other entry on the hold date');
+    assert.deepEqual((await portal('/me')).data.documents.find(item => item.id === summary.id)?.diagnoses, summary.diagnoses, 'The complete signed summary appears on the hold date');
+    assert.ok((await portal('/me')).data.documents.some(item => item.id === externalSummary.id), 'The legacy summary appears on the hold date');
+  } finally { await app.close(); }
 });

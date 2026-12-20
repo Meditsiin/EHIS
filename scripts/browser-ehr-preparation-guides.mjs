@@ -45,7 +45,7 @@ try {
     activePage = page; await page.goto(url + '/', { waitUntil: 'domcontentloaded' }); await page.locator('.user-menu').waitFor();
     const patients = page.locator('.workarea-nav [data-care="patients"]');
     if (!await patients.isVisible()) await page.locator('[data-action="open-sidebar"]').click();
-    await patients.click(); await page.locator('#patient-scope').selectOption('all'); await page.locator('#patient-search').fill('Maya Bennett');
+    await patients.click(); await clickChartControl(page.locator('[data-patient-scope="all"]')); await page.locator('#patient-search').fill('Maya Bennett');
     await page.locator(`.panel:has(.patient-list-toolbar) [data-patient="${patientId}"]`).first().click();
     await page.locator('.care-nav [data-care="chart"]').click();
   }

@@ -31,6 +31,29 @@ test('only optional provider data links an otherwise unmapped assay to a laborat
     assert.throws(() => buildTariffLinks(data, bad), /ehis-lab-tariffs/);
 });
 
+test('a chest drain, ordered or done as an operation, links to the national drain tariff', () => {
+  const data = { elhr: { rows: [] }, exams: [], ncsp: { rows: [['GAA10', 'Pleural drain'], ['JMA10', 'Splenectomy'], ['NEJ29', 'Pelvic external fixation'], ['JMA20', 'Other']] },
+    tariffs: [['7745', 'Pleuraõõne püsidrenaaži rajamine', 129.91, 'UURINGUD JA PROTSEDUURID'], ['7133', 'Demo', 1, 'UURINGUD JA PROTSEDUURID'],
+      ['0J2112', 'Demo splenectomy', 1, 'OPERATSIOONID'], ['0N2132', 'Demo fixation', 1, 'OPERATSIOONID']] };
+  const links = buildTariffLinks(data, {});
+  assert.equal(links.get('ncsp:GAA10'), 'tk-7745');
+  assert.equal(links.get('procedure:services-chest-drain'), 'tk-7745');
+  // The trauma templates' splenectomy and pelvic fixation have explicit operation pairs; other codes stay unlinked.
+  assert.equal(links.get('ncsp:JMA10'), 'tk-0J2112');
+  assert.equal(links.get('ncsp:NEJ29'), 'tk-0N2132');
+  assert.equal(links.get('ncsp:JMA20'), null);
+  assert.equal(buildTariffLinks({ ...data, tariffs: data.tariffs.slice(0, 2) }, {}).get('ncsp:JMA10'), null);
+  // Without the national row the link stays empty for the coder rather than guessed.
+  assert.equal(buildTariffLinks({ ...data, tariffs: [] }, {}).get('ncsp:GAA10'), null);
+});
+
+test('in-house poisoning tests and serum hCG link to their laboratory fees', () => {
+  const lab = fee => [fee, 'Demo', 1, 'LABORATOORSED UURINGUD'];
+  const links = buildTariffLinks({ elhr: { rows: [] }, exams: [], ncsp: { rows: [] }, tariffs: [lab('66144'), lab('66142'), lab('66706')] }, {});
+  // Paracetamol and salicylate share the drug-level fee; ethanol has its own; hCG is a hormone immunoassay.
+  assert.deepEqual(['3298-7', '4024-6', '5643-2', '19080-1'].map(code => links.get('lab:' + code)), ['tk-66144', 'tk-66144', 'tk-66142', 'tk-66706']);
+});
+
 test('sample prices remain local, and all loaded links resolve to the right type of tariff', () => {
   if (sample) {
     assert.equal(tariffLinks.size, 0);
@@ -39,9 +62,10 @@ test('sample prices remain local, and all loaded links resolve to the right type
   }
   for (const [key, id] of tariffLinks) {
     if (!id) continue;
-    const type = { lab: 'Lab test', imaging: 'Imaging', procedure: 'Procedure', ncsp: 'Operation' }[key.split(':')[0]];
+    const type = key === 'ncsp:GAA10' ? 'Procedure' : { lab: 'Lab test', imaging: 'Imaging', procedure: 'Procedure', ncsp: 'Operation' }[key.split(':')[0]];
     assert.equal(nationalTariffs.get(id)?.kind, type, key);
   }
+  assert.deepEqual(['ncsp:JMA10', 'ncsp:NEJ29'].map(key => tariffLinks.get(key)), ['tk-0J2112', 'tk-0N2132']);
   if (hasProvider) assert.ok([...tariffLinks].filter(([key, id]) => key.startsWith('lab:') && id).length >= 700);
   else {
     const [row] = charges({ orders: [order(['crp'])] });

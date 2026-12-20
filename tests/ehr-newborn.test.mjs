@@ -11,7 +11,7 @@ import { getWardBeds, departments } from '../ehr/wards.js';
 import { demoPassword } from '../server/ehr-security.mjs';
 import { checkValues, checkFields, checkEntry, kinds } from '../ehr/specialties.js';
 
-// SIM14 P5 and P6: a registered newborn is admitted to the NICU from the time of birth, and the mother sees the child in the portal.
+// a registered newborn is admitted to the NICU from the time of birth, and the mother sees the child in the portal.
 const nora = 'DEMO-2062', maya = 'DEMO-2048';
 const codeOf = id => patientRecords.find(record => record.patient.id === id).patient.personalCode;
 const ago = hours => new Date(Date.parse('2026-12-04T10:30:00+02:00') - hours * 3600000).toISOString();
@@ -140,7 +140,7 @@ test('portal: without a newborn record, a child under 18 links to the parent by 
   } finally { await app.close(); }
 });
 
-// SIM14 F8 (2M4, 0A3): caesarean category, and the antenatal pre-eclampsia screen in a pregnancy visit entry.
+// caesarean category, and the antenatal pre-eclampsia screen in a pregnancy visit entry.
 test('a caesarean names its category; a vaginal birth drops it; a pregnancy visit records dipstick protein and symptoms', () => {
   const now = '2026-12-04T10:30:00+02:00';
   const birth = { birthTime: ago(2), mode: 'Emergency caesarean section', bloodLossMl: 900, perineum: 'Not applicable (caesarean)', babySex: 'Female', weightG: 2900, lengthCm: 48, apgar1: 8, apgar5: 9 };
@@ -155,7 +155,7 @@ test('a caesarean names its category; a vaginal birth drops it; a pregnancy visi
   assert.throws(() => checkFields(kinds.pregnancy.entries, { time: ago(1), urineProtein: '5+' }), /Urine protein/);
 });
 
-// SIM14 F8 (5K2, 5K3, 5Pt1, 5Pt3): newborn screening, a vaccination recorded from the chart, and what the parent sees.
+// newborn screening, a vaccination recorded from the chart, and what the parent sees.
 test('newborn screening and a BCG vaccination are recorded; the parent sees the vaccination and no orders of the finished stay', async () => {
   const app = await fixture();
   try {
@@ -200,7 +200,7 @@ test('newborn screening and a BCG vaccination are recorded; the parent sees the 
   } finally { await app.close(); }
 });
 
-// SIM14 F5 (3K3, 3K2): a newborn's observations raise no NEWS2 alert work item; adult ranges and NEWS2 do not apply.
+// a newborn's observations raise no NEWS2 alert work item; adult ranges and NEWS2 do not apply.
 test('a newborn in the NICU gets no NEWS2 alert from neonatal observations', async () => {
   const app = await fixture();
   try {
@@ -224,7 +224,7 @@ test('a newborn in the NICU gets no NEWS2 alert from neonatal observations', asy
   } finally { await app.close(); }
 });
 
-test('SIM14 2N10: the newborn takes the provisional name the registering user sends; an invalid name is refused', async () => {
+test('the newborn takes the provisional name the registering user sends; an invalid name is refused', async () => {
   const app = await fixture();
   try {
     const doctor = await app.staff('demo-andres');
@@ -238,7 +238,7 @@ test('SIM14 2N10: the newborn takes the provisional name the registering user se
   } finally { await app.close(); }
 });
 
-test('SIM14 4O17, 0A2, 4O1, 2N9: the birth ends the pregnancy badge; an RhD-negative mother is reminded of anti-D; the baby header shows the birth length', async () => {
+test('the birth ends the pregnancy badge; an RhD-negative mother is reminded of anti-D; the baby header shows the birth length', async () => {
   const { specialtyBadges, antiDDue } = await import('../ehr/specialties.js');
   const { headerMeasurements } = await import('../ehr/patient-context.js');
   const now = '2026-12-04T10:30:00+02:00', birthTime = ago(2);

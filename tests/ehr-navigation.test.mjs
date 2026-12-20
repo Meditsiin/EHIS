@@ -4,6 +4,7 @@ import { staff } from '../ehr/care-teams.js';
 import { builtInRoles, resolveAccess } from '../ehr/permissions.js';
 import { translate } from '../ehr/i18n.js';
 import { workspacesFor, canUseWorkspace, navigationFor, defaultDestination, signInDestination, workingRolesFor, workingRoleFor, showsReports, recentChartIds } from '../ehr/navigation.js';
+import { chartTabsFor } from '../ehr/navigation.js';
 
 test('sign-in keeps the role default when the preferred work area is unavailable', () => {
   const doctor = { role: 'doctor', preferences: { startArea: 'schedule' } };
@@ -27,7 +28,7 @@ test('recent charts retain 100 distinct patients in visit order and drop missing
   assert.deepEqual(recentChartIds([], 'test-100', records), []);
 });
 
-// SIM12: every role sees the work areas it works in and nothing else (e.g. a ward doctor has no Infection control).
+// every role sees the work areas it works in and nothing else (e.g. a ward doctor has no Infection control).
 test('staff roles determine available workspaces and starting destination', () => {
   const ward = ['patients', 'ward', 'schedule', 'tasks', 'teamwork'];
   const expected = {
@@ -48,21 +49,47 @@ test('staff roles determine available workspaces and starting destination', () =
     'demo-katrin': { clinician: ['worklist', 'patients', 'ward', 'teamwork'] },
     'demo-apteek': { clinician: ['medicines', 'tasks', 'patients', 'ward', 'oncology', 'teamwork'] },
     'demo-anneli': { laboratory: ['worklist'] },
-    'demo-indrek': { radiology: ['worklist', 'schedule'], clinician: ['patients', 'teamwork'] },
-    // SIM14 midwives work as nurses; the antenatal clinic midwife also has the clinic calendar.
+    // radiology staff find their patients on the imaging worklist, so they have no patient list.
+    'demo-indrek': { radiology: ['worklist', 'schedule'], clinician: ['teamwork'] },
+    // The radiographer works in radiology like the radiologist; her patient care workspace only holds an open chart.
+    'demo-radiographer': { radiology: ['worklist', 'schedule'], clinician: [] },
+    // Midwives work as nurses; the antenatal clinic midwife also has the clinic calendar.
     'demo-maret': { clinician: ['tasks', 'patients', 'ward', 'medicines', 'teamwork'] },
     'demo-epp': { clinician: ['tasks', 'patients', 'ward', 'schedule', 'medicines', 'teamwork'] },
     'demo-tiina': { clinician: ['tasks', 'patients', 'ward', 'medicines', 'teamwork'] },
     'demo-renal-nurse': { clinician: ['tasks', 'patients', 'ward', 'medicines', 'teamwork'] },
     'demo-kertu': { clinician: ['tasks', 'patients', 'ward', 'medicines', 'teamwork'] },
+    // the night nurse, the infection control and wound care nurses (a nurse with a specialty has the clinic calendar), and allied health.
+    // the care assistant is supervised like a student: patients, ward beds and tasks only.
+    'demo-hooldaja': { clinician: ['patients', 'ward', 'tasks'] },
+    'demo-nightnurse': { clinician: ['tasks', 'patients', 'ward', 'medicines', 'teamwork'] },
+    'demo-infection-nurse': { clinician: ['tasks', 'patients', 'ward', 'schedule', 'infection', 'medicines', 'teamwork'] },
+    'demo-wound-nurse': { clinician: ['tasks', 'patients', 'ward', 'schedule', 'medicines', 'teamwork'] },
+    ...Object.fromEntries(['demo-slt', 'demo-ot', 'demo-dietitian', 'demo-social'].map(id => [id, { clinician: ['worklist', 'patients', 'ward', 'teamwork'] }])),
+    // the ED triage nurse works on the ED board; theatre, ICU and Ward 3A nurses (surgery and intensive care) also see Operations.
+    'demo-ed-triage': { clinician: ['ward', 'tasks', 'patients', 'medicines', 'teamwork'] },
+    ...Object.fromEntries(['demo-or-nurse', 'demo-icu-nurse', 'demo-3a-nurse', 'demo-headnurse'].map(id => [id, { clinician: ['tasks', 'patients', 'ward', 'theatre', 'medicines', 'teamwork'] }])),
+    'demo-paed-nurse': { clinician: ['tasks', 'patients', 'ward', 'medicines', 'teamwork'] },
+    'demo-intensivist': { clinician: ['patients', 'ward', 'schedule', 'tasks', 'theatre', 'teamwork'] },
+    'demo-ortho': { clinician: ['patients', 'ward', 'schedule', 'tasks', 'theatre', 'teamwork'] },
+    // the records office finds charts by search (Patients) and reads them with a reason.
+    'demo-records': { clinician: ['patients', 'tasks', 'teamwork'] },
+    // the ED sitter works from the ED board; psychiatric ward nurses as ward nurses; the psychologist and the addiction counsellor
+    // from their own worklists; the privacy officer has no clinical work area.
+    'demo-ed-sitter': { clinician: ['ward', 'patients', 'tasks'] },
+    ...Object.fromEntries(['demo-psych-nurse', 'demo-psych-nightnurse'].map(id => [id, { clinician: ['tasks', 'patients', 'ward', 'medicines', 'teamwork'] }])),
+    'demo-psych-resident': { clinician: ['patients', 'ward', 'tasks', 'teamwork'] },
+    ...Object.fromEntries(['demo-psychologist', 'demo-addiction'].map(id => [id, { clinician: ['worklist', 'patients', 'ward', 'teamwork'] }])),
+    'demo-privacy': {},
   };
   for (const person of staff) {
-    const user = { ...person, ...resolveAccess(person.roles ?? [person.role], builtInRoles) };
+    // As the server resolves them: assigned role ids (roles) and the base roles and rights they give.
+    const user = { ...person, roles: person.roles ?? [person.role], ...resolveAccess(person.roles ?? [person.role], builtInRoles) };
     // Other ward doctors work in the ward and its clinics.
     const allowed = expected[user.id] || { clinician: ward };
     if (allowed.clinician?.includes('teamwork') && user.role !== 'physiotherapist') allowed.clinician = allowed.clinician.flatMap(id => id === 'teamwork' ? ['consultants', 'teamwork'] : [id]);
     assert.deepEqual(workspacesFor(user).map(item => item.id), Object.keys(allowed), user.name);
-    assert.equal(defaultDestination(user), Object.values(allowed)[0][0], user.name);
+    assert.equal(defaultDestination(user), Object.values(allowed)[0]?.[0] ?? null, user.name);
     for (const workspace of ['clinician', 'laboratory', 'radiology', 'support']) {
       assert.equal(canUseWorkspace(user, workspace), Boolean(allowed[workspace]), `${user.role}/${workspace}`);
       assert.deepEqual(navigationFor(user, workspace).map(item => item.id), allowed[workspace] || [], `${user.name}/${workspace}`);
@@ -122,7 +149,7 @@ test('sidebar labels stay compact while descriptions and worklists explain their
   }
   const physician = staff.find(person => person.role === 'doctor' && person.wardId !== 'ed');
   assert.equal(navigationFor(physician).find(item => item.id === 'schedule').label, common.schedule[0], 'A radiology label never changes the clinician calendar title');
-  for (const user of staff.filter(person => person.wardId === 'ed')) {
+  for (const user of staff.filter(person => person.wardId === 'ed').map(person => ({ ...person, ...resolveAccess(person.roles ?? [person.role], builtInRoles) }))) {
     assert.equal(defaultDestination(user), 'ward');
     assert.equal(navigationFor(user).filter(item => item.id === 'ward').length, 1);
     assert.ok(!navigationFor(user).some(item => item.id === 'emergency'));
@@ -151,7 +178,7 @@ test('working roles change clinical defaults without adding roles or rights', ()
   assert.equal(workingRoleFor(null), null);
 });
 
-test('management tabs inside work areas follow the role (SIM12)', async () => {
+test('management tabs inside work areas follow the role', async () => {
   const { medicinesTabShown } = await import('../ehr/medication-view.js');
   const { teamworkTabs } = await import('../ehr/teamwork-view.js');
   const tabs = user => ['report', 'pharmacy', 'formulary', 'settings', 'controlled'].filter(id => medicinesTabShown(id, user));
@@ -163,4 +190,11 @@ test('management tabs inside work areas follow the role (SIM12)', async () => {
   assert.deepEqual(ids({ role: 'nurse' }), ['messages', 'roster', 'stock']);
   assert.deepEqual(ids({ role: 'resident' }), ['messages', 'handovers', 'roster'], 'The staff indicator report is for department heads');
   assert.ok(ids({ role: 'doctor', headOf: 'medicine' }).includes('report'));
+});
+
+test('the social worker and the records office have no Data exchange chart tab, and the records office starts on Patients', () => {
+  const user = id => { const person = staff.find(item => item.id === id), roles = person.roles ?? [person.role]; return { ...person, roles, ...resolveAccess(roles, builtInRoles) }; };
+  const exchange = id => chartTabsFor(user(id), 'et').some(([tab]) => tab === 'exchange');
+  assert.deepEqual(['demo-social', 'demo-records', 'demo-katrin'].map(exchange), [false, false, true]);
+  assert.equal(defaultDestination(user('demo-records')), 'patients');
 });

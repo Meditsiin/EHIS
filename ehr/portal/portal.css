@@ -132,6 +132,10 @@ html:has(.portal-bars) {scroll-padding-top:90px}
 .portal-user {display:flex;align-items:center;gap:10px;font-size:.78rem;text-align:left;min-height:42px;padding:0;anchor-name:--portal-user;flex:none}
 .portal-user>.icon {color:var(--muted);width:16px}
 .portal-user:hover,.portal-user:has(+ :popover-open) {color:var(--accent)}
+@media (any-pointer:coarse) {
+  .portal .portal-user,.portal .portal-tabs button {min-height:44px}
+  .portal .portal-languages button,.portal .hd-week-nav button,.portal .hd-list-head button {min-width:44px;min-height:44px}
+}
 #portal-profile {position:fixed;position-anchor:--portal-user;inset:66px 16px auto auto;top:anchor(bottom);right:anchor(right);margin:6px 0 0;padding:6px;width:min(280px,calc(100vw - 32px));border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);background:white;color:inherit;font-size:.82rem}
 #portal-profile>button,.portal-profile-language {display:flex;align-items:center;gap:10px;padding:10px;width:100%;min-height:44px}
 #portal-profile>button:hover {background:var(--accent-soft);border-radius:6px}

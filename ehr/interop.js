@@ -3,7 +3,7 @@
 // data, no network calls, labelled "Demo" wherever it is shown.
 import { vitalSigns, formulary, tests } from './model.js';
 import { recordText } from './i18n.js';
-import { departments } from './wards.js';
+import { bedDepartments } from './wards.js';
 import { releasedStatuses } from './lab-results.js';
 import { hasRestrictedDataAccess } from './data-access.js';
 
@@ -131,7 +131,7 @@ export const exchangeTypes = [
   { id: 'nexadia-patient', system: 'nexadia', label: 'Send the dialysis patient to Nexadia Expert', scope: 'patient', fields: [] },
   { id: 'sis-visit', system: 'sis', label: 'Send the day-hospital visit', scope: 'patient', fields: [{ id: 'appointmentId', label: 'Appointment', type: 'appointment' }] },
   { id: 'modality-worklist', system: 'modality', label: 'Send to the device worklist', scope: 'patient', fields: [{ id: 'imagingOrderId', label: 'Imaging order', type: 'imagingOrder' }] },
-  { id: 'kitchen-meals', system: 'kitchen', label: 'Send the ward meal list', scope: 'global', fields: [{ id: 'ward', label: 'Ward', type: 'select', get options() { return departments.filter(item => !item.emergency).flatMap(item => item.wards.map(ward => [ward.label, ward.label])); } }] },
+  { id: 'kitchen-meals', system: 'kitchen', label: 'Send the ward meal list', scope: 'global', fields: [{ id: 'ward', label: 'Ward', type: 'select', get options() { return bedDepartments().filter(item => !item.emergency).flatMap(item => item.wards.map(ward => [ward.label, ward.label])); } }] },
   { id: 'research-export', system: 'research', label: 'Send the de-identified research export', scope: 'global', fields: [] },
   { id: 'tai-statistics', system: 'tai', label: 'Send the monthly statistics report', scope: 'global', fields: [] },
 ];
@@ -178,16 +178,16 @@ export function fileTypeMatches(mime, bytes) {
 export const keywordList = value => [...new Set(String(value || '').split(/[,;]/).map(item => item.trim().toLocaleLowerCase()).filter(Boolean))];
 
 // Patient portal (4.1.16).
-export const privacyRequestTypes = { copy: 'Full record copy', correction: 'Record correction', restriction: 'Processing restriction', erasure: 'Data erasure' };
+export const privacyRequestTypes = { copy: 'Full record copy', correction: 'Record correction', restriction: 'Processing restriction', erasure: 'Data erasure', accessReview: 'Review of who opened my record' };
 export const consentTypes = [
   { id: 'data-sharing', label: 'Share my health data with other providers' },
   { id: 'restrictProcessing', label: 'Restrict optional processing' },
   { id: 'objectResearch', label: 'Object to research use' },
   { id: 'research', label: 'Use my de-identified data for research' },
   { id: 'reminders', label: 'Send me reminders about planned care' },
-  { id: 'relatives', label: 'My next of kin may receive information about my treatment' },
 ];
-export const defaultConsents = { 'data-sharing': true, research: false, reminders: true, relatives: false };
+// Whether a relative may receive information is recorded per contact person, not as a portal-wide consent.
+export const defaultConsents = { 'data-sharing': true, research: false, reminders: true };
 export const selfMeasurements = [
   { id: 'bloodPressure', label: 'Home blood pressure', unit: 'mmHg', fields: [['systolic', 70, 250], ['diastolic', 40, 150]], normal: { systolic: [90, 139], diastolic: [60, 89] } },
   { id: 'glucose', label: 'Blood glucose', unit: 'mmol/L', fields: [['glucose', 1, 35]], normal: { glucose: [4, 7.8] } },

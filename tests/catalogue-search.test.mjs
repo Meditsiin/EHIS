@@ -2,12 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { labOverview, linkedCatalogues, searchCatalogues } from '../server/ehr-catalogue-search.mjs';
 import { seedConfig } from '../ehr/or-icu.js';
-import { defaultOrderConfig, orderCatalogue, searchCatalogue } from '../ehr/orders.js';
+import { defaultOrderConfig, labOrderLabel, orderCatalogue, searchCatalogue, searchLabChoices } from '../ehr/orders.js';
 import { seedAdminConfig } from '../ehr/admin.js';
-import { tests, labIdForCode, draftOrder, orderGroups, panelForAnalyte, referenceOnlyLab } from '../ehr/model.js';
+import { tests, labIdForCode, draftOrder, orderGroups, panelForAnalyte, referenceOnlyLab, today, renalPair } from '../ehr/model.js';
 import { sample, elhr } from '../ehr/catalogue-data.js';
 import { installCatalogueApi, queueSearch, cancelSearch } from '../ehr/catalogue-client.js';
 import { setImmediate } from 'node:timers/promises';
+import { searchIcd10, suggestIcd10 } from '../ehr/icd10.js';
+import { recordText, translate } from '../ehr/i18n.js';
+import { findImagingStudies } from '../ehr/radiology.js';
+import { labTestPrice } from '../ehr/billing.js';
 
 const context = {
   orderConfig: () => defaultOrderConfig,
@@ -147,6 +151,10 @@ test('server search preserves registry links, order details, and local diagnosis
   const { rows } = search('products', { filter: 'N02BE01', query: sample ? 'DEMO001' : '1076161' });
   assert.equal(rows[0].ingredient, 'paratsetamool');
   assert.ok(!Object.hasOwn(rows[0], 'text'));
+  // The formulary offers the register only for these codes.
+  const { codes } = search('product-codes');
+  assert.ok(codes.includes('N02BE01') && new Set(codes).size === codes.length);
+  assert.ok(codes.every(code => search('products', { filter: code }).total > 0));
   assert.equal(search('orders', { query: '6301' }).rows.find(row => row.id === 'service:tk-6301').detail.id, 'tk-6301');
   assert.equal(search('rhk10', { query: 'a009' }).rows[0].code, 'A00.9');
   assert.ok(search('lab', { query: '718-7' }).rows.includes('panel:fbc'));
@@ -227,8 +235,10 @@ test('lab pages cover each orderable ELHR entry once and keep the raw reference 
     assert.deepEqual(ids.sort(), [...expected].sort());
   }
   const browse = search('lab-browse');
-  assert.equal(browse.total === expected.length, !sample);
-  assert.equal(search('lab-browse', { filter: 'microbiology' }).rows.includes('culture'), sample);
+  // Local microbiology tests have no ELHR code, so full mode browses them on top of the ELHR rows.
+  const micro = Object.values(tests).filter(item => item.micro && !expected.includes(item.id)).length;
+  assert.equal(browse.total, sample ? browse.total : expected.length + micro);
+  assert.ok(search('lab-browse', { filter: 'microbiology' }).rows.includes('culture'));
   for (const query of ['Hb', 'WBC', 'CBC', '718-7']) {
     const { rows, local } = search('lab', { query });
     assert.deepEqual([...rows, ...local], ['panel:fbc', 'panel:fbcdiff', 'panel:fbcdiffret']);
@@ -306,4 +316,68 @@ test('a pending search resumes only on return to its own catalogue card', async 
   body.dispatchEvent(new Event('dialogrestore'));
   body.dispatchEvent(new Event('dialogrestore'));
   assert.deepEqual(seen, ['matches']);
+});
+
+test('order search ranks exact labels, then labels starting with the query, then catalogue order', () => {
+  const entries = ['söögitoru röntgen', 'rindkere röntgen imikul', 'roiete röntgen rindkere', 'Rindkere röntgen', 'rindkere KT'].map((label, index) => ({ id: 'x' + index, type: 'imaging', specialty: 'Radiology', group: 'X-ray', label }));
+  assert.deepEqual(searchCatalogue(entries, 'rindkere röntgen').map(item => item.label), ['Rindkere röntgen', 'rindkere röntgen imikul', 'roiete röntgen rindkere']);
+  assert.deepEqual(searchCatalogue(entries, '  RINDKERE ').map(item => item.label), ['rindkere röntgen imikul', 'Rindkere röntgen', 'rindkere KT', 'roiete röntgen rindkere']);
+  assert.deepEqual(searchCatalogue(entries, '   ').map(item => item.id), entries.map(item => item.id));
+});
+
+test('the words clinicians use find orders and injury codes in both languages', () => {
+  const et = value => translate('et', value), catalogue = orderCatalogue(defaultOrderConfig, seedConfig.services);
+  const ids = query => searchCatalogue(catalogue, query, et).map(item => item.id);
+  for (const [query, id] of [['traumaprotokoll', 'imaging:imaging-ct-trauma'], ['MTP', 'blood:mtp'], ['massiivne transfusioon', 'blood:mtp'], ['pleuradreen', 'surgery:chest-drain'],
+    ['group & screen', 'lab:test:groupscreen'], ['Coombs', 'lab:test:cordgroup'], ['veregaas', 'lab:panel:gas'], ['kerge dieet', 'nursing:diet'], ['dreeni eemaldamine', 'nursing:device-removal'],
+    ['jälgimine', 'nursing:observation'], ['1:1', 'nursing:observation'], ['ohjeldamine', 'nursing:restraint'], ['tahtevastane ravi', 'legal:involuntary'], ['suitsiidirisk', 'nursing:safety-plan'], ['CIWA', 'nursing:recurring-assessment'],
+    ['väljaluba', 'nursing:leave'], ['sõltuvusravi', 'consultation:external:addiction-service'], ['saatekiri sõltuvusravi', 'consultation:external:addiction-service']]) assert.ok(ids(query).includes(id), `${query} → ${id}`);
+  assert.ok(!ids('crossmatch').includes('blood:mtp'), 'a crossmatch search still opens the blood order');
+  assert.ok(searchCatalogue(catalogue, 'EKG').some(entry => entry.label === 'ECG'));
+  assert.ok(search('lab', { query: 'verekultuur', labRoute: 'in-house' }).local.includes('bloodculture'));
+  for (const [query, code] of [['pneumotooraks', 'S27.0'], ['ribimurd', 'S22.4'], ['spleen', 'S36.0']]) assert.ok(searchIcd10(query, Infinity).some(item => item.code === code), query);
+  assert.deepEqual(suggestIcd10('Spleen palpable. No pneumothorax.').filter(item => item.code.startsWith('S')), [], 'whole phrases only');
+});
+
+test('lab search and browsing show the current billing price', () => {
+  const renal = search('lab-browse', { filter: 'renal' });
+  for (const [test, id] of [['creatinine', 'panel:creagfr'], ['sodium', 'sodium']]) {
+    const price = labTestPrice(test, seedAdminConfig, today());
+    assert.ok(price > 0);
+    assert.deepEqual([search('lab', { query: test }).prices[id], renal.prices[id]], [price, price]);
+  }
+});
+
+test('serum creatinine is identifiable in either language and ranks above urine tests', () => {
+  for (const [language, queries] of [['et', ['kreatiniin', 'seerumi kreatiniin', 'kreatiniin plasmas']], ['en', ['creatinine', 'serum creatinine', 'S-Crea']]]) {
+    for (const query of queries) {
+      assert.equal(search('lab', { query, language }).rows[0], 'panel:creagfr', query);
+      assert.equal(search('orders', { query, language, filter: 'laboratory' }).rows[0].id, 'lab:panel:creagfr', query);
+    }
+  }
+  assert.equal(searchLabChoices([tests.upcr, renalPair], 'kreatiniin')[0], renalPair);
+  assert.ok(!search('lab', { query: 'uriini kreatiniin' }).rows.includes('panel:creagfr'));
+  assert.ok(!search('lab', { query: 'kreatiniin', labRoute: 'external' }).rows.includes('panel:creagfr'));
+  assert.match(labOrderLabel(renalPair), /serum\/plasma/);
+  assert.match(recordText(labOrderLabel(renalPair), 'et'), /seerumis\/plasmas/);
+  assert.deepEqual(draftOrder({ panelId: renalPair.id, timing: 'now', priority: 'routine' }).testIds, ['creatinine', 'egfr']);
+});
+
+test('critical analyte searches rank exact names and expose lactate in the blood-gas package', () => {
+  const searchInHouse = query => search('lab', { query, language: 'et', labRoute: 'in-house' });
+  const lactate = searchInHouse('laktaat');
+  assert.equal(lactate.rows[0], 'panel:gas');
+  assert.equal(search('orders', { query: 'laktaat', language: 'et', filter: 'laboratory' }).rows[0].id, sample ? 'lab:test:lactate' : 'lab:panel:gas');
+  assert.ok(draftOrder({ panelId: 'gas', timing: 'now', priority: 'routine' }).testIds.includes('lactate'));
+  assert.equal(searchLabChoices([tests.ldh, tests.lactate], 'laktaat')[0].id, 'lactate');
+  for (const [query, id] of [['troponiin', 'troponin'], ['kaalium', 'potassium']]) {
+    const result = searchInHouse(query);
+    assert.ok([...result.rows, ...result.local].includes(id), query);
+  }
+});
+
+test('full catalogues: the national chest X-ray ranks first and the whole-body trauma CT is found by ward names', { skip: sample && 'sample catalogues' }, () => {
+  const all = orderCatalogue(defaultOrderConfig);
+  assert.match(searchCatalogue(all, 'rindkere röntgen')[0].label, /^rindkere röntgen · MJJ\.DY\.GG\.DG/);
+  for (const term of ['traumaprotokoll', 'polütrauma', 'whole body']) assert.ok(findImagingStudies(defaultOrderConfig, term).some(study => study.id === 'tehik-MPG.YY.AA.DD'), term);
 });

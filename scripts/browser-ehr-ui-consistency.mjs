@@ -3,7 +3,7 @@ import { withEhrBrowser } from './browser-ehr-fixture.mjs';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { clickChartControl, findPatient, revealChartControl, selectStaff } from './browser-ehr-controls.mjs';
+import { clickChartControl, findPatient, revealChartControl, selectStaff, openAdminView } from './browser-ehr-controls.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 await withEhrBrowser(async ({ browser, url }) => {
@@ -26,7 +26,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator('#signin-submit').click();
     await page.locator('.user-menu').waitFor();
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2051"]').first().click();
     await page.locator('.care-nav [data-care="medications"]').click();
     return { context, page };
@@ -90,7 +90,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   }
   async function chartHistoryLayout(page) {
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2048"]').first().click();
     await page.locator('.care-nav [data-care="chart"]').click();
     const visits=page.locator('#chart-visits'), opener=page.locator('[popovertarget="chart-visits"]');
@@ -153,7 +153,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   }
   async function patientControls(page) {
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('#patient-search').fill('1959-06-22');
     assert.equal(await page.locator('.panel:has(#patient-search) table [data-patient="DEMO-2051"]').count(), 1, 'Patient list shares birth-date lookup');
     await page.locator('#patient-search').fill('');
@@ -259,7 +259,7 @@ await withEhrBrowser(async ({ browser, url }) => {
       await page.locator('#task-filter-patient').selectOption('');
     }
     await page.locator('[data-action="administration"]').click();
-    await page.locator('[data-admin-view="audit"]').click();
+    await openAdminView(page, 'audit');
     await page.locator('#audit-patient-search').fill('99000002048');
     await page.locator('#audit-area').selectOption({ index: 1 });
     assert.equal(await page.locator('#audit-patient-search').inputValue(), '99000002048', 'An unrelated list refresh preserves a pending patient query');
@@ -269,7 +269,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   }
   async function medicineSpecificValues(page) {
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2048"]').first().click();
     await page.locator('.care-nav [data-care="medications"]').click();
     await page.locator('[data-action="new-prescription"]').click();
@@ -351,7 +351,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.reload();
     await page.locator('.user-menu').waitFor();
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2051"]').click();
     await page.locator('.care-nav [data-care="documentation"]').click();
     await page.locator(`[data-note="${note.id}"]`).click();

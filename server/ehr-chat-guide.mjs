@@ -5,12 +5,12 @@ import { allows } from '../ehr/permissions.js';
 import { canOrderServices, orderCatalogue, formFields } from '../ehr/orders.js';
 import { workspaceGuide, formReferences } from './ehr-chat-reference.mjs';
 import { canOrderImaging, imagingRegions } from '../ehr/radiology.js';
-import { canRefer, referralSpecialties } from '../ehr/referrals.js';
+import { alliedReferralIds, canRefer, refersAllied, referralSpecialties } from '../ehr/referrals.js';
 import { canBook, visitTypes } from '../ehr/outpatient.js';
 import { writableTypes } from '../ehr/chat-actions.js';
 import { builtInScores, scoreCatalogue } from '../ehr/scores.js';
-import { isAdmin } from '../ehr/care-teams.js';
-import { canScore } from './ehr-patient-case.mjs';
+import { canManageCare, isAdmin } from '../ehr/care-teams.js';
+import { recordsScores } from './ehr-patient-case.mjs';
 
 // Look up help locally. No provider tools, user-selected paths, source text or live form values.
 const manual = readFileSync(new URL('../docs/kasutusjuhend.md', import.meta.url), 'utf8');
@@ -59,11 +59,26 @@ for (const view of views) {
 // Index the same complete procedures that Help renders. Prefer specific task terms to
 // incidental words in a step, and keep whole instructions together (including exceptions).
 const controls = englishControlLabels();
-const ignored = new Set('kuidas kust kuhu millal mida teha edasi pean saab saan patsient patsiendi patsiendile patsienti patsiendil patsiendiga user patient patients this that their which how what when after with from should does have need about where next and the can for new uus uue uut add create without want please aga kui voi sellega'.split(' '));
+for (const key of ['Merge into {name}', 'Add this case to {name}']) controls.set(translate('et', key), key);
+// Only correct exact, emphasized UI labels in instructions. Leave free text and chart answers alone.
+export function workflowLabels(message, language) {
+  return message.replace(/\*\*([^*\n]+)\*\*/g, (_, path) => '**' + path.trim().split(/\s*→\s*/).map(key =>
+    language === 'et' ? translate('et', key) : controls.get(key) || key).join(' → ') + '**');
+}
+const ignored = new Set('kuidas kust kuhu millal mida teha edasi pean saab saan patsient patsiendi patsiendile patsienti patsiendil patsiendiga user patient patients this that their which how what when after with from should does have need about where next and the can for new uus uue uut add create without want please aga kui voi sellega seda oma mina already before just could would then there some also only all get any'.split(' '));
 function taskTerms(text) {
   const words = fold(text)
+    .replace(/\b(?:care teams?|ravimeeskon\w*|meeskonnaliik\w*)\b/g, 'careteam')
+    .replace(/\b(?:ligipaas\w*|juurdepaas\w*)\b/g, 'access')
     // Drop request verbs before stemming so "näita" cannot match "näitajad".
     .replace(/\b(?:naita|naidake|show|tell me)\b/g, ' ')
+    .replace(/\b(?:walk me through|guide me through|how do i get to|show me how|juhenda|samm[ -]sammult|screen|sidebar|dialog)\b/g, ' ')
+    .replace(/\b(?:move|change|reschedule) (?:a |an |the |my )?(?:booking|appointment)\b/g, 'reschedule appointment')
+    .replace(/\bregister (?:an? )?(?:unknown|temporary) patient\b/g, 'newpatient register unknown')
+    .replace(/\b(?:unknown (?:person|patient)|temporary (?:case|identity|patient))\b/g, 'unknown temporary')
+    .replace(/\b(?:two (?:charts|records) for the same (?:person|patient)|same (?:patient|person) twice)\b/g, 'duplicate merge')
+    .replace(/\b(?:transfer|move) (?:a |the |this )?patient(?=[?.! ]*$)/g, 'transfer ward handover')
+    .replace(/\b(?:merg(?:e[ds]?|ing)|unmerg\w*|uhenda\w*|liit(?:ma|mine|a)|liida\w*)\b/g, 'merge')
     .replace(/\b(?:x[ \u2010-\u2015-]?rays?|radiographs?|rontgen\w*|rtg|xr)\b/g, 'xray')
     .replace(/\b(?:(?:kopsu|rindkere)(?:rontgen\w*|pil[dt]\w*)|(?:kopsu|rindkere|chest)[ -]?xray|xray (?:of (?:the )?chest|rindkerest))\b/g, 'cxr')
     .replace(/\b(?:chest pain|rindkerevalu\w*)\b/g, 'thoracicpain')
@@ -82,33 +97,61 @@ function taskTerms(text) {
     .match(/[a-z0-9]{3,}|\b(?:ed|ai|kt|ct|mr|pd)\b/g) || [];
   return new Set(words.filter(word => !ignored.has(word)).map(word => word.slice(0, word.startsWith('trans') ? 7 : 5)));
 }
+// A named task can outweigh several generic matches, such as "free slot" and
+// "waiting list" in a question about a specific procedure. Tags stay in the local index.
+function taskTopics(text) {
+  const topics = new Set();
+  const access = /\b(?:access|ligipaas\w*|juurdepaas\w*|ei nae|can(?:not|'t) see)\b/.test(text);
+  const duty = /\b(?:hand over|duty handover|isbar|valve\w* (?:ule|edasi)\w*|oovalve\w*)\b/.test(text);
+  if (duty) topics.add('duty');
+  const one = /\b(?:one (?:patient|chart)|uhele)\b/.test(text);
+  const excludeTeam = /\b(?:without (?:adding|joining)|ilma ravimeeskon\w*)\b/.test(text);
+  const team = /\b(?:care teams?|ravimeeskon\w*|meeskonnaliik\w*|team membership)\b/.test(text);
+  const group = /\b(?:patients|patsientidele|patsiente|patsientide|osakond\w*|wards|teams?|meeskon\w*)\b/.test(text);
+  const resident = /\bresiden\w*\b/.test(text) && /\b(?:add|see|lisa\w*|nae\w*|ligi)\b/.test(text);
+  if (!excludeTeam && (team || !one && !duty && group && (access || resident))) topics.add('care-team');
+  if (access && /\b(?:own records|patient portal|patsiendiportaal\w*)\b/.test(text)) topics.add('portal');
+  else if (access && (one || /\b(?:temporary|ajutis\w*|ajutine|until|expires?|hours?|days?|tahtaj\w*|tunni\w*|paeva\w*|grant|give|anda|annan|who has access)\b/.test(text))) topics.add('grant');
+  if (/\b(?:imaging|radiolog\w*|piltdiagnostik\w*|ct|kt|mri|mrt)\b/.test(text) && /\b(?:urgent|emergency|kiire\w*|erakorralin\w*)\b/.test(text)) topics.add('urgent-imaging');
+  if (/\b(?:colonoscopy|gastroscopy|koloskoop\w*|gastroskoop\w*)\b/.test(text)) topics.add('endoscopy');
+  if (/\b(?:transfer|move|uleviimi\w*|viia)\b/.test(text) && /\b(?:(?:different|another|other) hospital|teise haigla\w*)\b/.test(text)) topics.add('provider-transfer');
+  if (/\b(?:bed|voodi\w*)\b/.test(text) && /\b(?:change|switch|vaheta\w*|muuta|muudan)\b/.test(text)) topics.add('bed');
+  return topics;
+}
+
 const frequency = new Map();
 const procedures = readWorkflows().map(({ heading, steps, keywords }) => {
   const names = [...steps.matchAll(/\*\*([^*\n]+)\*\*/g)].flatMap(match => match[1].split(' → '));
   const labels = Object.fromEntries(names.filter(name => controls.has(name)).map(name => [name, controls.get(name)]));
-  const tags = taskTerms(heading + ' ' + keywords), title = taskTerms(heading);
+  const topics = [...keywords.matchAll(/#([a-z-]+)/g)].map(match => match[1]);
+  const tags = taskTerms(heading + ' ' + keywords.replace(/#[a-z-]+/g, '')), title = taskTerms(heading);
   for (const tag of tags) frequency.set(tag, (frequency.get(tag) || 0) + 1);
-  return { heading, steps, labels, tags, title, body: taskTerms(steps + ' ' + Object.values(labels).join(' ')) };
+  return { heading, steps, labels, tags, title, topics, body: taskTerms(steps + ' ' + Object.values(labels).join(' ')) };
 });
 
-function findProcedures(request, previous, view, language) {
+function findProcedures(request, previous, view) {
   const query = taskTerms(request), prior = taskTerms(previous), location = taskTerms(view || '');
-  const ranked = [];
+  const ranked = [], followUp = continuation.test(fold(request));
+  const topics = taskTopics(fold((followUp ? previous + ' ' : '') + request));
+  if (followUp && prior.has('merge')) topics.add(/\b(?:temporary|unknown|ajutis\w*|tundmat\w*)\b/.test(fold(previous)) ? 'identify' : 'merge');
   for (const item of procedures) {
     let score = 0;
     for (const word of query) {
       if (item.tags.has(word)) score += 2 + Math.log(procedures.length / frequency.get(word)) + (item.title.has(word) ? 1 : 0);
       else if (item.body.has(word)) score += 1;
     }
+    const focused = item.topics.some(topic => topics.has(topic));
+    if (focused) score += 24;
     // A follow-up can be terse. The current question always wins over a prior topic.
     const carry = matches(item.tags, prior);
-    if (score < 2 && (!carry || query.size > 2)) continue;
+    if (score < 2 && (!carry || query.size > 2 && !followUp)) continue;
+    if (carry && followUp) score += 4;
     score += Math.min(carry, 3) * (query.size ? 0.7 : 2) + Math.min(matches(item.tags, location), 1) * 0.3;
-    ranked.push({ item, score });
+    ranked.push({ item, score, focused });
   }
   ranked.sort((a, b) => b.score - a.score);
-  return ranked.filter(row => row.score >= ranked[0].score * 0.5).slice(0, 4)
-    .map(({ item }) => procedureText(item, language));
+  return ranked.filter(row => row.focused || row.score >= ranked[0].score * (ranked[0].focused ? 0.8 : 0.5)).slice(0, 4)
+    .map(({ item }) => item);
 }
 
 const procedureText = (item, language) => ({ heading: item.heading, steps: item.steps, labels: language === 'en' ? item.labels : undefined });
@@ -123,11 +166,22 @@ export function selectedProcedures(ids, language) {
 
 // Only suppress chart evidence for clear software instructions. Clinical and direct action requests
 // retain their usual evidence and validated proposals, including after a how-to exchange.
-const instructions = /\b(?:kuidas|kust?|how (?:do i|can i|to|do we|can we|should i)|where (?:do i|can i|is|are|to))\b/;
+const instructions = /\b(?:kuidas|kust?|how (?:do i|can i|to|do we|can we|should i|can (?:a |an )?(?:nurse|doctor|resident|administrator))|where (?:do i|can i|is|are|to))\b/;
 const operation = /\b(?:telli|planeeri|broneeri|registreer|dokumenteer|maarata|maaran|kinnita|lopeta|taida|suuna|prindi|kirjuta|valjasta|alusta|saata|saadan|lisad|lisan|luua|loon|lubada|avada|avan|leian|leida|muuta|muudan|sisesta|salvesta|vorreld|tuhista|marki|vormista|register|write |submit|complete|print|change|confirm|approve|discharge|transfer|sign |admit|assign|start |request |send |review |order\b|plan |book\b|schedul|enter|add |create |configure |enable |report |record |document |open |find |save |edit |cancel|click|navigate|see |view )/;
 const deathWorkflow = /\b(?:suri|sureb|surm\w*|surnu\w*|deceased|death|dies|died|passed away)\b/;
+function identityTask(text) {
+  if (/\b(?:unmerge|merge|merging|topeltkirj\w*|duplikaatkirj\w*|possible duplicates?|same (?:patient|person) twice|two (?:charts|records) for the same (?:person|patient))\b/.test(text)) return true;
+  if (/\b(?:duplicate (?:patients?|charts?|records?|identities)|as (?:a )?duplicate|identify (?:an? |the |this )?(?:unknown |temporary )?patient)\b/.test(text)) return true;
+  return /\b(?:patients?|records?|charts?|identity|patsien\w*|haiguslu\w*|kirje\w*)\b/.test(text)
+    && /\b(?:combine|link|consolidate|join|uhenda\w*|liit\w*|liida\w*|tuvasta\w*|duplikaat\w*)\b/.test(text);
+}
+const continuation = /^(?:kas (?:see|ta) (?:aegub|loppeb|kehtib)|does (?:it|that) expire|koigile|koiki|(?:ainult )?uhele|only one|kui kaua(?:ks)?(?=[?.! ]*$| (?:see|saab|kehtib))|for all|all of|just one|how long(?=[?.! ]*$| (?:does|can|will|is))|and (?:then|now|if|what|where)|what (?:next|now|if|about|happens)|which (?:one|record)|who (?:can|does)|i (?:can'?t|cannot|don'?t) (?:see|find)|it (?:won't|says|is disabled)|mis (?:edasi|nuud|siis)|ja (?:edasi|kuidas)|aga|kumb|kes saab|ma ei (?:nae|leia))\b/;
 function workflowQuestion(current, previous, hasProcedure) {
   if (/\b(?:diagnose|treat|manage symptoms|dosing|dose should|ravida|annust|diagnoosida|what caused|millesse suri)\b/.test(current)) return false;
+  if (identityTask(current)) return true;
+  if (instructions.test(current) && /\b(?:move|reschedule|rename|reopen|reverse|undo|restore|correct|reassign|switch|locate|get to|screen|page|sidebar|dialog|dropdown|picker|tab|section|vaade|vaates|lehel|kulgriba|paranda\w*|taasta\w*|tuhista\w*)\b/.test(current)) return true;
+  if (hasProcedure && /\b(?:walk me through|guide me through|show me how|juhenda|samm[ -]sammult)\b/.test(current)
+      && !/\b(?:interpret|assess|evaluate|manage|tolgenda\w*)\b/.test(current)) return true;
   if (/\b(?:mida (?:ma |sa )?(?:siin|selles vaates) (?:teha saan|saan teha|teha saad|saad teha)|what can i do (?:on this page|on this screen))\b/.test(current)) return true;
   if (/\b(?:what (?:can i do|actions are available) (?:here|in this view)|what can you do|my permissions|what permissions|why is .* (?:missing|hidden|disabled)|mida (?:ma |sa )?(?:saan|saad) (?:siin |selles vaates )?teha|minu oigused|mis oigused|miks .*nupp|kas mul on oigus)\b/.test(current)) return true;
   if (/\b(?:why (?:can't i|can i not)|miks (?:ma )?ei (?:saa|nae))\b/.test(current)
@@ -138,8 +192,13 @@ function workflowQuestion(current, previous, hasProcedure) {
   if (deathWorkflow.test(current) && /\b(?:mida (?:nuud )?teha|mis (?:nuud )?edasi|kuidas|mida (?:ma )?(?:pean|tegema)|kuhu|vormista|what (?:do|should|to|happens|now|next)|how (?:to|do|can)|workflow|steps)\b/.test(current)
       && !/\b(?:miks|why|cause of death was|what caused|how did|kuidas (?:ta |patsient )?suri|enneta|prevent|treat|ravida)\b/.test(current)) return true;
   if (/\b(?:should|recommend|interpret|based on|which tests|why|changed|trend in|kas peaks|peaksin|millis|miks|muutun|soovita|tolgenda|pohjal)/.test(current)) return false;
-  if (hasProcedure && /^(?:what next|and then|what about|and where|mis edasi|ja edasi|aga |ja kuidas|kust leian|kust saan|kuhu marki|kuhu sisesta)/.test(current)
-    && (instructions.test(previous) || deathWorkflow.test(previous))) return true;
+  if (hasProcedure && /\b(?:care teams?|ravimeeskon\w*|meeskonnaliik\w*|(?:ligi|juurde)paas\w*|valve uleand\w*|access|resident .*ligi|naeb resident)\b/.test(current)
+      && /\b(?:kuidas|kas|kust|kelle|kaua|kauaks|soovin|how|can|where|who (?:can|has|may)|click|expires?)\b/.test(current)) return true;
+  if (hasProcedure && instructions.test(current) && /\b(?:arrange|hand over|ule (?:anda|oovalve\w*)|allkirjasta\w*|pdf|set up|declare|export|prescribe|restrict|limit|convert|grant|remove|kusida|viia|tosta|teisalda\w*|korduvbroneering\w*|(?:seda|seda koike) teha)\b/.test(current)) return true;
+  if (hasProcedure && /\b(?:can i (?:move|transfer|edit) (?:a |an |this )?(?:note|entry|chart|booking)|kas (?:resident|ode|arst) .*allkirjasta\w*)\b/.test(current)) return true;
+  if (hasProcedure && /\b(?:is (?:that|this|it) possible|what do i click|can (?:a |an )?(?:resident|nurse|doctor|student) (?:sign|edit|order|record|submit)|kas (?:resident|ode|arst) (?:saab|tohib))\b/.test(current) && operation.test(current)) return true;
+  if (hasProcedure && (continuation.test(current) || /^(?:kust leian|kust saan|kuhu marki|kuhu sisesta)/.test(current))
+    && (instructions.test(previous) || deathWorkflow.test(previous) || identityTask(previous) || /walk me through|guide me through|juhenda/.test(previous))) return true;
   if (hasProcedure && /\b(?:workflow|toovoog|sammud|step by step|kuidas .*kanne teha|where (?:do|can|is)|kuhu (?:ma )?(?:sisesta|marki|kirjuta))/.test(current)) return true;
   return instructions.test(current) && (operation.test(current) || /\b(?:fill|access|print|apply|use|switch|change|taita|kasuta\w*|vaheta\w*|form|vorm\w*|vahekaart|button|nupp|menu|menuu|setting\w*|seaded|permission\w*|workflow|toovoog)\b/.test(current))
     || instructions.test(previous) && operation.test(previous) && /^(?:tapselt|jah\b|ma (?:tahan|soovin)|ilma |yes\b|exactly|i want|without )/.test(current)
@@ -186,10 +245,15 @@ export function chatGuide(user, language, request, conversation, view, scoreConf
   // The actual chat request and saved history keep the user's wording.
   const withoutGreeting = text => text.replace(/^Eia[,!:]\s*/iu, '');
   request = withoutGreeting(request);
-  const previous = withoutGreeting(conversation.at(-1)?.question || '');
-  const candidates = findProcedures(request, previous, view, language);
+  // Keep the initiating task across short follow-ups, without carrying an old topic into a new request.
+  let index = conversation.length - 1;
+  if (continuation.test(fold(request))) {
+    while (index > 0 && continuation.test(fold(withoutGreeting(conversation[index].question)))) index--;
+  }
+  const previous = withoutGreeting(conversation[index]?.question || '');
+  const candidates = findProcedures(request, previous, view);
   const workflow = workflowQuestion(fold(request), fold(previous), candidates.length);
-  const workflows = workflow ? candidates : [];
+  const workflows = workflow ? candidates.map(item => procedureText(item, language)) : [];
   const query = terms(request), context = terms(previous + ' ' + view);
   const topic = scoreWords(request + ' ' + previous);
   const namedScores = builtInScores.filter(item => topic.includes(scoreWords(item.short)));
@@ -213,11 +277,20 @@ export function chatGuide(user, language, request, conversation, view, scoreConf
     canRegister: allows(user, 'register'), canAdmitAndRecordDeath: allows(user, 'admit'),
     canWriteSummary: allows(user, 'writeSummary'), canBookTransport: allows(user, 'bookTransport'), administrator: isAdmin(user),
     canOrderLabs: allows(user, 'orderLab'), canOrderImaging: canOrderImaging(user), canUseOrderCatalogue: canOrderServices(user),
-    canSendReferral: canRefer(user), canBookAppointments: canBook(user),
+    canSendReferral: canRefer(user) || refersAllied(user), canBookAppointments: canBook(user),
+    referralTargets: refersAllied(user) ? referralSpecialties.filter(item => alliedReferralIds.includes(item.id)).map(item => label(item.label) + ' · ' + label('Ward consultation')) : undefined,
     outpatientSpecialties: referralSpecialties.map(item => label(item.label)), appointmentTypes: visitTypes.map(label),
   };
   if (workflow) {
     ui.workspace = workspaceGuide(user, language, workspace, view);
+    if (candidates.some(item => item.topics.includes('care-team') || item.topics.includes('grant'))) {
+      ui.careAccess = {
+        canManageTeams: workspace === 'clinician' && canManageCare(user),
+        canGrantTemporaryAccess: workspace === 'clinician' && allows(user, 'grantAccess'),
+        teamEditor: ['Patient list', 'Care teams', 'Edit', 'Members', 'Save team'].map(label),
+        patientAssignment: ['Patient list', 'Change', 'Teams', 'Individually assigned staff', 'Save care team'].map(label),
+      };
+    }
     const config = orderConfig?.();
     const words = taskTerms(request);
     const prior = taskTerms(previous);
@@ -236,7 +309,7 @@ export function chatGuide(user, language, request, conversation, view, scoreConf
   if (namedScores.length || /\b(?:scores?|scales?|skoor|skaala|pugh|calculator)/.test(topic)) {
     const config = scoreConfig(), disabled = new Set(config.disabled), custom = new Set(config.custom?.map(item => item.id));
     ui.scores = {
-      canRecord: canScore(user), canConfigure: isAdmin(user),
+      canRecord: recordsScores(user), canConfigure: isAdmin(user),
       chartPath: ['Chart', 'More', 'Scores', 'Find a score', 'Save to chart'].map(label),
       settingsPath: ['Administration', 'Settings', 'Scores and scales'].map(label),
       editor: ['Add a score', 'Score name', 'Short name', 'Items, one per line', 'Bands, one per line', 'Advanced editor · formulas and chart data', 'Edit', 'Duplicate', 'Save draft', 'Test score', 'Publish score'].map(label),

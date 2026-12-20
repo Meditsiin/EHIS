@@ -3,7 +3,7 @@ import { t, localeTag, recordText } from './i18n.js';
 import { getDemoNow, tallinnDate, tallinnMinute, tallinnTimeToISO, addDays } from './model.js';
 import { dateInputPattern, formatDateTimeInput, parseDateTimeInput } from './date-input.js';
 import { procedureMedication } from './procedure-medication.js';
-import { isAdmin } from './care-teams.js';
+import { isAdmin, canPrescribe } from './care-teams.js';
 import { procedureQuestion, reportedMedicine, reportedDoseTime, isProcedure, studiesOf, bookOf, imagingStudyOf, machinesOf, machineOf, openSlotById, studyHoursRows, studyHoursVersion, prerequisites, freeTimes, studyResource, studyOrders, performsStudy, configuresStudies } from './orders.js';
 import { addButton, inputValue, h, r, field, select, searchableSelect, input, footer, errorBox, actionMenu, showError, decimal, decimalText, decimalInput } from './views.js';
 import { appointmentTimeFields, calendarNavigation, handleCalendarNavigation, schedulingTimetable, handleAppointmentTimeClick, syncAppointmentTime } from './scheduling.js';
@@ -215,14 +215,18 @@ function assignmentOf(kind, id) {
   const current = book();
   const order = (kind === 'imaging' ? current.imagingOrders : current.serviceOrders).find(order => order.id === id);
   const study = order && (kind === 'imaging' ? imagingStudyOf(current.config, order) : studiesOf(current.config).find(study => study.id === order.serviceId));
-  return order && study && performsStudy(state().currentUser, state().role, study) && (kind !== 'imaging' || statusOf({ kind, id, order }) === 'Scheduled') ? { order, study } : null;
+  // SIM16 3e: the ordering doctor changes the time of a waiting imaging order from the order dialog.
+  const orderer = kind === 'imaging' && state().role === 'clinician' && canPrescribe(state().currentUser) && Boolean(order?.scheduledAt);
+  return order && study && (performsStudy(state().currentUser, state().role, study) || orderer) && (kind !== 'imaging' || statusOf({ kind, id, order }) === 'Scheduled') ? { order, study, agreed: orderer && order.priority !== 'Routine' } : null;
 }
 function showAssignment(key) {
   const [kind, id] = key.split('|'), entry = assignmentOf(kind, id);
   if (!entry) return;
   const { order, study } = entry, at = kind === 'imaging' ? order.scheduledAt : order.plannedAt;
   const day = at && tallinnDate(at) >= today() ? tallinnDate(at) : undefined;
-  app.openDialog('Assign time', `<form id="study-assignment-form" class="stack" data-kind="${h(kind)}" data-id="${h(id)}" data-version="${h(order.version)}">${app.patientIdentity?.(patientOf(order)) || ''}<strong>${r(study.label)}</strong><div id="study-assignment-picker">${studyTimeFields(study, book(), { prefix: 'assignment', day, at, exceptId: id, allowUntimed: false, machineId: order.machineId || view().machineId })}</div>${errorBox()}</form>`, footer('study-assignment-form', 'Save'));
+  // An urgent order is not booked into a slot: its orderer enters the agreed time.
+  const picker = entry.agreed ? app.timeField('assignment-agreed-at', 'Agreed time', at) : studyTimeFields(study, book(), { prefix: 'assignment', day, at, exceptId: id, allowUntimed: false, machineId: order.machineId || view().machineId });
+  app.openDialog(at ? 'Change time' : 'Assign time', `<form id="study-assignment-form" class="stack" data-kind="${h(kind)}" data-id="${h(id)}" data-version="${h(order.version)}">${app.patientIdentity?.(patientOf(order)) || ''}<strong>${r(study.label)}</strong><div id="study-assignment-picker">${picker}</div>${errorBox()}</form>`, footer('study-assignment-form', 'Save'));
 }
 
 export function installStudyScheduling(context) {
@@ -344,8 +348,9 @@ export function installStudyScheduling(context) {
     if (form.id === 'study-close-form') return app.saveChange(`study-slots/${encodeURIComponent(form.dataset.slot)}/close`, {}, 'Time slots closed.', { errorId: 'dialog-error' });
     const entry = assignmentOf(form.dataset.kind, form.dataset.id);
     if (!entry) return showError('The order was not found.');
-    const at = readStudyTime(form, 'assignment');
-    if (!at) { showError('Choose a free time.'); form.querySelector('#assignment-day').focus(); return; }
-    app.saveChange(`${form.dataset.kind === 'imaging' ? 'imaging' : 'service'}-orders/${encodeURIComponent(form.dataset.id)}/schedule`, { expectedVersion: Number(form.dataset.version), [form.dataset.kind === 'imaging' ? 'scheduledAt' : 'plannedAt']: at, ...(form.dataset.kind === 'imaging' ? { machineId: readStudyMachine(form, 'assignment') } : {}) }, 'Study time updated.', { errorId: 'dialog-error' });
+    let at;
+    try { at = entry.agreed ? app.readInputTime('#assignment-agreed-at') : readStudyTime(form, 'assignment'); } catch (error) { return showError(error); }
+    if (!at) { showError(entry.agreed ? 'Enter the agreed time.' : 'Choose a free time.'); form.querySelector(entry.agreed ? '#assignment-agreed-at' : '#assignment-day').focus(); return; }
+    app.saveChange(`${form.dataset.kind === 'imaging' ? 'imaging' : 'service'}-orders/${encodeURIComponent(form.dataset.id)}/schedule`, { expectedVersion: Number(form.dataset.version), [form.dataset.kind === 'imaging' ? 'scheduledAt' : 'plannedAt']: at, ...(form.dataset.kind === 'imaging' && !entry.agreed ? { machineId: readStudyMachine(form, 'assignment') } : {}) }, 'Study time updated.', { errorId: 'dialog-error' });
   });
 }

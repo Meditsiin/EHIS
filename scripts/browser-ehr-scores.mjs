@@ -6,7 +6,7 @@ import { once } from 'node:events';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { chromium } from 'playwright';
-import { revealChartControl } from './browser-ehr-controls.mjs';
+import { revealChartControl, openAdminView, clickChartControl } from './browser-ehr-controls.mjs';
 
 const directory = await createTestSite(path.join(tmpdir(), 'ehr-scores-'));
 const server = spawn(process.execPath, ['scripts/serve.mjs', '--port', '0'], { env: { ...process.env, EHR_DB_PATH: path.join(directory, 'ehr'), EHR_SIMULATION: '1' }, windowsHide: true });
@@ -36,7 +36,7 @@ try {
     await click('.signin-accounts [data-user="demo-andres"]');
     await click('#signin-submit');
     await navigate('[data-action="administration"]');
-    await click('[data-admin-view="settings"]');
+    await openAdminView(page, 'settings');
     if (!mobile) {
       await click('[data-pc-edit-score=""]');
       await el('#pc-def-label').fill('Sample lab score');
@@ -84,7 +84,7 @@ try {
     await el('#pc-score-def').waitFor({ state: 'hidden' });
     assert.equal((await workspace()).patientCase.scores.drafts.length, 0);
     await navigate('.workarea-nav [data-care="patients"]');
-    await el('#patient-scope').selectOption('all');
+    await clickChartControl(el('[data-patient-scope="all"]'));
     await el('[data-patient="DEMO-2048"]').first().click();
     const customId = (await workspace()).patientCase.scores.custom.find(item => item.short === 'SampleLab').id;
     for (const id of ['childpugh', 'meldna', customId]) {
@@ -98,6 +98,8 @@ try {
       assert.match(await el('#pc-score-result').innerText(), expected[id]);
       await click('button[form="pc-score-form"]');
       await el('#pc-score-form').waitFor({ state: 'hidden' });
+      // Saving shows the result with its trend; close it to return to the chart.
+      await click('#detail-dialog .close-button');
     }
     assert.deepEqual(errors, []);
     console.log(language, 'draft, sandbox, publication and chart entry passed');

@@ -1,6 +1,6 @@
 // Instructional context only. This module has no patient, database or browser handle.
 // Project labels explicitly: form bodies, saved values, defaults and drafts never belong here.
-import { chartTabsFor, navigationFor, workspacesFor, canUseWorkspace, showsReports } from '../ehr/navigation.js';
+import { administrationTabsFor, chartTabsFor, navigationFor, workspacesFor, canUseWorkspace, showsReports } from '../ehr/navigation.js';
 import { permissionDefinitions, allows, fieldAccessLevel, patientFieldDefinitions, documentAccessLevel } from '../ehr/permissions.js';
 import { documentationTypes } from '../ehr/documents.js';
 import { canFillForms, formNames } from '../ehr/admin.js';
@@ -18,7 +18,7 @@ const groupTitles = new Map(groups);
 // an in-range number, never free text, recipients, provider settings or keys.
 export function workflowSettings(settings, language) {
   const result = {};
-  const keys = ['changeReason', 'timelineDirection', 'fluidBalanceDayStart', 'fluidBalanceDayShift',
+  const keys = ['changeReason', 'timelineDirection', 'fluidBalanceDayStart',
     'referralHoursRoutine', 'referralHoursSameDay', 'referralHoursUrgent', 'criticalResultMinutes',
     'labelBirthDate', 'labelAllergies', 'labelLocation'];
   for (const key of keys) {
@@ -37,8 +37,10 @@ export function workspaceGuide(user, language, workspace, view) {
   const clinician = canUseWorkspace(user, 'clinician');
   const pages = navigationFor(user, workspace);
   const tabs = clinician ? chartTabsFor(user, language, view === 'icu') : [];
-  const current = view.split(' ')[0];
-  const title = tabs.find(([id]) => id === current)?.[1] || pages.find(item => item.id === current)?.label;
+  const [current, section] = view.split(' ');
+  const adminTabs = user.admin ? administrationTabsFor(user) : [];
+  const title = current === 'admin' ? adminTabs.find(([id]) => id === section)?.[1]
+    : tabs.find(([id]) => id === current)?.[1] || pages.find(item => item.id === current)?.label;
   const writable = new Set(writableTypes(user).map(item => item.id));
   const newEntry = writable.size && 'New entry';
   const controls = {
@@ -57,6 +59,7 @@ export function workspaceGuide(user, language, workspace, view) {
       ? (controls[current] || []).filter(Boolean).map(label) : [],
     workspaces: workspacesFor(user).map(item => label(item.label)),
     sidebar: pages.map(item => label(item.label)),
+    administrationTabs: adminTabs.map(([, title]) => label(title)),
     chartTabs: tabs.map(([, title]) => label(title)),
     reports: showsReports(user),
     rights: Object.fromEntries(Object.entries(permissionDefinitions).map(([id, right]) => [label(right.label), allows(user, id)])),

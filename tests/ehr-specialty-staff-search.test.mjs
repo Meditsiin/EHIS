@@ -27,10 +27,15 @@ test('specialty staff searches retain source eligibility, defaults and required 
     open({ spcNew: 'observation' });
     assert.deepEqual(choices('spc-orderedById'), [doctor.id]);
     assert.deepEqual(choices('spc-nurseId'), [nurse.id]);
-    assert.match(picker('spc-orderedById'), /data-staff-value="spc-orderedById" value="chosen-doctor"/);
+    assert.match(picker('spc-orderedById'), /data-staff-value="spc-orderedById" value=""/);
     assert.match(picker('spc-orderedById'), /type="search"[^>]+required/);
     assert.match(picker('spc-nurseId'), /data-staff-value="spc-nurseId" value=""/);
     assert.doesNotMatch(picker('spc-nurseId'), /type="search"[^>]+required/);
+
+    nurse.role = 'doctor';
+    open({ spcNew: 'observation' });
+    assert.match(picker('spc-orderedById'), /data-staff-value="spc-orderedById" value="chosen-nurse"/);
+    nurse.role = 'nurse';
 
     open({ spcNew: 'homeNutrition' });
     assert.deepEqual(choices('spc-responsibleId'), [doctor.id, nurse.id]);

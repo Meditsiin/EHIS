@@ -57,7 +57,7 @@
 .mc-group-label {display:inline-block;margin:10px 16px 2px;padding:2px 8px;border-left:4px solid var(--mc-group, #8a94a6);font-size:.75rem;font-weight:600;letter-spacing:.02em;color:var(--strong);background:light-dark(#f6f7fa,var(--surface-alt));border-radius:0 6px 6px 0}
 .mc-legend .mc-group-label {margin:4px 6px 0 0}
 .mc-group-row th {padding:6px 12px;font-size:.75rem;font-weight:600;color:var(--strong);background:light-dark(#f6f7fa,var(--surface-alt));border-left:4px solid var(--mc-group, #8a94a6);text-align:left}
-.mar tr[class^="mc-group-"] th[scope=row], .mc-table tr[class^="mc-group-"] td:first-child {box-shadow:inset 4px 0 0 var(--mc-group, transparent)}
+.mar tr[class^="mc-group-"] th[scope=row], .mc-table tr[class^="mc-group-"]>td:first-child {box-shadow:inset 4px 0 0 var(--mc-group, transparent)}
 .mc-group-support {--mc-group:#1b7fb8}
 .mc-group-vasoactive {--mc-group:#c0392b}
 .mc-group-antimicrobial {--mc-group:#2f6fb3}
@@ -83,7 +83,6 @@ span.mc-note {display:block;margin-block:4px;overflow-wrap:anywhere}
 .mc-bad {color:var(--danger);font-weight:600}
 .secondary-button.confirm-medication {background:#952f23;color:white;border-color:#952f23;font-weight:700}
 .secondary-button.confirm-medication:hover {background:#78261c}
-.mc-tabs {margin-bottom:14px}
 .mc-controls {align-items:end;gap:12px;margin-bottom:12px}
 .mc-controls .field {min-width:180px}
 .mc-table td, .mc-table th {vertical-align:top}
@@ -91,10 +90,46 @@ span.mc-note {display:block;margin-block:4px;overflow-wrap:anywhere}
 .mc-products[open] {padding:10px; border:1px solid var(--line); border-radius:8px}
 .mc-products summary {cursor:pointer}
 .mc-products input {width:100%; margin-block:8px}
-.mc-products .table-scroll {max-height:360px; overflow:auto}
-.mc-products td {overflow-wrap:anywhere; min-width:128px; white-space:normal}
-.mc-products td:last-child {min-width:180px}
-td .mc-products[open] {width:min(640px, 70vw)}
+/* The results grow with their content: a scrolling box inside a scrolling list hides the package links. */
+.mc-products .table-scroll {container-type:inline-size}
+.mc-products :is(th,td) {white-space:normal;overflow-wrap:break-word}
+@container (max-width:34rem) {
+  .mc-products :is(table,tbody) {display:block}
+  .mc-products thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .mc-products tbody>tr {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 12px;padding:8px 0;border-top:1px solid var(--line-soft)}
+  .mc-products tbody>tr>td {padding:0;border:0;overflow-wrap:anywhere}
+  .mc-products td:is(:first-child,:last-child) {grid-column:1/-1}
+}
+.mc-products-row:not(:has([open])) {display:none}
+tr.mc-products-row>td {font-weight:400}
+.mc-products-row summary {display:none}
+[data-product-toggle] {display:flex;margin-top:2px}
+[data-product-toggle][aria-expanded=true] .icon {transform:rotate(180deg)}
+/* Formulary: a table while its columns fit, then two lines per medicine, then one column. It never scrolls sideways.
+   Child selectors keep these rules off the register table that opens inside a row. */
+.mc-formulary {container-type:inline-size}
+.mc-formulary>table>*>tr>:is(th,td) {white-space:normal;padding-inline:10px}
+@container (max-width:66rem) {
+  .mc-formulary>table {
+    display:block;
+    &>tbody {display:block}
+    &>thead {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+    &>tbody>tr {display:grid;grid-template-columns:repeat(5,minmax(0,1fr)) auto;gap:6px 16px;padding:10px 0 10px 14px;border-top:1px solid var(--line-soft);box-shadow:inset 4px 0 0 var(--mc-group,transparent)}
+    &>tbody>tr>td {padding:0;border:0;overflow-wrap:anywhere}
+    &>tbody>tr[class]>td:first-child {box-shadow:none}
+    &>tbody>tr>td:is(:first-child,:nth-child(3),:nth-child(4),:nth-child(7)) {grid-column:span 2}
+    &>tbody>tr>td:last-child {grid-area:1/6}
+    &>tbody>tr>td[colspan] {grid-area:auto/1/auto/-1}
+    &>tbody>tr>td[data-label]::before {content:attr(data-label);display:block;color:var(--muted);font-size:.75rem;font-weight:400}
+  }
+}
+@container (max-width:34rem) {
+  .mc-formulary>table>tbody>tr {
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    &>td:is(:first-child,:nth-child(4),:nth-child(7),:last-child) {grid-area:auto/1/auto/-1}
+    &>td:nth-child(3) {grid-column:auto}
+  }
+}
 .mc-list {margin:0;padding:8px 16px 14px 34px}
 .mc-static {cursor:default}
 .mc-json {max-height:320px;overflow:auto}

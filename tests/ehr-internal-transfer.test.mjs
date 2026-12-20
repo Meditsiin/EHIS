@@ -1,4 +1,4 @@
-// Usability simulation fixes: transfer within the hospital (ward, bed, responsible doctor), choosing a bed without
+// Transfer within the hospital (ward, bed, responsible doctor), choosing a bed without
 // drag and drop, and continuous kidney replacement therapy with dialysis catheters.
 import { fixture } from './ehr-fixture.mjs';
 import test from 'node:test';
@@ -8,6 +8,8 @@ import { getWardBeds, renderWardWorkspace } from '../ehr/wards.js';
 import { checkValues, kinds } from '../ehr/specialties.js';
 import { deviceType } from '../ehr/nursing.js';
 import { translate } from '../ehr/i18n.js';
+import { treatingId } from '../ehr/bed-capacity.js';
+import { patientIdsOf } from '../ehr/care-teams.js';
 
 const recordOf = (data, id) => data.records.find(item => item.patient.id === id);
 const freeBed = (data, wardId) => getWardBeds(wardId, data.records, data.bedStatuses).find(bed => !bed.patient && bed.status === 'Available').label.replace('Bed ', '');
@@ -60,7 +62,7 @@ test('an inpatient moves to the ICU and back in the same admission; the responsi
   }
 });
 
-test('SIM14 4I3/4O3: a transfer can be back-dated within limits and a stale dialog is refused', async () => {
+test('a transfer can be back-dated within limits and a stale dialog is refused', async () => {
   const app = await fixture();
   try {
     const doctor = await app.as('demo-andres');
@@ -95,7 +97,7 @@ test('kidney replacement therapy records CRRT; dialysis catheters are devices an
 });
 
 test('the current stay is the default encounter; taking over and the receiving nurse join the care team', async () => {
-  // A clinic visit left open does not take over from the admission or emergency visit (N11).
+  // A clinic visit left open does not take over from the admission or emergency visit.
   const encounters = [{ id: 'V', type: 'Outpatient', status: 'Active' }, { id: 'E', type: 'Emergency', status: 'Active' }];
   assert.equal(activeEncounter({ encounters }).id, 'E');
   assert.equal(activeEncounter({ encounters: [...encounters, { id: 'A', type: 'Inpatient', status: 'Active' }] }).id, 'A');
@@ -121,4 +123,30 @@ test('the current stay is the default encounter; taking over and the receiving n
   } finally {
     await app.close();
   }
+});
+
+test('leaving intensive care hands over to the receiving ward nursing team and defaults the treating department', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as(), icuNurse = await app.as('demo-icu-nurse'), student = await app.as('demo-kai'), id = 'DEMO-2048';
+    const start = (await doctor('/workspace')).data, stay = activeEncounter(recordOf(start, id), 'Inpatient');
+    const path = `/patients/${id}/encounters/${stay.id}/transfer`;
+    const state = data => [data.assignments.find(item => item.patientId === id).teamIds, treatingId(recordOf(data, id))];
+    assert.deepEqual(state(start), [['TEAM-MED-A', 'TEAM-4B-NURSING'], 'medicine']);
+    assert.equal((await student(path, 'POST', { ward: 'ICU', bed: '1', reason: 'Escalation' })).status, 403);
+    let response = await doctor(path, 'POST', { ward: 'ICU', bed: '1', reason: 'Escalation' });
+    assert.equal(response.status, 200, response.data.error);
+    assert.deepEqual(state(response.data), [['TEAM-MED-A', 'TEAM-ICU-NURSING'], 'medicine'], 'Into intensive care the department stays');
+    // A nurse takes the step-down default but does not choose another department; refused moves change nothing.
+    assert.equal((await icuNurse(path, 'POST', { ward: 'Ward 3A', bed: '1', reason: 'Step-down', departmentId: 'nephrology' })).status, 403);
+    assert.equal((await doctor(path, 'POST', { ward: 'Ward 3A', bed: '1', reason: 'Step-down', departmentId: 'nope' })).status, 400);
+    assert.deepEqual(state((await doctor('/workspace')).data), [['TEAM-MED-A', 'TEAM-ICU-NURSING'], 'medicine']);
+    response = await icuNurse(path, 'POST', { ward: 'Ward 3A', bed: '1', reason: 'Step-down' });
+    assert.equal(response.status, 200, response.data.error);
+    assert.deepEqual(state(response.data), [['TEAM-MED-A', 'TEAM-3A-NURSING'], 'surgery']);
+    assert.ok(patientIdsOf('demo-3a-nurse', response.data).includes(id) && !patientIdsOf('demo-icu-nurse', response.data).includes(id));
+    const audit = (await doctor('/admin/audit')).data.entries;
+    assert.equal(audit.find(item => item.action === 'encounter.transferred' && item.entityId === stay.id).after.departmentId, 'surgery');
+    assert.deepEqual(audit.filter(item => item.action === 'assignment.updated' && item.entityId === id).map(item => item.after.teamIds.at(-1)), ['TEAM-3A-NURSING', 'TEAM-ICU-NURSING']);
+  } finally { await app.close(); }
 });

@@ -5,11 +5,11 @@ import { noteReadable, noteAudienceSql, noteAccessParameters } from '../ehr/note
 import { patientRecords, getDemoNow, validDate } from '../ehr/model.js';
 import { reportDatasets, reportSpecError, evaluationParameters, canAuthorReports, canSearchRecords } from '../ehr/reports.js';
 import { plainText } from '../ehr/rich-text.js';
-import { departments, wardLayout, wardTimeline } from '../ehr/wards.js';
+import { bedDepartments, wardLayout, wardTimeline } from '../ehr/wards.js';
 import { studies, studyCandidates, checkCandidateCriteria } from '../ehr/specialties.js';
 
 export function bedOccupancy(snapshot, changes, from, to, wardFilter = '', raw = false) {
-  const wards = departments.flatMap(department => department.emergency ? [] : department.wards).filter(ward => !wardFilter || ward.label.toLowerCase().includes(wardFilter.toLowerCase()));
+  const wards = bedDepartments().flatMap(department => department.emergency ? [] : department.wards).filter(ward => !wardFilter || ward.label.toLowerCase().includes(wardFilter.toLowerCase()));
   const ids = new Set(wards.map(ward => ward.id)), wardOf = value => wards.find(ward => value?.split(' · ').includes(ward.label))?.id;
   const usableChange = entry => Number(entry.after?.status !== 'Closed') - Number(entry.before?.status !== 'Closed');
   const bedChanges = changes.filter(entry => entry.action === 'bed.updated' && ids.has(entry.patientId?.replace('ward:', ''))).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time));

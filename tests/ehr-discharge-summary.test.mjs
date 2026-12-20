@@ -31,7 +31,7 @@ test('the draft is compiled from diagnoses, events, abnormal results and home me
     assert.ok(!candidates.labs.some(row => row.testId === 'sodium' && chosen.labIds.includes(row.id)), 'Tests that stayed normal start unticked');
     assert.ok(candidates.imaging.some(row => row.title === 'Abdominal ultrasound' && /Cholelithiasis/.test(row.impression)), 'Imaging reports are rows');
     assert.doesNotMatch(sections.course, /Abdominal ultrasound|Gastroscopy/, 'The course repeats neither imaging nor procedures');
-    // SIM14 5Pt5: a transfer reads as the ward it went to, without the bed (the patient reads the summary too).
+    // a transfer reads as the ward it went to, without the bed (the patient reads the summary too).
     const moved = { ...record, events: [...record.events, { id: 'transfer-x', encounterId: 'current', time: record.encounters.find(item => item.id === 'current').start, type: 'encounter', label: 'Transferred', status: 'Done', wardTo: 'ICU', detail: 'ICU · Bed 1' }] };
     assert.match(draftSections(caseItems(moved, 'current')).course, /Transferred to ICU(?! · Bed)/);
     assert.match(draftSections(caseItems(record, 'current', 'autopsy'), 'autopsy').clinical, /Abdominal ultrasound: Cholelithiasis/, 'The autopsy referral still does');
@@ -398,7 +398,7 @@ test('laboratory rows are grouped by discipline and analysis, and the CDA nests 
   assert.equal(xml.match(/<title>Recommendations and follow-up<\/title>/g).length, 1);
 });
 
-test('SIM13 5D3: the procedures section lists every procedure an operation note records, not only the ordered one', () => {
+test('the procedures section lists every procedure an operation note records, not only the ordered one', () => {
   const record = structuredClone(patientRecords.find(item => item.patient.id === maya));
   record.events.push({ id: 'operation-T', encounterId: 'current', time: '2026-12-03T14:10:00+02:00', type: 'procedure', label: 'Coronary angiography', status: 'Done', operationId: 'T', procedureCodes: ['FYA00', 'FNG05'] });
   const text = epicrisisCandidates(record, 'current').procedures.map(procedureLine).join('\n');

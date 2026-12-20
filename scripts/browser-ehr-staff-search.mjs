@@ -5,7 +5,7 @@ import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { demoPassword } from '../server/ehr-security.mjs';
-import { clickChartControl, selectStaff } from './browser-ehr-controls.mjs';
+import { clickChartControl, selectStaff, openAdminView } from './browser-ehr-controls.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const screenshots = path.join(root, '.local-preview', 'staff-search');
@@ -114,11 +114,11 @@ await withEhrBrowser(async ({ browser, url }) => {
     console.log(language + ': owner validation, resource mode and saved calendars passed');
 
     await work('patients');
-    await page.locator('#patient-scope').selectOption('colleague');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await type('patients-of', 'Rasmus');
     await selectStaff(page, 'patients-of', 'demo-rasmus');
     assert.equal(await page.locator('#patients-of').inputValue(), 'demo-rasmus');
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2048"]').first().click();
     await page.locator('.care-nav [data-care="imaging"]').click();
     const firstRequester = await page.locator('[data-staff-picker="img-filter-requester"] [data-staff-choice]').first().getAttribute('data-staff-choice');
@@ -155,7 +155,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     console.log(language + ': named referrals and forwarding passed');
 
     await navigation('[data-action="administration"]');
-    await page.locator('[data-admin-view="settings"]').click();
+    await openAdminView(page, 'settings');
     await page.locator('[data-admin-edit="setting:criticalResultDoctor"]').click();
     const dutyDoctor = await page.locator('#admin-field-value').inputValue() === 'demo-eleri' ? 'demo-siim' : 'demo-eleri';
     await page.locator('#admin-field-value-search').fill('demo-jaana');
@@ -166,7 +166,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     assert.equal(settings.settings.criticalResultDoctor, dutyDoctor);
     await page.locator('#admin-field-form').waitFor({ state: 'hidden' });
     const auditLoaded = page.waitForResponse(response => response.url().includes('/api/ehr/admin/audit'));
-    await page.locator('[data-admin-view="audit"]').click();
+    await openAdminView(page, 'audit');
     await auditLoaded;
     // The list redraws the filters once it arrives.
     await page.locator('table').first().waitFor();

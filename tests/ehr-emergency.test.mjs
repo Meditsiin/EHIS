@@ -1,16 +1,25 @@
 import { fixture } from './ehr-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { triageSystems, triageColours, waitState, emergencyPatients, wristbandMatches, canDepart, filterBoard, noteTemplate } from '../ehr/emergency.js';
+import { triageSystems, triageColours, waitState, emergencyPatients, wristbandMatches, canDepart, filterBoard, noteTemplate, wardNurses, wardDoctor } from '../ehr/emergency.js';
 import { navigationFor } from '../ehr/navigation.js';
 import { needsAccessReason } from '../ehr/access-log.js';
 import { staff, seedTeams, seedAssignments } from '../ehr/care-teams.js';
+import { unknownName } from '../ehr/adt.js';
 
 const maya = 'DEMO-2048';
 const fortyMinutesAgo = '2026-12-04T07:50:00.000Z';
 const vitals = { heartRate: 118, systolic: 96, diastolic: 60, respiratoryRate: 24, spo2: 93, temperature: 38.4, oxygen: false, consciousness: 'A' };
 
 const recordOf = (data, id) => data.records.find(item => item.patient.id === id);
+
+test('an ED admission lists the receiving ward’s nurses first and defaults the responsible doctor only on their own ward', () => {
+  const ward = wardNurses('Ward 4B'), first = ward.findIndex(person => person.wardId !== '4b');
+  assert.ok(first > 0 && ward.slice(first).every(person => person.wardId !== '4b'), 'Ward 4B nurses come first');
+  assert.equal(wardDoctor({ id: 'demo-mari', role: 'doctor', wardId: 'ed' }, 'Ward 4B'), '', 'The ED doctor is not the ward doctor');
+  assert.equal(wardDoctor({ id: 'demo-eleri', role: 'doctor', wardId: '4b' }, 'Ward 4B'), 'demo-eleri');
+  assert.equal(wardDoctor({ id: 'demo-eleri', role: 'doctor', wardId: '4b' }, 'Ward 4A'), '');
+});
 const board = data => emergencyPatients(data.records);
 const entryOf = (data, id) => board(data).find(entry => entry.record.patient.id === id);
 const unknownArrival = { unknown: { name: 'Unknown man, about 40', sex: 'Male', age: 40 }, expected: false, time: fortyMinutesAgo, arrivalMode: 'Ambulance', careLevel: 'General', complaint: 'Found collapsed in the street', flags: ['Foreigner'] };
@@ -146,14 +155,40 @@ test('doctors see anonymous ER bays, recipients see their consultations and char
   } finally { await app.close(); }
 });
 
-test('a transfer letter is recorded once at arrival and starts the arrival and admission notes (SIM12 1E5)', async () => {
+test('the ED team can add a missing handover once, without changing signed notes or overwriting another team member', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-mari'), nurse = await app.as('demo-toomas'), billing = await app.as('demo-billing');
+    const entry = board((await doctor('/emergency/arrivals', 'POST', unknownArrival)).data)[0];
+    const patientId = entry.record.patient.id, encounterId = entry.encounter.id;
+    const body = 'Assessment on arrival', note = { patientId, encounterId, body, kind: 'medical-history', status: 'Signed' };
+    assert.equal((await doctor('/notes', 'POST', note)).status, 200);
+    const update = (client, transferLetter, expectedVersion = entry.visit.version) =>
+      client(visitRoute(entry, 'update'), 'POST', { expectedVersion, transferLetter });
+    const data = { hospital: 'Demo ambulance', treatment: 'Left arm cannula' };
+    assert.equal((await update(billing, data)).status, 403);
+    assert.equal((await update(nurse, { treatment: 'Handed over' })).status, 400);
+    assert.equal((await update(nurse, { ...data, unknown: true })).status, 400);
+    const saved = await update(nurse, data);
+    assert.equal(saved.status, 200, saved.data.error);
+    const record = recordOf(saved.data, patientId);
+    assert.equal(record.notes.find(item => item.kind === note.kind).body, body);
+    assert.match(noteTemplate(record, encounterId, 'emergency'), /Ambulance handover:[\s\S]*Left arm cannula/);
+    assert.equal((await update(doctor, data)).status, 409);
+    assert.equal((await update(doctor, { ...data, hospital: 'Other crew' }, entryOf(saved.data, patientId).visit.version)).status, 409);
+    assert.equal(entryOf((await nurse('/workspace')).data, patientId).visit.transferLetter.hospital, data.hospital);
+  } finally { await app.close(); }
+});
+
+test('a transfer letter is recorded once at arrival and starts the arrival and admission notes', async () => {
   const app = await fixture();
   try {
     const doctor = await app.as('demo-mari');
     const letter = { hospital: 'Kärdla Hospital', doctor: 'Dr Tamm', reason: 'Febrile neutropenia, melaena', treatment: 'Meropenem 1 g IV 10:45\nParacetamol 1 g 10:20', documents: 'Blood results, ECG' };
-    assert.equal((await doctor('/emergency/arrivals', 'POST', { ...unknownArrival, transferLetter: { ...letter, hospital: '' } })).status, 400, 'The sending hospital is required');
-    assert.equal((await doctor('/emergency/arrivals', 'POST', { ...unknownArrival, transferLetter: { ...letter, fax: 'x' } })).status, 400, 'Unknown letter fields are refused');
-    let response = await doctor('/emergency/arrivals', 'POST', { ...unknownArrival, transferLetter: letter });
+    const referred = { ...unknownArrival, arrivalMode: 'Referred' };
+    assert.equal((await doctor('/emergency/arrivals', 'POST', { ...referred, transferLetter: { ...letter, hospital: '' } })).status, 400, 'The sending hospital is required');
+    assert.equal((await doctor('/emergency/arrivals', 'POST', { ...referred, transferLetter: { ...letter, fax: 'x' } })).status, 400, 'Unknown letter fields are refused');
+    let response = await doctor('/emergency/arrivals', 'POST', { ...referred, transferLetter: letter });
     assert.equal(response.status, 200, response.data.error);
     let entry = board(response.data)[0];
     const id = entry.record.patient.id;
@@ -173,6 +208,8 @@ test('a transfer letter is recorded once at arrival and starts the arrival and a
     assert.equal(ward.status, 200, ward.data.error);
     assert.deepEqual(recordOf(ward.data, id).notes.filter(note => note.kind === 'medical-history').map(note => note.historySetting).sort(), ['emergency', 'ward']);
     assert.match(noteTemplate(record, admission.id, 'admission'), /Sending hospital: Kärdla Hospital[\s\S]*Reason for admission:/, 'The admission note of the stay it led to starts from the letter');
+    const ambulance = { emergency: [{ encounterId: 'ed', arrivalMode: 'Ambulance', transferLetter: { hospital: 'Ambulance T-12 (demo)', reason: 'About 40 paracetamol tablets since last night' } }] };
+    assert.match(noteTemplate(ambulance, 'ed', 'emergency'), /^Ambulance handover:\nAmbulance crew or sending hospital: Ambulance T-12 \(demo\)\nWhat happened, time and amount taken: About 40/, 'An ambulance arrival uses the handover labels');
   } finally { await app.close(); }
 });
 
@@ -359,12 +396,20 @@ test('nurses register unknown arrivals, triage with a wristband check and observ
     assert.equal((await nurse(visitRoute(entry, 'triage'), 'POST', { ...triage, wristband: 'REG-999999' })).status, 409, 'Wrong wristband');
     assert.equal((await nurse(visitRoute(entry, 'triage'), 'POST', { ...triage, wristband: id, level: 6 })).status, 400);
     assert.equal((await nurse(visitRoute(entry, 'triage'), 'POST', { ...triage, wristband: id, expectedVersion: 0 })).status, 409, 'Version check');
-    response = await nurse(visitRoute(entry, 'triage'), 'POST', { ...triage, wristband: id });
+    const gcs = { values: { eye: 0, verbal: 1, motor: 0 }, revision: 0 };
+    assert.equal((await nurse(visitRoute(entry, 'triage'), 'POST', { ...triage, wristband: id, gcs: { ...gcs, values: { eye: 0 } } })).status, 400);
+    assert.equal((await nurse(visitRoute(entry, 'triage'), 'POST', { ...triage, wristband: id, gcs: { ...gcs, values: { ...gcs.values, motor: 6 } } })).status, 400);
+    const outOfUnit = await app.as('demo-jaana');
+    assert.equal((await outOfUnit(visitRoute(entry, 'triage'), 'POST', { ...triage, wristband: id, gcs })).status, 403);
+    response = await nurse(visitRoute(entry, 'triage'), 'POST', { ...triage, wristband: id, gcs });
     assert.equal(response.status, 200);
     entry = entryOf(response.data, id);
-    assert.deepEqual([entry.visit.status, entry.visit.triage.level, entry.visit.triage.news2], ['Waiting for doctor', 2, 9]);
+    assert.deepEqual([entry.visit.status, entry.visit.triage.level, entry.visit.triage.score], ['Waiting for doctor', 2, { name: 'NEWS2', score: 9 }]);
     const set = recordOf(response.data, id).vitals.find(item => item.id === entry.visit.triage.vitalsId);
     assert.deepEqual(set.values, vitals, 'Triage observations are an ordinary observation set');
+    const scores = recordOf(response.data, id).scores.filter(item => item.scoreId === 'gcs');
+    assert.equal(scores.length, 1);
+    assert.deepEqual([scores[0].id, scores[0].encounterId, scores[0].total, scores[0].values], [entry.visit.triage.gcsId, entry.encounter.id, 14, gcs.values]);
     assert.ok(recordOf(response.data, id).events.some(event => event.label === 'Observations recorded' && event.encounterId === entry.encounter.id));
 
     response = await nurse(visitRoute(entry, 'update'), 'POST', { expectedVersion: entry.visit.version, bay: 'R1', careLevel: 'Intensive' });
@@ -481,12 +526,12 @@ test('departure: nurses record left-without-being-seen, doctors discharge (rever
     const admitted = recordOf(response.data, third.record.patient.id);
     assert.deepEqual(admitted.encounters.map(item => [item.type, item.status]), [['Emergency', 'Completed'], ['Inpatient', 'Active']]);
     assert.deepEqual(admitted.patient.location, { setting: 'Inpatient', ward: 'Ward 4B', bed: '11' });
-    // SIM13 0D27: the ED log reads as an admission, naming the ward.
+    // The ED log reads as an admission, naming the ward.
     assert.deepEqual(['label', 'detail'].map(key => admitted.emergency.at(-1).log.at(-1)[key]), ['Admitted from the emergency department', 'Ward 4B']);
   } finally { await app.close(); }
 });
 
-test('an exact personal code finds a patient whose chart is withheld; ward staff check the wristband when collecting a sample (SIM13 0E1, 0E12)', async () => {
+test('an exact personal code finds a patient whose chart is withheld; ward staff check the wristband when collecting a sample', async () => {
   const app = await fixture();
   try {
     const admin = await app.as('demo-andres'), edNurse = await app.as('demo-toomas');
@@ -564,5 +609,88 @@ test('an unknown patient is identified on the same case, or the case is added to
 
     response = await (await app.as())('/reset', 'POST', { reason: 'Test reset' });
     assert.deepEqual(board(response.data), [], 'Reset demo clears emergency visits');
+  } finally { await app.close(); }
+});
+
+test('an ED doctor declares a major incident for every workspace, a head of department stands it down, and an urgent trauma team call opens the chart', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-mari'), nurse = await app.as('demo-toomas'), head = await app.as('demo-mart'), desk = await app.as('demo-registrar'), admin = await app.as(), indrek = await app.as('demo-indrek');
+    const incident = (user, body) => user('/emergency/major-incident', 'POST', body);
+    const declare = { action: 'declare', note: 'Bus collision on the ring road; 3 casualties' };
+    assert.equal((await incident(nurse, declare)).status, 403, 'A nurse is refused');
+    assert.equal((await incident(desk, declare)).status, 403, 'The registration desk is refused');
+    assert.equal((await incident(doctor, { action: 'declare' })).status, 400, 'A note is required');
+    let response = await incident(doctor, declare);
+    assert.equal(response.status, 200, response.data.error);
+    assert.deepEqual(['declaredBy', 'endedAt'].map(key => response.data.majorIncident[key]), ['Mari Kask', null]);
+    assert.equal((await incident(doctor, declare)).status, 409, 'Declared once');
+    assert.equal((await desk('/workspace')).data.majorIncident.note, declare.note, 'Every workspace shows it');
+    assert.equal((await incident(nurse, { action: 'stand-down' })).status, 403);
+    response = await incident(head, { action: 'stand-down', note: 'All three casualties have left the department' });
+    assert.ok(response.data.majorIncident.endedAt, response.data.error);
+    assert.equal((await admin('/admin/audit')).data.entries.filter(item => item.action === 'ed.majorIncident').length, 2);
+
+    const save = (user, value) => user('/admin/settings/traumaTeamIds', 'PUT', { value });
+    assert.equal((await save(nurse, ['demo-liis'])).status, 403);
+    assert.equal((await save(admin, ['demo-liis', 'nobody'])).status, 400);
+    assert.equal((await save(admin, ['demo-liis', 'demo-mart', 'demo-indrek'])).status, 200);
+    response = await doctor('/emergency/arrivals', 'POST', { ...unknownArrival, unknown: { name: unknownName('Male', 40), sex: 'Male', age: 40 }, complaint: 'Polytrauma' });
+    const id = board(response.data).at(-1).record.patient.id;
+    const restricted = async () => recordOf((await indrek('/workspace?patient=' + id)).data, id).restricted;
+    assert.equal(await restricted(), true, 'No chart before the call');
+    await doctor('/teamwork/messages', 'POST', { patientId: id, recipientId: 'demo-indrek', text: 'FYI' });
+    assert.equal(await restricted(), true, 'An ordinary message does not open the chart');
+    response = await doctor('/teamwork/messages', 'POST', { patientId: id, recipientIds: ['demo-liis', 'demo-mart', 'demo-indrek'], text: 'Trauma team call: Polytrauma', urgent: true });
+    assert.equal(response.status, 200, response.data.error);
+    assert.equal(await restricted(), undefined, 'The urgent call opens the chart');
+  } finally { await app.close(); }
+});
+
+test('a child is triaged with bedside PEWS, and the registration desk identifies the unknown child', async () => {
+  const app = await fixture();
+  try {
+    const nurse = await app.as('demo-toomas'), desk = await app.as('demo-registrar'), billing = await app.as('demo-billing');
+    let response = await nurse('/emergency/arrivals', 'POST', { ...unknownArrival, unknown: { name: unknownName('Female', 9), sex: 'Female', age: 9 }, complaint: 'Deformed left forearm' });
+    let entry = board(response.data).at(-1);
+    const id = entry.record.patient.id;
+    const values = { heartRate: 118, systolic: 100, diastolic: 62, respiratoryRate: 24, spo2: 99, capillaryRefill: 2, respiratoryEffort: 'normal', oxygen: false, temperature: 36.8, weight: 30, consciousness: 'A' };
+    response = await nurse(visitRoute(entry, 'triage'), 'POST', { expectedVersion: entry.visit.version, system: 'paediatric', level: 2, complaint: 'Deformed left forearm', values, wristband: id });
+    assert.equal(response.status, 200, response.data.error);
+    assert.deepEqual(entryOf(response.data, id).visit.triage.score, { name: 'Bedside PEWS', score: 1 }, 'A child stores PEWS, not NEWS2');
+
+    const identify = (user, body) => user(`/patients/${id}/identify`, 'POST', body, 'support');
+    assert.equal((await identify(billing, { name: 'Mirtel Sepp', personalCode: '61705114229' })).status, 403);
+    assert.equal((await identify(desk, { name: 'Mirtel Sepp', personalCode: '61705114220' })).status, 400, 'Invalid check digit');
+    response = await identify(desk, { name: 'Mirtel Sepp', personalCode: '61705114229' });
+    assert.equal(response.status, 200, response.data.error);
+    const identified = response.data.records[0].patient;
+    assert.deepEqual([identified.id, identified.name, identified.personalCode, identified.unknown], [id, 'Mirtel Sepp', '61705114229', undefined]);
+  } finally { await app.close(); }
+});
+
+test('an ED admission checks the wristband and hands over to the receiving nurse; cancelling the transfer undoes the assignment', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-mari'), wardNurse = await app.as('demo-jaana');
+    let response = await doctor('/emergency/arrivals', 'POST', { ...unknownArrival, unknown: { name: 'Unknown man, about 70', sex: 'Male', age: 70 }, complaint: 'Fall at home', flags: [] });
+    const entry = board(response.data)[0], id = entry.record.patient.id;
+    const admit = { expectedVersion: entry.visit.version, disposition: 'Admitted to ward', ward: 'Ward 4B', bed: null, reason: 'Hip fracture', responsibleUserId: 'demo-mari', receivingNurseId: 'demo-jaana', handoverNote: 'Analgesia given 10:00; nil by mouth.' };
+    for (const wristband of ['REG-999999', undefined]) {
+      const refused = await doctor(visitRoute(entry, 'depart'), 'POST', { ...admit, wristband });
+      assert.deepEqual([refused.status, refused.data.code], [409, 'identification_required'], String(wristband));
+    }
+    assert.equal((await doctor(visitRoute(entry, 'depart'), 'POST', { ...admit, wristband: id, receivingNurseId: 'demo-eleri' })).status, 400, 'The receiving nurse must be a nurse');
+    response = await doctor(visitRoute(entry, 'depart'), 'POST', { ...admit, wristband: id });
+    assert.equal(response.status, 200, response.data.error);
+    const visit = recordOf(response.data, id).emergency.find(item => item.encounterId === entry.encounter.id);
+    assert.deepEqual([visit.transfer.receivingNurse, visit.transfer.handoverNote], ['Jaana Ilves', admit.handoverNote]);
+    assert.deepEqual(response.data.assignments.find(item => item.patientId === id).staffIds, ['demo-mari', 'demo-jaana']);
+    const seen = recordOf((await wardNurse('/workspace')).data, id);
+    assert.ok(!seen.restricted, 'The receiving nurse reads the chart');
+    assert.deepEqual(seen.patient.location, { setting: 'Inpatient', ward: 'Ward 4B', bed: null });
+    response = await doctor(visitRoute(entry, 'cancel-transfer'), 'POST', { expectedVersion: visit.version, reason: 'Wrong ward' });
+    assert.equal(response.status, 200, response.data.error);
+    assert.deepEqual(response.data.assignments.find(item => item.patientId === id)?.staffIds ?? [], [], 'The assignment made with the admission is undone');
   } finally { await app.close(); }
 });

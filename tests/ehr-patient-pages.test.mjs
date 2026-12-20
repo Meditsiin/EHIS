@@ -9,6 +9,8 @@ import { PostgresDatabase } from '../server/ehr-postgres.mjs';
 import { completed } from '../server/ehr-profile.mjs';
 import { createEhrApi } from '../server/ehr-api.mjs';
 import { generateData } from '../scripts/ehr-generate.mjs';
+import { deniedNotes } from '../ehr/note-access.js';
+import { builtInRoles, resolveAccess } from '../ehr/permissions.js';
 
 test('paged search, scoped chart reads and incremental note delivery across workers', async t => {
   const directory = await mkdtemp(path.join(tmpdir(), 'ehr-pages-'));
@@ -149,7 +151,7 @@ test('paged search, scoped chart reads and incremental note delivery across work
     assert((await doctor(1, '/workspace', undefined, 200, poll)).unchanged);
   }
   await doctor(1, chart, undefined, 403);
-  // SIM13 0E1: a whole personal code finds the directory row (name only, chart still 403); a partial code finds nothing.
+  // a whole personal code finds the directory row (name only, chart still 403); a partial code finds nothing.
   assert.deepEqual((await doctor(1, '/patients?q=' + code)).patients.map(item => item.id), [id]);
   assert.deepEqual((await doctor(1, '/patients?q=' + code.slice(0, 7))).patients, []);
   // A queued access log entry must not stall unrelated reads on this worker.
@@ -174,6 +176,8 @@ test('paged search, scoped chart reads and incremental note delivery across work
   const assembled = trace.mock.calls.findLast(call => call.arguments[2] === 'read' && call.arguments[0].includes("'visits' AS source"));
   assert(assembled && ['visits', 'layouts', 'patient', 'medications', 'lab_results', 'teamwork_records']
     .every(key => assembled.arguments[0].includes(`'${key}' AS source`)), 'Chart inputs use one independent snapshot');
+  assert(assembled.arguments[0].includes("'chart_incidents' AS source") && !assembled.arguments[0].includes("'incidents' AS source")
+    && /FROM "incidents" WHERE ehr_text\(data,'\$\.patientId'\) = ANY\(ARRAY\[\$1::text\]/.test(assembled.arguments[0]), 'A chart reads only its patient’s incident reports');
   chartBatches.length = 0;
   let measured;
   const observe = row => { if (row.key === 'POST patients/access') measured = row; };
@@ -383,6 +387,12 @@ test('paged search, scoped chart reads and incremental note delivery across work
       const key = 'OLD-FICTIONAL-' + n;
       insert.run(key, JSON.stringify({ ...seed, id: key, time: '2021-03-04T08:00:00Z', body: 'Older training entry ' + n }));
     }
+    const restrictedNote = { ...seed, id: 'OLD-RESTRICTED', authorId: 'fictional-configured-psychiatrist', kind: 'clinical',
+      time: '2020-03-04T08:00:00Z', eventTime: null, body: 'Fictional restricted narrative', sourceServices: ['psychiatry'] };
+    const restrictedCopy = { ...restrictedNote, id: 'OLD-RESTRICTED-COPY', authorId: 'demo-andres', sourceServices: undefined,
+      copiedFrom: { id: restrictedNote.id, author: 'Fictional author' } };
+    insert.run(restrictedNote.id, JSON.stringify(restrictedNote));
+    insert.run(restrictedCopy.id, JSON.stringify(restrictedCopy));
     historyDb.prepare(`INSERT INTO lab_results(id,data)
       SELECT 'L-'||n,json_build_object('id','L-'||n,'patientId',?::text,'status','Released',
         'time', '2022-01-01T10:00:00Z','label','Training panel '||n,'values',
@@ -394,6 +404,13 @@ test('paged search, scoped chart reads and incremental note delivery across work
         FROM generate_series(1,15) n`).run(id);
     const small = await doctor(1, chart, undefined, 200, brief);
     const batch = await trace.mock.calls.findLast(call => call.arguments[2] === 'read' && call.arguments[0].includes('ehr:"summary"')).result;
+    const deferredRestricted = batch.rows.filter(row => row.source === 'notes').map(row => JSON.parse(row.data))
+      .filter(note => [restrictedNote.id, restrictedCopy.id].includes(note.id));
+    assert.equal(deferredRestricted.length, 2);
+    assert(deferredRestricted.every(note => note.deferred && !note.body));
+    const office = resolveAccess(['records-office'], builtInRoles);
+    const denied = deniedNotes({ records: [{ notes: deferredRestricted }] }, office);
+    assert.deepEqual(denied, new Set([restrictedNote.id, restrictedCopy.id]));
     const labs = batch.rows.filter(row => row.source === 'lab_results').map(row => JSON.parse(row.data));
     assert.equal(labs.length, 27, 'PostgreSQL sends the recent 25, older critical result and key comparison');
     assert(small.labResults.some(row => row.id === 'L-1') && small.labResults.some(row => row.id === 'L-2'));

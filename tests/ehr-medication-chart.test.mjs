@@ -1,10 +1,10 @@
 import { fixture } from './ehr-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { patientRecords, hospitalStop, doseAllowed, formulary, checkAdministration } from '../ehr/model.js';
+import { patientRecords, hospitalStop, doseAllowed, formulary, checkAdministration, demoNow } from '../ehr/model.js';
 import {
   administrationInstructions, advanceApproval, drugInfo, ckdEpi, renalFunction, decisionSupport, compatible, bedsideMismatches, medicationReport, effectiveStatus, doseDisplayTime, checkScan, register, chartOrder,
-  queryPrescriptionCentre, prescriptionCoverage, prescriptionDiscount, fhirMedicationBundle, checkVitals, checkMtpRatio, emergencyGroupAllowed, doseWristband,
+  bloodOrderStale, groupScreenWarning, queryPrescriptionCentre, prescriptionCoverage, prescriptionDiscount, fhirMedicationBundle, checkVitals, checkMtpRatio, emergencyGroupAllowed, doseWristband,
 } from '../ehr/medication-chart.js';
 import { demoPassword } from '../server/ehr-security.mjs';
 
@@ -82,7 +82,7 @@ test('one advance authorization releases the matching order and a later order re
   } finally { await app.close(); }
 });
 
-test('bedside administration refuses stale stops, pending approval, wrong wristbands and unconfirmed high-risk doses', async () => {
+test('bedside administration refuses stale stops, pending approval, wrong wristbands and unconfirmed double-checked doses', async () => {
   const app = await fixture();
   try {
     const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana'), specialist = await app.as('demo-siim'), other = await app.as('demo-eleri');
@@ -90,11 +90,11 @@ test('bedside administration refuses stale stops, pending approval, wrong wristb
     assert.equal(response.status, 200, JSON.stringify(response.data));
     const restricted = recordOf(response, leo).medications.find(item => item.drugId === 'meropenem');
     const dose = { patientId: leo, medicationId: restricted.id, doseId: `${restricted.id}@2026-12-04T14:00`, action: 'given', time: at('10:30') };
-    // SIM12 1N14: within 24 h of the start a pending restricted medicine is given; later it needs the approval.
+    // within 24 h of the start a pending restricted medicine is given; later it needs the approval.
     const pending = { status: 'Active', start: '2026-12-03T10:00:00Z', approval: { status: 'Pending' } };
     assert.throws(() => checkAdministration(pending, '2026-12-04T10:30:00Z'), /within 24 hours/);
     assert.doesNotThrow(() => checkAdministration(pending, '2026-12-04T09:30:00Z'));
-    // SIM12 4I: the specialist who changes another doctor's pending order (renal dose) approves it in the same step.
+    // the specialist who changes another doctor's pending order (renal dose) approves it in the same step.
     const ordered = await doctor('/medications', 'POST', { patientId: maya, drugId: 'meropenem', dose: '1 g', route: 'IV', frequency: 'Every 8 hours', indication: 'Sepsis', doseCount: 21, approvalReason: 'Septic shock', supportOverride: 'Reviewed' });
     assert.equal(ordered.status, 200, JSON.stringify(ordered.data));
     const pendingOrder = recordOf(ordered, maya).medications.find(item => item.drugId === 'meropenem' && item.approval?.status === 'Pending');
@@ -110,9 +110,13 @@ test('bedside administration refuses stale stops, pending approval, wrong wristb
     response = await nurse('/doses', 'POST', dose);
     assert.equal(response.data.code, 'prescription_closed');
     assert.match(response.data.error, /Stopped by Andres/);
+    // Formulary settings flag morphine for an independent second check.
+    const versions = (await doctor('/workspace')).data.medication.config.versions;
+    response = await doctor('/medication/config/formulary', 'POST', { items: { morphine: { restricted: false, inStock: true, instructions: '', doubleCheck: true } }, expectedVersion: versions.formulary });
+    assert.equal(response.status, 200, JSON.stringify(response.data));
     response = await doctor('/medications', 'POST', { patientId: leo, drugId: 'morphine', dose: '5 mg', route: 'Oral', frequency: 'Every 4 hours as needed' });
     assert.equal(response.status, 200, JSON.stringify(response.data));
-    const morphine = recordOf(response, leo).medications.find(item => item.drugId === 'morphine');
+    const morphine =recordOf(response, leo).medications.find(item => item.drugId === 'morphine');
     const prn = { patientId: leo, medicationId: morphine.id, action: 'given', time: at('10:30') };
     assert.equal((await nurse('/doses', 'POST', { ...prn, wristband: maya })).status, 409);
     assert.equal((await nurse('/doses', 'POST', prn)).status, 409);
@@ -138,7 +142,7 @@ test('pharmacist verification and interventions, structured allergy and non-form
   try {
     const doctor = await app.as('demo-andres'), pharmacist = await app.as('demo-apteek'), nurse = await app.as('demo-jaana');
     assert.equal((await doctor('/medications/med-omeprazole/verify', 'POST', {})).status, 403);
-    // SIM13: demo-apteek is the ward 4B pharmacist, so the access reason below is not needed for this chart; other charts still need one.
+    // demo-apteek is the ward 4B pharmacist, so the access reason below is not needed for this chart; other charts still need one.
     assert.equal((await pharmacist('/patients/DEMO-2062/history')).status, 403, 'Pharmacists also need access to a chart outside their ward');
     assert.equal((await pharmacist(`/patients/${maya}/access`, 'POST', { reason: { kind: 'treatment' } })).status, 200);
     let response = await pharmacist('/medications/med-omeprazole/verify', 'POST', {});
@@ -153,8 +157,8 @@ test('pharmacist verification and interventions, structured allergy and non-form
     const intervention = recordOf(response, leo).pharmacyInterventions[0];
     assert.ok(response.data.tasks.some(item => item.id === 'TASK-' + intervention.id));
     assert.equal((await nurse(`/medication/interventions/${intervention.id}`, 'POST', { decision: 'Accepted', reason: 'Checked' })).status, 403);
-    assert.equal((await doctor(`/medication/interventions/${intervention.id}`, 'POST', { decision: 'Declined' })).status, 400, 'SIM13 4D3: declining needs a reason');
-    assert.equal((await doctor(`/medication/interventions/${intervention.id}`, 'POST', { decision: 'Accepted' })).status, 200, 'SIM13 4D3: accepting needs no reason');
+    assert.equal((await doctor(`/medication/interventions/${intervention.id}`, 'POST', { decision: 'Declined' })).status, 400, 'declining needs a reason');
+    assert.equal((await doctor(`/medication/interventions/${intervention.id}`, 'POST', { decision: 'Accepted' })).status, 200, 'accepting needs no reason');
     response = await doctor(`/patients/${leo}/details/allergyDetails`, 'PUT', { value: [{ allergen: 'Amoxicillin', reaction: 'Anaphylaxis', severity: 'Severe', certainty: 'Confirmed', onset: '2024-01-03' }] });
     assert.equal(response.status, 200, JSON.stringify(response.data));
     response = await doctor('/medications', 'POST', { patientId: leo, drugId: 'amoxicillin', dose: '500 mg', route: 'Oral', frequency: 'Every 8 hours' });
@@ -273,7 +277,8 @@ test('changing a running fluid bag preserves one current order and the nurse and
     assert.equal(current.infusion.additives[0].mmol, 10, '10 mmol in 500 mL = 20 mmol/L');
     assert.equal(current.author, 'Andres Mägi');
     assert.equal((await nurse('/infusions', 'POST', { patientId: maya, medicationId: original.id, action: 'stopped', time: at('10:30') })).status, 200);
-    response = await nurse('/infusions', 'POST', { patientId: maya, medicationId: current.id, action: 'started', time: at('10:30'), secondCheckerId: 'demo-andres', secondPassword: demoPassword });
+    // A potassium additive within the concentration and rate limits needs no second checker.
+    response = await nurse('/infusions', 'POST', { patientId: maya, medicationId: current.id, action: 'started', time: at('10:30') });
     assert.equal(response.status, 200, JSON.stringify(response.data));
     const record = recordOf(response, maya), active = record.medications.filter(item => item.drugId === 'saline' && item.status === 'Active');
     assert.equal(active.length, 1);
@@ -352,6 +357,16 @@ test('blood compatibility, bedside check, scans, report and chart rules', () => 
   const report = medicationReport(patientRecords, { from: '2026-12-02', to: '2026-12-04', ward: 'all' });
   assert.equal(report.days, 3);
   assert.ok(report.rows.length > 0 && report.rows.every(row => row.atc), 'Rows per medicine with ATC codes');
+  // A department covers its wards; the missed list keeps only doses on orders that can still be recorded.
+  const period = { from: '2026-12-02', to: '2026-12-04' };
+  assert.ok(report.missed.length > 0 && report.missed.every(item => item.ward));
+  assert.deepEqual(medicationReport(patientRecords, { ...period, ward: 'unit:medicine' }).missed, report.missed.filter(item => ['Ward 4A', 'Ward 4B'].includes(item.ward)));
+  assert.equal(medicationReport(patientRecords, { ...period, ward: 'unit:nonexistent' }).patients, 0);
+  const missedOrder = patientRecords.find(item => item.patient.id === report.missed[0].patientId);
+  const stopped = { ...missedOrder, medications: missedOrder.medications.map(item => ({ ...item, status: 'Stopped' })) };
+  const stoppedReport = medicationReport([stopped], period);
+  assert.equal(stoppedReport.missed.length, 0, 'A stopped order leaves the list');
+  assert.ok(stoppedReport.totals.missed > 0, 'and stays in the counts');
   assert.throws(() => medicationReport(patientRecords, { from: '2026-11-01', to: '2026-12-04' }), /31 days/);
   assert.throws(() => medicationReport(patientRecords, { from: '2026-12-04', to: '2026-12-01' }), /ends on or after/);
 
@@ -361,6 +376,22 @@ test('blood compatibility, bedside check, scans, report and chart rules', () => 
   assert.equal(bundle.resourceType, 'Bundle');
   assert.ok(bundle.entry.every(item => item.resource.subject.identifier.value === '99000002051'));
   assert.throws(() => checkVitals({ temperature: 50, heartRate: 80, systolic: 120 }), /temperature from 34 to 42/);
+});
+
+test('API: a telephone order without an explicit start begins when recorded', async () => {
+  const app = await fixture();
+  try {
+    const nurse = await app.as('demo-jaana');
+    const response = await nurse('/medications/verbal', 'POST', {
+      patientId: leo, encounterId: 'current', drugId: 'ondansetron', dose: '4 mg', route: 'IV',
+      frequency: 'Every 8 hours as needed', indication: 'Nausea', orderedById: 'demo-siim',
+      mode: 'Telephone', receivedAt: at('10:20'), readBack: false,
+    });
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+    const order = recordOf(response, leo).medications.find(item => item.verbalOrder);
+    assert.deepEqual([order.encounterId, order.start, order.verbalOrder.receivedAt, order.verbalOrder.readBack],
+      ['current', order.verbalOrder.recordedAt, at('10:20'), false]);
+  } finally { await app.close(); }
 });
 
 test('API: restricted approval, verbal orders, end dates, reactions and the prescription centre', async () => {
@@ -402,14 +433,22 @@ test('API: restricted approval, verbal orders, end dates, reactions and the pres
     const verbal = { patientId: leo, drugId: 'ondansetron', dose: '4 mg', route: 'IV', frequency: 'Every 8 hours as needed', indication: 'Nausea', orderedById: 'demo-siim', mode: 'Telephone' };
     assert.equal((await alex('/medications/verbal', 'POST', verbal)).status, 403, 'Doctors prescribe directly');
     assert.equal((await jamie('/medications/verbal', 'POST', { ...verbal, orderedById: 'demo-jaana' })).status, 400);
-    response = await jamie('/medications/verbal', 'POST', verbal);
+    assert.equal((await jamie('/medications/verbal', 'POST', { ...verbal, encounterId: 'visit-referral' })).status, 400, 'Orders need an active encounter in this chart even without a receipt time');
+    for (const invalid of [{ receivedAt: '2026-02-31T10:00:00+02:00' }, { receivedAt: '2026-11-01T10:00:00+02:00' }, { receivedAt: at('10:45') }, { receivedAt: at('10:29'), startAt: at('10:25') }, { readBack: 'true' }]) {
+      assert.equal((await jamie('/medications/verbal', 'POST', { ...verbal, ...invalid })).status, 400);
+    }
+    response = await jamie('/medications/verbal', 'POST', { ...verbal, receivedAt: at('10:20'), startAt: at('10:25'), readBack: true });
     assert.equal(response.status, 200, JSON.stringify(response.data));
     const order = recordOf(response, leo).medications.find(item => item.verbalOrder);
     assert.deepEqual([order.author, order.verbalOrder.recordedBy, order.verbalOrder.mode], ['Siim Pärn', 'Jaana Ilves', 'Telephone']);
+    assert.deepEqual([order.verbalOrder.receivedAt, order.start, order.verbalOrder.readBack], [at('10:20'), at('10:25'), true]);
+    assert.ok(Date.parse(order.verbalOrder.recordedAt) > Date.parse(order.start));
     assert.equal((await alex(`/medications/${order.id}/countersign`, 'POST', {})).status, 403);
     response = await sam(`/medications/${order.id}/countersign`, 'POST', {});
     assert.equal(response.status, 200);
-    assert.ok(recordOf(response, leo).medications.find(item => item.id === order.id).verbalOrder.countersignedAt);
+    const signed = recordOf(response, leo).medications.find(item => item.id === order.id).verbalOrder;
+    assert.ok(signed.countersignedAt);
+    assert.deepEqual(signed, { ...order.verbalOrder, countersignedAt: signed.countersignedAt });
 
     // Adverse reaction, added to the allergy list, and flagged when prescribed again.
     response = await jamie('/adverse-reactions', 'POST', { patientId: leo, medicationId: null, drugId: 'morphine', reaction: 'Urticaria', severity: 'Moderate', action: 'Medicine stopped', onset: at('09:00'), addAllergy: true, reported: true });
@@ -441,8 +480,8 @@ test('API: restricted approval, verbal orders, end dates, reactions and the pres
 
     // Other home medicine outside the formulary.
     assert.equal((await alex('/home-medications/other', 'POST', { patientId: maya, name: 'Paracetamol', dose: '1 g', route: 'Oral', frequency: 'As needed', indication: '', category: 'Over-the-counter medicine', source: 'Patient' })).status, 400, 'Formulary medicines go through the search');
-    // SIM12 0P: the dialog always sends timing, last day and given-elsewhere; the route must accept them.
-    // SIM12 5W3: a formulary medicine typed by its Estonian name with a strength goes through the medicine search instead.
+    // the dialog always sends timing, last day and given-elsewhere; the route must accept them.
+    // a formulary medicine typed by its Estonian name with a strength goes through the medicine search instead.
     assert.match((await alex('/home-medications/other', 'POST', { patientId: maya, name: 'Pantoprasool 40 mg', dose: '40 mg', route: 'Oral', frequency: 'Once daily', indication: '', category: 'Prescription medicine', source: 'Patient' })).data.error, /formulary/);
     response = await alex('/home-medications/other', 'POST', { patientId: maya, name: 'Mirtazapine', dose: '15 mg', route: 'Oral', frequency: 'Once daily', indication: '', category: 'Prescription medicine', source: 'Patient', timing: 'Morning', until: '', givenElsewhere: false });
     assert.equal(response.status, 200, 'Prescription medicines outside the formulary are recorded');
@@ -456,7 +495,7 @@ test('blood unit assignments span orders, cancellation is final, and expiry foll
     const input = { patientId: maya, encounterId: 'current', productId: 'rbc', units: 1, urgency: 'Urgent', attributes: [], neededAt: at('12:00'), operationId: null, indication: 'Demo order' };
     const order = async () => recordOf(await doctor('/blood-orders', 'POST', input), maya).bloodOrders.at(-1).id;
     const first = await order(), second = await order(), third = await order();
-    // SIM14 2L9: the crossmatch and the issue are separate blood bank steps.
+    // the crossmatch and the issue are separate blood bank steps.
     const issue = async (id, unitNumber) => { const crossmatch = await lab(`/blood-orders/${id}/crossmatch`, 'POST', { expectedVersion: 1, unitNumber, group: 'O+', expiry: '2026-12-04', result: 'Compatible' }, 'laboratory'); return crossmatch.status === 200 ? lab(`/blood-orders/${id}/issue`, 'POST', { expectedVersion: 2, unitNumbers: [unitNumber], time: at('10:00'), receivedById: 'demo-jaana' }, 'laboratory') : crossmatch; };
     const check = (id, unitNumber, expectedVersion = 3) => nurse(`/blood-orders/${id}/check`, 'POST', { expectedVersion, unitNumber, wristband: maya, secondCheckerId: 'demo-andres', secondPassword: demoPassword });
     const start = (id, unitNumber, expectedVersion, time) => nurse(`/blood-orders/${id}/start`, 'POST', { expectedVersion, unitNumber, time, vitals: { temperature: 36.8, heartRate: 80, systolic: 120 } });
@@ -464,7 +503,7 @@ test('blood unit assignments span orders, cancellation is final, and expiry foll
     assert.equal((await issue(second, 'ee26-0001')).status, 409);
     const pack = await doctor('/blood-orders/mtp', 'POST', { patientId: maya, encounterId: 'current', ratio: { rbc: 1, plasma: 0, platelets: 0 }, indication: 'Demo pack' });
     const emergency = recordOf(pack, maya).bloodOrders.find(item => item.mtpId);
-    assert.equal((await nurse(`/blood-orders/${emergency.id}/emergency`, 'POST', { expectedVersion: 1, unitNumber: 'EE26-0001', group: 'O+', time: at('10:30') })).status, 409);
+    assert.equal((await lab(`/blood-orders/${emergency.id}/emergency-release`, 'POST', { expectedVersion: 1, unitNumber: 'EE26-0001', group: 'O+', expiry: '2026-12-10', time: at('10:30'), receivedById: 'demo-jaana' }, 'laboratory')).status, 409);
     assert.equal((await check(first, 'EE26-0001')).status, 200);
     assert.equal((await doctor(`/blood-orders/${first}/cancel`, 'POST', { expectedVersion: 4, reason: 'Cancelled' })).status, 200);
     assert.equal((await check(first, 'EE26-0001', 5)).status, 409);
@@ -491,12 +530,12 @@ test('API: blood products from order to transfusion, configuration and reset', a
     let order = recordOf(response, maya).bloodOrders[0];
     assert.equal(order.messages[0].type, 'OMB^O27');
     assert.equal(order.patient.bloodType, 'O+');
-    // SIM12 1E: an order placed before the group was known crossmatches against the group known now.
+    // an order placed before the group was known crossmatches against the group known now.
     assert.equal((await alex(`/patients/${maya}/details/bloodType`, 'PUT', { value: 'Unknown' })).status, 200);
     const early = recordOf(await alex('/blood-orders', 'POST', input), maya).bloodOrders.at(-1);
     assert.equal(early.patient.bloodType, 'Unknown');
     assert.equal((await alex(`/patients/${maya}/details/bloodType`, 'PUT', { value: 'O+' })).status, 200);
-    // SIM12 1L1/2N18: the blood bank (laboratory) crossmatches and issues units; the ward nurse no longer does.
+    // the blood bank (laboratory) crossmatches and issues units; the ward nurse no longer does.
     const lab = await app.as('demo-anneli'), bank = (route, body) => lab(route, 'POST', body, 'laboratory');
     const crossmatch = { unitNumber: 'EE26-0009-1', group: 'O+', expiry: '2026-12-20', result: 'Compatible', expectedVersion: 1 };
     assert.equal((await jamie(`/blood-orders/${early.id}/crossmatch`, 'POST', crossmatch)).status, 403, 'the nurse does not crossmatch');
@@ -555,4 +594,41 @@ test('a hospital stop carries into the going-home list, and a typed dose survive
   const morphine = formulary.find(drug => drug.id === 'morphine'), product = route => morphine.products.find(item => item.route === route);
   assert.equal(doseAllowed(product('Oral'), '7.5 mg'), true);
   assert.equal(doseAllowed(product('IV infusion'), '5 mg'), false);
+});
+
+test('emergency blood: uncrossmatched units start with optional checks that completion then requires; open orders need confirming', async () => {
+  const chart = { ...patientRecords.find(item => item.patient.id === maya) };
+  assert.match(groupScreenWarning({ ...chart, patient: { ...chart.patient, bloodType: 'Unknown' } }), /unknown/);
+  assert.equal(groupScreenWarning(chart, [{ patientId: maya, status: 'Released', groupScreen: { bloodGroup: 'O+' }, releasedAt: new Date(Date.parse(demoNow) - 7200000).toISOString() }]), null);
+  const stale = { status: 'Ordered', orderedAt: '2026-12-01T08:00:00.000Z', neededAt: '2026-12-01T10:00:00.000Z', unitsIssued: [] };
+  assert.deepEqual([bloodOrderStale(stale, demoNow), bloodOrderStale({ ...stale, confirmed: { at: at('09:00') } }, demoNow)], [true, false]);
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana'), lab = await app.as('demo-anneli');
+    const minutesAgo = minutes => new Date(Date.parse(demoNow) - minutes * 60000).toISOString();
+    let order = recordOf(await doctor('/blood-orders', 'POST', { patientId: maya, encounterId: 'current', productId: 'rbc', units: 2, urgency: 'Emergency', attributes: [], neededAt: minutesAgo(-10), operationId: null, indication: 'Haemorrhagic shock' }), maya).bloodOrders.at(-1);
+    const call = (caller, name, body, role) => caller(`/blood-orders/${order.id}/${name}`, 'POST', { ...body, expectedVersion: order.version || 1 }, role);
+    const refresh = response => { assert.equal(response.status, 200, JSON.stringify(response.data)); order = recordOf(response, maya).bloodOrders.find(item => item.id === order.id); return order; };
+    const unit = number => order.unitsIssued.find(item => item.number === number);
+    for (const number of ['EE27-0095001', 'EE27-0095002']) refresh(await call(lab, 'emergency-release', { unitNumber: number, group: 'O-', expiry: '2026-12-20', time: minutesAgo(5), receivedById: 'demo-jaana' }, 'laboratory'));
+    const start = { unitNumber: 'EE27-0095001', time: minutesAgo(3) };
+    assert.equal((await call(nurse, 'emergency', { ...start, wristband: 'DEMO-2070' })).status, 409, 'a wrong wristband is refused');
+    assert.equal((await call(nurse, 'emergency', { ...start, secondCheckerId: 'demo-jaana', secondPassword: demoPassword })).status, 400, 'not your own second check');
+    assert.equal((await call(nurse, 'emergency', { ...start, secondCheckerId: 'demo-andres', secondPassword: 'wrong' })).status, 409, 'the checker’s password is verified');
+    refresh(await call(nurse, 'emergency', { ...start, wristband: maya.toLowerCase(), secondCheckerId: 'demo-andres', secondPassword: demoPassword }));
+    assert.deepEqual([unit('EE27-0095001').status, unit('EE27-0095001').check?.secondBy, unit('EE27-0095001').check?.wristband], ['Transfusing', 'Andres Mägi', maya]);
+    refresh(await call(nurse, 'complete', { unitNumber: 'EE27-0095001', time: minutesAgo(1), volume: 280 }));
+    assert.deepEqual([unit('EE27-0095001').status, unit('EE27-0095001').incomplete, unit('EE27-0095001').check.late], ['Transfused', false, undefined]);
+    // Started without the check: completion still requires it.
+    refresh(await call(nurse, 'emergency', { unitNumber: 'EE27-0095002', time: minutesAgo(2), wristband: maya }));
+    assert.equal((await call(nurse, 'complete', { unitNumber: 'EE27-0095002', time: minutesAgo(1), volume: 280 })).status, 409);
+    refresh(await call(nurse, 'complete', { unitNumber: 'EE27-0095002', wristband: maya, secondCheckerId: 'demo-andres', secondPassword: demoPassword, time: minutesAgo(1), volume: 280 }));
+    assert.equal(unit('EE27-0095002').check.late, true);
+    // The prescriber, not the nurse, confirms that an open order is still needed.
+    const routine = recordOf(await doctor('/blood-orders', 'POST', { patientId: maya, encounterId: 'current', productId: 'rbc', units: 1, urgency: 'Routine', attributes: [], neededAt: at('12:00'), operationId: null, indication: 'Hb 68 g/L' }), maya).bloodOrders.at(-1);
+    assert.equal((await nurse(`/blood-orders/${routine.id}/confirm`, 'POST', { expectedVersion: 1 })).status, 403);
+    const confirmed = await doctor(`/blood-orders/${routine.id}/confirm`, 'POST', { expectedVersion: 1 });
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.data));
+    assert.equal(recordOf(confirmed, maya).bloodOrders.find(item => item.id === routine.id).confirmed.by, 'Andres Mägi');
+  } finally { await app.close(); }
 });

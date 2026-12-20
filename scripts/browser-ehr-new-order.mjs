@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { withEhrBrowser } from './browser-ehr-fixture.mjs';
-import { clickChartControl, findPatient } from './browser-ehr-controls.mjs';
+import { clickChartControl, findPatient, selectStaff } from './browser-ehr-controls.mjs';
 import { demoPassword } from '../server/ehr-security.mjs';
 import { referralSpecialties } from '../ehr/referrals.js';
 
@@ -201,6 +201,40 @@ await withEhrBrowser(async ({ browser, url }) => {
     }
     await close();
     await open();
+    // Searching the catalogue for a scale assigns the task without recording a measurement.
+    await search.fill('CIWA');
+    await page.locator('[data-pc-task-score="ciwaar"]').click();
+    assert.equal(await page.locator('#pc-task-score').inputValue(), 'ciwaar');
+    assert.match(await page.locator('#pc-task-label').inputValue(), /CIWA/i);
+    await selectStaff(page, 'pc-task-assignee', 'demo-jaana');
+    await page.locator('#pc-task-count').fill('3');
+    await page.locator('#pc-task-every').selectOption('4');
+    const task = page.waitForResponse(r => r.url().endsWith('/api/ehr/tasks') && r.request().method() === 'POST');
+    await page.locator('button[form="pc-task-create-form"]').click();
+    const assigned = await task;
+    assert.equal(assigned.status(), 200);
+    const assessments = (await assigned.json()).tasks.filter(t => t.scoreId === 'ciwaar' && t.patientId === 'DEMO-2048').slice(-3);
+    assert.equal(assessments.length, 3);
+    assert.equal(Date.parse(assessments[2].dueAt) - Date.parse(assessments[0].dueAt), 8 * 3600000);
+    if (await dialog.isVisible()) await close();
+    await open();
+    await section('laboratory');
+    const labSearch = page.locator('#order-search');
+    await labSearch.fill(language === 'et' ? 'seerumi kreatiniin' : 'serum creatinine');
+    const kidney = page.locator('[data-panel-id="creagfr"]').first();
+    assert.match(await kidney.innerText(), language === 'et' ? /seerumis/ : /serum/);
+    await kidney.click();
+    await labSearch.fill(language === 'et' ? 'laktaat' : 'lactate');
+    await page.locator('[data-panel-id="gas"]').first().click();
+    await page.locator('#draft-gas-material').selectOption('Venous blood');
+    for (const width of [1440, 820, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      assert.match(await page.locator('#draft-summary').innerText(), /Venous blood|Venoosne veri/i);
+      await checkLayout('gas-' + width);
+    }
+    await close();
+    await page.setViewportSize({ width: 1440, height: 800 });
+    await open();
     await section('surgery');
     const branch = page.locator('[data-order-branch]').filter({ hasText: /\(\d{3,}\)/ }).first();
     await page.locator('[data-order-branch]').first().waitFor();
@@ -224,6 +258,34 @@ await withEhrBrowser(async ({ browser, url }) => {
     await nurse.goto(url);
     await nurse.locator('.workarea-nav [data-care="patients"]').first().click();
     await findPatient(nurse, 'DEMO-2048');
+    const due = nurse.locator('.pc-assessments [data-pc-score-task="' + assessments[0].id + '"]');
+    await clickChartControl(nurse.locator('.care-nav [data-care="documentation"]'));
+    await due.waitFor();
+    assert.match(await due.innerText(), /CIWA/);
+    await due.click();
+    assert.equal(await nurse.locator('#pc-score-form').getAttribute('data-task'), assessments[0].id);
+    await nurse.locator('#detail-dialog .dialog-header .close-button').click();
+    await clickChartControl(nurse.locator('.care-nav [data-care="nursing-care"]'));
+    await nurse.locator('[data-nu-tab="plan"]').click();
+    await due.waitFor();
+    // The usual score route shows the due task without requiring a second entry through the worklist.
+    await clickChartControl(nurse.locator('[data-pc-scores]').first());
+    await nurse.locator('[data-pc-score="ciwaar"]').first().click();
+    const assessment = nurse.locator('#pc-link-assessment');
+    assert.equal(await assessment.isChecked(), true);
+    assert.equal(await assessment.inputValue(), assessments[0].id);
+    await nurse.locator('#pc-quick-total').fill('4');
+    const scoring = nurse.waitForResponse(response => response.url().endsWith('/api/ehr/scores') && response.request().method() === 'POST');
+    await nurse.locator('button[form="pc-score-form"]').click();
+    const scored = await scoring;
+    assert.equal(scored.status(), 200);
+    const updated = (await scored.json()).tasks.filter(item => assessments.some(original => original.id === item.id));
+    assert.deepEqual(updated.map(item => item.status), ['done', 'open', 'open']);
+    await nurse.locator('#pc-score-form').waitFor({ state: 'hidden' });
+    const feedback = await nurse.locator('#detail-dialog [role="status"]').filter({ hasText: /Järgmine hindamine|Next assessment due/ }).innerText();
+    assert.match(feedback, language === 'et' ? /Hindamisülesanne täidetud/ : /Assessment completed/);
+    await nurse.locator('#detail-dialog .dialog-header .close-button').click();
+    assert.equal(await due.count(), 0);
     await nurse.locator('.care-nav [data-care="lab"]').click();
     await nurse.locator('[data-order="new"]').click();
     await nurse.locator('.order-picker #order-search').waitFor();

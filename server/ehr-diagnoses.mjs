@@ -8,7 +8,7 @@ import { noteReadable } from '../ehr/note-access.js';
 // R10: the classifier name is copied when a diagnosis is saved, so a later ICD-10 edit does not change entered diagnoses.
 const named = (values, catalogue, previous) => ({ ...values, name: previous?.code === values.code && previous.name ? previous.name : { en: icd10Name(values.code, 'en', catalogue, tallinnDate(getDemoNow())), et: icd10Name(values.code, 'et', catalogue, tallinnDate(getDemoNow())) }, classificationRelease: previous?.code === values.code ? previous.classificationRelease || null : findIcd10(values.code, catalogue, tallinnDate(getDemoNow()))?.release || null });
 
-const bodyFields = ['patientId', 'encounterId', 'code', 'kind', 'certainty', 'onset', 'status', 'onProblemList', 'occurrence', 'side'];
+const bodyFields = ['patientId', 'encounterId', 'code', 'kind', 'certainty', 'onset', 'status', 'onProblemList', 'occurrence', 'side', 'portalHoldUntil', 'portalHoldReason'];
 const revisionNumber = id => Number(String(id).slice(4));
 
 export function createDiagnoses({ db, fail, fields, change, currentTime, nextId, orderConfig }) {

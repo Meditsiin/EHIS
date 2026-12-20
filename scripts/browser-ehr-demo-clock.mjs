@@ -1,4 +1,5 @@
 // Shared demo time: admin-only settings, Tallinn wall times, live updates and preserved drafts.
+import { openAdminView, clickChartControl } from './browser-ehr-controls.mjs';
 import { createTestSite, removeTestSite } from './test-site.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -40,13 +41,13 @@ try {
     await target.waitFor({ state: 'attached' });
     if (!await target.isVisible()) await page.locator('[data-action="open-sidebar"]').click();
     await target.click();
-    await page.locator('[data-admin-view="settings"]').click();
+    await openAdminView(page, 'settings');
   };
   const chart = async (page, care) => {
     const target = page.locator('.workarea-nav [data-care="patients"]');
     if (!await target.isVisible()) await page.locator('[data-action="open-sidebar"]').click();
     await target.click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2048"]').first().click();
     if (await page.locator('#access-form').count()) {
       await page.locator('[name="access-reason"][value="treatment"]').check();
@@ -166,7 +167,7 @@ try {
     assert.equal((await notePage.request.put(url + '/api/ehr/admin/clock', { data: { mode: 'live', expectedVersion: winter.version } })).status(), 403, 'A non-administrator cannot change the clock');
     assert.equal((await readClock(admin)).version, winter.version);
     assert.equal(await notePage.locator('[data-action="administration"]').count(), 0, 'This clinician has no Administration navigation');
-    assert.equal(await notePage.locator('[data-admin-view="settings"]').count(), 0, 'Non-administrators cannot open organization settings');
+    assert.equal(await notePage.locator('[data-admin-group="settings"]').count(), 0, 'Non-administrators cannot open organization settings');
     assert.equal(await notePage.locator('#demo-clock-form').count(), 0, 'Non-administrators have no clock editor');
     await chart(notePage, 'documentation');
     await notePage.locator('[data-action="new-document"]').click();

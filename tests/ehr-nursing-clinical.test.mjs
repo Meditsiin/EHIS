@@ -66,6 +66,8 @@ test('five physician nursing orders support bulk completion and score tasks reta
     assert.deepEqual(tasks.map(task => data.tasks.find(row => row.id === task.id).status), ['done', 'done', 'done', 'open', 'open']);
     data = await ok(doctor, '/tasks', taskBody({ label: 'Daily delirium assessment', scoreId: 'camicu', repeat: { count: 2, everyHours: 24 } }));
     const assessments = data.tasks.filter(task => task.label === 'Daily delirium assessment');
+    assert.equal((await doctor('/tasks', 'POST', taskBody({ assignedTo: 'demo-social', scoreId: 'camicu' }))).status, 400);
+    assert.equal((await nurse('/tasks/' + assessments[0].id + '/assign', 'POST', { assignedTo: 'demo-social', reason: 'Wrong role', expectedVersion: 1 })).status, 400);
     assert.equal(assessments.length, 2); assert.equal(Date.parse(assessments[1].dueAt) - Date.parse(assessments[0].dueAt), 86400000);
     assert.equal((await nurse('/tasks/complete', 'POST', { items: [{ id: assessments[0].id, expectedVersion: 1 }] })).status, 403, 'A score task requires its score');
     await ok(doctor, `/patients/${maya}/details/location`, { value: { setting: 'Inpatient', ward: 'ICU', bed: '1' } }, 'PUT');
@@ -154,7 +156,12 @@ test('monitor bindings prevent wrong wristbands, duplicate import and cross-pati
     assert.equal((await nurse(`/icu/${leo}/monitor-link`, 'POST', { ...link, wristband: leo, expectedVersion: binding.version })).status, 409);
     data = await ok(nurse, `/icu/${maya}/monitor-link`, { action: 'unlink', deviceId: link.deviceId, expectedVersion: binding.version });
     const unlinked = data.orIcu.icu.find(row => row.kind === 'monitorBinding');
-    await ok(nurse, `/patients/${maya}/details/location`, { value: recordOf(initial).patient.location }, 'PUT');
+    const lead = await app.as('demo-andres');
+    assert.equal(data.bedStatuses['4b-12'], 'Cleaning');
+    await ok(lead, '/beds/4b-12', { status: 'Available' }, 'PUT');
+    const returned = await ok(nurse, `/patients/${maya}/details/location`, { value: recordOf(initial).patient.location }, 'PUT');
+    assert.equal(returned.bedStatuses['icu-1'], 'Cleaning');
+    await ok(lead, '/beds/icu-1', { status: 'Available' }, 'PUT');
     await ok(nurse, `/patients/${leo}/details/location`, { value: { setting: 'Inpatient', ward: 'ICU', bed: '1' } }, 'PUT');
     data = await ok(nurse, `/icu/${leo}/monitor-link`, { ...link, wristband: leo, expectedVersion: unlinked.version });
     data = await ok(nurse, `/icu/${leo}/monitor`, {});

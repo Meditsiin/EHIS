@@ -9,11 +9,13 @@ export const h = value => String(value ?? '').replace(/[&<>"']/g, character => (
 export const r = value => h(recordText(value));
 export const surgicalSpecimenText = specimen => specimen ? ['Container', 'Site', 'Laterality', 'Material'].map((label, index) => `${h(t(label))}: ${h(index === 2 ? t(specimen.side) : specimen[['container', 'site', 'side', 'material'][index]])}`).join(' · ') : '';
 export const richText = value => `<div class="rich-text">${renderRichText(value)}</div>`;
-export const medicationStopBadge = (medication, stamp) => medication.status === 'Stopped' ? `<span class="badge neutral">${h(t('Stopped'))}${medication.stoppedAt || medication.end ? ` · ${h(stamp(medication.stoppedAt || medication.end))}` : ''}</span>` : '';
+// SIM16 2a: a changed (replaced) order on the administration chart says so, so its earlier doses are not read as a second order.
+export const medicationStopBadge = (medication, stamp) => ['Stopped', 'Replaced'].includes(medication.status) ? `<span class="badge neutral">${h(t(medication.status))}${medication.stoppedAt || medication.end ? ` · ${h(stamp(medication.stoppedAt || medication.end))}` : ''}</span>` : '';
 const paths = {
   camera: '<path d="M3 7h4l2-3h6l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/>',
   chat: '<path d="M7 18H6a4 4 0 0 1-4-4V8a4 4 0 0 1 4-4h12a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4h-5l-6 4z"/><path d="M7 11h.01M12 11h.01M17 11h.01" stroke-width="2.6"/>',
   send: '<path d="M12 20V4m-7 7 7-7 7 7" stroke-width="2"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   tuck: '<path d="m9 6 6 6-6 6M20 5v14"/>',
   minimise: '<path d="M5 12h14"/>',
   people: '<circle cx="9" cy="7" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3M16 4a3 3 0 0 1 0 6m5 11v-3a6 6 0 0 0-3-5"/>',
@@ -56,7 +58,9 @@ const paths = {
   idCard: '<rect x="2" y="5" width="20" height="14" rx="2"/><circle cx="8" cy="10" r="2"/><path d="M5 16v-1a3 3 0 0 1 6 0v1m3-7h5m-5 4h5"/>',
   smartId: '<rect x="6" y="2" width="12" height="20" rx="2"/><path d="m9 11 2 2 4-4M11 18h2"/>',
   mobileId: '<path d="M6 2h9l5 5v15H4V4a2 2 0 0 1 2-2Z"/><rect x="8" y="10" width="8" height="7" rx="1"/><path d="M8 13h8m-4-3v7"/>',
+  person: '<circle cx="12" cy="8" r="4"/><path d="M4 20c0-3.5 3.5-6 8-6s8 2.5 8 6"/>',
   key: '<circle cx="8" cy="9" r="5"/><path d="m12 13 8 8m-4-4 3-3m-6 0 3-3"/>',
+  signOut: '<path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5m-1-8h12m-5-5 5 5-5 5"/>',
   mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v3"/>',
   translate: '<path d="M4 5h9M8.5 3v2c0 4-2.5 7-5 8.5M6 9c1 2 3 3.5 5.5 4.5M13 21l4-9 4 9m-6.5-3h5"/>',
   sparkle: '<path d="M10 3.5 11.8 8.2 16.5 10l-4.7 1.8L10 16.5l-1.8-4.7L3.5 10l4.7-1.8ZM18 14l.9 2.1L21 17l-2.1.9L18 20l-.9-2.1L15 17l2.1-.9Z"/>',
@@ -82,12 +86,22 @@ export function scanField(id, label, { placeholder, attributes = '', detail, hid
   return `<div class="field scan-field"><label for="${h(id)}"${hideLabel ? ' class="sr-only"' : ''}>${h(name)}</label><div class="scan-control"><input id="${h(id)}" autocomplete="off" spellcheck="false" autocapitalize="off" ${placeholder ? `placeholder="${h(t(placeholder))}"` : ''} ${attributes}/>${camera}</div></div>`;
 }
 // Standalone option lists take plain text. The select helpers accept preformatted labels.
-export const selectOptions = (options, selected, renderLabel = h) => options.map(([value, text, disabled]) => `<option value="${h(value)}" ${(Array.isArray(selected) ? selected.includes(value) : String(value) === String(selected ?? '')) ? 'selected' : ''} ${disabled ? 'disabled' : ''}>${renderLabel(text)}</option>`).join('');
+export const selectOptions = (options, selected, renderLabel = h) => options.map(([value, text, disabled, search]) => `<option value="${h(value)}" ${(Array.isArray(selected) ? selected.includes(value) : String(value) === String(selected ?? '')) ? 'selected' : ''} ${disabled ? 'disabled' : ''}${search ? ` data-search-aliases="${h(search)}"` : ''}>${renderLabel(text)}</option>`).join('');
 export const select = (id, label, options, selected, attributes = '') => `<span class="select-wrap"><select id="${id}" aria-label="${h(t(label))}" ${options.length >= 15 && !attributes.includes('data-searchable') && !attributes.includes('data-native-select') ? 'data-searchable' : ''} ${attributes}>${selectOptions(options, selected, text => text)}</select></span>`;
 export const searchableSelect = (id, label, options, selected, attributes = '') => select(id, label, options, selected, 'data-searchable ' + attributes);
 export const cancel = (label = 'Cancel') => `<button class="secondary-button" data-action="close-dialog">${h(t(label))}</button>`;
 export const footer = (form, label, extra = '') => `${cancel()}${extra}<button type="submit" form="${form}" class="primary-button">${h(t(label))}</button>`;
 export const addButton = (label, attributes) => `<button type="button" class="secondary-button record-action" ${attributes}>${icon('plus')}${h(t(label))}</button>`;
+// Workspace pages name themselves in the top bar. Below it, one row: the page switch (tabs, ward) on the left, page actions on the right.
+let pageTitle = '';
+export const pageHeading = (title, lead = '', actions = '') => {
+  pageTitle = title;
+  return lead || actions ? `<div class="workspace-heading">${lead}${actions ? `<div class="row wrap workspace-heading-actions">${actions}</div>` : ''}</div>` : '';
+};
+export const takePageTitle = () => { const title = pageTitle; pageTitle = ''; return title; };
+// A page-level switch. Switches inside a panel stay `.segmented` in that panel's header.
+// Every tab stays visible on one row: a bar that doesn't fit squeezes its labels onto two lines, then scrolls.
+export const viewTabs = (attr, tabs, current, label) => `<nav class="view-tabs" aria-label="${h(t(label))}">${tabs.map(([tab, text, glyph, count]) => `<button type="button" data-${attr}="${h(tab)}" aria-pressed="${current === tab}">${glyph ? icon(glyph) : ''}<span>${h(t(text))}</span>${count ? `<span class="badge">${h(count)}</span>` : ''}</button>`).join('')}</nav>`;
 export const sectionHeader = (title, actions = '') => `<div class="panel-header spread"><h2>${h(t(title))}</h2>${actions ? `<div class="row wrap">${actions}</div>` : ''}</div>`;
 // Chart menus use one row for every entry: what it opens, with its state on the right. Headings group long menus.
 export const menuItem = (label, attributes, { state = '', glyph = '' } = {}) => `<button type="button" ${attributes}>${glyph ? icon(glyph) : ''}<span>${h(t(label))}</span>${state ? `<small>${h(state)}</small>` : ''}</button>`;
@@ -138,6 +152,9 @@ export const decimalInput = 'type="text" inputmode="decimal" pattern="-?[0-9]+([
 export const decimal = text => /^-?\d+([.,]\d+)?$/.test(String(text ?? '').trim()) ? Number(String(text).trim().replace(',', '.')) : NaN;
 // A stored number shown for editing in the reader's format (38,9 in Estonian); '' for no value.
 export const decimalText = number => typeof number === 'number' && Number.isFinite(number) ? new Intl.NumberFormat(localeTag(), { useGrouping: false, maximumFractionDigits: 10 }).format(number) : '';
+// A laboratory value with the decimals typed at entry (6,0 stays 6,0); a value stored without them is shown by `format`.
+export const resultNumber = (value, decimals, format = decimalText) => decimals && typeof value === 'number' && Number.isFinite(value)
+  ? new Intl.NumberFormat(localeTag(), { useGrouping: false, minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(value) : format(value);
 // Rows (first row = headers) as RFC 4180 CSV with a BOM so Excel reads UTF-8; text cells starting with = + - @ get a ' so they never run as formulas.
 export const csvText = rows => '﻿' + rows.map(row => row.map(cell => { const text = typeof cell === 'number' ? String(cell) : String(cell ?? '').replace(/^[=+\-@\t\r\n]/, "'$&"); return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text; }).join(',')).join('\r\n');
 // Offers text as a file download in the browser.

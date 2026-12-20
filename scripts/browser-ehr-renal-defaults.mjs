@@ -23,7 +23,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     const patients = page.locator('.workarea-nav [data-care="patients"]');
     if (!await patients.isVisible()) await page.locator('[data-action="open-sidebar"]').click();
     await patients.click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2051"]').first().click();
     await page.locator('.care-nav [data-care="medications"]').click();
     await clickChartControl(page.locator('[data-action="new-prescription"]').first());
@@ -38,7 +38,21 @@ await withEhrBrowser(async ({ browser, url }) => {
     assert.equal(await page.locator('#rx-frequency').inputValue(), 'Every 12 hours');
     assert.equal(await page.locator('#rx-times').inputValue(), '08:00, 20:00');
     assert.equal(await adjust.count(), 0);
-    await page.locator('dialog[open] .dialog-header .close-button').click();
+    // the untouched oral default gives way to the IV product's own default; a typed dose is kept.
+    // A changed entry warns once; the second close discards it.
+    for (let i = 0; i < 2 && await page.locator('#detail-dialog[open]').count(); i++) await page.locator('dialog[open] .dialog-header .close-button').click();
+    await clickChartControl(page.locator('[data-action="new-prescription"]').first());
+    await page.locator('#rx-search').fill('Clindamycin');
+    await page.locator('#rx-search').press('Enter');
+    assert.equal(await page.locator('#rx-dose').inputValue(), '300 mg');
+    await page.locator('#rx-route').selectOption('IV');
+    assert.equal(await page.locator('#rx-dose').inputValue(), '600 mg');
+    await page.locator('#rx-route').selectOption('Oral');
+    await page.locator('#rx-dose').fill('300 mg');
+    await page.locator('#rx-route').selectOption('IV');
+    assert.equal(await page.locator('#rx-dose').inputValue(), '300 mg');
+    // A changed entry warns once; the second close discards it.
+    for (let i = 0; i < 2 && await page.locator('#detail-dialog[open]').count(); i++) await page.locator('dialog[open] .dialog-header .close-button').click();
     await clickChartControl(page.locator('[data-mc="eprescribe"]').first());
     await page.locator('details.mc-erx-line summary').click();
     await page.locator('#mc-erx-drug-search').fill('co-amoxiclav');

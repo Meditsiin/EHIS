@@ -4,16 +4,19 @@
 import { immunologyTerms } from './immunology.js';
 import { imagingChoices, serviceChoices, operationChoices } from './demo-catalogues.js';
 import { foldTerm } from './reference-search.js';
+import { textMatches } from './search.js';
+import { recordText } from './i18n.js';
 import { demoNow, getDemoNow, tallinnDate, tallinnTimeToISO, addDays, panels, labPackages, orderGroups, testLabels, cataloguePanel, catalogueTest, panelForAnalyte, bloodCountPanels, renalPair, tests, configuredTests, labGroupLabels, formulary } from './model.js';
 import { imagingModalities, imagingHospitals, nuclearExams, imagingRegions, examsOf, studyTerms } from './radiology.js';
 import { actualTime } from './lab-results.js';
-import { referralSpecialties, referralLabel } from './referrals.js';
+import { referralSpecialties, referralLabel, externalInstitutions } from './referrals.js';
 import { getStaffItems } from './staff.js';
-import { departments, getWardBeds } from './wards.js';
+import { departments, bedDepartments, getWardBeds } from './wards.js';
 import { staff } from './care-teams.js';
+import { clinicalRoles, isCareAssistant } from './permissions.js';
 import { encounterDiagnoses } from './diagnoses.js';
 import { icd10Name } from './icd10.js';
-import { labTerms, labLoinc } from './lab-codes.js';
+import { labCodeTerms, labTerms, labLoinc } from './lab-codes.js';
 
 const fail = (status, message, details) => { throw Object.assign(new Error(message), { status, details }); };
 const clean = (value, maximum, multiline = false) => typeof value === 'string' && value.trim() && value.length <= maximum && !(multiline ? /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/ : /[\u0000-\u001f\u007f]/).test(value) ? value.trim() : null;
@@ -21,12 +24,13 @@ export const listOf = value => String(value || '').split(';').map(item => item.t
 
 export const canOrderServices = user => ['doctor', 'resident'].includes(user?.role);
 // SIM13 1N15: a nurse takes an ECG at once for chest pain (nurse-initiated under protocol) and records it on its own order.
-export const canOrderService = (user, service) => canOrderServices(user) || (user?.role === 'nurse' && service?.label === 'ECG');
+// SIM17: a nurse also books an interpreter for a patient who needs one.
+export const canOrderService = (user, service) => canOrderServices(user) || (user?.role === 'nurse' && (service?.label === 'ECG' || service?.id === 'services-interpreter'));
 export const serviceFillers = ['Nurse', 'Doctor', 'Physiotherapist', 'Any clinician'];
 const fillerRoles = { Nurse: ['nurse'], Doctor: ['doctor', 'resident'], Physiotherapist: ['physiotherapist'], 'Any clinician': ['doctor', 'resident', 'nurse', 'physiotherapist'] };
 export const fillsService = (user, service) => Boolean(service) && (user?.baseRoles || [user?.role]).some(role => (fillerRoles[service.filler] || []).includes(role));
 export const servicePriorities = ['Routine', 'Urgent'];
-export const serviceSpecialties = ['Cardiology', 'Neurology', 'Nephrology', 'Endoscopy', 'Nursing', 'Social care', 'Rehabilitation', 'Internal medicine'];
+export const serviceSpecialties = ['Cardiology', 'Neurology', 'Nephrology', 'Endoscopy', 'Nursing', 'Social care', 'Rehabilitation', 'Internal medicine', 'Surgery'];
 // The specialty rota whose members approve an order (referral specialties), or none.
 export const approvalOptions = ['Not needed', ...referralSpecialties.map(item => item.label)];
 export const approvalChainOf = service => listOf(service?.approvalChain || (service?.approval === 'Not needed' ? '' : service?.approval));
@@ -90,7 +94,7 @@ const searchTerms = {
   ECG: ['EKG', 'Electrocardiogram', 'Electrocardiography', '12-lead ECG'], 'Transthoracic echocardiography': ['Echo', 'TTE', 'Echocardiogram', 'Cardiac ultrasound', 'Ehhokardiograafia'], groupscreen: ['G&S', 'Type and screen', 'Blood group', 'Crossmatch', 'Ristsobivus', 'Sobivusproov'],
   cordgroup: ['Cord blood', 'Nabaväädiveri', 'DAT', 'Coombs', 'Direct antiglobulin test', 'Otsene antiglobuliintest', 'Newborn blood group', 'Vastsündinu veregrupp'],
   // SIM12 2R6/0O4: blood gas and tumour markers by their ward names, in English and Estonian.
-  gas: ['ABG', 'VBG', 'Blood gases', 'Arterial blood gas', 'Venous blood gas', 'Veregaas', 'Veregaasid', 'Happe-aluse', 'Astrup'], cea: ['Tumour marker', 'Kasvajamarker', 'Tuumorimarker'], ca199: ['Tumour marker', 'Kasvajamarker', 'Tuumorimarker', 'CA19-9'],
+  gas: ['ABG', 'VBG', 'Blood gases', 'Arterial blood gas', 'Venous blood gas', 'Veregaas', 'Veregaasid', 'Happe-aluse', 'Astrup', 'Lactate', 'Laktaat'], cea: ['Tumour marker', 'Kasvajamarker', 'Tuumorimarker'], ca199: ['Tumour marker', 'Kasvajamarker', 'Tuumorimarker', 'CA19-9'],
   // F83/F106, F110: bedside glucose and single electrolytes by their ward names and symbols.
   pocglucose: ['CBG', 'Capillary glucose', 'Blood sugar', 'BM', 'Fingerprick glucose', 'Glucometer', 'Veresuhkur'], glucose: ['Blood sugar', 'Veresuhkur'],
   magnesium: ['Mg'], phosphate: ['PO4', 'Phos'], calcium: ['Ca'],
@@ -99,24 +103,40 @@ const searchTerms = {
   vancomycin: ['Vanco', 'Trough', 'Drug level', 'TDM', 'Vankomütsiin'],
   gentamicin: ['Genta', 'Trough', 'Drug level', 'TDM', 'Gentamütsiin', 'Gentamitsiin'],
   pdwbc: ['Dialysate', 'Effluent', 'PD fluid', 'Peritonitis', 'Dialüsaat'], pdneut: ['Dialysate', 'Effluent', 'PD fluid', 'Peritonitis', 'Dialüsaat'],
+  fluab: ['Gripp', 'Gripi PCR', 'Influenza', 'Flu', 'Ninaneelu'],
   pdgram: ['Dialysate', 'Effluent', 'PD fluid', 'Gram', 'Dialüsaat'], pdculture: ['Dialysate', 'Effluent', 'PD fluid', 'Peritonitis', 'Dialüsaat', 'Külv'],
   // SIM13 2C6: catheter procedures by their common names and spellings.
   'coronary-angio': ['Coronarography', 'Koronarograafia', 'Koronaarangiograafia', 'Cath lab', 'Südame kateteriseerimine'], pci: ['PCI', 'Angioplasty', 'Stenting', 'Koronarograafia', 'Koronaarangioplastika', 'Stentimine', 'PTCA'],
   'cerebral-thrombectomy': ['Thrombectomy', 'Trombektoomia', 'Stroke', 'Insult', 'EVT'],
+  // SIM17 2n: the bedside chest drain (procedure and service order) by its ward names.
+  'chest-drain': ['Drain', 'Dreen', 'Drenaaž', 'Pleuradrenaaž', 'Pleuradreen', 'Rindkere dreen', 'Torakostoomia', 'Thoracostomy'], 'Chest drain insertion': ['Drain', 'Dreen', 'Drenaaž', 'Pleuradrenaaž', 'Pleuradreen', 'Rindkere dreen', 'Torakostoomia', 'Thoracostomy'],
   // SIM14 0O7/2N2: Estonian ward names and spellings.
   bloodculture: ['Blood cultures', 'Verekülv', 'Verekultuur', 'Hemokultuur', 'Kultuur', 'Külv', 'Sepsis'], culture: ['Kultuur', 'Külv', 'Bakteriaalne külv'],
   alt: ['ALAT', 'GPT', 'Alaniinaminotransferaas', 'Transaminaas'], ast: ['ASAT', 'GOT', 'Aspartaat', 'Aspartaataminotransferaas', 'Transaminaas'], cdiff: ['C. diff', 'C. difficile', 'Clostridium difficile', 'CDT', 'Stool toxin', 'Väljaheide'] };
 export const labSearchTerms = id => [...(searchTerms[id] || []), ...(immunologyTerms[id] || []), ...labTerms(id)];
 // Short queries otherwise match unrelated registry names such as HbA1c.
 export const panelQuery = query => /^(?:hb|wbc|cbc|egfr)$/i.test(query.trim());
+export const labOrderLabel = item => item === renalPair ? 'Creatinine (serum/plasma) + eGFR' : item.label;
 // Searching an analyte, abbreviation or identifier offers its containing panels.
 export const panelSearchTerms = panel => [
   ...(searchTerms[panel.id] || []),
-  ...(panel === renalPair ? ['kreatiniin', 'glomerulaarfiltratsioon', '62238-1', 'CKD-EPI', 'Crea', 'eGFR'] : []),
+  ...labCodeTerms(panel.code),
+  ...(panel === renalPair ? ['kreatiniin', 'seerumi kreatiniin', 'plasma kreatiniin', 'glomerulaarfiltratsioon', '62238-1', 'CKD-EPI', 'Crea', 'S-Crea', 'P-Crea', 'S,P-Crea', 'eGFR'] : []),
   ...(bloodCountPanels.includes(panel) ? ['hemogramm', 'haemogram', 'hemoglobin', 'hemoglobiin', 'leukotsüüdid'] : []),
   ...(panel.shortLabel ? [panel.shortLabel, panel.code,
     ...panel.testIds.flatMap(id => [tests[id].label, tests[id].shortLabel, labLoinc[id], ...labSearchTerms(id)])].filter(Boolean) : []),
 ];
+const bilingualLabTerms = values => values.filter(Boolean).flatMap(value => [value, recordText(value, 'et')]).map(foldTerm);
+export function searchLabChoices(items, query) {
+  const phrase = foldTerm(query).trim().replace(/\s+/g, ' ');
+  return items.flatMap(item => {
+    const names = bilingualLabTerms([labOrderLabel(item), item.label, item.shortLabel]);
+    const terms = bilingualLabTerms(item.testIds ? panelSearchTerms(item) : labSearchTerms(item.id));
+    if (!textMatches([...names, ...terms, ...bilingualLabTerms([item.specimen])], phrase)) return [];
+    const rank = names.includes(phrase) ? 0 : terms.includes(phrase) ? 1 : names.some(name => name.startsWith(phrase)) ? 2 : 3;
+    return [{ item, rank }];
+  }).sort((a, b) => a.rank - b.rank).map(({ item }) => item);
+}
 export const monitoringKind = id => ({ 'services-weight-monitor': 'weight', 'services-urine-monitor': 'urine' })[id] || null;
 export const monitoringHours = id => monitoringKind(id) === 'urine' ? [1, 2, 4, 6, 12] : monitoringKind(id) ? [6, 12] : [];
 export const closedServiceStatuses = ['Done', 'Cancelled', 'Declined'];
@@ -125,7 +145,7 @@ export const studyUnits = ['Radiology', ...serviceSpecialties];
 export const allStudiesForm = unit => `${unit} · all studies`;
 // Requested (or Awaiting approval) → Accepted → configured intermediate statuses → Done; Declined / Cancelled end it.
 export const serviceStatuses = config => ['Awaiting approval', 'Requested', 'Accepted', ...config.statuses.map(item => item.label), ...closedServiceStatuses];
-const wardLabels = () => departments.filter(item => !item.emergency).flatMap(item => item.wards.map(ward => ward.label));
+const wardLabels = () => bedDepartments().filter(item => !item.emergency).flatMap(item => item.wards.map(ward => ward.label));
 
 // ---- Configurable catalogues (edited like the operating room catalogues, validated by checkCatalogue) ----
 const field = (id, label, more = {}) => ({ id, label, ...more });
@@ -195,9 +215,17 @@ export const defaultOrderConfig = {
     { id: 'services-gastroscopy', label: 'Gastroscopy', specialty: 'Endoscopy', filler: 'Doctor', minutes: 30, approval: 'Not needed', instructions: 'Nothing to eat for 6 hours and nothing to drink for 2 hours before the procedure; Arrange an escort home after sedation' },
     { id: 'services-colonoscopy', label: 'Colonoscopy', specialty: 'Endoscopy', filler: 'Doctor', minutes: 60, approval: 'Not needed', instructions: 'Bowel preparation as instructed the day before; Clear fluids only on the day of the procedure; Arrange an escort home after sedation' },
     { id: 'services-echo', label: 'Transthoracic echocardiography', specialty: 'Cardiology', filler: 'Doctor', minutes: 30, approval: 'Not needed', instructions: '' },
+    // SIM16: physiotherapy sessions are ordered (and repeated) like any service; the physiotherapist's worklist fills them.
+    { id: 'services-physio-session', label: 'Physiotherapy session', specialty: 'Rehabilitation', filler: 'Physiotherapist', minutes: 30, approval: 'Not needed', instructions: '' },
+    { id: 'services-chest-physio', label: 'Chest physiotherapy', specialty: 'Rehabilitation', filler: 'Physiotherapist', minutes: 30, approval: 'Not needed', instructions: '' },
+    // SIM17: a bedside chest drain is a coded procedure (NCSP in or-icu.js seedConfig.services, billed in admin.js); a nurse books an interpreter.
+    { id: 'services-chest-drain', label: 'Chest drain insertion', specialty: 'Surgery', filler: 'Doctor', minutes: 30, approval: 'Not needed', instructions: '' },
+    { id: 'services-interpreter', label: 'Interpreter', specialty: 'Social care', filler: 'Any clinician', minutes: 30, approval: 'Not needed', instructions: 'Book a phone or video interpreter for the agreed time; Note the interpreter in the record' },
   ]),
   imaging: [['xr', 'Radiograph', 10], ['us', 'Ultrasound', 20], ['ct', 'CT', 20], ['mr', 'MRI', 40], ['nm', 'Nuclear medicine', 60]].map(([id, label, minutes]) => ({ id: `imaging-${id}`, label, modality: label, minutes }))
     .concat([{ id: 'imaging-us-pleural', label: 'Ultrasound-guided pleural puncture', modality: 'Ultrasound', minutes: 45 }, { id: 'imaging-pet-ct', label: 'PET-CT', modality: 'Nuclear medicine', minutes: 60, approvalChain: 'Internal medicine; Cardiology' }, { id: 'imaging-ct-biopsy', label: 'CT-guided biopsy', modality: 'CT', minutes: 60 }, { id: 'imaging-cta-legs', label: 'Lower-limb CT angiography', modality: 'CT', minutes: 30 }, { id: 'imaging-cta-head-neck', label: 'Head and neck CT angiography', modality: 'CT', minutes: 20 }, { id: 'imaging-xr-hip', label: 'Hip radiograph', modality: 'Radiograph', minutes: 10 },
+      // SIM17 2b: the trauma team's whole-body CT, in the sample catalogue too.
+      { id: 'imaging-ct-trauma', label: 'Whole-body trauma CT', modality: 'CT', minutes: 20 },
       // SIM12 4W1: interventional radiology line procedures, on the radiologists' worklist like any imaging order.
       { id: 'imaging-port-insertion', label: 'Implanted port insertion', modality: 'Ultrasound', minutes: 60 }, { id: 'imaging-port-removal', label: 'Implanted port or central venous catheter removal', modality: 'Ultrasound', minutes: 45 }]),
   fields: seed('fields', [
@@ -210,9 +238,15 @@ export const defaultOrderConfig = {
     ...[['hd-hours', 'Session length (h)', 'Number'], ['hd-qb', 'Blood flow (mL/min)', 'Number'], ['hd-k', 'Dialysate potassium (mmol/L)', 'Number'], ['hd-ca', 'Dialysate calcium (mmol/L)', 'Number'], ['hd-na', 'Dialysate sodium (mmol/L)', 'Number'],
       ['hd-uf', 'Ultrafiltration goal (mL)', 'Number'], ['hd-dry', 'Target (dry) weight (kg)', 'Number'], ['hd-anticoagulation', 'Anticoagulation', 'Text']].map(([id, label, type]) => ({ id: `fields-${id}`, label, form: 'Haemodialysis', type, required: 'No' })),
     { id: 'fields-mdt-service', label: 'Responsible clinical service', form: 'MDT decision', type: 'Text', required: 'Yes' },
+    // SIM16: a care home outside the hospital confirms the place by phone; the aftercare request records who and when.
+    { id: 'fields-aftercare-contact', label: 'Care home contact', form: 'Aftercare', type: 'Text', required: 'No' },
+    { id: 'fields-aftercare-confirmed', label: 'Place confirmed on', form: 'Aftercare', type: 'Text', required: 'No' },
+    { id: 'fields-interpreter-language', label: 'Language and how (phone, video or on site)', form: 'Interpreter', type: 'Text', required: 'Yes' },
     { id: 'fields-endoscopy-allergy', label: 'Allergy to sedatives, latex or local anaesthetics', form: 'Endoscopy · all studies', type: 'Text', required: 'No' },
     ...['Pacemaker or ICD', 'Other implants', 'Metal fragments', 'Claustrophobia', 'Pregnancy possible'].map((label, index) => ({ id: `fields-mri-safety-${index}`, label, form: 'MRI', type: 'Yes/No', required: index < 4 ? 'Yes' : 'No' })),
     { id: 'fields-radiology-transport', label: 'Arrives on a bed or in a wheelchair', form: 'Radiology · all studies', type: 'Yes/No', required: 'No' },
+    // SIM16: a portable radiograph is taken at the bedside (an isolated or immobile patient); the worklist row says so.
+    { id: 'fields-radiology-portable', label: 'Portable (bedside) examination', form: 'Radiograph', type: 'Yes/No', required: 'No' },
   ]),
   medicationOrders: [],
   nursingOrders: [
@@ -253,7 +287,8 @@ export const defaultOrderConfig = {
     { id: 'notifications-imaging-rejected', label: 'Imaging order rejected', channel: 'E-mail', recipient: 'Requester', active: 'Yes', text: '{service} for {patient} was rejected by radiology: {reason}.' },
   ]),
   forms: seed('forms', [
-    { label: 'General consent to a procedure', kind: 'Consent', text: 'I, {patient} ({code}), have been told about the planned procedure, its benefits, risks and alternatives; I have been able to ask questions; I consent to the procedure', signer: 'Patient or representative' },
+    // SIM17: worded so that a parent or representative can sign it for the patient (the relation is recorded with the signature).
+    { label: 'General consent to a procedure', kind: 'Consent', text: 'I, the undersigned, as the patient or on behalf of {patient} ({code}), have been told about the planned procedure, its benefits, risks and alternatives; I have been able to ask questions; I consent to the procedure', signer: 'Patient or representative' },
     { label: 'MRI safety questionnaire and consent', kind: 'Consent', text: 'I have no pacemaker, metal implant or metal fragments in my body; I have told staff about any pregnancy; I consent to the MRI examination', signer: 'Patient' },
     { label: 'Health declaration', kind: 'Information', text: 'I have declared my current medicines and allergies truthfully; I will tell staff if my health changes', signer: 'Patient' },
     { label: 'Receipt of belongings', kind: 'Information', text: 'The hospital has received my belongings for safekeeping; They will be returned on discharge', signer: 'Patient or representative' },
@@ -266,6 +301,15 @@ export const defaultOrderConfig = {
     { id: 'forms-home-wound-care', label: 'Home instructions: wound care', kind: 'Leaflet', text: 'Dear {patient}; Keep the dressing clean and dry for 48 hours; Stitches come out at your family doctor’s practice in 7–10 days; Come back if the wound becomes red, hot, swollen or discharges pus, or if you get a fever', signer: 'Not signed' },
     { id: 'forms-discharge-instructions', label: 'Discharge instructions and medication plan', kind: 'Leaflet', text: 'Dear {patient}; Medicines: {medications}; Warning signs: [clinician to complete]; Contacts: [clinician to complete]; Follow-up: [clinician to complete]', signer: 'Not signed' },
     { id: 'forms-stay-confirmation', label: 'Confirmation of hospital stay', kind: 'Information', text: 'Confirmation of hospital stay for the patient’s insurer; We confirm that {patient}, born {dob}, identity {code}, was treated as an inpatient from {admission} to {discharge}; Diagnoses: {diagnosis}; Issued on {date}', signer: 'Not signed' },
+    // SIM17: a child's school certificate and plaster-cast leaflet; the doctor fills in the [bracketed] dates before issuing.
+    { id: 'forms-school-certificate', label: 'Certificate for school', kind: 'Information', text: 'Certificate for school; {patient}, born {dob}, was treated at the hospital from {admission} to {discharge}; Absent from school from [date] to [date] for health reasons; Exempt from physical education until [date]; Issued on {date}', signer: 'Not signed' },
+    { id: 'forms-home-plaster-care', label: 'Home instructions: plaster cast', kind: 'Leaflet', text: 'Dear {patient}; Keep the plaster dry and do not push anything under it; Keep the arm or leg raised for the first 2–3 days and move the fingers or toes often; Come back at once if the fingers or toes become numb, blue, cold or swollen, if the pain gets worse or the plaster feels tight, cracks or gets wet; Fracture clinic: {appointment}, {place}', signer: 'Not signed' },
+    // SIM17: fitness to fly after a pneumothorax; the doctor fills in the [bracketed] date and conditions before issuing.
+    { id: 'forms-fit-to-fly', label: 'Fitness to fly certificate', kind: 'Information', text: 'Fitness to fly certificate; We confirm that {patient}, born {dob}, identity {code}, was treated at the hospital from {admission} to {discharge}; Diagnoses: {diagnosis}; Not fit to fly before [date]; Travel by ferry, car or train is allowed [with an escort]; Conditions for flying after that date: [escort, oxygen, seating]; Issued on {date}', signer: 'Not signed' },
+    // SIM17 V1: a generic certificate (fitness to fly, travel, work or study); the addressee and the valid-until date are asked separately.
+    // For the employer: the stay and the incapacity dates, never the diagnosis (the e-sick-leave certificate carries that for the insurance fund).
+    { id: 'forms-employer-certificate', label: 'Certificate for employer', kind: 'Information', text: 'Certificate for employer; {patient}, born {dob}, was treated at the hospital from {admission} to {discharge}; Unable to work from [date] to [date]; Issued on {date}', signer: 'Not signed' },
+    { id: 'forms-medical-certificate', label: 'Medical certificate', kind: 'Information', text: 'Medical certificate; {patient}, born {dob}, identity {code}; [Statement: the doctor’s medical opinion]; Issued on {date}', signer: 'Not signed' },
   ]),
   bedProfiles: seed('bedProfiles', [
     { label: 'General', sex: 'Any', ages: 'All ages', isolation: 'No', alert: '' },
@@ -275,12 +319,15 @@ export const defaultOrderConfig = {
     { label: 'Women’s room', sex: 'Female', ages: 'Adults', isolation: 'No', alert: '' },
     { label: 'Men’s room', sex: 'Male', ages: 'Adults', isolation: 'No', alert: '' },
     { label: 'Paediatric', sex: 'Any', ages: 'Children', isolation: 'No', alert: 'Parent may stay overnight' },
+    { label: 'Closed psychiatric ward', sex: 'Any', ages: 'Adults', isolation: 'No', alert: 'Ligature-safe room, locked ward' },
   ]),
   beds: seed('beds', [
     { label: 'Ward 4B · Bed 13', profile: 'Isolation room' }, { label: 'Ward 4A · Bed 21', profile: 'Isolation room' }, { label: 'Ward 3A · Bed 1', profile: 'Isolation room' }, { label: 'Ward 4B · Bed 15', profile: 'Monitored bed' },
     { label: 'Ward 4A · Bed 25', profile: 'Men’s room' }, { label: 'Ward 3A · Bed 3', profile: 'Women’s room' }, { label: 'Ward 3A · Bed 5', profile: 'Paediatric' },
     // Wave 8: an MRSA patient needing ICU had no isolation-capable ICU bed; Bed 4 is the single cubicle.
     ...['1', '2', '3', '4'].map(number => ({ label: `ICU · Bed ${number}`, profile: number === '4' ? 'Monitored isolation cubicle' : 'Monitored bed' })),
+    ...['1', '2', '3', '4', '5', '6'].map(number => ({ label: `Paediatric ward · Bed ${number}`, profile: 'Paediatric' })),
+    ...['1', '2', '3', '4', '5', '6', '7', '8'].map(number => ({ label: `Psychiatric ward · Bed ${number}`, profile: 'Closed psychiatric ward' })),
   ]),
 };
 export const orderConfigKeys = Object.keys(defaultOrderConfig).filter(key => key !== 'nationalStudies');
@@ -605,7 +652,7 @@ export function orderCatalogue(config, theatreServices = []) {
   const nuclear = config.imaging.find(item => item.modality === 'Nuclear medicine');
   return [
     ...[...orderGroups, ...labPackages].filter(cataloguePanel).map(item => ({
-      id: `lab:panel:${item.id}`, type: 'laboratory', specialty: 'Laboratory', label: item.label,
+      id: `lab:panel:${item.id}`, type: 'laboratory', specialty: 'Laboratory', label: labOrderLabel(item),
       group: item.shortLabel ? labGroupLabels[tests[item.testIds[0]].group] : 'Panels',
       open: panels.includes(item) ? { panelId: item.id } : { testIds: item.testIds },
       children: item.shortLabel ? item.tests : testLabels(item.testIds),
@@ -613,13 +660,32 @@ export function orderCatalogue(config, theatreServices = []) {
     })),
     // SIM12 1D7: blood products are ordered (and crossmatched by the blood bank) from the medication chart's blood order.
     { id: 'blood:products', type: 'blood', specialty: 'Laboratory', group: 'Blood bank', label: 'Blood products (crossmatch and issue)', open: {}, instructions: '', terms: ['Crossmatch', 'Ristsobivus', 'Sobivusproov', 'Transfusion', 'Vereülekanne', 'Red cells', 'Erütrotsüüdid', 'Platelets', 'Trombotsüüdid', 'Plasma', 'Veretoode'] },
+    // SIM17 2b-3: the massive transfusion protocol opens the medication chart's MTP activation.
+    { id: 'blood:mtp', type: 'blood', specialty: 'Laboratory', group: 'Blood bank', label: 'Massive transfusion protocol', open: {}, instructions: '', terms: ['MTP', 'Massiivne transfusioon', 'Massiivse transfusiooni protokoll', 'Major haemorrhage', 'Massive bleeding', 'Massiivne verejooks'] },
+    // SIM17 ORD-OBS: neuro observations and plaster checks open the nursing care plan with the matching problem.
+    { id: 'nursing:neuro-obs', type: 'nursing', specialty: 'General nursing', group: 'General nursing', label: 'Neuro observations (GCS, pupils)', open: { diagnosisId: 'ND-NEURO' }, instructions: '', terms: ['GCS', 'Glasgow', 'Pupils', 'Pupillid', 'Neuroloogiline jälgimine', 'Neuro obs', 'Jälgimine'] },
+    { id: 'nursing:cast-check', type: 'nursing', specialty: 'General nursing', group: 'General nursing', label: 'Plaster check', open: { diagnosisId: 'ND-CAST' }, instructions: '', terms: ['Kips', 'Kipsikontroll', 'Plaster', 'Cast', 'Jälgimine'] },
+    // SIM17 ORD-DIET and ORD-DEVRM: the diet order and a planned device removal open their nursing forms.
+    { id: 'nursing:diet', type: 'nursing', specialty: 'General nursing', group: 'General nursing', label: 'Diet order', open: {}, instructions: '', terms: ['Dieet', 'Diet', 'Toit', 'Toitumine', 'Kerge dieet', 'Light diet'] },
+    { id: 'nursing:device-removal', type: 'nursing', specialty: 'General nursing', group: 'General nursing', label: 'Remove a line, drain or catheter', open: {}, instructions: '', terms: ['Dreen', 'Drenaaž', 'Dreeni eemaldamine', 'Kateetri eemaldamine', 'Eemaldamine', 'Remove drain'] },
+    // Patient safety records open their specialty form; the order picker lists only those the user may start.
+    { id: 'nursing:observation', type: 'nursing', specialty: 'General nursing', group: 'Patient safety', label: 'Enhanced observation', open: { specialtyKind: 'observation' }, instructions: '', terms: ['1:1', 'Pidev jälgimine', 'Tõhustatud jälgimine', 'Valvur', 'Sitter', 'Jälgija', 'Jälgimine', 'Constant observation'] },
+    { id: 'nursing:restraint', type: 'nursing', specialty: 'General nursing', group: 'Patient safety', label: 'Restraint', open: { specialtyKind: 'restraint' }, instructions: '', terms: ['Ohjeldamine', 'Kinnihoidmine', 'Kinnipidamine', 'Fikseerimine', 'Eraldamine', 'Physical holding', 'Seclusion'] },
+    { id: 'legal:involuntary', type: 'nursing', specialty: 'Psychiatry', group: 'Patient safety', label: 'Involuntary treatment', open: { specialtyKind: 'involuntary' }, instructions: '', terms: ['Tahtest olenematu ravi', 'Tahtevastane ravi', 'Sundravi', 'PsAS', 'Kohus', '48 h', 'Involuntary admission'] },
+    { id: 'nursing:safety-plan', type: 'nursing', specialty: 'Psychiatry', group: 'Patient safety', label: 'Safety assessment and plan', open: { specialtyKind: 'safetyPlan' }, instructions: '', terms: ['Suitsiidirisk', 'Enesetapurisk', 'Ohutusplaan', 'Riskihinnang', 'Suicide risk', 'Safety plan'] },
+    { id: 'nursing:leave', type: 'nursing', specialty: 'Psychiatry', group: 'Patient safety', label: 'Leave from the ward', open: { specialtyKind: 'leave' }, instructions: '', terms: ['Väljaluba', 'Väljaminek', 'Lubatud väljaminek', 'Puhkus', 'Escorted leave', 'Day leave'] },
+    // A repeating score (e.g. CIWA-Ar every 4 hours) is an assigned assessment task.
+    { id: 'nursing:recurring-assessment', type: 'nursing', specialty: 'General nursing', group: 'Scores', label: 'Recurring assessment', open: { task: true }, instructions: '', terms: ['Korduv hindamine', 'Skoor', 'Skaala', 'CIWA', 'CIWA-Ar', 'iga 4 h', 'Assessment task', 'Score'] },
     ...Object.values(configuredTests).filter(item => catalogueTest(item.id) && !panelForAnalyte(item.id)).map(item => ({ id: `lab:test:${item.id}`, type: 'laboratory', specialty: 'Laboratory', group: labGroupLabels[item.group], label: item.label, open: { testIds: [item.id] }, instructions: '', terms: [item.shortLabel, ...labSearchTerms(item.id)] })),
     ...studyCatalogue(config),
     ...(nuclear ? examsOf(nuclear) : []).map(item => ({ id: `imaging:nm:${item.id}`, type: 'imaging', modality: nuclear.modality, specialty: 'Radiology', group: 'Nuclear medicine', label: item.label, open: { studyId: nuclear.id, exam: item.id }, instructions: [item.preparation, instructions(item.label)].filter(Boolean).join('; ') })),
     ...referralSpecialties.map(item => ({ id: `consultation:${item.id}`, type: 'consultation', specialty: item.label, group: 'Consultations', label: `Consultation request · ${item.label}`, open: { target: `specialty:${item.id}` }, instructions: '' })),
     { id: 'consultation:colleague', type: 'consultation', specialty: 'Consultations', group: 'Consultations', label: 'Named colleague', open: { target: 'colleague' }, instructions: '' },
     { id: 'consultation:external', type: 'consultation', specialty: 'Consultations', group: 'Consultations', label: 'External consultation (demo)', open: { target: 'external' }, instructions: '' },
-    { id: 'consilium', type: 'consilium', specialty: 'Multidisciplinary', group: 'Consilium', label: 'Consilium or tumour board', open: {}, instructions: '' },
+    ...externalInstitutions.map(item => ({ id: `consultation:external:${item.id}`, type: 'consultation', specialty: 'Consultations', group: 'Consultations', label: `Referral · ${item.label}`, open: { target: `external:${item.id}` }, instructions: '' })),
+    { id: 'consilium', type: 'consilium', specialty: 'Multidisciplinary', group: 'Consilium', label: 'Consilium or tumour board', open: {}, instructions: '', terms: ['MDT', 'Multidisciplinary team meeting', 'Meeskonnakoosolek', 'Konsiilium', 'Discharge planning meeting', 'Väljakirjutamise koosolek'] },
+    // SIM16 1b: the pharmacist's medication review is asked where the other consultations are (also Medicines → Interactions and dosing checks).
+    { id: 'pharmacist-review', type: 'pharmacist-review', specialty: 'Pharmacy', group: 'Consilium', label: 'Request pharmacist review', open: {}, instructions: '', terms: ['Pharmacist', 'Proviisor', 'Farmatseut', 'Apteeker', 'Medication review', 'Ravimite ülevaatus'] },
     ...operationChoices(theatreServices).map(item => ({ id: `surgery:${item.id}`, type: 'surgery', specialty: 'Surgery', group: item.category, label: item.label, code: item.ncsp || item.hif, open: { serviceId: item.id }, instructions: '', terms: [item.ncsp, item.hif, item.english, ...(item.id === 'cvc' ? cvcTerms : []), ...(searchTerms[item.id] || [])].filter(Boolean) })),
     // Outpatient haemodialysis is booked on the dialysis stations' calendar, not as a service order.
     { id: 'appointment:dialysis-series', type: 'appointment', specialty: 'Nephrology', group: 'Appointments', label: 'Dialysis series (dialysis station sessions)', open: {}, instructions: '', terms: ['Haemodialysis', 'HD', 'Dialysis', 'Dialüüs', 'Hemodialüüs'] },
@@ -630,12 +696,12 @@ export function orderSection(entry) {
   switch (entry.type) {
     case 'blood': case 'laboratory': return 'laboratory';
     case 'imaging': return 'radiology';
-    case 'consultation': case 'consilium': return 'consultations';
+    case 'consultation': case 'consilium': case 'pharmacist-review': return 'consultations';
     case 'service':
       if (entry.specialty === 'Endoscopy') return 'endoscopy';
       if (/\bconsultation\b|konsultatsioon/i.test(entry.label)) return 'consultations';
       return 'services';
-    case 'appointment': return 'services';
+    case 'appointment': case 'nursing': case 'score': return 'services';
     case 'surgery': return 'surgery';
   }
 }
@@ -662,6 +728,14 @@ export const searchCatalogue = (entries, query, translate = value => value) => {
     if (!translated.has(text)) translated.set(text, foldTerm(text + '\n' + translate(text)));
     return translated.get(text);
   }
+  // SIM17 ORD-RANK: a label (or its translation) equal to the query comes first, then labels that start with it; otherwise catalogue order.
+  const phrase = words.join(' ');
+  const rank = entry => {
+    const names = term(entry.label).split('\n');
+    if (names.includes(phrase)) return 0;
+    if (entry.type === 'laboratory' && entry.terms?.some(value => term(value).split('\n').includes(phrase))) return 1;
+    return names.some(name => name.startsWith(phrase)) ? 2 : 3;
+  };
   return entries.filter(entry => {
     if (entry.type === 'laboratory' && words.length === 1 && panelQuery(words[0])) {
       return words[0] === 'egfr' ? entry.open.panelId === renalPair.id : bloodCountPanels.some(panel => panel.id === entry.open.panelId);
@@ -671,7 +745,7 @@ export const searchCatalogue = (entries, query, translate = value => value) => {
     const names = [entry.label, ...(entry.children || []), ...(entry.terms || [])];
     const text = [term(entry.specialty), term(entry.group), entry.site ? term(entry.site) : '', national ? foldTerm(names.join('\n')) : names.map(term).join('\n')].join('\n');
     return words.every(word => text.includes(word));
-  });
+  }).map(entry => [rank(entry), entry]).sort((a, b) => a[0] - b[0]).map(([, entry]) => entry);
 };
 
 // Order sets name lab panels, single tests, imaging studies with a region ("Radiograph · Chest") and services from the catalogue;
@@ -730,14 +804,20 @@ export function patientOrders(patientId, data) {
     ...mine(data.bedBookings).map(item => ({ kind: 'bed', id: item.id, label: `Bed booking · ${item.ward} · Bed ${item.bed}`, status: item.status, open: item.status === 'Booked', time: item.from, priority: 'Routine', requester: item.bookedBy, requesterId: item.bookedById, encounterId: null })),
   ].toSorted((a, b) => Number(b.open) - Number(a.open) || Date.parse(b.time) - Date.parse(a.time));
 }
+// SIM16: an MDT invites any clinical staff except the laboratory; convening and the decision stay with doctors (canAdmit).
+// A care assistant cannot answer (server/ehr-support.mjs careAssistantRoute), so is not invited.
+export const joinsConsilium = person => Boolean(person) && !isCareAssistant(person) && (person.baseRoles || [person.role]).some(role => role !== 'laboratory' && clinicalRoles.includes(role));
+// The convener records the plan once every invitee has answered or the meeting time has come: who did not answer stays visible.
+export const canRecordMdtDecision = (item, user, now) => item.requesterId === user?.id && (item.status === 'Completed' || (item.status === 'Invited' && Date.parse(item.at) <= Date.parse(now)));
 export const orderKinds = ['laboratory', 'blood', 'imaging', 'consultation', 'surgery', 'appointment', 'service', 'consilium', 'bed'];
 export const orderKindLabels = { laboratory: 'Laboratory', blood: 'Blood products', imaging: 'Imaging', consultation: 'Consultation', surgery: 'Surgery', appointment: 'Appointment', service: 'Service order', consilium: 'Consilium', bed: 'Bed booking' };
 
 // Fills {placeholders} of a notification or form template.
 export const fillTemplate = (text, values) => String(text).replace(/\{(\w+)\}/g, (match, key) => values[key] ?? match);
 // Record facts a form can use: {dob}, and {admission}, {discharge}, {diagnosis} and {ward} of the latest hospital stay.
+export const latestInpatientStay = record => record.encounters.filter(item => item.type === 'Inpatient' && item.status !== 'Cancelled').toSorted((a, b) => Date.parse(b.start) - Date.parse(a.start))[0];
 export function stayPlaceholders(record, language = 'en') {
-  const stay = record.encounters.filter(item => item.type === 'Inpatient' && item.status !== 'Cancelled').toSorted((a, b) => Date.parse(b.start) - Date.parse(a.start))[0];
+  const stay = latestInpatientStay(record);
   const day = value => value ? tallinnDate(value).split('-').reverse().join('.') : '–';
   const diagnoses = stay ? encounterDiagnoses(record, stay.id).map(item => item.code + ' ' + icd10Name(item.code, language)).join(', ') : '';
   return { dob: day(record.patient.dob), admission: day(stay?.start), discharge: stay && stay.status !== 'Active' ? day(stay.end) : '–', diagnosis: diagnoses || '–', ward: stay?.location || '–' };

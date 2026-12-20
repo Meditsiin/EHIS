@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { clickChartControl, findPatient, selectStaff } from './browser-ehr-controls.mjs';
-import { infusionState } from '../ehr/model.js';
+import { infusionState, tallinnMinute } from '../ehr/model.js';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = await createTestSite(path.join(tmpdir(), 'ehr-nursing-ui-'));
@@ -25,9 +25,9 @@ try {
     server.once('error', reject);
   });
   browser = await chromium.launch({ channel: 'msedge', headless: true });
-  async function staff(user) {
-    const context = await browser.newContext({ locale: 'et-EE', timezoneId: 'Europe/Tallinn', viewport: process.env.EHR_UI_MOBILE === '1' ? { width: 390, height: 844 } : { width: 1440, height: 1000 } });
-    await context.addInitScript(() => localStorage.setItem('ehis.language', 'et'));
+  async function staff(user, language = 'et') {
+    const context = await browser.newContext({ locale: language === 'et' ? 'et-EE' : 'en-GB', timezoneId: 'Europe/Tallinn', viewport: process.env.EHR_UI_MOBILE === '1' ? { width: 390, height: 844 } : { width: 1440, height: 1000 } });
+    await context.addInitScript(value => localStorage.setItem('ehis.language', value), language);
     const page = await context.newPage();
     page.setDefaultTimeout(30000);
     page.on('pageerror', error => errors.push(`${user}: ${error.message}`));
@@ -67,7 +67,7 @@ try {
   const record = async (page, id = maya) => (await workspace(page)).records.find(item => item.patient.id === id);
   async function more(page, selector) { await clickChartControl(page.locator(selector)); }
   async function submit(page, id) { await page.locator(`button[form="${id}"]`).click(); await page.locator('#' + id).waitFor({ state: 'hidden' }); }
-  async function scores(page, id) { await care(page, 'chart'); await more(page, '[data-pc-scores]'); await page.locator(`[data-pc-score="${id}"]`).click(); }
+  async function scores(page, id) { await care(page, 'chart'); await more(page, '[data-pc-scores]'); await page.locator(`[data-pc-score="${id}"]`).first().click(); }
   async function scoreFill(page, choices = {}) {
     for (const select of await page.locator('#pc-score-form select[data-pc-item]').all()) { const key = await select.getAttribute('data-pc-item'); await select.selectOption(String(choices[key] ?? 0)); }
     await submit(page, 'pc-score-form');
@@ -109,8 +109,73 @@ try {
     await nurse.locator('[data-nu-problem]').click(); await nurse.locator('#nu-diagnosis').selectOption('ND-MOB'); await nurse.locator('#nu-goal').fill('Säilitada terve nahk.');
     for (const field of await nurse.locator('[name="nu-int"]').all()) if (await field.isChecked()) await field.uncheck();
     await nurse.locator('[name="nu-int"][value="reposition"]').check(); await nurse.locator('#nu-every-reposition').selectOption('2');
-    assert.match(await nurse.locator('#nu-problem-form').innerText(), /demo/); await submit(nurse, 'nu-problem-form');
+    assert.match(await nurse.locator('#nu-problem-form').innerText(), /Soovitatud viimase õendusanamneesi ja riskiskooride põhjal/); await submit(nurse, 'nu-problem-form');
     assert.ok((await workspace(nurse)).nursing.entries.some(item => item.patientId === maya && item.kind === 'problem' && item.diagnosisId === 'ND-MOB'));
+  });
+  await check([], 'Nurse finds the safety diagnosis and schedules a single reassessment', async () => {
+    const start = '2026-12-04T08:30:00Z', reviewAt = '2026-12-05T08:00:00Z';
+    const specialty = (kind, values) => doctor.request.post(url + '/api/ehr/specialties', { headers: { 'X-Demo-Role': 'clinician' }, data: { patientId: maya, encounterId: 'current', kind, values } });
+    const observation = await specialty('observation', { start, observationLevel: 'Continuous 1:1', observationMinutes: 15, nurseId: 'demo-jaana', orderedById: 'demo-andres', reason: 'Fictional teaching case' });
+    assert.ok(observation.ok(), await observation.text());
+    await chart(nurse); await care(nurse, 'nursing-care'); await nurse.locator('[data-nu-tab="plan"]').click();
+    await nurse.locator('[data-nu-problem=""]').click();
+    const search = nurse.locator('[data-search-select="nu-diagnosis"] [data-choice-search]');
+    await search.fill('enesetapu risk');
+    await search.press('Enter');
+    assert.equal(await nurse.locator('#nu-diagnosis').inputValue(), 'ND-SUI');
+    await close(nurse);
+    const safety = await specialty('safetyPlan', { time: start, risks: ['Suicide', 'Self-harm'], riskLevel: 'High', concerns: 'Fictional teaching case', warningSigns: 'Discussed', coping: 'Discussed', support: 'Discussed', contact: 'Discussed', responsibleId: 'demo-andres', reviewAt });
+    assert.ok(safety.ok(), await safety.text());
+    await chart(nurse); await care(nurse, 'nursing-care'); await nurse.locator('[data-nu-tab="plan"]').click();
+    await nurse.locator('[data-nu-problem=""]').click();
+    assert.equal(await nurse.locator('#nu-diagnosis').inputValue(), 'ND-SUI');
+    assert.match(await nurse.locator('#nu-safety-context').innerText(), /15/);
+    for (const field of await nurse.locator('[name="nu-int"]').all()) if (await field.isChecked()) await field.uncheck();
+    await nurse.locator('[name="nu-int"][value="safety-reassessment"]').check();
+    await nurse.locator('#nu-due-safety-reassessment').fill('04.12.2026 17:45');
+    await submit(nurse, 'nu-problem-form');
+    const problem = (await workspace(nurse)).nursing.entries.find(item => item.patientId === maya && item.diagnosisId === 'ND-SUI');
+    assert.deepEqual(problem.interventions, [{ id: 'safety-reassessment', dueAt: '2026-12-04T15:45:00.000Z' }]);
+    const card = nurse.locator('.nursing-problem').filter({ has: nurse.locator(`[data-nu-plan="${problem.id}"]`) });
+    assert.equal(await card.locator('[data-spc-record]').count(), 2);
+    assert.equal(await card.locator('.dose-chip').count(), 1);
+    assert.match(await card.locator('.dose-chip').innerText(), /17:45/);
+    const english = await staff('demo-jaana', 'en');
+    try {
+      await chart(english); await care(english, 'nursing-care'); await english.locator('[data-nu-tab="plan"]').click();
+      const saved = english.locator('.nursing-problem').filter({ has: english.locator(`[data-nu-plan="${problem.id}"]`) });
+      assert.match(await saved.innerText(), /Continuous 1:1/);
+      assert.match(await saved.innerText(), /Reassess suicide and self-harm risk/);
+    } finally { await english.context().close(); }
+  });
+  await check([], 'Nursing report history permits a reasoned correction by the reporter only', async () => {
+    const current = await workspace(nurse);
+    const time = new Date(Date.parse(current.now) - 600000).toISOString();
+    const earlier = new Date(Date.parse(time) - 240000).toISOString();
+    const report = await nurse.request.post(url + '/api/ehr/incidents', { headers: { 'X-Demo-Role': 'clinician' }, data: {
+      patientId: maya, encounterId: 'current', typeId: 'inc-fall', time,
+      harm: 'No harm', description: 'Libises voodi kõrval. Vigastusi ei olnud.',
+    } });
+    assert.equal(report.ok(), true, await report.text());
+    const incident = (await report.json()).admin.incidents.find(item => item.patientId === maya && item.time === time);
+    assert.ok(incident);
+    await chart(nurse); await care(nurse, 'nursing-care'); await nurse.locator('[data-nu-tab="plan"]').click();
+    const reports = nurse.locator('#workspace [data-adm-incident-reports]:visible');
+    assert.match(await reports.innerText(), /Minu juhtumiteated/);
+    await reports.click();
+    await nurse.locator('dialog [data-adm-incident="' + incident.id + '"]').click();
+    await nurse.locator('dialog [data-adm-incident-correct]').click();
+    const [day, at] = tallinnMinute(earlier).split('T');
+    await nurse.locator('#adm-correct-incident-time').fill(day.split('-').reverse().join('.') + ' ' + at);
+    await nurse.locator('#adm-correct-incident-reason').fill('Kontrollitud vaatluslehelt.');
+    await submit(nurse, 'adm-correct-incident-form');
+    await nurse.locator('dialog [data-adm-incident-correct]').waitFor();
+    assert.match(await nurse.locator('dialog[open]').innerText(), /Kontrollitud vaatluslehelt/);
+    const revised = (await workspace(nurse)).admin.incidents.find(item => item.id === incident.id);
+    assert.equal(tallinnMinute(revised.time), tallinnMinute(earlier));
+    assert.equal(revised.log.at(-1).previousTime, time);
+    await close(nurse);
+    assert.ok(!(await workspace(next)).admin.incidents.some(item => item.id === incident.id));
   });
   let nursingOrders;
   await check([78], 'Doctor assigns five nursing orders; nurse filters ward and completes three together', async () => {
@@ -181,25 +246,44 @@ try {
   await check([83], 'Nurse orders diabetes/gluten-free meals, supplement and an enteral nutrition plan', async () => {
     await specialty(nurse, 'nutrition', 'dietOrder'); await nurse.locator('[data-multi="spc-restrictions"][value="diabetic"]').check(); await nurse.locator('[data-multi="spc-restrictions"][value="gluten"]').check();
     for (const meal of ['breakfast', 'lunch', 'dinner']) await nurse.locator(`[data-multi="spc-meals"][value="${meal}"]`).check(); await nurse.locator('#spc-supplementId').selectOption('ons-compact'); await nurse.locator('.rich-text-editor:has(#spc-note) .rich-text-surface').fill('Lisatoit ja gluteenivaba eine.'); await submit(nurse, 'spc-form');
-    await nurse.locator('[data-spc-kitchen]').click(); await nurse.locator('.header-patient[data-patient-context="DEMO-2048"]').waitFor(); assert.match(await nurse.locator('dialog').innerText(), /Lisatoit ja gluteenivaba eine/); await close(nurse);
+    await nurse.locator('[data-spc-kitchen=""]').click(); await nurse.locator('.header-patient[data-patient-context="DEMO-2048"]').waitFor(); assert.match(await nurse.locator('dialog').innerText(), /Lisatoit ja gluteenivaba eine/); await close(nurse);
     await specialty(nurse, 'nutrition', 'nutritionPlan'); await nurse.locator('#spc-heightCm').fill('170'); await nurse.locator('#spc-kcalPerKg').fill('25'); await nurse.locator('#spc-proteinPerKg').fill('1,2'); await nurse.locator('#spc-fluidPerKg').fill('30'); await nurse.locator('#spc-route').selectOption('Enteral'); await nurse.locator('#spc-productId').selectOption('ons-compact'); await nurse.locator('#spc-hours').fill('20'); await nurse.locator('.rich-text-editor:has(#spc-goals) .rich-text-surface').fill('Toita sondi kaudu ja hinnata taluvust.'); await submit(nurse, 'spc-form');
     const plan = (await record(nurse)).specialties.filter(item => item.kind === 'nutritionPlan').at(-1); await nurse.locator(`#workspace [data-spc-record="${plan.id}"]`).click(); await nurse.locator('[data-spc-act="sign"]').click(); await close(nurse);
   });
   await check([84], 'Overdue repositioning stays undone while next-shift nurse receives a high-priority task', async () => {
     await nurse.request.post(url + '/api/ehr/simulation/clock', { data: { now: '2026-12-04T14:00' } }); await nurse.reload(); await chart(nurse); await care(nurse, 'nursing-care');
-    await nurse.locator('[data-nu-care-handover*="|reposition|"]').first().click(); await selectStaff(nurse, 'pc-task-assignee', 'demo-piret'); await submit(nurse, 'pc-task-create-form');
+    const handoff = nurse.locator('[data-nu-care-handover*="|reposition|"]').first();
+    const group = handoff.locator('xpath=ancestor::details[1]');
+    await group.locator('summary').click();
+    await handoff.click(); await selectStaff(nurse, 'pc-task-assignee', 'demo-piret'); await submit(nurse, 'pc-task-create-form');
     const task = (await workspace(nurse)).tasks.find(task => task.source); assert.equal(task.assignedTo, 'demo-piret'); assert.equal(task.priority, 'High'); assert.equal(task.source.interventionId, 'reposition');
     await next.reload(); await workarea(next, 'tasks');
     await next.locator('[data-task-scope="assigned"]').click();
     await next.locator(`[data-pc-assign-task="${task.id}"]`).waitFor();
-    assert.match(await nurse.locator('#workspace').innerText(), /Piret Nõmm/);
+    assert.match(await nurse.locator('#workspace .nu-slot-group summary').allInnerTexts().then(rows => rows.join(' ')), /Piret Nõmm/);
   });
   await check([85], 'Monitor wristband guard, import, unlink and same-bed reuse keep readings with each patient', async () => {
+    const importMonitor = async patientId => {
+      const [response] = await Promise.all([
+        nurse.waitForResponse(item => item.request().method() === 'POST' && item.url() === `${url}/api/ehr/icu/${patientId}/monitor`),
+        nurse.locator('[data-icu="monitor"]').click(),
+      ]);
+      assert.ok(response.ok(), await response.text());
+    };
     await detail(nurse, 'careProfile', { 'detail-care-profile': 'Intensive care' }); await care(nurse, 'icu'); await nurse.locator('[data-icu="monitor-link"]').click(); await nurse.locator('#icu-monitor-wristband').fill('DEMO-2051'); await nurse.locator('button[form="icu-monitor-link"]').click(); await nurse.locator('#dialog-error').waitFor({ state: 'visible' });
-    await nurse.locator('#icu-monitor-wristband').fill(maya); await submit(nurse, 'icu-monitor-link'); await nurse.locator('[data-icu="monitor"]').click(); await nurse.locator('[data-icu="monitor-unlink"]').waitFor();
+    await nurse.locator('#icu-monitor-wristband').fill(maya); await submit(nurse, 'icu-monitor-link'); await importMonitor(maya);
     const first = (await record(nurse)).vitals.filter(item => /Bedside monitor/.test(item.source || '')); assert.ok(first.length);
-    await nurse.locator('[data-icu="monitor-unlink"]').click(); await nurse.locator('[data-icu="monitor-link"]').waitFor(); await detail(nurse, 'location', { 'detail-ward': 'Ward 4B', 'detail-bed': '12' });
-    await chart(nurse, 'DEMO-2051'); await detail(nurse, 'location', { 'detail-ward': 'ICU', 'detail-bed': '1' }); await detail(nurse, 'careProfile', { 'detail-care-profile': 'Intensive care' }); await care(nurse, 'icu'); await nurse.locator('[data-icu="monitor-link"]').click(); await nurse.locator('#icu-monitor-wristband').fill('DEMO-2051'); await submit(nurse, 'icu-monitor-link'); await nurse.locator('[data-icu="monitor"]').click();
+    async function releaseAfterCleaning(bedId) {
+      assert.equal((await workspace(nurse)).bedStatuses[bedId], 'Cleaning');
+      const response = await doctor.request.put(url + '/api/ehr/beds/' + bedId, {
+        headers: { 'X-Demo-Role': 'clinician' }, data: { status: 'Available' },
+      });
+      assert.ok(response.ok(), await response.text());
+    }
+    await releaseAfterCleaning('4b-12');
+    await nurse.locator('[data-icu="monitor-unlink"]').click(); await nurse.locator('[data-icu="monitor-link"]').waitFor(); await chart(nurse); await detail(nurse, 'location', { 'detail-ward': 'Ward 4B', 'detail-bed': '12' });
+    await releaseAfterCleaning('icu-1');
+    await chart(nurse, 'DEMO-2051'); await detail(nurse, 'location', { 'detail-ward': 'ICU', 'detail-bed': '1' }); await detail(nurse, 'careProfile', { 'detail-care-profile': 'Intensive care' }); await care(nurse, 'icu'); await nurse.locator('[data-icu="monitor-link"]').click(); await nurse.locator('#icu-monitor-wristband').fill('DEMO-2051'); await submit(nurse, 'icu-monitor-link'); await importMonitor('DEMO-2051');
     const second = (await record(nurse, 'DEMO-2051')).vitals; assert.ok(second.some(item => /Bedside monitor/.test(item.source || ''))); assert.ok(second.every(item => !first.some(previous => previous.id === item.id)));
   });
   await check([86], 'Respiratory support changes CPAP to nasal cannula with its earlier values in history', async () => {
@@ -210,7 +294,7 @@ try {
     await nurse.locator('#spc-mode').selectOption('CPAP'); await nurse.locator('#spc-pressure').fill('8'); await nurse.locator('#spc-fio2').fill('40'); await submit(nurse, 'spc-form');
     const support = (await record(nurse)).specialties.find(item => item.kind === 'respiratorySupport'); await nurse.locator(`#workspace [data-spc-record="${support.id}"]`).click(); await nurse.locator('[data-spc-edit]').click();
     assert.equal(await nurse.locator('#spc-mode').inputValue(), 'CPAP', 'Editing retains the recorded mode');
-    await nurse.locator('#spc-mode').selectOption('Nasal cannula'); assert.equal(await nurse.locator('#spc-pressure').isVisible(), false); assert.equal(await nurse.locator('#spc-pressure').inputValue(), ''); assert.equal(await nurse.locator('#spc-fio2').inputValue(), ''); await nurse.locator('#spc-flow').fill('2'); await submit(nurse, 'spc-form');
+    await nurse.locator('#spc-mode').selectOption('Nasal cannula'); assert.equal(await nurse.locator('#spc-pressure').isVisible(), false); assert.equal(await nurse.locator('#spc-pressure').inputValue(), ''); assert.equal(await nurse.locator('#spc-fio2').inputValue(), '40', 'A mode change keeps the settings both modes share'); await nurse.locator('#spc-fio2').fill(''); await nurse.locator('#spc-flow').fill('2'); await submit(nurse, 'spc-form');
     await close(nurse);
     await nurse.locator(`#workspace [data-spc-record="${support.id}"]`).click();
     const trend = nurse.locator('dialog .resp-trends');
@@ -228,9 +312,9 @@ try {
     const history = await (await nurse.request.get(url + `/api/ehr/patients/${maya}/history`)).json(); assert.ok(history.history.some(item => item.entityId === support.id && item.before?.values.mode === 'CPAP' && item.after.values.flow === 2)); await close(nurse);
   });
   await check([87], 'Doctor replaces running saline with 60 mL/h and KCl; nurse and pump show 20 mmol/L', async () => {
-    await chart(doctor); await care(doctor, 'medications'); await doctor.locator('[data-action="new-prescription"]').click(); await doctor.locator('#rx-search').fill('saline'); await doctor.locator('[data-rx-pick="saline"]').click(); await doctor.locator('#rx-dose').fill('500 mL'); await doctor.locator('#rx-frequency').selectOption('Continuous'); await doctor.locator('#rx-rate').fill('50'); await submit(doctor, 'rx-form');
+    await chart(doctor); await care(doctor, 'medications'); await doctor.locator('[data-action="new-prescription"]').click(); await doctor.locator('#rx-search').fill('saline'); await doctor.locator('[data-rx-pick="saline"]').click(); await doctor.locator('#rx-dose').fill('500 mL'); await doctor.locator('#rx-frequency').selectOption('Continuous'); await doctor.locator('#rx-rate').fill('50'); assert.match(await doctor.locator('#rx-infusion').innerText(), /Ühekordne manustamine/); await submit(doctor, 'rx-form');
     const original = (await record(doctor)).medications.find(item => item.drugId === 'saline' && item.status === 'Active');
-    async function infusion(id, action, doubleCheck = false) { await chart(nurse); await care(nurse, 'medications'); await nurse.locator('[data-med-view="list"]').click(); await nurse.locator(`[data-med="${id}"]`).first().click(); await nurse.locator('[data-infusion]').click(); await nurse.locator('#infusion-action').selectOption(action); if (doubleCheck) { await selectStaff(nurse, 'dose-second', 'demo-piret'); await nurse.locator('#dose-second-password').fill('ehr-demo'); } await submit(nurse, 'infusion-form'); }
+    async function infusion(id, action) { await chart(nurse); await care(nurse, 'medications'); await nurse.locator('[data-med-view="list"]').click(); await nurse.locator(`[data-med="${id}"]`).first().click(); await nurse.locator('[data-infusion]').click(); await nurse.locator('#infusion-action').selectOption(action); await submit(nurse, 'infusion-form'); }
     await infusion(original.id, 'started'); await doctor.locator(`[data-med="${original.id}"]`).first().click(); await doctor.locator('[data-change-med]').click(); await doctor.locator('#rx-rate').fill('60'); await submit(doctor, 'rx-form');
     const rateRecord = await record(doctor), rateOnly = rateRecord.medications.find(item => item.replaces === original.id);
     assert.deepEqual([infusionState(rateRecord, rateOnly).running, infusionState(rateRecord, rateOnly).rate], [true, 50], 'A rate-only replacement preserves the running pump at its actual prior rate');
@@ -239,8 +323,15 @@ try {
     assert.equal(await nurse.locator('#infusion-action option[value="rate"]').count(), 1); await nurse.locator('#infusion-action').selectOption('rate'); await submit(nurse, 'infusion-form');
     assert.equal(infusionState(await record(nurse), rateOnly).rate, 60);
     await doctor.locator(`[data-med="${rateOnly.id}"]`).first().click(); await doctor.locator('[data-change-med]').click(); await doctor.locator('[data-add-additive]').click(); await doctor.locator('[data-additive]').selectOption('kcl'); await doctor.locator('[data-additive-amount]').selectOption('10 mL'); await submit(doctor, 'rx-form');
-    const replacement = (await record(doctor)).medications.find(item => item.replaces === rateOnly.id); await infusion(rateOnly.id, 'stopped'); await infusion(replacement.id, 'started', true); await care(nurse, 'icu'); await nurse.locator('[data-icu="pumps"]').click(); await nurse.getByText('20 mmol/L', { exact: false }).waitFor();
+    const replacement = (await record(doctor)).medications.find(item => item.replaces === rateOnly.id); await infusion(rateOnly.id, 'stopped'); await infusion(replacement.id, 'started'); await care(nurse, 'icu'); await nurse.locator('[data-icu="pumps"]').click(); await nurse.getByText('20 mmol/L', { exact: false }).waitFor();
     const pumps = (await workspace(nurse)).orIcu.icu.filter(item => item.kind === 'pumps' && item.patientId === maya).at(-1).readings; assert.deepEqual([pumps.find(item => item.medicationId === replacement.id).rate, pumps.find(item => item.medicationId === replacement.id).additives[0].concentrationMmolL], [60, 20]);
+    await care(nurse, 'nursing-care');
+    await nurse.locator('[data-nu-tab="handover"]').click();
+    await nurse.locator('[data-nu-summary="handover"]').click();
+    const handover = await nurse.locator('#nu-summary-text').inputValue();
+    assert.match(handover, /60 mL\/h.*10 mmol.*Kott tühjeneb.*arvutuslik aeg/);
+    await nurse.keyboard.press('Escape');
+    await nurse.locator('#nu-summary-text').waitFor({ state: 'hidden' });
   });
   await check([88], 'Nurse adds enteral intake, urine and drainage and corrects one balance entry', async () => {
     await care(nurse, 'nursing-care'); await nurse.locator('[data-nu-tab="fluids"]').click();
@@ -255,7 +346,7 @@ try {
   await check([90], 'Daily delirium tasks hand over to the next nurse and require a score before completion', async () => {
     await workarea(doctor, 'tasks'); await doctor.locator('[data-pc-task-new]').first().click(); await doctor.locator('#pc-task-patient').selectOption(maya); await selectStaff(doctor, 'pc-task-assignee', 'demo-jaana'); await doctor.locator('#pc-task-label').fill('Igapäevane deliiriumi hindamine'); await doctor.locator('#pc-task-score').selectOption('camicu'); await doctor.locator('#pc-task-count').fill('2'); await submit(doctor, 'pc-task-create-form');
     const task = (await workspace(doctor)).tasks.find(task => task.label === 'Igapäevane deliiriumi hindamine'); await nurse.reload(); await workarea(nurse, 'tasks'); await nurse.locator(`[data-pc-assign-task="${task.id}"]`).click(); await selectStaff(nurse, 'pc-task-assignee', 'demo-piret'); await nurse.locator('#pc-task-reason').fill('Üleandmine järgmisele vahetusele'); await submit(nurse, 'pc-task-assign-form');
-    await next.reload(); await workarea(next, 'tasks'); await next.locator(`[data-pc-score-task="${task.id}"]`).click(); await scoreFill(next, { acute: 1, inattention: 1, rass: 5, thinking: 1 }); const data = await workspace(next); assert.equal(data.tasks.find(item => item.id === task.id).status, 'done'); assert.ok(data.tasks.some(item => item.label === task.label && item.status === 'open'));
+    await next.reload(); await workarea(next, 'tasks'); await next.locator('[data-task-scope="assigned"]').click(); await next.locator(`[data-pc-score-task="${task.id}"]`).click(); await scoreFill(next, { acute: 1, inattention: 1, rass: 5, thinking: 1 }); const data = await workspace(next); assert.equal(data.tasks.find(item => item.id === task.id).status, 'done'); assert.ok(data.tasks.some(item => item.label === task.label && item.status === 'open'));
     await chart(next); await more(next, '[data-pc-scores]'); const result = (await record(next)).scores.at(-1); await next.locator(`[data-pc-result="${result.id}"]`).click(); assert.equal(await next.locator('.pc-score-trend').count(), 1); await close(next);
   });
   await check([91], 'Doctor books recurring dialysis, nurse links a completed session and fluid removal', async () => {

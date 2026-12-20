@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { startEhr } from '../scripts/clinical-review/harness.mjs';
 import { mayCompileNote } from '../ehr/note-access.js';
-import { previousEntry, outsideEncounter, noteIsEmpty, documentTemplate, withoutSections } from '../ehr/documents.js';
+import { previousEntry, outsideEncounter, noteIsEmpty, documentTemplate, withoutSections, composerEncounterId } from '../ehr/documents.js';
+import { clinicalWorkItems } from '../ehr/clinical-worklist.js';
 
 const patientId = 'DEMO-2048';
 const base = { patientId, encounterId: 'current', kind: 'clinical' };
@@ -234,10 +235,10 @@ test('X12: a note timed outside its encounter is flagged', () => {
   assert.equal(outsideEncounter(active, '2027-01-07T09:00:00Z'), true, 'an active stay still has a start');
   assert.equal(outsideEncounter({ ...visit, status: 'Completed' }, '2027-01-09T12:00:00Z'), false, 'the 24-hour grace period is inclusive');
   assert.equal(outsideEncounter({ ...visit, status: 'Completed' }, '2027-01-09T12:00:01Z'), true);
-  assert.equal(outsideEncounter({ start: '2027-01-11T05:45:20.500Z' }, '2027-01-11T05:45:00.000Z'), false, 'the visit’s opening minute (SIM12 0N12)');
+  assert.equal(outsideEncounter({ start: '2027-01-11T05:45:20.500Z' }, '2027-01-11T05:45:00.000Z'), false, 'the visit’s opening minute');
 });
 
-test('SIM12 drafts: the author deletes an own draft; untouched form headings count as empty', async () => {
+test('Drafts: the author deletes an own draft; untouched form headings count as empty', async () => {
   const { app, doctor, student } = await setup();
   try {
     const draft = createdNote(ok(await student('/notes', 'POST', { ...base, body: 'Draft to delete', status: 'Draft' })), 'Draft to delete');
@@ -274,7 +275,7 @@ test('a finished note is marked entered in error with a reason by its author or 
   } finally { await app.close(); }
 });
 
-test('SIM12 3S1: a nursing student documents as a nurse and a mentor nurse countersigns', async () => {
+test('a nursing student documents as a nurse and a mentor nurse countersigns', async () => {
   const { app, doctor, nurse } = await setup();
   try {
     ok(await doctor('/admin/users/demo-piret', 'PUT', { roles: ['nursing-student'], admin: false, headOf: null, grants: [], revokes: [], idleMinutes: null }));
@@ -288,8 +289,46 @@ test('SIM12 3S1: a nursing student documents as a nurse and a mentor nurse count
   } finally { await app.close(); }
 });
 
-test('SIM12 5W9: the epicrisis anamnesis leaves out the admission plan and working diagnosis', () => {
+test('the epicrisis anamnesis leaves out the admission plan and working diagnosis', () => {
   const body = 'Reason for admission:\nChest pain\n\nWorking diagnosis:\nACS?\n\nTreatment plan:\nAspirin, troponin\n\nObjective findings:\nBP 140/90';
   assert.equal(withoutSections(body, 'admission', ['Working diagnosis', 'Treatment plan']), 'Reason for admission:\nChest pain\n\nObjective findings:\nBP 140/90');
   assert.equal(withoutSections('Free text only', 'admission', ['Treatment plan']), 'Free text only');
+});
+
+test('a resident’s referral answer countersigned by a doctor who is not a recipient answers the referral', async () => {
+  const { app, doctor, resident } = await setup();
+  const cosigner = app.client('demo-siim');
+  try {
+    const referralId = ok(await doctor('/referrals', 'POST', { patientId, encounterId: 'current', targetType: 'colleague', targetId: 'demo-rasmus', priority: 'Routine', question: 'Please review the anticoagulation.' })).referrals.find(item => item.requesterId === 'demo-andres' && item.targetId === 'demo-rasmus').id;
+    const answered = ok(await resident('/notes', 'POST', { ...base, kind: 'consultation', body: 'Continue apixaban.', referralId }));
+    const note = createdNote(answered, 'Continue apixaban.');
+    assert.equal(note.status, 'Awaiting signature');
+    assert.equal(answered.referrals.find(item => item.id === referralId).status, 'Requested', 'not answered before the countersignature');
+    const signed = ok(await cosigner(`/notes/${note.id}/sign`, 'POST', { expectedVersion: note.version }));
+    assert.equal(signed.referrals.find(item => item.id === referralId).status, 'Answered');
+  } finally { await app.close(); }
+});
+
+test('an unread colleague message is listed in the recipient’s My work until read', async () => {
+  const { app, doctor } = await setup();
+  const pharmacist = app.client('demo-apteek');
+  try {
+    ok(await pharmacist(`/patients/${patientId}/access`, 'POST', { reason: { kind: 'consultation', text: 'Medication review' } }));
+    ok(await pharmacist('/teamwork/messages', 'POST', { patientId, recipientId: 'demo-andres', text: 'Reduce enoxaparin: eGFR 28.' }));
+    const messages = data => clinicalWorkItems({ records: data.records, state: data, user: data.currentUser, now: data.now }).filter(item => item.kind === 'message');
+    const rows = messages(ok(await doctor('/workspace')));
+    assert.deepEqual(rows.map(row => [row.patientId, row.label]), [[patientId, 'Reduce enoxaparin: eGFR 28.']]);
+    assert.deepEqual(messages(ok(await doctor(`/teamwork/messages/${rows[0].action.sourceId}/read`, 'POST', {}))), []);
+  } finally { await app.close(); }
+});
+
+test('a consult requested in a closed ED visit is answered in the current stay', () => {
+  const ed = { id: 'ENC-ED', type: 'Emergency', status: 'Completed', start: '2027-03-11T06:20:00Z' };
+  const ward = { id: 'ENC-WARD', type: 'Inpatient', status: 'Active', start: '2027-03-11T10:00:00Z' };
+  assert.equal(composerEncounterId({ encounters: [ed, ward] }, 'ENC-ED', 'all'), 'ENC-WARD');
+  assert.equal(composerEncounterId({ encounters: [ed, { ...ward, status: 'Active', id: 'ENC-OPEN' }] }, 'ENC-OPEN', 'ENC-ED'), 'ENC-OPEN');
+  assert.equal(composerEncounterId({ encounters: [ed, ward] }, 'ENC-ED', 'ENC-ED'), 'ENC-ED', 'a visit the user chose stays chosen');
+  // After discharge nothing is open: the latest stay, not the earlier ED visit.
+  assert.equal(composerEncounterId({ encounters: [ed, { ...ward, status: 'Completed' }] }, 'ENC-ED', 'all'), 'ENC-WARD');
+  assert.equal(composerEncounterId({ encounters: [] }), 'current');
 });

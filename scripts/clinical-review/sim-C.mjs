@@ -7,6 +7,7 @@ import { createTestSite, removeTestSite, testFinding } from '../test-site.mjs';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { startEhr, recorder, repo, load } from './harness.mjs';
+import { clickChartControl } from '../browser-ehr-controls.mjs';
 
 const args = process.argv.slice(2), only = args.map(Number).filter(Boolean), noBrowser = args.includes('--no-browser');
 const r = recorder();
@@ -229,7 +230,7 @@ await task(50, async step => {
     for (const [route, method, body] of tries) results.push(await andres(route, method, body));
     const changed = results.find(ok), priorityUi = /img-priority-change|data-img-priority|imaging-orders\/\$\{[^}]+\}\/(priority|update)/;
     step('doctor changes the priority of the queued radiology order', Boolean(changed) && ui(priorityUi, ['radiology.js', 'study-scheduling.js']), `${tries.map(([route, method], index) => `${method} ${route.replace(imaging.id, ':id')}: ${results[index].status}`).join('; ')}; ${uiEvidence(priorityUi, ['radiology.js', 'study-scheduling.js'])} — only cancel and order again`);
-    response = await andres(`/imaging-orders/${imaging.id}/cancel`, 'POST', { expectedVersion: changed?.data.imagingOrders.find(item => item.id === imaging.id).version || imaging.version });
+    response = await andres(`/imaging-orders/${imaging.id}/cancel`, 'POST', { reason: 'Reordered as urgent', expectedVersion: changed?.data.imagingOrders.find(item => item.id === imaging.id).version || imaging.version });
     const again = ok(response) ? await andres('/imaging-orders', 'POST', { patientId: maya, ...imagingBody(response.data, 'us', { region: 'abdomen', question: 'Gallstones?', priority: 'Urgent' }) }) : response;
     const first = ok(again) ? getStaffItems({ role: 'radiology', records: again.data.records, orders: again.data.orders, staffUpdates: again.data.staffUpdates })[0] : null;
     step('workaround: cancel and order again as urgent; radiology sees the urgent order first', first?.priority === 'Urgent', ok(again) ? `first work item: ${first?.label} · ${first?.priority}` : err(again));
@@ -399,6 +400,8 @@ await task(56, async step => {
   await labStatus(jaana, maya, id, 'Collected'); await labStatus(lab, maya, id, 'Specimen received');
   let data = (await lab('/workspace')).data;
   const reason = data.orderConfig.reasons.find(item => /haemoly/i.test(item.label))?.label;
+  // SIM16 decision 9: the laboratory lead changes laboratory catalogues; the administrator grants the right.
+  await andres('/admin/users/demo-anneli', 'PUT', { roles: ['laboratory'], admin: false, headOf: null, grants: ['manageLabCatalogues'], revokes: [], idleMinutes: null });
   let response = await lab('/io-config/qualityRules', 'POST', { items: [{ marker: 'Haemolysis index', limit: 0, tests: 'potassium', action: 'Cancel and collect a new sample' }], expectedVersion: data.infectionOncology.config.versions?.qualityRules ?? 0 });
   if (ok(response)) response = await lab(`/lab-quality/${encodeURIComponent(id)}`, 'POST', { patientId: maya, action: 'import' });
   step('laboratory reads the analyser’s haemolysis index and the quality rule proposes rejection', ok(response) && rowsOf(response.data, 'quality')[0]?.findings.length > 0, ok(response) ? rowsOf(response.data, 'quality')[0].findings.map(item => `${item.marker} → ${item.action}`).join(', ') : err(response));
@@ -521,12 +524,16 @@ await task(107, async step => {
   step('the first pack is issued as emergency blood orders (4 red cells : 4 plasma : 1 platelets)', orders.length === 3 && orders.every(order => order.urgency === 'Emergency' && order.mtpId === protocol?.id), orders.map(order => `${order.id} ${order.productId}×${order.units}`).join(', '));
   let order = orders.find(item => item.productId === 'rbc');
   if (!order) return;
-  const wrongGroup = await jaana(`/blood-orders/${order.id}/emergency`, 'POST', { unitNumber: 'EMERG-A-POS-1', group: 'A+', time: at('10:00'), expectedVersion: order.version || 1 });
-  response = await jaana(`/blood-orders/${order.id}/emergency`, 'POST', { unitNumber: 'EMERG-O-NEG-1', group: 'O-', time: at('10:00'), expectedVersion: order.version || 1 });
+  // SIM17: the blood bank releases the uncrossmatched unit; the nurse picks it and starts it.
+  const release = (unitNumber, group) => lab(`/blood-orders/${order.id}/emergency-release`, 'POST', { unitNumber, group, expiry: '2026-12-20', time: at('09:55'), receivedById: 'demo-jaana', expectedVersion: order.version || 1 });
+  const wrongGroup = await release('EMERG-A-POS-1', 'A+');
+  response = await release('EMERG-O-NEG-1', 'O-');
+  if (ok(response)) order = recordOf(response.data, leo).bloodOrders.find(item => item.id === order.id);
+  response = await jaana(`/blood-orders/${order.id}/emergency`, 'POST', { unitNumber: 'EMERG-O-NEG-1', time: at('10:00'), expectedVersion: order.version || 1 });
   order = ok(response) ? recordOf(response.data, leo).bloodOrders.find(item => item.id === order.id) : order;
   const unit = order.unitsIssued.find(item => item.number === 'EMERG-O-NEG-1');
   step('emergency issue: an uncrossmatched O-negative unit is given at once and documented', ok(response) && unit?.status === 'Transfusing' && unit.incomplete && wrongGroup.status === 409, ok(response) ? `${unit.number} ${unit.group} started by ${unit.start.by}, listed under Complete later; A+ unit: ${err(wrongGroup)}` : err(response));
-  response = await jaana(`/blood-orders/${order.id}/complete`, 'POST', { unitNumber: 'EMERG-O-NEG-1', result: 'Compatible', wristband: leo, secondCheckerId: 'demo-piret', time: at('10:25'), volume: 280, expectedVersion: order.version });
+  response = await jaana(`/blood-orders/${order.id}/complete`, 'POST', { unitNumber: 'EMERG-O-NEG-1', wristband: leo, secondCheckerId: 'demo-piret', time: at('10:25'), volume: 280, expectedVersion: order.version });
   const done = ok(response) ? recordOf(response.data, leo).bloodOrders.find(item => item.id === order.id).unitsIssued.find(item => item.number === 'EMERG-O-NEG-1') : null;
   step('after stabilisation the missing data is completed (crossmatch, bedside check, volume)', ok(response) && done?.incomplete === false && done.check?.secondBy === 'Piret Nõmm' && done.end?.volume === 280, ok(response) ? `${done.crossmatch} · checked by ${done.check.by} and ${done.check.secondBy} · ${done.end.volume} mL` : err(response));
   response = await andres(`/blood-orders/mtp/${protocol.id}/pack`, 'POST', {});
@@ -613,7 +620,7 @@ if (!noBrowser && browserTasks.length) {
     await page.locator('.signin-accounts [data-user="demo-andres"]').click();
     await page.locator('#signin-submit').click();
     await page.locator('.user-menu[data-action="profile"]').waitFor();
-    const openChart = async id => { await page.locator('.workarea-nav [data-care="patients"]').click(); await page.locator('#patient-scope').selectOption('all'); await page.locator(`[data-patient="${id}"]`).first().click(); };
+    const openChart = async id => { await page.locator('.workarea-nav [data-care="patients"]').click(); await clickChartControl(page.locator('[data-patient-scope="all"]')); await page.locator(`[data-patient="${id}"]`).first().click(); };
     const attempt = async (id, name, run) => { if (!browserTasks.includes(id)) return; try { const [passed, evidence] = await run(); r.step(id, name, passed, evidence); } catch (error) { r.step(id, name, false, 'could not be driven: ' + error.message.split('\n')[0]); } };
     const post = (route, body) => page.evaluate(async ([route, body]) => { const response = await fetch('/api/ehr' + route, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Demo-Role': 'clinician' }, body: JSON.stringify(body) }); return { status: response.status, data: await response.json() }; }, [route, body]);
 

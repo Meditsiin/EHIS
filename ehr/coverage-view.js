@@ -14,7 +14,6 @@ const check = (name, value, checked, label) => `<label class="check-row"><input 
 const button = (label, attr) => `<button type="button" class="secondary-button" ${attr}>${h(t(label))}</button>`;
 const add = (kind, label, parent = '') => addButton(label, `data-coverage="${kind}" data-parent="${h(parent)}"`);
 const edit = row => `<button class="text-button" data-coverage="${row.kind}" data-entry="${h(row.id)}">${icon('edit')}${h(t('Edit'))}</button>`;
-const listRow = (title, detail, actions) => `<article class="work-task"><div><strong>${title}</strong><p>${detail}</p></div><div class="work-task-actions">${actions}</div></article>`;
 function context(app) {
   const { teamwork, demoUsers, currentUser: me, teamworkUi } = app.state;
   const unit = departments.find(row => row.id === teamworkUi.unitId) || departments[0];
@@ -25,38 +24,54 @@ function context(app) {
   const canCover = team => manager || team.wardId && leader(rows, unit.id, team.wardId) === me.id;
   return { rows, unit, people, manager, canCover, me, name, now };
 }
+// Facts as labelled fields and duties as a table, like "On duty now", so a head can compare them at a glance.
+const label = text => h(t(text));
+const facts = items => `<dl class="consult-facts">${items.filter(([,value]) => value).map(([label,value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>`;
 export function coverageView(app) {
   const { rows, unit, manager, canCover, me, name, now } = context(app);
   const period = row => app.stamp(row.start) + ' – ' + (row.end ? app.stamp(row.end) : h(t('No end date')));
+  // An open-ended entry that has started only needs its dates once it ends or has yet to start.
+  const limits = row => row.end || Date.parse(row.start) > Date.parse(now) ? `<small>${period(row)}</small>` : '';
   const ward = id => id ? r(unit.wards.find(row => row.id === id)?.label || id) : r(unit.label);
   const local = rows.filter(row => row.unitId === unit.id);
   const active = row => row.kind === 'consultDuty' ? onDuty(row, now) : activeAt(row, now);
-  const badge = row => active(row) ? `<span class="badge teal">${h(t('Active'))}</span>` : '';
-  const leads = local.filter(row => row.kind === 'leadership').map(row => listRow(
-    [ward(row.wardId), name(row.userId), row.acting ? h(t('Acting head')) : h(t('Unit head')), badge(row)].join(' · '),
-    period(row), (me.admin || manager && row.wardId) ? edit(row) : '')).join('');
+  const badge = row => active(row) ? ` <span class="badge teal">${h(t('Active'))}</span>` : '';
+  const unavailable = id => absent(rows,id,now) ? ` <span class="badge amber">${h(t('Unavailable'))}</span>` : '';
   const head = app.state.demoUsers.find(person => person.headOf === unit.id);
+  const leads = local.filter(row => row.kind === 'leadership').map(row => [ward(row.wardId) + ' · ' + label(row.acting ? 'Acting head' : 'Unit head'),
+    `${name(row.userId)}${badge(row)}${(me.admin || manager && row.wardId) ? ' ' + edit(row) : ''}${limits(row)}`]);
   const headings = field('Department', searchableSelect('tw-unit','Department',departments.map(item => [item.id,r(item.label)]),unit.id));
   const controls = (app.state.careView === 'consultants' ? '' : button('Staff schedule','data-coverage-view="roster"')) + (manager ? add('consultTeam','Add consultation team') : '') + (unit.emergency ? '' : button('Report absence','data-tw-absence-new'));
   const sections = local.filter(row => row.kind === 'consultTeam').map(team => {
     const duties = local.filter(row => row.teamId === team.id && row.kind === 'consultDuty');
-    const details = [ward(team.wardId), r(referralSpecialties.find(item => item.id === team.specialtyId)?.label), h(t('Supervisor')) + ' · ' + name(team.supervisorId)].join(' · ');
-    const members = team.memberIds.map(id => name(id) + (absent(rows,id,now) ? ' (' + h(t('Unavailable')) + ')' : '')).join(', ');
-    const rotations = local.filter(row => row.teamId === team.id && row.kind === 'rotation').map(row => listRow(name(row.userId) + ' ' + badge(row), period(row), manager ? edit(row) : '')).join('');
+    const members = team.memberIds.map(id => name(id) + unavailable(id)).join(', ');
+    const rotations = local.filter(row => row.teamId === team.id && row.kind === 'rotation').map(row => `<span>${name(row.userId)}${badge(row)}${manager ? ' ' + edit(row) : ''}${limits(row)}</span>`).join('');
     const schedule = duties.map(duty => {
       const substitute = canCover(team) && duty.userId ? button('Assign substitute', `data-coverage="cover" data-parent="${h(duty.id)}"`) : '';
-      const hours = duty.days.length === 7 ? t('Every day') : duty.days.map(index => t(days[index])).join(', ');
-      const assigned = duty.coordinatorId ? h(t('Coordinator')) + ' · ' + name(duty.coordinatorId) : duty.vacant ? h(t('Unfilled')) : duty.userId ? name(duty.userId) : h(t('Team queue'));
-      const alarm = absent(rows,duty.userId,now) ? ` <span class="badge amber">${h(t('Unavailable'))}</span>` : '';
-      const covers = local.filter(row => row.kind === 'cover' && row.dutyId === duty.id).map(row => listRow(
-        h(t('Substitute')) + ' · ' + name(row.replacementId) + ' ' + badge(row), period(row), canCover(team) ? edit(row) : '')).join('');
-      return listRow([r(duty.title || team.name), duty.phone && h(duty.phone), sourceName(duty)].filter(Boolean).join(' · ') + ' → ' + assigned + alarm + ' ' + badge(duty), [h(hours), duty.from ? duty.from + '–' + duty.until : h(t('All day')), period(duty)].join(' · '), (manager ? edit(duty) : '') + substitute) + covers;
+      const weekdays = duty.days.length === 7 ? t('Every day') : duty.days.map(index => t(days[index])).join(', ');
+      const assigned = duty.coordinatorId ? name(duty.coordinatorId) + `<small>${h(t('Coordinator'))}</small>`
+        : duty.vacant ? `<span class="badge amber">${h(t('Unfilled'))}</span>` : duty.userId ? name(duty.userId) + unavailable(duty.userId) : `<span class="muted">${h(t('Team queue'))}</span>`;
+      const covers = local.filter(row => row.kind === 'cover' && row.dutyId === duty.id).map(row =>
+        `<small>${h(t('Substitute'))} · ${name(row.replacementId)}${badge(row)}${canCover(team) ? ' ' + edit(row) : ''}</small><small>${period(row)}</small>`).join('');
+      return `<tr>
+        <th scope="row">${r(duty.title || team.name)}${badge(duty)}</th>
+        <td class="consult-person">${assigned}${covers}</td>
+        <td class="consult-number">${duty.phone ? `<span class="consult-phone">${h(duty.phone)}</span>` : '—'}</td>
+        <td class="consult-hours">${duty.from ? duty.from + '–' + duty.until : h(t('All day'))}<small>${h(weekdays)}</small>${limits(duty)}</td>
+        <td class="consult-source">${sourceName(duty)}</td>
+        <td class="consult-actions"><div>${manager ? edit(duty) : ''}${substitute}</div></td>
+      </tr>`;
     }).join('');
+    const table = schedule ? `<div class="table-scroll consult-live consult-duties"><table aria-label="${h(team.name)}">
+      <thead><tr>${['Duty title','Consultant','Duty phone','Time','Consultations from'].map(label => `<th scope="col">${h(t(label))}</th>`).join('')}<th scope="col"><span class="sr-only">${h(t('Actions'))}</span></th></tr></thead>
+      <tbody>${schedule}</tbody></table></div>` : '';
     const actions = manager ? edit(team) + add('rotation','Add rotation',team.id) + add('consultDuty','Add duty',team.id) : '';
-    return panel(team.name, `<div>${details}<p class="small muted">${members}</p></div>${rotations}${schedule}`, actions);
+    return panel(team.name, facts([[label('Receiving unit'),ward(team.wardId)],[label('Specialty'),r(referralSpecialties.find(item => item.id === team.specialtyId)?.label)],
+      [label('Supervisor'),name(team.supervisorId)],[label('Team members'),members],[label('Team rotation'),rotations]]) + table, actions);
   }).join('');
   return `<div class="row wrap consult-coverage-actions">${headings}${controls}</div>` + panel('Leadership assignments',
-    (head ? `<strong>${h(t('Department head'))} · ${name(head.id)}</strong>` : '') + leads, manager ? add('leadership','Add appointment') : '') + sections;
+    facts([[label('Department head'),head && name(head.id)], ...leads]),
+    manager ? add('leadership','Add appointment') : '') + sections;
 }
 
 function editor(app, { coverage: kind, entry, parent, coverDate }) {

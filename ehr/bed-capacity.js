@@ -1,6 +1,6 @@
 // The floor plan belongs to one physical ward. A stay has its own treating
 // department, even when it occupies a bed outside that department's allocation.
-import { departments, wardLayout, wardRooms, locatedIn, treatingId } from './wards.js';
+import { bedDepartments, wardLayout, wardRooms, locatedIn, treatingId } from './wards.js';
 import { today } from './model.js';
 
 export { hostDepartment, treatingId } from './wards.js';
@@ -35,7 +35,7 @@ export const usedKey = kind => kind === 'intensive' ? 'usedIntensive' : 'usedGen
 // department. Keep local excess visible even when another ward has spare beds.
 export function capacityCensus(records, units, plans, day = today()) {
   const wards = [], totals = new Map();
-  for (const owner of departments.filter(unit => !unit.emergency)) for (const ward of owner.wards) {
+  for (const owner of bedDepartments().filter(unit => !unit.emergency)) for (const ward of owner.wards) {
     const saved = plans.find(item => item.wardId === ward.id);
     const plan = saved?.rows ? saved : { ...defaultPlan(ward, owner.id, units), version: saved?.version || 0, automatic: true };
     const rows = effectiveRows(plan, day).map(({ departmentId, general, intensive }) => ({ ...empty(departmentId), general, intensive }));

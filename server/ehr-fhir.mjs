@@ -1,10 +1,12 @@
 // r3 FHIR R4 read facade and CDA export. Resources are mapped live from the workspace, so every committed change is
 // reflected at once (the "mirror" of the hospital FHIR repository in this demo). Read-only; JSON only.
+import { medicationFrequency } from '../ehr/medication-frequency.js';
 import { createHash } from 'node:crypto';
-import { qualitativeObservations } from '../ehr/lab-results.js';
+import { qualitativeObservations, resultReference } from '../ehr/lab-results.js';
 import { tests } from '../ehr/model.js';
 import { icd10Name, rhkVersion } from '../ehr/icd10.js';
-import { labLoinc, labQuantity } from '../ehr/lab-codes.js';
+import { resultLoinc } from '../ehr/lab-mappings.js';
+import { labQuantity } from '../ehr/lab-codes.js';
 import { documentSections, documentTitles, medicationTitles, diagnosisLine, labLine, imagingLine, labAnalyses, medicationLine, procedureLine, procedureTitle } from '../ehr/discharge.js';
 import { defaultDeviceInterfaces } from '../ehr/interop.js';
 import { plainText } from '../ehr/rich-text.js';
@@ -71,12 +73,13 @@ export function patientResources(record, { attachments = [], labResults = [] } =
   for (const item of observations) {
     const test = tests[item.testId];
     if (!test || (!test.qualitative && typeof item.value !== 'number')) continue;
-    const [low, high] = test.reference || [];
-    const loinc = labLoinc[item.testId] || (/^\d+-\d$/.test(test.elhr) ? test.elhr : null);
+    const [low, high] = resultReference(item.testId, item);
+    const loinc = resultLoinc(item.testId, item.material) || (/^\d+-\d$/.test(test.elhr) ? test.elhr : null);
     resources.push({ resourceType: 'Observation', id: fid(patient.id, item.id), status: item.status === 'Amended' ? 'amended' : 'final', subject, encounter: encounterRef(item.encounterId),
       category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/observation-category', code: 'laboratory' }] }],
       code: { coding: [{ system: 'urn:demo:ehis:lab', code: item.testId, display: test.label },
         ...(loinc ? [{ system: 'http://loinc.org', code: loinc }] : [])], text: test.label }, effectiveDateTime: iso(item.time),
+      ...(item.material ? { specimen: { display: item.material } } : {}),
       ...(item.external && item.source ? { performer: [{ display: item.source }] } : {}),
       // A censored result ("<1") keeps its sign as the FHIR comparator and flags only on its own side.
       ...(test.qualitative ? { valueString: item.value } : { valueQuantity: { ...labQuantity(item.value, test.unit), ...(item.censored ? { comparator: item.censored } : {}) } }),
@@ -95,7 +98,7 @@ export function patientResources(record, { attachments = [], labResults = [] } =
   for (const item of record.medications || []) {
     resources.push({ resourceType: 'MedicationRequest', id: fid(patient.id, item.id), status: medicationStatus[item.status] || 'unknown', intent: 'order', subject,
       encounter: encounterRef(item.encounterId), medicationCodeableConcept: { text: item.name }, authoredOn: iso(item.start), requester: item.author ? { display: item.author } : undefined,
-      dosageInstruction: [{ text: [item.dose, item.route, item.frequency].filter(Boolean).join(' · ') }], reasonCode: item.indication ? [{ text: plainText(item.indication) }] : undefined });
+      dosageInstruction: [{ text: [item.dose, item.route, medicationFrequency(item, 'en')].filter(Boolean).join(' · ') }], reasonCode: item.indication ? [{ text: plainText(item.indication) }] : undefined });
   }
   for (const item of record.imaging || []) {
     resources.push({ resourceType: 'DiagnosticReport', id: fid(patient.id, item.id), status: item.status === 'Amended' ? 'amended' : 'final', subject, encounter: encounterRef(item.encounterId),
@@ -103,8 +106,9 @@ export function patientResources(record, { attachments = [], labResults = [] } =
       conclusion: item.impression && plainText(item.impression), performer: item.author ? [{ display: item.author }] : undefined });
   }
   // Released laboratory results: one report per result, pointing at its observations.
+  const partialReports = new Set(labResults.filter(row => row.patientId === patient.id && row.pending?.length).map(row => row.id));
   for (const [resultId, items] of Map.groupBy(observations.filter(item => item.resultId), item => item.resultId)) {
-    resources.push({ resourceType: 'DiagnosticReport', id: fid(patient.id, resultId), status: items[0].status === 'Amended' ? 'amended' : 'final', subject, encounter: encounterRef(items[0].encounterId),
+    resources.push({ resourceType: 'DiagnosticReport', id: fid(patient.id, resultId), status: partialReports.has(resultId) ? 'partial' : items[0].status === 'Amended' ? 'amended' : 'final', subject, encounter: encounterRef(items[0].encounterId),
       category: [{ coding: [{ system: 'http://terminology.hl7.org/CodeSystem/v2-0074', code: 'LAB' }] }], code: { text: 'Laboratory result' }, effectiveDateTime: iso(items[0].time),
       result: items.map(item => ref('Observation', fid(patient.id, item.id))) });
   }

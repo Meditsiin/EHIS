@@ -7,7 +7,7 @@ import path from 'node:path';
 export function privateKeyFile(file, generate) {
   if (!existsSync(file)) {
     if (process.platform === 'win32') {
-      const run = (tool, args) => execFileSync(path.join(process.env.SystemRoot, 'System32', tool), args, { windowsHide: true, encoding: 'utf8' });
+      const run = (tool, args) => execFileSync(path.join(process.env.SystemRoot || process.env.SYSTEMROOT || 'C:\\Windows', 'System32', tool), args, { windowsHide: true, encoding: 'utf8' });
       const sid = run('whoami.exe', ['/user', '/fo', 'csv', '/nh']).match(/S-1-[\d-]+/)?.[0];
       if (!sid) throw new Error('Cannot determine the account for the key file.');
       writeFileSync(file, '', { flag: 'wx' });

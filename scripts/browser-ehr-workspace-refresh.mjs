@@ -47,7 +47,7 @@ await withEhrBrowser(async ({ browser, url, directory }) => {
   await (await received).finished();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.ok(await list.evaluate(node => node.isConnected), 'A late worklist response leaves the patient list alone');
-  await page.locator('#patient-scope').selectOption('all');
+  await clickChartControl(page.locator('[data-patient-scope="all"]'));
   await page.locator('[data-patient="DEMO-2048"]').first().click();
   const tab = name => page.locator(`.care-nav [data-care="${name}"]`).click();
   await tab('nursing-care');

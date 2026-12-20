@@ -38,10 +38,6 @@ dialog:has(#adm-catalogue), dialog:has(#adm-import), dialog:has(#bil-services), 
 .adm-form-field .row.wrap label {flex:0 0 auto;gap:6px}
 .bil-rows td:first-child {white-space:nowrap}
 .adm-file {cursor:pointer}
-/* Eight administration tabs: let them drop below the title and wrap instead of widening the page. */
-.workspace-heading:has(.admin-tabs) {flex-wrap:wrap;gap:14px}
-.workspace-heading:has(.admin-tabs) > .row {min-width:0}
-.admin-tabs {flex-wrap:wrap}
 .demo-clock-mode {display:inline-block;padding:2px 6px;border:1px solid var(--line);border-radius:4px;font-size:.6875rem;white-space:nowrap}
 .clock[data-mode="live"] .demo-clock-mode {display:none}
 [data-demo-clock-card] .field-grid {align-items:start}

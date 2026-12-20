@@ -3,7 +3,7 @@ import { withEhrBrowser } from './browser-ehr-fixture.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { selectSchedulingTime, schedulingTimeValues } from './browser-ehr-controls.mjs';
+import { selectSchedulingTime, schedulingTimeValues, clickChartControl } from './browser-ehr-controls.mjs';
 import { demoNow, tallinnDate, addDays } from '../ehr/model.js';
 import { parseDateInput } from '../ehr/date-input.js';
 import { recordText } from '../ehr/i18n.js';
@@ -22,8 +22,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     const workspace = async () => (await (await page.request.get(url + '/api/ehr/workspace')).json());
     const signIn = async userId => {
       if (page.url() !== 'about:blank') {
-        await page.locator('.user-menu').click();
-        await page.locator('[data-action="sign-out"]').click();
+        await page.locator('.header-actions [data-action="sign-out"]').click();
         await page.locator('.signin-page').waitFor();
       } else await page.goto(url + '/');
       await page.locator(`.signin-accounts [data-user="${userId}"]`).click();
@@ -50,7 +49,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     const fits = async () => assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true, 'No horizontal page overflow');
     await signIn('demo-andres');
     await workarea('patients');
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2048"]').first().click();
 
     const before = new Set((await workspace()).serviceOrders.map(order => order.id));

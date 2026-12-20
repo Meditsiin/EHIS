@@ -73,8 +73,8 @@ export function sepsisScreen(record, settings = defaultSettings, now = getDemoNo
   const infection = (record.diagnoses || []).find(item => item.status !== 'Resolved' && item.status !== 'Entered in error' && infectionCodes.test(item.code || ''));
   const findings = [
     infection && { kind: 'diagnosis', code: infection.code },
-    crp?.value >= settings.sepsisCrp && { kind: 'crp', value: crp.value },
-    lactate?.value >= settings.sepsisLactate && { kind: 'lactate', value: lactate.value },
+    crp?.value >= settings.sepsisCrp && { kind: 'crp', value: crp.value, ...(crp.decimals ? { decimals: crp.decimals } : {}) },
+    lactate?.value >= settings.sepsisLactate && { kind: 'lactate', value: lactate.value, ...(lactate.decimals ? { decimals: lactate.decimals } : {}) },
   ].filter(Boolean);
   return findings.length ? { vitalsId: latest.set.id, time: latest.set.time, news2: latest.news.score, qsofa, qsofaScore, findings } : null;
 }

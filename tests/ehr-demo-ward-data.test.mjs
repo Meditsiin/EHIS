@@ -25,7 +25,7 @@ test('the demo distributes 48 inpatients across medicine, surgery and hospice wi
     for (const record of records) if (record.patient.id.startsWith('DEMO-22'))
       assert.equal(record.encounters[0].location, `${department.label} · ${ward.label}`);
   }
-  assert.equal(patientRecords.length, 49);
+  assert.equal(patientRecords.length, 50); // Raivo Kangur's existing record (not in care)
   assert.equal(patientRecords.filter(record => record.patient.location.setting === 'Outpatient').length, 1);
   for (const [wardId, number] of [['4b', '11'], ['4b', '17-2'], ['4b', 'INT-1'], ['4a', '21'], ['4a', '22']]) assert.equal(getWardBeds(wardId, patientRecords).find(bed => bed.number === number).status, 'Available');
 });

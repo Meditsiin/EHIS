@@ -56,7 +56,7 @@ try {
    x=await radiologist(`/imaging-orders/${order.id}/schedule`,'POST',{expectedVersion:1,scheduledAt:time}); step('radiologist schedules the procedural examination',ok(x),evidence(x));
    await radiologist('/staff','POST',{id:workId,patientId:'DEMO-2051',role:'radiology',status:'In progress'});
    await radiologist('/staff','POST',{id:workId,patientId:'DEMO-2051',role:'radiology',status:'Performed'});
-   x=await radiologist(`/imaging-reports/${encodeURIComponent(workId)}/sign`,'POST',{patientId:'DEMO-2051',expectedVersion:0,report:{findings:'Ultrasound-guided pleural puncture completed without immediate complication.',impression:'Drainage successful.'},measurements:[],critical:false});
+   x=await radiologist(`/imaging-reports/${encodeURIComponent(workId)}/sign`,'POST',{patientId:'DEMO-2051',expectedVersion:0,report:{technique:'Ultrasound-guided pleural puncture.',findings:'Ultrasound-guided pleural puncture completed without immediate complication.',impression:'Drainage successful.'},measurements:[],critical:false});
    step('signed protocol links the patient accession to the demo PACS',ok(x)&&x.data.imagingReports.some(item=>item.id===workId&&item.accession===order.accession),evidence(x));
   }
 

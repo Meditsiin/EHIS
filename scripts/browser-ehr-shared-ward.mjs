@@ -1,3 +1,4 @@
+import { openAdminView } from './browser-ehr-controls.mjs';
 import assert from 'node:assert/strict';
 import { withEhrBrowser } from './browser-ehr-fixture.mjs';
 import { demoPassword } from '../server/ehr-security.mjs';
@@ -80,7 +81,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     assert.ok(await page.locator('[data-allocation="4b"]').isVisible());
     await page.locator('[data-ward="map"]').first().click();
     await page.locator('[data-action="administration"]').click();
-    await page.locator('[data-admin-view="organisation"]').click();
+    await openAdminView(page, 'organisation');
     await page.locator('[data-adm-edit="orgUnits"]').click();
     const ward = page.locator('#adm-catalogue tr[data-id="4b"] [data-ward-homes]');
     for (const width of [1440, 820, 390]) {
@@ -101,7 +102,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     assert.equal(result.status(), 200, data.error);
     assert.equal(data.admin.config.orgUnits.find(item => item.id === '4b').extraHomes,
       language === 'en' ? 'rheumatology; nephrology' : 'rheumatology');
-    await page.locator('[data-admin-view="staff"]').click();
+    await openAdminView(page, 'staff');
     await page.locator('#admin-user-search').fill('demo-mart');
     await page.locator('[data-admin-user="demo-mart"]').click();
     const assigned = page.locator('[data-admin-edit="access:wardId"]');

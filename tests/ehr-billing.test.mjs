@@ -3,13 +3,107 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { PostgresDatabase } from '../server/ehr-postgres.mjs';
 import { createBilling } from '../server/ehr-billing.mjs';
-import { patientRecords } from '../ehr/model.js';
+import { demoNow, patientRecords } from '../ehr/model.js';
 import { seedOperations } from '../ehr/or-icu.js';
 import { seedAdminConfig } from '../ehr/admin.js';
 import { serviceRows, ruleFindings, copayRows, priceRows, invoiceTotal, rowDelta, volumeReport, volumeExceeded, debtStatus } from '../ehr/billing.js';
+import { installBillingView } from '../ehr/billing-view.js';
+import { inLanguage } from '../ehr/i18n.js';
 
 const maya = 'DEMO-2048', leo = 'DEMO-2051', nora = 'DEMO-2062';
 const config = seedAdminConfig;
+
+test('billing review identifies the operation behind each same-day anaesthesia charge', () => {
+  const encounterId = 'operations', at = '2026-09-13T07:00:00Z';
+  const record = { patient: { id: maya }, events: [], medications: [],
+    encounters: [{ id: encounterId, status: 'Completed', start: at, type: 'Outpatient' }] };
+  const operations = ['OP-000101', 'OP-000102'].map(id => ({
+    id, patientId: maya, encounterId,
+    services: [
+      { code: '', label: 'Uncoded procedure', at },
+      { code: '7201', label: 'Anaesthesia', at },
+      { code: '7301', label: 'Recovery', at },
+    ],
+  }));
+  const reviewConfig = { ...config, services: config.services.filter(service => service.source !== 'or:*') };
+  const rows = serviceRows(record, encounterId, { config: reviewConfig, operations });
+  // Render the billing-only input, which supplies charge rows without the operation records.
+  record.chargeRows = { [encounterId]: rows };
+  let click, html;
+  installBillingView({
+    root: { addEventListener(type, handler) { if (type === 'click') click = handler; } },
+    dialog: { addEventListener() {} },
+    state: { encounterId, currentUser: { admin: true }, admin: { config } },
+    record: () => record,
+    patientIdentity: () => '',
+    openDialog: (_title, body) => { html = body; },
+  });
+  for (const [language, operation, warning] of [
+    ['en', 'Operation', 'Same service twice on one day'],
+    ['et', 'Operatsioon', 'Sama teenus kaks korda ühel päeval'],
+  ]) {
+    inLanguage(language, () => click({ target: { closest: () => ({ dataset: {}, hasAttribute: key => key === 'data-bil-open' }) } }));
+    const tableRows = html.match(/<tr class="[^"]*">.*?<\/tr>/g);
+    const anaesthesia = tableRows.filter(row => row.includes('<td>7201</td>'));
+    assert.equal(anaesthesia.length, 2);
+    assert.ok(anaesthesia[0].includes(`${operation} OP-000101`));
+    assert.ok(anaesthesia[1].includes(`${operation} OP-000102`));
+    assert.ok(anaesthesia.some(row => row.includes(warning)));
+    for (const { id } of operations) {
+      const related = tableRows.filter(row => row.includes(`${operation} ${id}`));
+      assert.equal(related.length, 3);
+      assert.ok(related.some(row => row.includes('<td>7301</td>')));
+      assert.ok(related.some(row => row.includes('<span class="badge amber">')));
+    }
+  }
+});
+
+test('partial laboratory billing retains only released analytes when pending work is cancelled', () => {
+  const at = '2026-12-04T08:00:00Z', orderId = 'DEMO-PARTIAL-GAS';
+  const order = { id: orderId, patientId: maya, encounterId: 'lab', status: 'ordered',
+    testIds: ['ph', 'ph', 'pco2', 'po2'], material: 'Arterial blood', scheduledAt: at };
+  const record = { patient: { id: maya }, events: [{ id: 'legacy-link', orderId, encounterId: 'lab',
+    type: 'laboratory', time: at, label: 'Blood gas' }], medications: [],
+    encounters: [{ id: 'lab', status: 'Completed', start: at, type: 'Outpatient', labOnly: true }] };
+  const report = { orderId, patientId: maya, status: 'Released', values: { ph: 7.3, crp: 9 },
+    pending: ['pco2'], notDone: ['po2'], material: 'Venous blood', collectedAt: at };
+  const bill = (status, labResults) => serviceRows(record, 'lab', { config, orders: [{ ...order, status }], labResults });
+  const [performed] = bill('ordered', [report]);
+  assert.deepEqual(bill('ordered', [report]).map(row => [row.source, row.tariffKey]), [['lab:ph', 'lab:2746-6']]);
+  const cancelled = { ...report, status: 'Amended', pending: undefined, cancelledAnalyses: { ids: ['pco2'] } };
+  assert.deepEqual(bill('cancelled', [cancelled]), [performed]);
+  assert.deepEqual(bill('cancelled', [{ ...report, status: 'Draft' }, { ...report, patientId: leo }]), []);
+});
+
+test('the billing clerk retains the performed lab charge after bulk order cancellation', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as(), lab = await app.as('demo-anneli'), clerk = await app.as('demo-billing');
+    const order = await doctor('/orders', 'POST', { patientId: maya, panelId: 'renal', timing: 'now', priority: 'urgent' });
+    assert.equal(order.status, 200);
+    const orderId = order.data.orders.at(-1).id, id = `order:${maya}:${orderId}`;
+    const work = { id, patientId: maya, role: 'laboratory' };
+    assert.equal((await doctor('/staff', 'POST', { ...work, status: 'Collected' })).status, 200);
+    assert.equal((await lab('/staff', 'POST', { ...work, status: 'Specimen received' }, 'laboratory')).status, 200);
+    const release = await lab(`/lab-results/${encodeURIComponent(id)}/release`, 'POST',
+      { patientId: maya, expectedVersion: 0, values: { sodium: 138 }, pending: ['potassium'], notDone: ['urea'] }, 'laboratory');
+    assert.equal(release.status, 200);
+    const charges = async () => {
+      const { status, data } = await clerk(`/workspace?patient=${maya}`);
+      assert.equal(status, 200);
+      assert.equal(data.labResults, undefined);
+      return data.records.find(record => record.patient.id === maya).chargeRows.current
+        .filter(row => row.id.includes(`|lab|${orderId}|`)).map(row => row.id);
+    };
+    const expected = [`${maya}|current|lab|${orderId}|sodium`];
+    assert.deepEqual(await charges(), expected);
+    const discharge = await doctor(`/patients/${maya}/encounters/current/discharge`, 'POST',
+      { time: demoNow, destination: 'Deceased', confirmWarnings: true });
+    assert.equal(discharge.status, 200, JSON.stringify(discharge.data.error));
+    assert.equal(discharge.data.orders.find(item => item.id === orderId).status, 'cancelled');
+    assert.deepEqual(await charges(), expected);
+  } finally { await app.close(); }
+});
 
 test('provider transfers link cases, retain provider attribution and bill the transfer day only at the receiver', async () => {
   const app = await fixture();
@@ -253,6 +347,16 @@ test('bed days follow historical ICU transfers for active and completed stays', 
     assert.deepEqual(rows.filter(row => row.source === 'bedday:ICU').map(row => row.date), ['2026-11-17', '2026-11-18', '2026-11-19', '2026-11-20']);
     assert.equal(rows.filter(row => row.kind === 'Bed day' && row.date === '2026-11-21').length, 1);
   }
+});
+
+test('psychiatric ward days bill the psychiatry bed day and keep the patient bed-day fee during involuntary treatment', () => {
+  const record = patientRecords.find(item => item.patient.id === maya);
+  const stay = { id: 'psy-stay', type: 'Inpatient', status: 'Completed', location: 'Internal medicine · Ward 4B', start: '2026-11-01T09:00:00+02:00', end: '2026-11-04T12:00:00+02:00' };
+  const moved = { ...record, encounters: [stay], events: [{ id: 'move', encounterId: stay.id, type: 'encounter', time: '2026-11-02T15:00:00+02:00', wardFrom: 'Ward 4B', wardTo: 'Psychiatric ward' }],
+    specialties: [{ id: 'inv', kind: 'involuntary', status: 'Active', encounterId: stay.id, values: { start: '2026-11-02T15:00:00+02:00' } }] };
+  const rows = serviceRows(moved, stay.id, { config });
+  assert.deepEqual(rows.filter(row => row.kind === 'Bed day').map(row => [row.date, row.serviceId]), [['2026-11-01', 'bed-day'], ['2026-11-02', 'bed-day-psych'], ['2026-11-03', 'bed-day-psych']]);
+  assert.deepEqual(copayRows(rows, config).map(row => [row.date, row.amount]), [['2026-11-01', 5], ['2026-11-02', 5], ['2026-11-03', 5]]);
 });
 
 test('booking counts active visits including manual and voided rows without advancing the clock', () => {

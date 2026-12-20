@@ -15,7 +15,8 @@ test('radiology chart relationships do not grant ward identities or reveal unrel
     const booked = await admin('/bed-bookings', 'POST', { patientId: 'DEMO-2062', ward: 'Ward 4B', bed: '11', from: tallinnDate(demoNow), nights: 2, reason: 'Privacy test admission' });
     assert.equal(booked.status, 200);
     let data = (await radiologist('/workspace')).data;
-    assert.equal(data.currentUser.wardAccess, false, 'An organisation default ward is not a specialist ward assignment');
+    // the radiologist's own unit is Radiology, which has no beds; no organisation default ward applies.
+    assert.deepEqual([data.currentUser.wardId, data.currentUser.wardAccess], ['radiology-unit', true], 'A radiology unit is not a ward assignment on 4B');
     const maya = data.records.find(record => record.patient.id === 'DEMO-2048');
     assert.equal(maya.restricted, undefined, 'Source radiology examinations authorize their necessary chart');
     assert.equal(maya.wardRestricted, true);
@@ -148,11 +149,11 @@ test('admission bed choices and resource counts use anonymous occupancy instead 
   const projection = [current, other].map(record => ({ patient: { id: `occupied-4b-${record.patient.location.bed}`, name: 'Occupied', location: record.patient.location }, restricted: true, wardRestricted: true }));
   const changes = [], bed = { innerHTML: '', dataset: {} }, surface = { addEventListener() {} };
   const state = { patientId: current.patient.id, wardRecords: projection, bedStatuses: {}, role: 'clinician', currentUser: { id: 'demo-andres', role: 'doctor', wardId: '3a' } };
-  // The bed picker is shared from beds.js (SIM12 1N2); it lists a ward's beds when the ward changes (dataset.ward is the listed ward).
+  // The bed picker is shared from beds.js; it lists a ward's beds when the ward changes (dataset.ward is the listed ward).
   const context = { state, records: () => canonical, root: surface, dialog: { addEventListener(type, handler) { if (type === 'change') changes.push(handler); }, querySelector() { return bed; } } };
   installBeds(context);
   installAdt(context);
-  const changeWard = () => { bed.dataset = { ward: 'Ward 3A' }; changes.forEach(handler => handler({ target: { id: 'adt-ward', value: 'Ward 4B' } })); };
+  const changeWard = () => { bed.dataset = { ward: 'Ward 3A' }; changes.forEach(handler => handler({ target: { id: 'adt-ward', value: 'Ward 4B', closest: () => null } })); };
   changeWard();
   assert.ok(bed.innerHTML.includes(`value="${current.patient.location.bed}"`), 'The readable patient’s own bed stays selectable despite anonymous ward identity');
   assert.ok(!bed.innerHTML.includes(`value="${other.patient.location.bed}"`), 'Another occupied bed cannot be offered as free when its chart location is redacted');
@@ -188,5 +189,40 @@ test('ward patient flow withholds readable radiology discharge and booking ident
     data = (await radiologist('/workspace')).data;
     assert.ok(data.careTransitions.flow.tomorrow.some(row => row.patientId === 'DEMO-2048'));
     assert.ok(data.careTransitions.flow.scheduled.some(row => row.patientId === 'DEMO-2062'), 'Future admissions follow the booked ward, not the current outpatient location');
+  } finally { await app.close(); }
+});
+
+test('shift cover opens one ward for one session, is audited and ends on return, expiry or sign-out; the receiving ward sees an incoming transfer without the chart', async () => {
+  const app = await fixture();
+  try {
+    const maya = 'DEMO-2048', admin = await app.as(), nurse = await app.as('demo-kertu'), other = await app.as('demo-kertu');
+    const ok = async (request, ...args) => { const { status, data } = await request(...args); assert.equal(status, 200, data.error); return data; };
+    const restricted = data => data.records.find(row => row.patient.id === maya).restricted;
+    const cover = wardId => ok(nurse, '/session/cover', 'POST', { wardId });
+    assert.ok(restricted(await ok(nurse, '/workspace')));
+    assert.equal((await nurse('/session/cover', 'POST', { wardId: 'unknown' })).status, 400);
+    assert.ok(!restricted(await cover('4b')));
+    assert.ok(restricted(await ok(other, '/workspace')), 'Another session of the same person is not covering');
+    assert.ok(restricted(await cover(null)), 'Returning ends the cover');
+    await cover('4b');
+    await ok(admin, '/admin/clock', 'PUT', { mode: 'fixed', now: '2026-12-05T10:30', expectedVersion: 0 });
+    assert.ok(restricted(await ok(nurse, '/workspace')), 'The cover expires with the shift');
+    await cover('4b');
+    await ok(nurse, '/session/end', 'POST', {});
+    const audit = (await ok(admin, '/admin/audit')).entries.filter(entry => entry.userId === 'demo-kertu');
+    for (const action of ['ward.cover-started', 'ward.cover-ended']) assert.equal(audit.filter(entry => entry.action === action).length, 3, action);
+    await ok(admin, '/admin/users/demo-eleri', 'PUT', { roles: ['itadmin'], admin: true, headOf: null, grants: [], revokes: [], idleMinutes: null });
+    assert.equal((await (await app.as('demo-eleri'))('/session/cover', 'POST', { wardId: '4b' })).status, 403, 'An IT administrator covers no ward');
+
+    const receiving = await app.as('demo-kertu'), bedPlan = `/patients/${maya}/bed-plan`;
+    const plan = { encounterId: 'current', plannedDischarge: null, profile: null, transferWard: 'NICU', transferAt: new Date(Date.parse((await ok(admin, '/workspace')).now) + 3600000).toISOString() };
+    assert.equal((await admin(bedPlan, 'PUT', { ...plan, transferAt: null })).status, 400);
+    assert.equal((await receiving(bedPlan, 'PUT', plan)).status, 403);
+    await ok(admin, bedPlan, 'PUT', plan);
+    const data = await ok(receiving, '/workspace');
+    assert.ok(restricted(data));
+    assert.deepEqual(data.incomingTransfers, [{ wardId: 'nicu', at: plan.transferAt }]);
+    await ok(admin, `/patients/${maya}/details/location`, 'PUT', { value: { setting: 'Inpatient', ward: 'Ward 4A', bed: '22' } });
+    assert.deepEqual((await ok(receiving, '/workspace')).incomingTransfers, [], 'A move elsewhere supersedes the planned transfer');
   } finally { await app.close(); }
 });

@@ -8,10 +8,10 @@ import path from 'node:path';
 import { PostgresDatabase } from '../server/ehr-postgres.mjs';
 import { createEhrApi } from '../server/ehr-api.mjs';
 import { getStaffItems } from '../ehr/staff.js';
-import { orderCatalogue, orderSection, orderCatalogues, searchCatalogue, defaultOrderConfig, patientOrders, studiesOf, bookOf, freeTimes, orderSetPlan, repeatOffsets, studyHoursRows, studyHoursVersion } from '../ehr/orders.js';
+import { orderCatalogue, orderSection, orderCatalogues, searchCatalogue, defaultOrderConfig, patientOrders, studiesOf, bookOf, freeTimes, orderSetPlan, repeatOffsets, studyHoursRows, studyHoursVersion, draftServiceOrders } from '../ehr/orders.js';
 import { checkCatalogue } from '../ehr/or-icu.js';
 import { bedRestriction } from '../ehr/beds.js';
-import { addDays, tallinnDate, tallinnTimeToISO, demoNow, setDemoNow, plannedDoses, patientRecords, draftOrder, addOnTests, isCurrentMedication, infusionState, hospitalStop } from '../ehr/model.js';
+import { addDays, tallinnDate, tallinnTimeToISO, demoNow, setDemoNow, plannedDoses, patientRecords, draftOrder, addOnTests, isCurrentMedication, infusionState, hospitalStop, draftOrderSeries, splitOrderCommand } from '../ehr/model.js';
 import { demoPassword } from '../server/ehr-security.mjs';
 import { specialtyTasks } from '../ehr/specialties.js';
 
@@ -506,7 +506,7 @@ test('the unified catalogue lists every order type, searchable in both languages
   const entries = orderCatalogue(defaultOrderConfig, [{ id: 'lap-chole', label: 'Laparoscopic cholecystectomy', category: 'Operation' }]);
   for (const type of ['laboratory', 'imaging', 'consultation', 'consilium', 'surgery', 'service']) assert.ok(entries.some(entry => entry.type === type), type);
   const section = name => entries.filter(item => orderSection(item) === name);
-  assert.equal(section('consultations').filter(item => item.open.target?.startsWith('specialty:')).length, 15, 'SIM14 adds obstetrics and neonatology');
+  assert.equal(section('consultations').filter(item => item.open.target?.startsWith('specialty:')).length, 24, 'obstetrics, neonatology, four allied health referrals, oncology, paediatrics, psychiatry, psychology and addiction counselling');
   assert.ok(section('consultations').some(item => item.open.target === 'colleague'));
   assert.ok(section('consultations').some(item => item.label === 'Wound nurse consultation'));
   assert.ok(section('endoscopy').some(item => item.label === 'Gastroscopy'));
@@ -530,7 +530,7 @@ test('urgent laboratory orders are highlighted and sorted before routine ones', 
   const cito = draftOrder({ testIds: ['crp', 'troponin'], timing: 'now', priority: 'routine', urgentTestIds: ['troponin'] }, maya);
   assert.deepEqual(cito.urgentTestIds, ['troponin']);
   assert.throws(() => draftOrder({ testIds: ['crp'], timing: 'now', priority: 'routine', urgentTestIds: ['hb'] }, maya), /only ordered tests/);
-  // SIM13 4R1: every test marked cito makes the order urgent rather than a routine order with cito tests.
+  // Every test marked cito makes the order urgent rather than a routine order with cito tests.
   const allCito = draftOrder({ testIds: ['crp', 'troponin'], timing: 'now', priority: 'routine', urgentTestIds: ['crp', 'troponin'] }, maya);
   assert.deepEqual([allCito.priority, allCito.urgentTestIds], ['urgent', undefined]);
   const [citoItem] = getStaffItems({ role: 'laboratory', records: patientRecords, orders: [{ ...cito, id: 'ORD-3', status: 'ordered' }] }).filter(item => item.orderId);
@@ -746,9 +746,13 @@ test('cancelling a bed booking requires a reason and keeps it with the booking',
 test('recording a death cancels open orders, referrals, appointments, operations and bookings in the same save', async () => {
   const app = await fixture();
   try {
-    const alex = await app.as('demo-andres');
+    const alex = await app.as('demo-andres'), lab = await app.as('demo-anneli');
     let { data } = await alex('/workspace');
-    await alex('/orders', 'POST', { patientId: maya, panelId: 'renal', timing: 'now', priority: 'urgent' });
+    const renal = (await alex('/orders', 'POST', { patientId: maya, panelId: 'renal', timing: 'now', priority: 'urgent' })).data.orders.at(-1), work = `order:${maya}:${renal.id}`;
+    assert.equal((await alex('/staff', 'POST', { id: work, patientId: maya, role: 'laboratory', status: 'Collected' })).status, 200);
+    assert.equal((await lab('/staff', 'POST', { id: work, patientId: maya, role: 'laboratory', status: 'Specimen received' }, 'laboratory')).status, 200);
+    assert.equal((await lab(`/lab-results/${encodeURIComponent(work)}/release`, 'POST', { patientId: maya, expectedVersion: 0, values: { sodium: 138 }, pending: ['potassium'], notDone: ['urea'] }, 'laboratory')).status, 200);
+    assert.equal((await alex('/orders', 'POST', { patientId: maya, testIds: ['crp'], timing: 'now', priority: 'routine' })).status, 200);
     await alex('/service-orders', 'POST', { patientId: maya, encounterId: 'current', serviceId: service(data, 'ECG').id, priority: 'Routine', plannedAt: slot(data, 'ECG') });
     await alex('/referrals', 'POST', { patientId: maya, encounterId: 'current', targetType: 'specialty', targetId: 'cardiology', priority: 'Routine', question: 'Review' });
     ({ data } = await alex('/workspace'));
@@ -764,6 +768,13 @@ test('recording a death cancels open orders, referrals, appointments, operations
     for (const item of open) assert.ok(['Cancelled'].includes(after.find(entry => entry.kind === item.kind && entry.id === item.id).status), `${item.kind} ${item.id}`);
     const history = (await alex(`/patients/${maya}/history`)).data.history;
     assert.equal(history.filter(entry => entry.action === 'order.cancelled-on-death').length, open.length);
+    const panel = response.data.labResults.find(row => row.id === work);
+    assert.deepEqual(panel.values, { sodium: 138 });
+    assert.deepEqual(panel.notDone, ['urea']);
+    assert.equal(panel.pending, undefined);
+    assert.deepEqual(panel.cancelledAnalyses, { ids: ['potassium'], reason: 'Patient deceased' });
+    assert.deepEqual(panel.amendments[0].pending, ['potassium']);
+    assert.ok(history.some(entry => entry.action === 'result.pending-cancelled' && entry.entityId === work));
     const record = response.data.records.find(item => item.patient.id === maya);
     assert.ok(data.records.find(item => item.patient.id === maya).medications.some(isCurrentMedication), 'Maya has current prescriptions in the seed');
     assert.deepEqual(record.medications.filter(isCurrentMedication), [], 'The death stops every current prescription');
@@ -980,7 +991,7 @@ test('configured medication and nursing kits reuse prescription safeguards and r
   assert.deepEqual(after.records.find(item=>item.patient.id===leo).medications,before.records.find(item=>item.patient.id===leo).medications);
   result=await doctor(`/order-sets/${safe.id}/apply`,'POST',body);assert.equal(result.status,200,result.data.error);
   assert.equal(result.data.tasks.length,before.tasks.length+6,'The seeded puncture site checks repeat 15 min ×4; 30 min ×2');
-  assert.ok(result.data.tasks.slice(-6).every(item=>item.kind==='score'&&item.scoreId==='puncture'),'SIM13 2N10: each check is a recorded puncture check, not a task closed by one click');
+  assert.ok(result.data.tasks.slice(-6).every(item=>item.kind==='score'&&item.scoreId==='puncture'),'each check is a recorded puncture check, not a task closed by one click');
   assert.ok(result.data.records.find(item=>item.patient.id===leo).medications.some(item=>item.drugId==='ondansetron'&&item.authorId==='demo-andres'));
   assert.equal((await doctor('/order-config/medicationOrders','POST',{expectedVersion:1,items:[]})).status,400,'Cannot remove a drug still referenced by a configured kit');
  } finally {await app.close();}
@@ -1054,5 +1065,70 @@ test('discharge instructions are written in the patient language and leave out m
     assert.match(english.paragraphs.join(' / '), /^Dear .* \/ Medicines: .*Oral · Once daily/);
     const record = (await alex('/workspace')).data.records.find(item => item.patient.id === maya);
     for (const form of [estonian, english]) assert.ok(form.medicationPlan.every(item => !hospitalStop(record, record.homeMedications.find(entry => entry.id === item.id))), 'No medicine stopped in hospital is in the plan');
+  } finally { await app.close(); }
+});
+
+test('mixed laboratory request keeps blood gas, serum and culture specimens and urgency separate', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres');
+    const order = { patientId: maya, timing: 'now', priority: 'routine', testIds: ['glucose', 'ph', 'hco3', 'lactate', 'culture'], material: 'Urine', gasMaterial: 'Venous blood', urgentTestIds: ['ph', 'hco3', 'lactate'] };
+    const send = patch => doctor('/orders', 'POST', { ...order, ...patch });
+    assert.equal((await send({ gasMaterial: 'Urine' })).status, 400);
+    assert.equal((await send({ gasMaterial: undefined })).status, 400);
+    assert.equal((await send({ testIds: ['ph'], material: undefined, gasMaterial: undefined })).status, 400);
+    assert.equal((await send({ testIds: ['ph', 'glucose'], material: undefined, gasMaterial: undefined })).status, 400);
+    assert.equal((await send({ material: 'Venous blood' })).status, 400);
+    assert.equal((await send({ testIds: ['glucose', 'culture'] })).status, 400);
+    const saved = await send({});
+    assert.equal(saved.status, 200, saved.data.error);
+    const [serum, gas, culture] = saved.data.orders.slice(-3);
+    assert.deepEqual([serum.testIds, serum.priority, serum.material], [['glucose'], 'routine', undefined]);
+    assert.deepEqual([gas.specimen, gas.material, gas.priority], ['Venous blood · blood gas syringe', 'Venous blood', 'urgent']);
+    assert.deepEqual([culture.material, culture.priority], ['Urine', 'routine']);
+    const mixed = splitOrderCommand({ testIds: ['ph', 'glucose'], timing: 'now', priority: 'urgent', material: 'Capillary blood', pointOfCare: true });
+    const drafts = mixed.map(group => draftOrder(group, maya));
+    const bedside = drafts.find(item => item.testIds.includes('ph')), tube = drafts.find(item => item.testIds.includes('glucose'));
+    assert.deepEqual([bedside.material, bedside.pointOfCare, tube.material, tube.pointOfCare], ['Capillary blood', true, undefined, undefined]);
+  } finally { await app.close(); }
+});
+
+test('an urgent procedure keeps its agreed time, meal-time collections repeat, and a urine test is its own order', () => {
+  const record = { patient: { id: 'P1' }, encounters: [{ id: 'current' }] }, book = { config: defaultOrderConfig, slots: [], serviceOrders: [], imagingOrders: [] };
+  const fields = { 'Anticoagulant or antiplatelet medicine in use': false }, agreed = tallinnTimeToISO(`${tomorrow}T06:30`);
+  const urgent = plannedAt => draftServiceOrders({ serviceId: 'services-gastroscopy', encounterId: 'current', priority: 'Urgent', plannedAt, fields }, { record, book });
+  assert.equal(urgent(agreed)[0].plannedAt, new Date(agreed).toISOString(), 'outside the open slots');
+  assert.throws(() => urgent('2020-01-01T06:30:00Z'), /urgent order/);
+  const series = draftOrderSeries({ testIds: ['pocglucose'], timing: 'now', priority: 'routine', repeat: { every: 'meals', count: 6 } }, maya);
+  assert.deepEqual(series.map(item => new Date(item.scheduledAt).toLocaleString('sv-SE', { timeZone: 'Europe/Tallinn' }).slice(11, 16)), ['11:30', '17:30', '21:30', '07:30', '11:30', '17:30']);
+  assert.throws(() => draftOrderSeries({ testIds: ['hb'], timing: 'now', priority: 'routine', repeat: { every: 24, count: 15 } }, maya));
+  const drafts = splitOrderCommand({ testIds: ['creatinine', 'egfr', 'urate', 'upcr'], timing: 'now', priority: 'routine', urgentTestIds: ['upcr'] }).map(group => draftOrderSeries(group, maya)[0]);
+  assert.deepEqual(drafts.map(item => [item.testIds.join(), item.specimen, item.priority]), [['creatinine,urate,egfr', 'Blood · serum', 'routine'], ['upcr', 'Urine · spot sample', 'urgent']]);
+  assert.equal(draftOrder({ panelId: 'gas', material: 'Venous blood', timing: 'now', priority: 'urgent' }, maya).specimen, 'Venous blood · blood gas syringe');
+  assert.throws(() => draftOrder({ testIds: ['crp'], material: 'Venous blood', timing: 'now', priority: 'routine' }, maya), 'a blood gas sample type only for blood gases');
+});
+
+test('a procedure is completed with its protocol and specimen order; a nurse may start an ECG but no other service', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana');
+    const minutesAgo = minutes => new Date(Date.parse(demoNow) - minutes * 60000).toISOString();
+    let response = await doctor('/service-orders', 'POST', { patientId: maya, encounterId: 'current', serviceId: 'services-gastroscopy', priority: 'Urgent', plannedAt: minutesAgo(-60), fields: { 'Anticoagulant or antiplatelet medicine in use': false } });
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+    const order = response.data.serviceOrders.at(-1);
+    assert.equal((await doctor(`/service-orders/${order.id}/accept`, 'POST', { expectedVersion: 1 })).status, 200);
+    const protocol = { endAt: minutesAgo(10), operator: 'Andres Tamm', sedation: 'Conscious sedation', specimen: 'Gastric antrum biopsy ×2', device: '' };
+    const done = body => doctor(`/service-orders/${order.id}/done`, 'POST', { expectedVersion: 2, performedAt: minutesAgo(40), findings: 'Antral gastritis.', ...body });
+    assert.equal((await done({ protocol: { ...protocol, sedation: 'Hypnosis' } })).status, 400);
+    assert.equal((await done({ protocol: { ...protocol, endAt: minutesAgo(50) } })).status, 400, 'the end is not before the start');
+    response = await done({ protocol });
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+    const saved = response.data.serviceOrders.find(item => item.id === order.id), histology = response.data.orders.find(item => item.id === saved.protocol.specimenOrderId);
+    assert.deepEqual([saved.status, saved.protocol.endAt, histology.testIds, histology.surgicalSpecimen.site], ['Done', minutesAgo(10), ['histology'], 'Gastric antrum biopsy ×2']);
+
+    const services = (await doctor('/workspace')).data.orderConfig.services, ecg = services.find(item => item.label === 'ECG'), other = services.find(item => item.label !== 'ECG');
+    const start = serviceId => nurse('/service-orders', 'POST', { patientId: maya, encounterId: 'current', serviceId, priority: 'Urgent', plannedAt: null });
+    assert.equal((await start(other.id)).status, 403);
+    assert.equal((await start(ecg.id)).status, 200);
   } finally { await app.close(); }
 });

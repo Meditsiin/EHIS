@@ -1,15 +1,23 @@
 import { fixture } from './ehr-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { patientRecords, getDemoNow } from '../ehr/model.js';
+import { patientRecords, getDemoNow, tallinnDate } from '../ehr/model.js';
 import {
   interpret, alertsFor, draftMicro, isolatesFrom, seedCultures, antibiogram, haiCandidates, activeIsolation, referenceFor, seedConfig, qualityFindings, checkCatalogue,
   cycleDates, nextMeeting, stepBlocked, parseSupportive, treatmentCalendar, draftDecision, highRiskReasons, worksheetAnalytics, guidelinesFor,
-  draftInfection, registerCovers, replacedEntry, alertOrganismTasks, draftCourse,
+  draftInfection, healthBoardAnswer, registerCovers, replacedEntry, alertOrganismTasks, draftCourse,
 } from '../ehr/infection-oncology.js';
+import { cultureOrganisms } from '../ehr/nephrology.js';
+import { collectionWard } from '../server/ehr-lab-results.mjs';
 import { demoPassword } from '../server/ehr-security.mjs';
-import { resultEntry, handleLabClick } from '../ehr/lab-results.js';
+import { resultEntry, handleLabClick, draftResult, microText } from '../ehr/lab-results.js';
 import { h } from '../ehr/views.js';
+import { bodySurface, chemotherapyDoses, chemotherapyCheck, reviseCycles, oncologySummary, infusionPaused, latestCycleLabs, startBlock } from '../ehr/chemotherapy.js';
+import { roomContacts, carrierScreeningDue } from '../ehr/infection-oncology.js';
+import { criticalFlag } from '../ehr/lab-results.js';
+import { cohortAgent } from '../ehr/beds.js';
+import { decisionSupport } from '../ehr/medication-chart.js';
+import { draftPrescription } from '../ehr/model.js';
 
 // The laboratory entry form as the browser builds it: its inputs and selects from resultEntry, filled in, then read by the
 // same click handler the dialog uses. Returns the request body it would send (or the error it shows).
@@ -19,7 +27,7 @@ function submitLabForm(item, context, values, action) {
     const tag = input === undefined ? 'select' : 'input', attrs = input ?? select;
     const attributes = Object.fromEntries([...attrs.matchAll(/([\w-]+)(?:="([^"]*)")?/g)].map(([, name, value = '']) => [name, value]));
     const selected = tag === 'select' && inner.match(/<option(?: value="([^"]*)")? selected>([^<]*)/);
-    fields.push({ attributes, getAttribute: name => attributes[name], value: tag === 'select' ? (selected ? selected[1] ?? selected[2] : '') : attributes.value || '' });
+    fields.push({ attributes, dataset: { microCdiff: attributes['data-micro-cdiff'] }, getAttribute: name => attributes[name], value: tag === 'select' ? (selected ? selected[1] ?? selected[2] : '') : attributes.value || '' });
   }
   const match = selector => { const [, id, name, prefix, value] = selector.match(/^(?:#(.+)|\[([\w-]+)(?:(\^?)="(.*)")?\])$/); return field => id ? field.attributes.id === id : value === undefined ? name in field.attributes : prefix ? field.attributes[name]?.startsWith(value) : field.attributes[name] === value; };
   for (const [selector, value] of Object.entries(values)) { const field = fields.find(match(selector)); assert.ok(field, `${selector} in ${html.slice(0, 300)}`); field.value = value; }
@@ -30,9 +38,65 @@ function submitLabForm(item, context, values, action) {
 }
 
 const maya = 'DEMO-2048', leo = 'DEMO-2051';
+const labLead = { roles: ['laboratory'], admin: false, headOf: null, grants: ['manageLabCatalogues'], revokes: [], idleMinutes: null };
 
 const io = data => data.infectionOncology;
 const rowsOf = (data, type) => io(data).rows.filter(row => row.type === type);
+
+test('simulation registry references use the year of transmission in Tallinn', () => {
+  const patient = { personalCode: '99000000001' };
+  const time = '2026-12-31T22:15:00Z';
+  assert.equal(healthBoardAnswer(patient, 2, 'TA', time).reference, 'TA-2027-00002');
+  assert.equal(healthBoardAnswer(patient, 3, 'VR', time).reference, 'VR-2027-00003');
+});
+
+test('infection surveillance retains the specimen ward across a transfer and discharge', () => {
+  const transfer = '2026-12-04T08:10:00Z';
+  const stay = { id: 'one', type: 'Inpatient', status: 'Active', start: '2026-12-02T06:00:00Z', location: 'ICU' };
+  const record = { patient: { location: { ward: 'ICU' } }, encounters: [stay],
+    events: [{ encounterId: 'one', time: transfer, wardFrom: 'Ward 4B', wardTo: 'ICU' }] };
+  const ward = collectedAt => collectionWard(record, { encounterId: stay.id, collectedAt });
+  assert.equal(ward('2026-12-04T07:05:00Z'), 'Ward 4B');
+  assert.equal(ward(transfer), 'ICU');
+  assert.equal(ward('2026-11-20T10:05:00Z'), '');
+  Object.assign(stay, { end: '2026-12-05T12:00:00Z', status: 'Completed', dischargeLocation: { ward: 'ICU' } });
+  record.patient.location = { ward: 'Ward 4A' };
+  assert.equal(ward('2026-12-04T07:05:00Z'), 'Ward 4B');
+  assert.equal(ward('2026-12-04T10:05:00Z'), 'ICU');
+});
+
+test('standalone stool assays release positive and negative findings without asserting a culture outcome', () => {
+  const item = { id: 'ASSAY', patientId: maya, orderId: 'A', status: 'In progress', specimen: 'Stool', results: [] };
+  const ctx = { h, num: String, records: [], acknowledgements: [], orders: [{ id: 'A', patientId: maya, testIds: ['cdiff'] }], labResults: [] };
+  assert.doesNotMatch(resultEntry(item, ctx), /id="micro-growth"|data-micro-organism/);
+  const submit = fields => submitLabForm(item, ctx, fields, 'release');
+  assert.match(submit({}), /toxin A\/B/);
+  const sent = submit({ '[data-micro-cdiff="toxin"]': 'Positive', '[data-micro-cdiff="pcr"]': 'Positive' });
+  assert.equal(sent.micro.growth, null);
+  const released = draftResult(['cdiff'], sent, true).micro;
+  assert.equal(released.growth, null);
+  assert.deepEqual(cultureOrganisms({ micro: released }), ['No culture linked']);
+  for (const growth of [true, false]) {
+    const payload = { micro: { ...sent.micro, growth } };
+    assert.throws(() => draftResult(['cdiff'], payload, true), /stool assay/);
+    assert.throws(() => draftResult(['cdiff'], payload, true, null, released), /stool assay/);
+  }
+  const legacy = { ...sent.micro, gram: 'Yeasts' };
+  const existing = { id: item.id, patientId: item.patientId, status: 'Entered', micro: legacy };
+  assert.match(resultEntry(item, { ...ctx, labResults: [existing] }), /id="micro-growth"/);
+  assert.equal(draftResult(['cdiff'], { micro: legacy }, false, null, legacy).micro.gram, 'Yeasts');
+  assert.deepEqual(released.cdiff, { toxin: 'Positive', pcr: 'Positive' });
+  const result = microText(ctx, released);
+  assert.doesNotMatch(result, /growth/i);
+  assert.match(result, /Toxin A\/B/);
+  assert.deepEqual(isolatesFrom([{ id: item.id, micro: released, status: 'Released' }]).map(row => row.alerts), [['cdiff']]);
+  const negative = submit({ '[data-micro-cdiff="pcr"]': 'Negative' });
+  assert.deepEqual(draftResult(['cdiff'], negative, true).micro.organisms, []);
+  assert.throws(() => draftResult(['cdiff'], { micro: { ...sent.micro, material: 'Urine' } }, true), /stool assay/);
+  assert.throws(() => draftResult(['cdiff'], { micro: { ...sent.micro, organisms: [{ organismId: 'cdif' }] } }, true), /stool assay/);
+  assert.throws(() => draftResult(['cdiff'], { micro: { ...sent.micro, cdiff: { pcr: 'unknown' } } }, true), /positive or negative/);
+  assert.throws(() => draftResult(['culture'], sent, true), /growth or no growth/);
+});
 
 test('microbiology, infection, oncology and laboratory rules', () => {
   assert.deepEqual([interpret('cro', 1), interpret('cro', 2), interpret('cro', 4)], ['S', 'I', 'R']);
@@ -183,7 +247,11 @@ test('infection register, HAI assessment, notification, prevention bundle and ca
     assert.equal((await alex('/io-config/stains', 'POST', { items: seedConfig.stains, expectedVersion: 0 })).status, 403);
     assert.equal((await alex('/io-config/guidelines', 'POST', { items: guidelines, expectedVersion: 0 })).status, 200);
     assert.equal((await alex('/io-config/guidelines', 'POST', { items: guidelines, expectedVersion: 0 })).status, 409);
-    response = await lab('/io-config/stains', 'POST', { items: [...seedConfig.stains, { code: 'ZN', label: 'Ziehl–Neelsen', service: '66102' }], expectedVersion: 0 }, 'laboratory');
+    const stains = [...seedConfig.stains, { code: 'ZN', label: 'Ziehl–Neelsen', service: '66102' }];
+    // a regular laboratory specialist reads the catalogues; the laboratory lead (granted manageLabCatalogues) changes them.
+    assert.equal((await lab('/io-config/stains', 'POST', { items: stains, expectedVersion: 0 }, 'laboratory')).status, 403);
+    assert.equal((await alex('/admin/users/demo-anneli', 'PUT', labLead)).status, 200);
+    response = await lab('/io-config/stains', 'POST', { items: stains, expectedVersion: 0 }, 'laboratory');
     assert.equal(response.status, 200);
     assert.equal(io(response.data).config.stains.at(-1).code, 'ZN');
 
@@ -279,7 +347,7 @@ test('oncology: staging revision, tumour board decision to the registry and radi
     response = await update('precheck', { number: 1, neutrophils: 2, platelets: 200, egfr: 80, toxicity: 'Reviewed, proceed', dosePercent: 100 });
     const products = rowsOf(response.data, 'course').find(row => row.id === course.id).cycles[0].dosePlan;
     await update('pharmacy', { number: 1, note: 'Checked' }, pharmacist);
-    // SIM12 0N21/0N33 and 0N19: a start needs a signed-in second checker; an event may be documented late, never in the future.
+    // a start needs a signed-in second checker; an event may be documented late, never in the future.
     const startBody = { number: 1, drugId: products[0].id, action: 'start', wristband: maya, barcode: products[0].barcode };
     const current = () => alex('/workspace').then(result => rowsOf(result.data, 'course').find(row => row.id === course.id).version);
     assert.equal((await jamie(`/oncology/courses/${course.id}/administer`, 'POST', { ...startBody, expectedVersion: await current() })).status, 409, 'A start without a second checker is refused');
@@ -301,6 +369,7 @@ test('laboratory: microbiology result, method reference range, collector, qualit
   const app = await fixture();
   try {
     const alex = await app.as('demo-andres'), lab = await app.as('demo-anneli');
+    assert.equal((await alex('/admin/users/demo-anneli', 'PUT', labLead)).status, 200);
     const order = async body => { const response = await alex('/orders', 'POST', { patientId: maya, timing: 'now', priority: 'routine', ...body }); return response.data.orders.at(-1); };
     const status = (id, value, caller = lab, role = 'laboratory') => caller('/staff', 'POST', { id, patientId: maya, role: 'laboratory', status: value }, role);
     const ready = async id => { await status(id, 'Collected', alex, 'clinician'); await status(id, 'Specimen received'); await status(id, 'In progress'); };
@@ -368,7 +437,7 @@ test('laboratory: microbiology result, method reference range, collector, qualit
     response = await lab(`/lab-results/${encodeURIComponent(bloodId)}/amend`, 'POST', { patientId: maya, micro: { material: 'Blood culture', growth: true, organisms: [{ organismId: 'saur', quantity: 'Scant growth', mic: { oxa: 4, van: 1 } }] }, reason: 'Organism identified', expectedVersion: 3 }, 'laboratory');
     assert.equal(response.status, 200);
     bloodRow = response.data.labResults.find(row => row.id === bloodId);
-    assert.deepEqual([bloodRow.status, bloodRow.micro.preliminary, bloodRow.critical, bloodRow.amendments[0].micro.preliminary], ['Amended', undefined, true, true]);
+    assert.deepEqual([bloodRow.status, bloodRow.micro.preliminary, bloodRow.critical, bloodRow.amendments[0].micro.preliminary], ['Released', undefined, true, true], 'The final report is released, not a correction');
 
     // Quality markers: the haemolysis rule proposes cancelling a potassium order, and laboratory staff cancel it.
     const renal = await order({ panelId: 'renal' }), renalId = `order:${maya}:${renal.id}`;
@@ -391,28 +460,57 @@ test('laboratory: microbiology result, method reference range, collector, qualit
     await status(biopsyId, 'Specimen received');
     assert.equal((await lab(route, 'POST', { patientId: maya, action: 'gross', blocks: [{ id: 'A1', pieces: 1 }], expectedVersion: 0 }, 'laboratory')).status, 409, 'Accession first');
     response = await lab(route, 'POST', { patientId: maya, action: 'accession', expectedVersion: 0 }, 'laboratory');
-    assert.match(rowsOf(response.data, 'pathology')[0].caseNumber, /^P26-\d{4}$/);
+    const accession = rowsOf(response.data, 'pathology')[0];
+    assert.match(accession.caseNumber, /^P\d{2}-\d{4}$/);
+    assert.equal(accession.caseNumber.slice(1, 3), tallinnDate(accession.log[0].at).slice(2, 4));
     assert.equal((await lab(route, 'POST', { patientId: maya, action: 'gross', blocks: [{ id: 'A1', pieces: 2 }, { id: 'A1', pieces: 1 }], expectedVersion: 1 }, 'laboratory')).status, 400);
     assert.equal((await lab(route, 'POST', { patientId: maya, action: 'gross', blocks: [{ id: 'A1', pieces: 2, stains: [] }, { id: 'A2', pieces: 1, stains: [] }], expectedVersion: 1 }, 'laboratory')).status, 200);
     assert.equal((await lab(route, 'POST', { patientId: maya, action: 'stain', blocks: [{ id: 'A1', pieces: 2, stains: [{ code: 'NOPE', count: 1 }] }], expectedVersion: 2 }, 'laboratory')).status, 400);
+    assert.equal((await lab(route, 'POST', { patientId: maya, action: 'stain', blocks: [{ id: 'A1', pieces: 1, stains: [{ code: 'HE', count: 1 }] }, { id: 'A2', pieces: 1, stains: [] }], expectedVersion: 2 }, 'laboratory')).status, 400, 'Staining cannot alter tissue-piece counts');
     response = await lab(route, 'POST', { patientId: maya, action: 'stain', blocks: [{ id: 'A1', pieces: 2, stains: [{ code: 'HE', count: 2 }, { code: 'KI67', count: 1 }] }, { id: 'A2', pieces: 1, stains: [{ code: 'HE', count: 1 }] }], expectedVersion: 2 }, 'laboratory');
     assert.equal(rowsOf(response.data, 'pathology')[0].log.at(-1).slides, 4);
+    const stained = rowsOf(response.data, 'pathology')[0];
     assert.equal((await lab(route, 'POST', { patientId: maya, action: 'archive', storage: 'Cabinet 3', expectedVersion: 3 }, 'laboratory')).status, 409, 'Archive after the report');
+    const correction = { patientId: maya, action: 'correct-pieces', blockId: 'A1', pieces: 3, reason: 'Recounted the gross specimen.', expectedVersion: 3 };
+    const correct = (overrides = {}) => lab(route, 'POST', { ...correction, ...overrides }, 'laboratory');
+    assert.equal((await alex(route, 'POST', correction, 'clinician')).status, 403);
+    assert.equal((await correct({ expectedVersion: 2 })).status, 409);
+    for (const invalid of [{ blockId: 'A3' }, { pieces: 0 }, { pieces: 2 }, { reason: ' ' }, { blocks: stained.blocks }]) {
+      assert.equal((await correct(invalid)).status, 400);
+    }
     await status(biopsyId, 'In progress');
-    const report = { specimen: 'Colon biopsy', macroscopy: 'Two fragments.', microscopy: 'Adenocarcinoma.', conclusion: 'Adenocarcinoma.' };
-    assert.equal((await lab(`/lab-results/${encodeURIComponent(biopsyId)}/release`, 'POST', { patientId: maya, report, expectedVersion: 0 }, 'laboratory')).status, 200);
-    response = await lab(route, 'POST', { patientId: maya, action: 'archive', storage: 'Block archive · cabinet 3', expectedVersion: 3 }, 'laboratory');
+    const reportRoute = `/lab-results/${encodeURIComponent(biopsyId)}`;
+    const macroscopy = { macroscopy: 'Two fragments.' };
+    assert.equal((await lab(`${reportRoute}/save`, 'POST', { patientId: maya, report: macroscopy, expectedVersion: 0 }, 'laboratory')).status, 200);
+    response = await correct();
+    assert.equal(response.status, 200);
+    const corrected = rowsOf(response.data, 'pathology')[0];
+    assert.deepEqual(response.data.labResults.find(row => row.id === biopsyId).report, macroscopy);
+    assert.deepEqual(corrected.blocks, [{ ...stained.blocks[0], pieces: 3 }, stained.blocks[1]]);
+    assert.deepEqual(corrected.log.slice(0, -1), stained.log);
+    assert.deepEqual(corrected.log.at(-1), {
+      status: 'Stained', blockId: 'A1', fromPieces: 2, toPieces: 3, reason: correction.reason,
+      by: stained.log.at(-1).by, at: corrected.log.at(-1).at,
+    });
+    assert.equal(corrected.version, 4);
+    const audit = (await alex(`/patients/${maya}/history`)).data.history.find(entry => entry.entityId === corrected.id && entry.action === 'pathology.correct-pieces');
+    assert.deepEqual([audit.before.blocks[0].pieces, audit.after.blocks[0].pieces], [2, 3]);
+    const report = { specimen: 'Colon biopsy', ...macroscopy, microscopy: 'Adenocarcinoma.', conclusion: 'Adenocarcinoma.' };
+    assert.equal((await lab(`${reportRoute}/save`, 'POST', { patientId: maya, report: { ...macroscopy, microscopy: report.microscopy }, expectedVersion: 1 }, 'laboratory')).status, 200);
+    assert.equal((await correct({ pieces: 2, expectedVersion: 4 })).status, 409, 'A draft with microscopy locks counts');
+    assert.equal((await lab(`${reportRoute}/release`, 'POST', { patientId: maya, report, expectedVersion: 2 }, 'laboratory')).status, 200);
+    assert.equal((await correct({ pieces: 2, expectedVersion: 4 })).status, 409, 'The signed report locks counts');
+    response = await lab(route, 'POST', { patientId: maya, action: 'archive', storage: 'Block archive · cabinet 3', expectedVersion: 4 }, 'laboratory');
     const archived = rowsOf(response.data, 'pathology')[0];
-    assert.deepEqual([archived.status, archived.storage, archived.log.map(item => item.status)], ['Archived', 'Block archive · cabinet 3', ['Accessioned', 'Grossed', 'Stained', 'Archived']]);
+    assert.deepEqual([archived.status, archived.storage, archived.log.map(item => item.status)], ['Archived', 'Block archive · cabinet 3', ['Accessioned', 'Grossed', 'Stained', 'Stained', 'Archived']]);
   } finally { await app.close(); }
 });
-import { bodySurface, chemotherapyDoses, chemotherapyCheck, reviseCycles, oncologySummary, infusionPaused, latestCycleLabs, startBlock } from '../ehr/chemotherapy.js';
 test('chemotherapy dose calculations preserve fixed folinate, renal review and starting-dose reductions', () => {
   assert.equal(bodySurface(180, 80), 2);
   assert.throws(() => bodySurface(0, 80));
   const course = { id: 'C1', patientId: leo, protocolId: 'FOLFOX', bsa: 2, cycles: [{ number: 1, date: '2026-12-04', status: 'Given', dosePlan: [] }, { number: 2, date: '2026-12-18', status: 'Planned' }, { number: 3, date: '2027-01-01', status: 'Planned' }] };
   const doses = chemotherapyDoses(course, 2, 80);
-  assert.deepEqual(doses.map(item => item.dose), [135, 50, 640, 3840], 'FOLFOX doses are banded: oxaliplatin to 5 mg, fluorouracil to 10 mg (SIM12 0N20)');
+  assert.deepEqual(doses.map(item => item.dose), [135, 50, 640, 3840], 'FOLFOX doses are banded: oxaliplatin to 5 mg, fluorouracil to 10 mg');
   assert.equal(chemotherapyCheck({ neutrophils: 2, platelets: 200, egfr: 30, toxicity: 'Reviewed' }).eligible, false);
   assert.equal(chemotherapyCheck({ neutrophils: 2, platelets: 200, egfr: 30, toxicity: 'Reviewed', riskReview: 'Increased risk reviewed; proceed' }).eligible, true);
   assert.equal(chemotherapyCheck({ neutrophils: 0.9, platelets: 200, egfr: 90, toxicity: 'Reviewed' }).eligible, false);
@@ -452,7 +550,7 @@ test('a scheme from the catalogue doses per m², per kg, fixed and carboplatin b
   assert.throws(() => chemotherapyDoses({ ...course, egfr: null }, 1), /eGFR/);
 });
 
-test('SIM12 0O19/3W2/3W3: a course continues at its next cycle, is held and resumed, and a postponement names its date', async () => {
+test('a course continues at its next cycle, is held and resumed, and a postponement names its date', async () => {
   const protocols = [{ id: 'P', label: 'Demo', drugs: 'x', interval: 14, cycles: 12 }];
   assert.deepEqual(draftCourse({ protocolId: 'P', start: '2027-01-04', firstCycle: 7 }, protocols, '2027-01-01T08:00:00Z').cycles.map(cycle => cycle.number), [7, 8, 9, 10, 11, 12]);
   assert.throws(() => draftCourse({ protocolId: 'P', start: '2027-01-04', firstCycle: 13 }, protocols, '2027-01-01T08:00:00Z'), /first cycle/);
@@ -469,4 +567,81 @@ test('SIM12 0O19/3W2/3W3: a course continues at its next cycle, is held and resu
     const resumed = rowsOf((await alex(`/oncology/courses/${course.id}/cycle`, 'POST', { number: 7, holdCourse: false, expectedVersion: held.version })).data, 'course').find(row => row.id === course.id);
     assert.deepEqual([resumed.status, resumed.hold, resumed.holds.length], ['Planned', null, 1]);
   } finally { await app.close(); }
+});
+
+test('influenza work-up: a positive PCR tasks the infection control nurse, who registers isolation and room contacts hospital-wide; a ward blood gas is recorded once at the bedside', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana'), lab = await app.as('demo-anneli'), signe = await app.as('demo-infection-nurse');
+    const ok = async (request, ...args) => { const response = await request(...args); assert.equal(response.status, 200, JSON.stringify(response.data).slice(0, 300)); return response.data; };
+    const order = (await ok(doctor, '/orders', 'POST', { patientId: maya, testIds: ['flupcr'], timing: 'now', priority: 'urgent' })).orders.at(-1);
+    const id = `order:${maya}:${order.id}`, release = `/lab-results/${encodeURIComponent(id)}/release`;
+    assert.equal(order.specimen, 'Nasopharyngeal swab');
+    await ok(doctor, '/staff', 'POST', { patientId: maya, role: 'laboratory', id, status: 'Collected' });
+    for (const status of ['Specimen received', 'In progress']) await ok(lab, '/staff', 'POST', { patientId: maya, role: 'laboratory', id, status }, 'laboratory');
+    assert.equal((await doctor(release, 'POST', { patientId: maya, qualitative: { flupcr: 'Positive' }, expectedVersion: 0 })).status, 403, 'Only the laboratory releases');
+    assert.equal((await lab(release, 'POST', { patientId: maya, qualitative: { flupcr: 'Influenza A' }, expectedVersion: 0 }, 'laboratory')).status, 400);
+    await ok(lab, release, 'POST', { patientId: maya, qualitative: { flupcr: 'Positive', flubpcr: 'Negative' }, expectedVersion: 0 }, 'laboratory');
+    const data = await ok(signe, '/workspace');
+    assert.deepEqual(io(data).detections.map(row => row.id), [id]);
+    assert.ok(data.tasks.some(task => task.assignedTo === 'demo-infection-nurse' && task.patientId === maya && task.label.startsWith('Alert organism')));
+    const entry = { patientId: maya, agentId: 'influenza', kind: 'Infection', isolation: 'Contact and droplet', from: getDemoNow(), sourceResultId: id };
+    assert.equal((await signe('/infection/register', 'POST', { ...entry, isolation: 'Droplet and airborne' })).status, 400);
+    assert.ok(io(await ok(signe, '/infection/register', 'POST', entry)).rows.some(row => row.patientId === maya && row.isolation === 'Contact and droplet'));
+    const contact = { patientId: leo, agentId: 'influenza', kind: 'Exposed contact', isolation: 'Droplet', from: getDemoNow(), note: 'Room contact' };
+    assert.equal((await (await app.as('demo-kai'))('/infection/register', 'POST', contact)).status, 403, 'A student registers no contact');
+    assert.equal(io(await ok(signe, '/infection/register', 'POST', contact)).rows.find(row => row.patientId === leo && row.agentId === 'influenza').kind, 'Exposed contact');
+    assert.equal((await signe('/patients/DEMO-2201/history')).status, 200, 'The infection control nurse reads another ward’s inpatients');
+
+    const gas = { patientId: maya, testIds: ['ph', 'pco2', 'po2', 'hco3', 'lactate'], material: 'Arterial blood', timing: 'now', priority: 'urgent' };
+    assert.equal((await doctor('/orders', 'POST', { ...gas, testIds: ['crp'], pointOfCare: true })).status, 400, 'Only ward analyser tests are bedside tests');
+    const poc = (await ok(doctor, '/orders', 'POST', { ...gas, pointOfCare: true })).orders.at(-1);
+    const labGas = (await ok(doctor, '/orders', 'POST', { ...gas, timing: 'tomorrow' })).orders.at(-1);
+    const values = { ph: 7.33, pco2: 7.1, po2: 7.4, hco3: 28 };
+    const bedside = (user, item, body = {}, role) => user(`/lab-results/${encodeURIComponent(`order:${maya}:${item.id}`)}/poc`, 'POST', { patientId: maya, wristband: maya, values, ...body }, role);
+    assert.equal((await bedside(lab, poc, {}, 'laboratory')).status, 403);
+    assert.equal((await bedside(nurse, labGas)).status, 400, 'A laboratory blood gas is not a bedside test');
+    assert.equal((await bedside(nurse, poc, { wristband: leo })).status, 409, 'The wristband must match');
+    const result = (await ok(bedside, nurse, poc)).labResults.find(row => row.id === `order:${maya}:${poc.id}`);
+    assert.deepEqual([result.status, result.values, result.pointOfCare.by], ['Released', values, 'Jaana Ilves']);
+    assert.equal((await bedside(nurse, poc)).status, 409, 'Recorded once');
+  } finally { await app.close(); }
+});
+
+test('influenza rules: room contacts, cohort beds, blood gas critical limits, and oseltamivir and prothrombin complex dosing', () => {
+  const person = (id, location) => ({ patient: { id, name: id, location }, encounters: [] });
+  const records = [
+    person('INDEX', { setting: 'Inpatient', ward: 'Ward 4B', bed: '17-1' }), person('ROOMMATE', { setting: 'Inpatient', ward: 'Ward 4B', bed: '17-2' }),
+    person('OTHER-ROOM', { setting: 'Inpatient', ward: 'Ward 4B', bed: '18-1' }), person('OTHER-WARD', { setting: 'Inpatient', ward: 'Ward 4A', bed: '17-2' }),
+    person('ED-INDEX', { setting: 'Emergency', bay: 'M3' }), person('ED-NEXT', { setting: 'Emergency', bay: 'M2' }), person('ED-ISO-1', { setting: 'Emergency', bay: 'I1' }), person('ED-ISO-2', { setting: 'Emergency', bay: 'I2' }),
+  ];
+  assert.deepEqual(['INDEX', 'ED-INDEX', 'ED-ISO-1'].map(id => roomContacts(id, records).map(item => item.patient.id)), [['ROOMMATE'], ['ED-NEXT'], []]);
+  const rows = ['P1', 'P2'].map(patientId => ({ id: 'INF-' + patientId, type: 'infection', patientId, agentId: 'influenza', kind: 'Infection', isolation: 'Droplet', status: 'Active', from: '2026-01-01T00:00:00Z', to: null }));
+  const beds = [{ number: '19-1', patient: { id: 'P2' } }, { number: '19-2' }, { number: '20-1', patient: { id: 'P4' } }, { number: '20-2' }];
+  assert.deepEqual([cohortAgent('P1', '19-2', beds, rows), cohortAgent('P1', '20-2', beds, rows), cohortAgent('P5', '19-2', beds, rows)], ['Influenza', '', '']);
+  assert.deepEqual([criticalFlag('pco2', 8.4), criticalFlag('pco2', 7.1), criticalFlag('po2', 5.5), criticalFlag('po2', 7.4)], ['high', '', 'low', '']);
+
+  const base = patientRecords.find(record => record.patient.id === maya);
+  const record = (patient, observations = []) => ({ ...base, patient: { ...base.patient, allergies: [], allergyDetails: [], location: { setting: 'Inpatient' }, ...patient }, observations, medications: [], doseRecords: [], homeMedications: [], infusionEvents: [], vitals: [], specialties: [] });
+  const egfr = value => record({ age: 84, sex: 'Female', weightKg: 62 }, [{ id: 'egfr-now', testId: 'egfr', value, time: getDemoNow() }]);
+  const renal = (dose, value) => decisionSupport({ drugId: 'oseltamivir', route: 'Oral', dose, frequency: 'Twice daily' }, egfr(value)).find(alert => alert.kind === 'renal');
+  assert.deepEqual(renal('75 mg', 38)?.suggestion, { dose: '30 mg', frequency: 'Twice daily' });
+  assert.equal(renal('30 mg', 38), undefined, 'The reduced dose needs no alert');
+  assert.equal(renal('75 mg', 75), undefined);
+  const patient = record({ age: 84, sex: 'Female', weightKg: 62 }), pcc = body => draftPrescription({ drugId: 'pcc', route: 'IV', frequency: 'Once', ...body }, patient);
+  assert.deepEqual((({ dose, dosingWeightKg }) => [dose, dosingWeightKg])(pcc({ dosePerKg: 25, indication: 'Anticoagulant reversal' })), ['1550 IU', 62]);
+  assert.throws(() => pcc({ dosePerKg: 80 }), /IU\/kg is outside/);
+  assert.throws(() => draftPrescription({ drugId: 'pcc', route: 'IV', dosePerKg: 25, frequency: 'Once' }, record({ weightKg: null })), /Record a weight/);
+  assert.throws(() => pcc({ dose: '9000 IU' }), /listed dose/);
+});
+
+test('an exposed contact without isolation does not trigger a carrier screening or single room instruction', () => {
+  const carrier = { kind: 'Carrier', isolation: 'Contact', patientId: 'DEMO-A' }, stay = { start: '2027-04-05T05:00Z' };
+  const culture = { patientId: carrier.patientId, time: '2027-04-05T06:00Z', micro: { material: 'Screening swab' } };
+  assert.equal(carrierScreeningDue({ ...carrier, kind: 'Exposed contact', isolation: 'None' }, stay, []), false);
+  assert.equal(carrierScreeningDue({ ...carrier, kind: 'Exposed contact' }, stay, []), false);
+  assert.equal(carrierScreeningDue({ ...carrier, isolation: 'None' }, stay, []), false);
+  assert.equal(carrierScreeningDue(carrier, stay, [{ ...culture, patientId: 'DEMO-B' }]), true);
+  assert.equal(carrierScreeningDue(carrier, stay, [{ ...culture, time: '2027-04-04T06:00Z' }]), true);
+  assert.equal(carrierScreeningDue(carrier, stay, [culture]), false);
 });

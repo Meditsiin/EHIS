@@ -1,7 +1,9 @@
 import { treatingId } from '../ehr/bed-capacity.js';
+import { stepDownDepartment } from '../ehr/bed-capacity-view.js';
 import { patientRecords } from '../ehr/model.js';
 import { departments, hospitals, getWardBeds, emergencyAreaFor } from '../ehr/wards.js';
 import { isAdmin, assignmentFor } from '../ehr/care-teams.js';
+import { allows, isNurse } from '../ehr/permissions.js';
 import { parsePersonalCode, foreignIdentity, ageOn, initialsOf,activeEncounter, openEncounter, dischargeWarnings, dischargeDestinations, receivingDestinations, encounterLabels, canRegister, canAdmit, canRecordDischarge, notInCare } from '../ehr/adt.js';
 
 // Registration and ADT (admission, discharge, transfer). Registered patients and stored encounters
@@ -26,16 +28,29 @@ export function createAdt(db, { capacity, fail, fields, text, roleRequired, cont
   const patientEncounters = db.input('visits', 'SELECT data FROM encounters WHERE patient_id=? ORDER BY rowid', 'id');
   const saveEncounter = db.prepare('INSERT INTO encounters (patient_id,id,data) VALUES (?,?,?) ON CONFLICT(patient_id,id) DO UPDATE SET data=excluded.data');
   const deleteBedStatus = db.prepare('DELETE FROM bed_statuses WHERE bed_id=?');
+  // Only a physical move releases a bed. Temporary absences and handovers keep it occupied.
+  function cleanVacatedBed(before, after) {
+    if (before.setting !== 'Inpatient' || !before.bed ||
+        (before.ward === after.ward && String(before.bed) === String(after.bed))) return [];
+    const wardId = wardOf(before.ward).id, bedId = `${wardId}-${before.bed}`;
+    const status = { status: 'Cleaning' };
+    saveBedStatus.run(bedId, JSON.stringify(status));
+    return [change('bed.updated', 'bed', bedId, `ward:${wardId}`, { status: 'Occupied' }, status)];
+  }
   // Transfers are the location revisions since the patient's last reset.
   const movesSql = `SELECT id, patient_id, data FROM audit WHERE (ehr_text(data,'$.entityType') = 'location' OR ehr_text(data,'$.action') = 'workspace.reset')`;
   const readMoves = db.prepare(movesSql + ' ORDER BY patient_id,id');
+  const placementRevisions = () => readMoves.all().map(row => ({ ...JSON.parse(row.data), patientId: row.patient_id, id: Number(row.id) }));
   const patientMoves = db.input('moves', movesSql + ' AND patient_id=? ORDER BY id', 'id');
   const readProfileRevision = db.prepare(`SELECT id, data FROM audit WHERE patient_id=? AND ehr_text(data,'$.entityType') = 'careProfile' ORDER BY id DESC LIMIT 1`);
 
-  function resetCareProfile(record, encounterId) {
-    if (record.patient.careProfile !== 'Intensive care') return [];
-    saveDetail.run(record.patient.id, 'careProfile', JSON.stringify('General care'));
-    return [{ ...change('careProfile.updated', 'careProfile', `${record.patient.id}-careProfile`, record.patient.id, 'Intensive care', 'General care'), admissionId: encounterId }];
+  // SIM17: the care profile follows the ward: entering ICU sets intensive care, leaving it general care.
+  // An admission's change carries its id, so cancelling the admission restores the profile.
+  function profileFor(record, ward, encounterId = null) {
+    const before = record.patient.careProfile || 'General care', after = ward === 'ICU' ? 'Intensive care' : 'General care';
+    if (before === after) return [];
+    saveDetail.run(record.patient.id, 'careProfile', JSON.stringify(after));
+    return [{ ...change('careProfile.updated', 'careProfile', `${record.patient.id}-careProfile`, record.patient.id, before, after), ...(encounterId ? { admissionId: encounterId } : {}) }];
   }
 
   function transferEvents(record, moves) {
@@ -124,6 +139,8 @@ export function createAdt(db, { capacity, fail, fields, text, roleRequired, cont
     if (method === 'POST' && route === '/patients') {
       roleRequired(role, 'clinician');
       if (!canRegister(user)) fail(403, 'Only doctors, residents and nurses register patients.');
+      // SIM17 owner decision: granting portal proxy access needs editPatient, not only the register right.
+      if (body?.contact?.nextOfKin?.portalProxy === true && !allows(user, 'editPatient')) fail(403, 'Only staff who can edit patient details change portal proxy access.');
       let details;
       if (body?.unknown === true) {
         fields(body, ['unknown', 'name', 'sex', 'age']);
@@ -216,7 +233,7 @@ export function createAdt(db, { capacity, fail, fields, text, roleRequired, cont
       // An outpatient visit during an admission or emergency stay leaves the patient in their bed or bay.
       if (after.type !== 'Outpatient' || !activeEncounter(current)) saveDetail.run(current.patient.id, 'location', JSON.stringify(location));
       const entry = { ...change(after.type === 'Inpatient' ? 'encounter.admitted' : 'encounter.started', 'encounter', after.id, current.patient.id, null, after), locationBefore: current.patient.location };
-      return [entry, ...(after.type === 'Inpatient' ? resetCareProfile(current, after.id) : [])];
+      return [entry, ...(after.type === 'Inpatient' ? profileFor(current, location.ward, after.id) : [])];
     }
     match = route.match(/^\/patients\/([^/]+)\/encounters\/([^/]+)\/provider-transfer$/);
     if (method === 'POST' && match) {
@@ -235,7 +252,8 @@ export function createAdt(db, { capacity, fail, fields, text, roleRequired, cont
       const opened = openEncounter(ended, { type: 'Inpatient', ward: body.ward, bed: body.bed, responsibleUserId: body.responsibleUserId, reason }, { id, time, records: snapshot.records.map(record => record.patient.id === current.patient.id ? ended : record), bedStatuses: snapshot.bedStatuses, people: people() });
       const after = { ...opened.encounter, departmentId: capacity.placement(snapshot, user, body.ward, body.bed, body.departmentId), label: `${opened.encounter.label} · ${target.label}`, providerId: target.id, providerTransferIn: { encounterId: encounter.id, providerId: source.id, at: time }, openedBy: user.name };
       saveEncounter.run(current.patient.id, encounter.id, JSON.stringify(closed)); saveEncounter.run(current.patient.id, id, JSON.stringify(after)); saveDetail.run(current.patient.id, 'location', JSON.stringify(opened.location));
-      return [change('encounter.provider-transferred', 'encounter', encounter.id, current.patient.id, encounter, closed), change('encounter.provider-received', 'encounter', id, current.patient.id, null, after), ...resetCareProfile(current, id)];
+      return [change('encounter.provider-transferred', 'encounter', encounter.id, current.patient.id, encounter, closed), change('encounter.provider-received', 'encounter', id, current.patient.id, null, after), ...profileFor(current, opened.location.ward, id),
+        ...(encounter.type === 'Inpatient' ? cleanVacatedBed(current.patient.location, opened.location) : [])];
     }
     // Transfer within the hospital: the same admission continues on another ward or bed (ICU and back), or with another
     // responsible doctor. Nurses move the patient; changing the doctor is for doctors and residents.
@@ -265,17 +283,22 @@ export function createAdt(db, { capacity, fail, fields, text, roleRequired, cont
         if (!canAdmit(doctor)) fail(400, 'Choose a doctor or resident as the responsible clinician.');
       }
       // The new responsible doctor and the receiving nurse join the care team, so the patient is in their My patients (WR6, RS10).
-      const nurse = body.nurseId == null || body.nurseId === '' ? null : people().find(person => person.id === body.nurseId && person.role === 'nurse') || fail(400, 'Choose a nurse.');
+      const nurse = body.nurseId == null || body.nurseId === '' ? null : people().find(person => person.id === body.nurseId && isNurse(person)) || fail(400, 'Choose a nurse.');
       const moved = place.ward !== before.ward || (place.bed ?? null) !== (before.bed ?? null);
       const previous = treatingId(current);
       if (body.previousDepartmentId !== undefined && body.previousDepartmentId !== previous) fail(409, 'The treating department changed. Open the transfer again.');
-      const departmentId = body.departmentId === undefined ? previous : body.departmentId;
-      if (departmentId !== previous && !canAdmit(user)) fail(403, 'Only doctors and residents change the treating department.');
+      // SIM17: a step-down from intensive care defaults to the receiving ward's department, also when a nurse moves the patient.
+      const stepDown = moved && stepDownDepartment(before.ward, place.ward);
+      const departmentId = body.departmentId === undefined ? stepDown || previous : body.departmentId;
+      if (departmentId !== previous && departmentId !== stepDown && !canAdmit(user)) fail(403, 'Only doctors and residents change the treating department.');
       if (moved || departmentId !== previous) capacity.placement(snapshot, user, place.ward, place.bed, departmentId);
       const care = snapshot.assignments?.find(item => item.patientId === current.patient.id) || null, team = care || assignmentFor(current.patient.id, []);
       // The new responsible doctor replaces the previous one among the individually assigned staff.
       const staffIds = [...new Set([...team.staffIds.filter(id => !doctor || id !== doctorId), doctor?.id, nurse?.id].filter(Boolean))];
-      const teamChanged = staffIds.length !== team.staffIds.length || staffIds.some(id => !team.staffIds.includes(id));
+      // SIM17 XFER-TEAM: on a ward change the old ward's nursing team hands the patient to the new ward's, as at an ED admission.
+      const wardTeams = label => { const wardId = departments.flatMap(item => item.wards).find(ward => ward.label === label)?.id; return wardId ? (snapshot.teams || []).filter(item => item.wardId === wardId).map(item => item.id) : []; };
+      const teamIds = place.ward === before.ward ? team.teamIds : [...new Set([...team.teamIds.filter(id => !wardTeams(before.ward).includes(id)), ...wardTeams(place.ward)])];
+      const teamChanged = staffIds.length !== team.staffIds.length || staffIds.some(id => !team.staffIds.includes(id)) || teamIds.length !== team.teamIds.length || teamIds.some(id => !team.teamIds.includes(id));
       if (!moved && !doctor && !teamChanged && departmentId === previous) fail(400, 'No changes to save.');
       const visitChange = departmentId !== previous ? { departmentVisit: (encounter.departmentVisit || 0) + 1 } : {};
       const after = { ...encounter, ...visitChange, departmentId, location: `${department.label} · ${place.ward}`, ...(doctor ? { responsibleUserId: doctor.id, responsible: doctor.name } : { responsibleUserId: doctorId, responsible: encounter.responsible ?? current.patient.clinician }) };
@@ -284,7 +307,8 @@ export function createAdt(db, { capacity, fail, fields, text, roleRequired, cont
       return [
         { ...change('encounter.transferred', 'encounter', after.id, current.patient.id, encounter, after), changeReason: reason },
         ...(moved ? [{ ...change('location.updated', 'location', `${current.patient.id}-location`, current.patient.id, before, place), changeReason: reason, ...(movedAt ? { at: movedAt } : {}) }] : []),
-        ...(teamChanged ? [{ ...assignCare({ ...team, staffIds }, care), changeReason: reason }] : []),
+        ...(teamChanged ? [{ ...assignCare({ ...team, staffIds, teamIds }, care), changeReason: reason }] : []),
+        ...(moved ? profileFor(current, place.ward) : []),
       ];
     }
     // Day care becomes an inpatient stay: the same case continues with a ward bed; the earlier type and the reason are kept on it.
@@ -301,7 +325,7 @@ export function createAdt(db, { capacity, fail, fields, text, roleRequired, cont
       const after = { ...encounter, departmentVisit: (encounter.departmentVisit || 0) + 1, departmentId: capacity.placement(snapshot, user, body.ward, body.bed, body.departmentId), type: 'Inpatient', label: opened.label, location: opened.location, responsibleUserId: opened.responsibleUserId, responsible: opened.responsible, typeChanges: [...(encounter.typeChanges || []), { from: encounter.type, label: encounter.label, at: currentTime(), by: user.name, reason }] };
       saveEncounter.run(current.patient.id, after.id, JSON.stringify(after));
       saveDetail.run(current.patient.id, 'location', JSON.stringify(location));
-      return [{ ...change('encounter.type-changed', 'encounter', after.id, current.patient.id, encounter, after), changeReason: reason }, ...resetCareProfile(current, after.id)];
+      return [{ ...change('encounter.type-changed', 'encounter', after.id, current.patient.id, encounter, after), changeReason: reason }, ...profileFor(current, location.ward, after.id)];
     }
     match = route.match(/^\/patients\/([^/]+)\/encounters\/([^/]+)\/discharge$/);
     if (method === 'POST' && match) {
@@ -317,6 +341,8 @@ export function createAdt(db, { capacity, fail, fields, text, roleRequired, cont
       if (!canAdmit(user) && body.destination === 'Deceased') fail(403, 'Only doctors and residents record a death.');
       if (encounter.status !== 'Active') fail(409, 'Only an active encounter can be discharged.');
       if (!dischargeDestinations.includes(body.destination)) fail(400, 'Choose a discharge destination.');
+      // PsAS: a patient under involuntary treatment leaves only by transfer or death until the treatment is ended.
+      if (!['Other hospital', 'Deceased'].includes(body.destination) && current.specialties?.some(item => item.kind === 'involuntary' && item.status === 'Active')) fail(409, 'End the involuntary treatment before the patient leaves the hospital.');
       const now = currentTime(), end = body.time ?? now;
       if (typeof end !== 'string' || !Number.isFinite(Date.parse(end))) fail(400, 'Choose a valid discharge time.');
       if (Date.parse(end) > Date.parse(now)) fail(400, 'The discharge time cannot be in the future.');
@@ -341,8 +367,7 @@ export function createAdt(db, { capacity, fail, fields, text, roleRequired, cont
       if (place.setting !== 'Inpatient' || !place.bed) return { ...entry, locationBefore: place };
       // The freed bed needs cleaning before the next patient.
       const bedId = `${wardOf(place.ward).id}-${place.bed}`;
-      saveBedStatus.run(bedId, JSON.stringify({ status: 'Cleaning' }));
-      return [{ ...entry, locationBefore: place, bedStatusBefore: snapshot.bedStatuses[bedId] ?? null }, change('bed.updated', 'bed', bedId, `ward:${wardOf(place.ward).id}`, { status: 'Occupied' }, { status: 'Cleaning' })];
+      return [{ ...entry, locationBefore: place, bedStatusBefore: snapshot.bedStatuses[bedId] ?? null }, ...cleanVacatedBed(place, notInCare)];
     }
     return null;
   }
@@ -402,5 +427,5 @@ export function createAdt(db, { capacity, fail, fields, text, roleRequired, cont
     }
   }
   const personalCodes = pageSize => pageSize ? codePages(pageSize) : [...codePages(1000)].flat();
-  return { records, personalCodes, byCode, record, mutate, reversal, restore, reset, storeEncounter, saveEncounter: storeEncounter };
+  return { records, personalCodes, byCode, record, mutate, reversal, restore, reset, storeEncounter, saveEncounter: storeEncounter, profileFor, placementRevisions, cleanVacatedBed };
 }

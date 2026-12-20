@@ -61,9 +61,11 @@ export const summaryNotes = `SELECT CASE WHEN position <= ${notesOnOpen}
     ELSE (SELECT jsonb_build_object('id',id,'patientId',patient_id,'deferred',true,
       'authorId',n."authorId",'kind',n.kind,'audience',n.audience,
       'allowedUserIds',n."allowedUserIds",'status',n.status,
-      'movedOut',n."movedOut",'addendumTo',n."addendumTo")::text
+      'movedOut',n."movedOut",'addendumTo',n."addendumTo",'sourceServices',n."sourceServices",
+      'pendingReferralId',n."pendingReferralId",'copiedFrom',jsonb_build_object('id',data::jsonb#>>'{copiedFrom,id}'))::text
       FROM jsonb_to_record(data::jsonb) n("authorId" text, kind text, audience text,
-        "allowedUserIds" jsonb, status text, "movedOut" jsonb, "addendumTo" text)) END AS data
+        "allowedUserIds" jsonb, status text, "movedOut" jsonb, "addendumTo" text,
+        "sourceServices" jsonb, "pendingReferralId" text)) END AS data
   FROM (SELECT id,data,rowid,ehr_text(data,'$.patientId') patient_id,
     row_number() OVER (PARTITION BY ehr_text(data,'$.patientId') ORDER BY
       coalesce(nullif(ehr_text(data,'$.eventTime'),''),ehr_text(data,'$.time'))::timestamptz DESC, rowid DESC) AS position

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { demoNow, doseAllowed, draftPrescription, defaultDoseTimes, formulary, infusionFrequencies, plannedDoses, searchFormulary } from '../ehr/model.js';
-import { decisionSupport, enoxaparinPreset, prescriptionDefaults, register } from '../ehr/medication-chart.js';
+import { demoNow, doseAllowed, draftPrescription, defaultDoseTimes, formulary, infusionFrequencies, plannedDoses, searchFormulary, tallinnTimeToISO } from '../ehr/model.js';
+import { checkChartSettings, decisionSupport, enoxaparinPreset, firstDoseMovesTime, firstDoseNowByDefault, prescriptionDefaults, register, roundTimes } from '../ehr/medication-chart.js';
 
 const record = {
   patient: { id: 'TEST', age: 48, weightKg: 72, allergies: [] },
@@ -50,7 +50,7 @@ test('a different first dose applies once, with the same route, strength and dai
   assert.ok(plannedDoses(rx, doses.at(-1).date, 1).every(dose => !dose.prescribedDose));
   assert.throws(() => draftPrescription({ ...order, firstDose: '750mg' }, record), /first dose/);
   assert.throws(() => draftPrescription({ ...order, frequency: 'Once' }, record), /first dose/);
-  assert.throws(() => draftPrescription({ ...order, nursingInstructions: 'a'.repeat(201) }, record), /nursing instructions/);
+  assert.throws(() => draftPrescription({ ...order, nursingInstructions: 'a'.repeat(501) }, record), /nursing instructions/);
   assert.throws(() => draftPrescription({ drugId: 'paracetamol', route: 'Oral', frequency: 'Every 6 hours', dose: '500 mg', firstDose: '1 g' },
     { ...record, patient: { ...record.patient, weightKg: 41 } }), /limit/);
 });
@@ -156,4 +156,25 @@ test('co-amoxiclav defaults and renal maintenance suggestions preserve the formu
     assert.equal(alert(order, chart(20, new Date(Date.parse(demoNow) - 74 * 3600000).toISOString())).suggestion, undefined);
     assert.equal(alert({ ...order, frequency: 'Once' }, chart(20)), undefined);
   }
+});
+
+test('a new antibiotic defaults to its first dose now; later doses follow the department round times', () => {
+  for (const id of ['ceftriaxone', 'gentamicin', 'oseltamivir']) assert.equal(firstDoseNowByDefault(id), true, id);
+  for (const id of ['paracetamol', 'enoxaparin']) assert.equal(firstDoseNowByDefault(id), false, id);
+  const config = { chart: { medicine: checkChartSettings({ view: 'list', order: 'atc', group: true, times: { 'Every 8 hours': ['23:00', '07:00', '15:00'], 'Once daily': ['09:00'] } }) } };
+  const ward = name => ({ patient: { location: { ward: name } } }), rounds = roundTimes(config, ward('Ward 4B'));
+  // Ceftriaxone started at 10:30 on a ward with a 09:00 round: the first dose now, the next at tomorrow's round.
+  const times = defaultDoseTimes('ceftriaxone', 'IV', 'Once daily', rounds);
+  assert.deepEqual(times, ['09:00']);
+  assert.equal(firstDoseMovesTime(times, 'Once daily', rounds), false, 'the round time is kept');
+  assert.equal(firstDoseMovesTime(['08:00'], 'Once daily', null), true, 'without round times the time moves to the start hour');
+  const start = tallinnTimeToISO('2026-12-04T10:30');
+  const ceftriaxone = { id: 'RX', ...draftPrescription({ drugId: 'ceftriaxone', route: 'IV', dose: '2 g', frequency: 'Once daily', times, firstDoseNow: true, indication: 'Pneumonia' }, record), start, status: 'Active' };
+  assert.deepEqual(plannedDoses(ceftriaxone, '2026-12-04', 2).map(dose => dose.plannedAt), [start, tallinnTimeToISO('2026-12-05T09:00')]);
+  assert.throws(() => draftPrescription({ drugId: 'ceftriaxone', route: 'IV', dose: '2 g', frequency: 'Once', firstDoseNow: true }, record), /regular scheduled/);
+  assert.deepEqual(defaultDoseTimes('amoxicillin', 'Oral', 'Every 8 hours', rounds), ['07:00', '15:00', '23:00']);
+  assert.deepEqual(defaultDoseTimes('paracetamol', 'Oral', 'Twice daily', rounds), ['08:00', '20:00'], 'other frequencies keep the hospital times');
+  assert.deepEqual(defaultDoseTimes('enoxaparin', 'Subcutaneous', 'Once daily', rounds), ['21:00'], 'a medicine’s own time comes first');
+  assert.equal(roundTimes(config, ward('Ward 3A')), null, 'another department keeps the hospital times');
+  assert.throws(() => checkChartSettings({ view: 'list', order: 'atc', group: true, times: { 'Every 8 hours': ['06:00', '12:00', '22:00'] } }), /round time as HH:MM/, 'not 8 hours apart');
 });

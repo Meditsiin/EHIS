@@ -1,5 +1,8 @@
 // r3 Interoperability: interfaces, national registry mocks, attachments, FHIR/CDA and the patient portal.
 export default {
+  'A final report must resolve all pending analyses.': 'Lõppvastuses tuleb esitada kõik ootel analüüsid.',
+  'A partial report must leave an ordered analysis pending.': 'Osalise vastuse korral peab vähemalt üks tellitud analüüs jääma ootele.',
+  'Send a partial or final laboratory report.': 'Saada labori osaline vastus või lõppvastus.',
   'Records from other hospitals': 'Teiste haiglate andmed',
   'Hospital exchange is on hold.': 'Haiglatevaheline andmevahetus on peatatud.',
   'This hospital is in local-only mode. Outside records cannot be requested or updated. Verify any local copies independently before use.': 'Haigla töötab kohalikus režiimis. Teiste haiglate andmeid ei saa küsida ega uuendada. Enne kasutamist kontrolli kohalikke koopiaid sõltumatust allikast.',
@@ -460,7 +463,6 @@ export default {
   'Share my health data with other providers': 'Jagan oma terviseandmeid teiste tervishoiuasutustega',
   'Use my de-identified data for research': 'Minu depersonaliseeritud andmeid võib kasutada teadustööks',
   'Send me reminders about planned care': 'Saatke mulle meeldetuletusi planeeritud ravi kohta',
-  'My next of kin may receive information about my treatment': 'Minu lähedane võib saada teavet minu ravi kohta',
   'Home blood pressure': 'Kodune vererõhk',
   'Blood glucose': 'Veresuhkur',
   'Body weight': 'Kehakaal',

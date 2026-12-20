@@ -8,6 +8,12 @@ import { decimal, decimalText } from '../ehr/views.js';
 import { parseDateInput, formatDateInput, dateInputError, inputValue } from '../ehr/date-input.js';
 import { vitalSummary } from '../ehr/model.js';
 
+test('portal choices use explicit Estonian labels instead of the count template', () => {
+  assert.equal(translate('et', 'Your choices'), 'Sinu valikud');
+  assert.equal(translate('et', 'Save choices'), 'Salvesta valikud');
+  assert.equal(translate('et', '{count} choices', { count: 4 }), '4 valikut');
+});
+
 test('editable dates stay day-first while requests retain valid ISO calendar dates', () => {
   for (const language of ['et', 'en']) {
     const text = formatDateInput('2026-12-07', language);
@@ -139,7 +145,7 @@ test('each English key has one Estonian translation across the locale files', as
   assert.deepEqual(conflicts, []);
 });
 
-test('SIM13 4R2: the listed-dose error is translated for every formulary route', async () => {
+test('the listed-dose error is translated for every formulary route', async () => {
   const { formulary } = await import('../ehr/model.js');
   for (const route of new Set(formulary.flatMap(drug => drug.products.map(product => product.route)))) {
     assert.match(translate('et', `Choose a listed dose for Oxygen ${route}.`), /^Vali loendist ravimi \S+ annus \(/, route);

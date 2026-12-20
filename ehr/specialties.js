@@ -3,6 +3,7 @@ import { rfk } from './catalogue-data.js';
 // Every record is a form from `kinds` below; the browser and the API share these checks, and the API repeats them.
 import { getDemoNow, tallinnDate, tallinnMinute, tallinnTimeToISO, searchFormulary, tests } from './model.js';
 import { staff } from './care-teams.js';
+import { isNurse, isCareAssistant, releasesRecords } from './permissions.js';
 import { departments } from './wards.js';
 import { parsePersonalCode } from './adt.js';
 import { recordText } from './i18n.js';
@@ -75,6 +76,9 @@ export const restrictions = [
   ['low-fat', 'Low-fat', 'low-fat'], ['low-salt', 'Low-salt', 'low-salt'], ['soft', 'Soft or puréed texture', 'soft'], ['renal', 'Renal (low potassium)', 'renal'], ['vegetarian', 'Vegetarian', 'vegetarian'],
 ];
 export const meals = [['breakfast', 'Breakfast'], ['lunch', 'Lunch'], ['dinner', 'Dinner']];
+// SIM16: IDDSI texture-modified food and thickened drink levels, set by the speech therapist or dietitian.
+export const iddsiFood = { 3: 'IDDSI 3 Liquidised', 4: 'IDDSI 4 Puréed', 5: 'IDDSI 5 Minced and moist', 6: 'IDDSI 6 Soft and bite-sized', 7: 'IDDSI 7 Regular' };
+export const iddsiDrink = { 0: 'IDDSI 0 Thin', 1: 'IDDSI 1 Slightly thick', 2: 'IDDSI 2 Mildly thick', 3: 'IDDSI 3 Moderately thick', 4: 'IDDSI 4 Extremely thick' };
 // Every restriction with a menu in the catalogue counts (diabetic + gluten-free gives both menus); null means no meal.
 export function automaticMenu(restrictionIds, menus) {
   if (restrictionIds.includes('nbm')) return null;
@@ -115,18 +119,19 @@ const bloodGroups = ['O', 'A', 'B', 'AB'];
 const serology = ['Negative', 'Positive', 'Pending'];
 export const organs = ['Kidneys', 'Liver', 'Heart', 'Lungs', 'Pancreas', 'Corneas', 'Tissues'];
 export const brainDeathTests = ['No pupillary light reflex', 'No corneal reflex', 'No oculocephalic reflex', 'No vestibulo-ocular reflex', 'No gag or cough reflex', 'No motor response to pain in cranial nerve areas', 'Apnoea test positive'];
-export const resuscitationEvents = ['CPR started', 'Rhythm check', 'Shock', 'Adrenaline', 'Amiodarone', 'Intubation', 'ROSC', 'Imaging ordered', 'Blood products', 'Resuscitation stopped'];
-// writers: who may create and change the record ('clinical' = doctors, residents and nurses; 'doctor' = doctors and residents).
+export const resuscitationEvents = ['CPR started', 'Rhythm check', 'Shock', 'Adrenaline', 'Amiodarone', 'Intubation', 'ROSC', 'Imaging ordered', 'Blood products', 'Resuscitation stopped', 'Primary survey completed', 'Pelvic binder applied', 'Tranexamic acid', 'Massive transfusion protocol activated', 'FAST scan', 'Chest drain'];
+// writers: who may create and change the record ('clinical' = doctors, residents and nurses; 'doctor' = doctors and residents; 'social' = social workers).
 export const kinds = {
   respiratorySupport: { group: 'intensiveCare', title: 'Respiratory support', writers: 'clinical', status: 'Active', transitions: { Active: ['Stopped'] }, fields: [
     f('changedAt', 'Support changed at', 'datetime', { required: true }),
     f('mode', 'Respiratory support mode', 'select', { options: ['CPAP', 'Non-invasive ventilation', 'Invasive mechanical ventilation', 'Nasal cannula', 'Oxygen mask', 'Room air'], required: true }),
     f('flow', 'Oxygen flow (L/min)', 'number', { min: 0, max: 100 }), f('fio2', 'Inspired oxygen (%)', 'number', { min: 21, max: 100 }),
     f('pressure', 'CPAP pressure (cmH2O)', 'number', { min: 0, max: 30 }),
-    f('ventilatorMode', 'Ventilator mode', 'select', { options: ['VCV', 'PCV', 'PSV'] }), f('tidalVolume', 'Tidal volume (mL)', 'number', { min: 1, max: 2000 }),
+    f('ventilatorMode', 'Ventilator mode', 'select', { options: ['VCV', 'PCV', 'PSV'] }), f('pressureSupport', 'Pressure support (cmH2O)', 'number', { min: 0, max: 40 }), f('tidalVolume', 'Tidal volume (mL)', 'number', { min: 1, max: 2000 }),
     f('setRate', 'Set respiratory rate (breaths/min)', 'number', { min: 1, max: 100 }), f('peep', 'PEEP (cmH2O)', 'number', { min: 0, max: 30 }), f('note', 'Note', 'area'),
   ] },
-  nutritionScreening: { group: 'nutrition', title: 'Nutrition screening (NRS-2002)', writers: 'clinical', status: 'Recorded', fields: [
+  // SIM16 decision 13: retired; the NRS-2002 score is the single source. Old records stay readable.
+  nutritionScreening: { group: 'nutrition', title: 'Nutrition screening (NRS-2002)', writers: 'clinical', status: 'Recorded', retired: true, fields: [
     f('bmiLow', 'BMI below 20.5', 'check'), f('weightLoss', 'Weight loss in the last 3 months', 'check'), f('intakeLow', 'Reduced dietary intake in the last week', 'check'), f('severelyIll', 'Severely ill', 'check'),
     f('nutrition', 'Impaired nutritional status (0–3)', 'select', { options: ['0', '1', '2', '3'], required: true }), f('disease', 'Severity of disease (0–3)', 'select', { options: ['0', '1', '2', '3'], required: true }),
   ] },
@@ -143,8 +148,10 @@ export const kinds = {
   ] },
   dietOrder: { group: 'nutrition', title: 'Diet order', writers: 'clinical', status: 'Active', transitions: { Active: ['Stopped'] }, fields: [
     f('restrictions', 'Dietary restrictions', 'multi', { options: restrictions.map(([id]) => id), labels: Object.fromEntries(restrictions.map(([id, label]) => [id, label])) }),
+    f('textureLevel', 'Food texture (IDDSI)', 'select', { options: Object.keys(iddsiFood), labels: iddsiFood }), f('drinkLevel', 'Drinks (IDDSI)', 'select', { options: Object.keys(iddsiDrink), labels: iddsiDrink }),
     f('menuId', 'Menu (empty: chosen from the restrictions)', 'select', { source: 'menus' }), f('meals', 'Meals', 'multi', { options: meals.map(([id]) => id), labels: Object.fromEntries(meals), required: true }),
-    f('supplementId', 'Supplement or tube feed', 'select', { source: 'products' }), f('from', 'From date', 'date', { required: true }), f('note', 'Note for the kitchen', 'area'),
+    // SIM16 1e: the supplement's amount and times are structured with the order, not only a kitchen note.
+    f('supplementId', 'Supplement or tube feed', 'select', { source: 'products' }), f('supplementDose', 'Supplement amount and times', 'text'), f('from', 'From date', 'date', { required: true }), f('note', 'Note for the kitchen', 'area'),
   ] },
   homeNutrition: { group: 'nutrition', title: 'Home nutrition service', writers: 'clinical', status: 'Active', transitions: { Active: ['Paused', 'Stopped'], Paused: ['Active', 'Stopped'] }, fields: [
     f('service', 'Service', 'select', { options: ['Home enteral nutrition', 'Home parenteral nutrition', 'Oral nutritional supplements'], required: true }), f('productId', 'Product', 'select', { source: 'products' }),
@@ -257,8 +264,11 @@ export const kinds = {
   ] },
   // NICE NG225 sections 1.6 and 1.11: a collaborative safety plan, never a suicide prediction score.
   safetyPlan: { group: 'psychiatry', title: 'Safety assessment and plan', writers: 'clinical', status: 'Active', transitions: { Active: ['Closed'] }, fields: [
-    f('time', 'Assessment time', 'datetime', { required: true }), f('concerns', 'Current concerns and formulation', 'area', { required: true }), f('warningSigns', 'Warning signs', 'area', { required: true }), f('coping', 'Coping strategies', 'area', { required: true }), f('support', 'People and places that support safety', 'area', { required: true }), f('contact', 'Professional contacts and crisis plan', 'area', { required: true }), f('meansSafety', 'Environment and access to means', 'area'), f('responsibleId', 'Responsible', 'select', { source: 'doctors', required: true }), f('reviewAt', 'Review due', 'datetime', { required: true, future: true }),
-  ], entries: [f('time', 'Time', 'datetime', { required: true }), f('assessment', 'Review and agreed changes', 'area', { required: true })] },
+    f('time', 'Assessment time', 'datetime', { required: true }), f('risks', 'Risk areas', 'multi', { options: ['Suicide', 'Self-harm', 'Violence to others', 'Absconding', 'Self-neglect', 'Vulnerability'] }),
+    f('riskLevel', 'Clinical risk level', 'select', { options: ['Low', 'Medium', 'High'] }), f('concerns', 'Current concerns and formulation', 'area', { required: true }), f('warningSigns', 'Warning signs', 'area', { required: true }), f('coping', 'Coping strategies', 'area', { required: true }), f('support', 'People and places that support safety', 'area', { required: true }), f('contact', 'Professional contacts and crisis plan', 'area', { required: true }), f('meansSafety', 'Environment and access to means', 'area'), f('responsibleId', 'Responsible', 'select', { source: 'doctors', required: true }), f('reviewAt', 'Review due', 'datetime', { required: true, future: true }),
+  ], entries: [f('time', 'Time', 'datetime', { required: true }), f('riskLevel', 'Clinical risk level', 'select', { options: ['Low', 'Medium', 'High'] }), f('assessment', 'Review and agreed changes', 'area', { required: true }),
+    // A next review date re-arms the review task (server/ehr-specialties.mjs).
+    f('nextReview', 'Next review', 'datetime', { future: true })] },
   rehabilitation: { group: 'rehabilitation', title: 'Shared rehabilitation plan', writers: 'rehabilitation', status: 'Active', transitions: { Active: ['Completed'] }, fields: [
     f('rfk', 'Functioning categories (ICF)', 'multi', { source: 'rfk' }),
     f('baseline', 'Functional baseline', 'area', { required: true }), f('goals', 'Rehabilitation goals', 'area', { required: true }), f('activities', 'Planned activities', 'area', { required: true }), f('frequency', 'Therapy frequency', 'select', { options: ['Once a day', 'Twice a day', '3 times a week', 'Once a week', 'As needed'] }), f('responsibleId', 'Responsible', 'select', { source: 'rehabStaff', required: true }), f('handover', 'Follow-up care handover', 'area'),
@@ -268,20 +278,35 @@ export const kinds = {
     f('infection', 'Infection or working diagnosis', 'area', { required: true }), f('organism', 'Organism and resistance', 'text'), f('antimicrobials', 'Antimicrobial treatment (medicine, dose, route)', 'area', { required: true }),
     f('until', 'Planned treatment until', 'date'), f('sourceControl', 'Source control (e.g. line or port removal)', 'area'), f('isolation', 'Isolation', 'select', { options: ['None', 'Contact', 'Droplet', 'Airborne'] }),
   ], entries: [f('time', 'Time', 'datetime', { required: true }), f('review', 'Review and changes', 'area', { required: true })] },
-  involuntary: { group: 'psychiatry', title: 'Involuntary treatment', writers: 'doctor', status: 'Active', fields: [
+  // PsAS § 11: a psychiatrist decides; the independent assessment is by another psychiatry doctor (the demo lets a psychiatry resident do it).
+  involuntary: { group: 'psychiatry', title: 'Involuntary treatment', writers: 'psychiatrist', status: 'Active', fields: [
     f('start', 'Start', 'datetime', { required: true }), f('basis', 'Legal basis', 'select', { options: ['Emergency decision (up to 48 hours)', 'Court order'], required: true }),
     f('courtId', 'Court', 'select', { source: 'courts', required: true }), f('courtOrder', 'Court order number', 'text'), f('courtUntil', 'Court order valid until', 'date'),
     f('grounds', 'Grounds (danger to self or others, no other means)', 'area', { required: true }),
-  ], entries: [f('time', 'Time', 'datetime', { required: true }), f('examinerId', 'Independent assessing doctor', 'select', { source: 'doctors', required: true }), f('assessment', 'Medical assessment and decision', 'area', { required: true })], messages: [['courtNotice', 'Notice of involuntary treatment', 'court'], ['relativeNotice', 'Notice to relatives or legal representative', 'Relatives or legal representative (demo)']] },
-  restraint: { group: 'psychiatry', title: 'Restraint', writers: 'clinical', status: 'Active', transitions: { Active: ['Ended'] }, fields: [
+    f('patientInformedAt', 'Patient informed of the decision and rights', 'datetime'), f('representative', 'Relative or representative notified (name, relation)', 'text'),
+  ], entries: [f('time', 'Time', 'datetime', { required: true }), f('examinerId', 'Independent assessing doctor', 'select', { source: 'psychiatrists', required: true }), f('assessment', 'Medical assessment and decision', 'area', { required: true })], messages: [['courtNotice', 'Notice of involuntary treatment', 'court'], ['relativeNotice', 'Notice to relatives or legal representative', 'Relatives or legal representative (demo)']] },
+  // Leave from a (closed) ward, authorised ahead; the ward records leaving and return as entries.
+  leave: { group: 'psychiatry', title: 'Leave from the ward', writers: 'clinical', status: 'Active', transitions: { Active: ['Returned from leave', 'Did not return', 'Cancelled'], 'Did not return': ['Returned from leave'] }, fields: [
+    f('type', 'Leave type', 'select', { options: ['Escorted leave', 'Unescorted leave'], required: true }), f('from', 'From', 'datetime', { required: true, future: true }), f('until', 'Back by', 'datetime', { required: true, future: true }),
+    f('escort', 'Escort (name, relation)', 'text'), f('authorisedById', 'Authorised by', 'select', { source: 'doctors', required: true }), f('conditions', 'Leave conditions', 'area'),
+  ], entries: [f('time', 'Time', 'datetime', { required: true }), f('event', 'Event', 'select', { options: ['Left the ward', 'Returned to the ward', 'Did not return on time'], required: true }), f('note', 'Note', 'text')] },
+  restraint: { group: 'psychiatry', area: 'Patient safety', title: 'Restraint', writers: 'clinical', status: 'Active', transitions: { Active: ['Ended'] }, fields: [
     f('start', 'Start', 'datetime', { required: true }), f('method', 'Method', 'select', { options: ['Physical holding', 'Mechanical restraint', 'Seclusion', 'Chemical restraint'], required: true }),
-    f('orderedById', 'Ordered by', 'select', { source: 'doctors', required: true }), f('observationLevel', 'Observation level', 'select', { options: ['Continuous 1:1', 'Continuous visual', 'Intermittent checks'] }), f('observationMinutes', 'Observation interval (min)', 'number', { min: 1, max: 60 }), f('nurseId', 'Observing nurse', 'select', { source: 'nurses' }), f('reason', 'Reason', 'area', { required: true }),
-  ], entries: [f('time', 'Time', 'datetime', { required: true }), f('observation', 'Observation', 'text', { required: true })], messages: [['restraintNotice', 'Notice of restraint', 'Health Board (demo)']] },
+    f('orderedById', 'Ordered by', 'select', { source: 'doctors', required: true }), f('observationLevel', 'Observation level', 'select', { options: ['Continuous 1:1', 'Continuous visual', 'Intermittent checks'] }), f('observationMinutes', 'Observation interval (min)', 'number', { min: 1, max: 60 }), f('nurseId', 'Observer', 'select', { source: 'observers' }), f('reason', 'Reason', 'area', { required: true }),
+    // Security guards hold patients without an account, so the staff involved are named as text.
+    f('participants', 'Staff involved (incl. security)', 'text'),
+  ], entries: [f('time', 'Time', 'datetime', { required: true }), f('checks', 'Checks', 'multi', { options: ['Breathing', 'Circulation of limbs', 'Skin', 'Fluids offered', 'Toilet offered'] }), f('observation', 'Observation note', 'area', { required: true, preserveWhitespace: true, plain: true })], messages: [['restraintNotice', 'Notice of restraint', 'Health Board (demo)']] },
   // Enhanced observation without a restraint measure (e.g. 1:1 for delirium or suicide risk); its badge lasts until it is ended.
-  observation: { group: 'psychiatry', title: 'Enhanced observation', writers: 'clinical', status: 'Active', transitions: { Active: ['Ended'] }, fields: [
+  observation: { group: 'psychiatry', area: 'Patient safety', title: 'Enhanced observation', writers: 'clinical', status: 'Active', transitions: { Active: ['Ended'] }, fields: [
     f('start', 'Start', 'datetime', { required: true }), f('observationLevel', 'Observation level', 'select', { options: ['Continuous 1:1', 'Continuous visual', 'Intermittent checks'], required: true }), f('observationMinutes', 'Observation interval (min)', 'number', { min: 1, max: 60 }),
-    f('orderedById', 'Ordered by', 'select', { source: 'doctors', required: true }), f('nurseId', 'Observing nurse', 'select', { source: 'nurses' }), f('reason', 'Reason', 'area', { required: true }),
-  ], entries: [f('time', 'Time', 'datetime', { required: true }), f('observation', 'Observation', 'text', { required: true })] },
+    f('orderedById', 'Ordered by', 'select', { source: 'doctors', required: true }), f('nurseId', 'Observer', 'select', { source: 'observers' }), f('reason', 'Reason', 'area', { required: true }),
+  ], entries: [f('time', 'Time', 'datetime', { required: true }), f('observation', 'Observation note', 'area', { required: true, preserveWhitespace: true, plain: true })] },
+  // Child Protection Act § 27: a child in need of help is reported to the local government; later contacts are entries.
+  childProtection: { group: 'social', title: 'Child protection notification', writers: 'social', status: 'Active', transitions: { Active: ['Closed'] }, fields: [
+    f('children', 'Children (names and ages)', 'area', { required: true }), f('carer', 'Children are cared for by', 'text', { required: true }), f('carerPhone', 'Carer phone', 'text'),
+    f('notifiedAt', 'Notified at', 'datetime', { required: true }), f('municipality', 'Local government', 'text', { required: true }), f('officer', 'Child protection officer', 'text'), f('officerPhone', 'Officer phone', 'text'),
+    f('method', 'Notification method', 'select', { options: ['Phone', 'E-mail', 'Child helpline 116111'], required: true }), f('concern', 'Concern', 'area', { required: true }),
+  ], entries: [f('time', 'Time', 'datetime', { required: true }), f('contact', 'Contact and agreed actions', 'area', { required: true })], messages: [['childProtectionNotice', 'Notice of a child in need of help', 'Local government child protection (demo)']] },
   studyEnrolment: { group: 'research', title: 'Clinical study enrolment', writers: 'doctor', status: 'Screening', transitions: { Screening: ['Enrolled', 'Withdrawn'], Enrolled: ['Completed', 'Withdrawn'] }, fields: [
     f('studyId', 'Study', 'select', { source: 'studies', required: true }), f('arm', 'Study arm', 'select', { source: 'arms', required: true }), f('consentDate', 'Informed consent signed', 'date', { required: true }), f('subjectId', 'Subject number', 'text', { required: true }),
   ], entries: [f('time', 'Time', 'datetime', { required: true }), f('procedure', 'Study procedure or visit', 'text', { required: true }), f('billing', 'Billed to', 'select', { options: ['Study sponsor', 'Health insurance'], required: true })] },
@@ -305,12 +330,30 @@ export const kinds = {
     f('medicationId', 'Medication', 'select', { source: 'staff' }), f('documenterId', 'Documenter', 'select', { source: 'staff' }), f('note', 'Note', 'area'),
   ], entries: [f('time', 'Time', 'datetime', { required: true }), f('event', 'Event', 'select', { options: resuscitationEvents, required: true }), f('joules', 'Energy (J)', 'number', { min: 1, max: 400 }), f('detail', 'Dose or detail', 'text')] },
 };
-export const groups = [['nutrition', 'Nutrition'], ['obstetrics', 'Obstetrics'], ['nephrology', 'Nephrology'], ['dialysis', 'Dialysis'], ['donation', 'Organ donation'], ['psychiatry', 'Psychiatry'], ['rehabilitation', 'Rehabilitation'], ['infectious', 'Infectious diseases'], ['research', 'Clinical studies'], ['screening', 'Screening'], ['telemedicine', 'Telemedicine'], ['cardiology', 'Cardiology'], ['emergency', 'Emergency'], ['intensiveCare', 'Intensive care']];
+export const groups = [['nutrition', 'Nutrition'], ['obstetrics', 'Obstetrics'], ['nephrology', 'Nephrology'], ['dialysis', 'Dialysis'], ['donation', 'Organ donation'], ['psychiatry', 'Psychiatry'], ['social', 'Social work'], ['rehabilitation', 'Rehabilitation'], ['infectious', 'Infectious diseases'], ['research', 'Clinical studies'], ['screening', 'Screening'], ['telemedicine', 'Telemedicine'], ['cardiology', 'Cardiology'], ['emergency', 'Emergency'], ['intensiveCare', 'Intensive care']];
 // Nurses add timed entries (pauses, hourly CRRT balance) to some doctor-owned records.
-export const canAddEntry = (kind, user) => canWrite(kind, user) || (kinds[kind]?.entryWriters === 'clinical' && ['doctor', 'resident', 'nurse'].includes(user?.role));
+// SIM16: a care assistant (hooldaja) charts food and fluid intake on the nutrition plan and writes no specialty record.
+// As a 1:1 sitter the care assistant also charts the observation and restraint checks, but never starts or ends them.
+export const canAddEntry = (kind, user) => canWrite(kind, user) || (kinds[kind]?.entryWriters === 'clinical' && ['doctor', 'resident', 'nurse'].includes(user?.role) && !isCareAssistant(user)) || (['nutritionPlan', 'observation', 'restraint'].includes(kind) && isCareAssistant(user));
+
+// Without a chart, describe only groups the role can create records in.
+export function specialtyGroups(user, record) {
+  return groups.filter(([id]) => record?.specialties?.some(item => kinds[item.kind].group === id) ||
+    Object.entries(kinds).some(([kind, definition]) => definition.group === id && canWrite(kind, user) &&
+      (!record || !definition.sex || definition.sex === record.patient.sex)));
+}
 // One open record of these kinds per patient: a new one is refused while another is open, so the form edits the open one instead.
 export const singleOpenKinds = ['pregnancy', 'involuntary', 'labour', 'postnatal', 'kidneyReplacement', 'transplantFollowUp'];
-export const canWrite = (kind, user) => (kinds[kind]?.writers === 'doctor' ? ['doctor', 'resident'] : kinds[kind]?.writers === 'rehabilitation' ? ['doctor', 'resident', 'physiotherapist'] : ['doctor', 'resident', 'nurse']).includes(user?.role);
+const holds = (user, roleId) => user?.role === roleId || Boolean(user?.roles?.includes(roleId));
+// SIM16: the speech therapist sets the diet order (IDDSI levels); the dietitian keeps the nutrition records.
+const nutritionWriters = { dietOrder: ['dietitian', 'speech-therapist'], nutritionScreening: ['dietitian'], nutritionPlan: ['dietitian'], homeNutrition: ['dietitian'] };
+// Only the social worker records a child-protection notification.
+const socialWriters = { childProtection: ['social-worker'] };
+// The clinical psychologist draws up the safety plan with the patient.
+const psychologyWriters = { safetyPlan: ['psychologist'] };
+export const isPsychiatrist = user => ['doctor', 'resident'].includes(user?.role) && user?.specialty === 'Psychiatry';
+export const canWrite = (kind, user) => !kinds[kind]?.retired && !isCareAssistant(user) && ((kinds[kind]?.writers === 'psychiatrist' ? (isPsychiatrist(user) ? ['doctor', 'resident'] : []) : kinds[kind]?.writers === 'doctor' ? ['doctor', 'resident'] : kinds[kind]?.writers === 'rehabilitation' ? ['doctor', 'resident', 'physiotherapist'] : kinds[kind]?.writers === 'social' ? [] : ['doctor', 'resident', 'nurse']).includes(user?.role)
+  || (nutritionWriters[kind] || socialWriters[kind] || psychologyWriters[kind] || []).some(roleId => holds(user, roleId)));
 
 const rehabRoles = ['doctor', 'resident', 'physiotherapist'];
 // F170: a new shared rehabilitation plan is owned by its author when they may own one, else by the stay's responsible clinician.
@@ -334,9 +377,11 @@ export function optionsFor(field, { catalogues = seedCatalogues, people = staff,
   if (field.source === 'menus' || field.source === 'courts') return list(catalogues[field.source]);
   if (field.source === 'products') return list([...catalogues.enteral, ...catalogues.parenteral]);
   if (field.source === 'rehabStaff') return people.filter(person => rehabRoles.includes(person.role)).map(person => [person.id, person.name]);
-  if (field.source === 'nurses') return people.filter(person => person.role === 'nurse').map(person => [person.id, person.name]);
+  if (field.source === 'nurses') return people.filter(isNurse).map(person => [person.id, person.name]);
+  if (field.source === 'observers') return people.filter(person => isNurse(person) || isCareAssistant(person)).map(person => [person.id, person.name]);
   if (field.source === 'staff') return people.filter(person => ['doctor', 'resident', 'nurse'].includes(person.role)).map(person => [person.id, person.name]);
   if (field.source === 'doctors') return people.filter(person => ['doctor', 'resident'].includes(person.role)).map(person => [person.id, person.name]);
+  if (field.source === 'psychiatrists') return people.filter(isPsychiatrist).map(person => [person.id, person.name]);
   if (field.source === 'studies') return list(studies);
   if (field.source === 'arms') return (study(values.studyId)?.arms || []).map(arm => [arm, arm]);
   if (field.source === 'programmes') return list(programmes);
@@ -346,7 +391,7 @@ export function optionsFor(field, { catalogues = seedCatalogues, people = staff,
   const chart = record?.patient?.id === patientId ? record : null;
   if (field.source === 'procedures') return (chart?.events || []).filter(item => ['procedure', 'imaging'].includes(item.type) && item.status !== 'Cancelled').toSorted((a, b) => Date.parse(b.time) - Date.parse(a.time)).map(item => [item.id, `${item.label} · ${tallinnDate(item.time)}`]);
   if (['dialysisAccesses', 'pdCatheters'].includes(field.source)) return (chart?.specialties || []).filter(item => item.kind === 'dialysisAccess' && item.status !== 'Entered in error' && (field.source === 'dialysisAccesses' || item.values.type === 'Peritoneal dialysis catheter')).map(item => [item.id, [item.values.type, item.values.site, item.values.created].filter(Boolean).join(' · ')]);
-  if (field.source === 'cultures') return labResults.filter(row => row.patientId === patientId && row.micro && releasedStatuses.includes(row.status)).toSorted((a, b) => Date.parse(b.time) - Date.parse(a.time)).map(row => [row.id, `${row.micro.material} · ${tallinnDate(row.time)}`]);
+  if (field.source === 'cultures') return labResults.filter(row => row.patientId === patientId && typeof row.micro?.growth === 'boolean' && releasedStatuses.includes(row.status)).toSorted((a, b) => Date.parse(b.time) - Date.parse(a.time)).map(row => [row.id, `${row.micro.material} · ${tallinnDate(row.time)}`]);
   if (['appointments', 'dialysisAppointments'].includes(field.source)) return appointments.filter(item => item.patientId === patientId && (field.source === 'dialysisAppointments' ? item.clinic === 'Dialysis' : item.visitType === 'Virtual visit') && !['Cancelled', 'No-show'].includes(item.status)).map(item => [item.id, item.start]);
   return [];
 }
@@ -366,7 +411,7 @@ export function checkFields(fieldList, input, context = {}) {
     const invalid = () => fail(400, 'Check “{field}”.', { field: field.label });
     if (field.type === 'text' || field.type === 'area') {
       if (typeof value !== 'string' || !value.trim() || value.length > (field.type === 'area' ? 4000 : 160) || unsafe.test(value) || (field.type === 'text' && /[\r\n\t]/.test(value))) invalid();
-      value = value.trim();
+      if (!field.preserveWhitespace) value = value.trim();
     } else if (field.type === 'number') {
       if (typeof value !== 'number' || !Number.isFinite(value) || value < field.min || value > field.max || (field.integer && !Number.isInteger(value))) invalid();
     } else if (field.type === 'check') {
@@ -439,6 +484,7 @@ export function checkValues(kind, input, context = {}) {
     if (values.basis === 'Court order' && (!values.courtOrder || !values.courtUntil)) fail(400, 'Enter the court order number and its end date.');
     if (values.courtUntil && values.courtUntil < tallinnDate(values.start)) fail(400, 'The court order must end after the start.');
   }
+  if (kind === 'leave' && Date.parse(values.until) <= Date.parse(values.from)) fail(400, 'The leave must end after it starts.');
   if (kind === 'studyEnrolment') {
     const chosen = study(values.studyId);
     if (values.consentDate < chosen.from || values.consentDate > chosen.to) fail(400, 'Consent must fall within the study period.');
@@ -448,8 +494,9 @@ export function checkValues(kind, input, context = {}) {
   if (kind === 'telemedicine' && !/^\d{4}$/.test(values.verificationCode)) fail(400, 'Check “{field}”.', { field: 'Verification code' });
   // Settings that do not apply to the mode are cleared, so a change from CPAP keeps no stale pressure.
   if (kind === 'respiratorySupport') {
-    for (const key of respiratorySettingKeys) if (!respiratoryFields[values.mode]?.includes(key)) values[key] = null;
-    if (values.mode === 'Invasive mechanical ventilation' && ['ventilatorMode', 'tidalVolume', 'setRate', 'peep', 'fio2'].some(key => values[key] == null)) fail(400, 'Complete the invasive ventilation settings.');
+    const shown = respiratoryKeysFor(values.mode, values.ventilatorMode);
+    for (const key of respiratorySettingKeys) if (!shown.includes(key)) values[key] = null;
+    if (values.mode === 'Invasive mechanical ventilation' && shown.some(key => values[key] == null)) fail(400, 'Complete the invasive ventilation settings.');
   }
   return values;
 }
@@ -479,19 +526,26 @@ export function intakeSummary(plan, date, catalogues = seedCatalogues, menuKcal 
 }
 
 // The settings each respiratory support mode records (nasal cannula FiO₂ for high flow); the form hides the others.
-export const respiratorySettingKeys = ['flow', 'fio2', 'pressure', 'ventilatorMode', 'tidalVolume', 'setRate', 'peep'];
-export const respiratoryFields = { 'Invasive mechanical ventilation': ['ventilatorMode', 'tidalVolume', 'setRate', 'peep', 'fio2'], CPAP: ['fio2', 'pressure'], 'Non-invasive ventilation': ['fio2', 'pressure'], 'Nasal cannula': ['flow', 'fio2'],'Oxygen mask': ['flow', 'fio2'], 'Room air': [] };
+export const respiratorySettingKeys = ['flow', 'fio2', 'pressure', 'ventilatorMode', 'pressureSupport', 'tidalVolume', 'setRate', 'peep'];
+export const respiratoryFields = { 'Invasive mechanical ventilation': ['ventilatorMode', 'pressureSupport', 'tidalVolume', 'setRate', 'peep', 'fio2'], CPAP: ['fio2', 'pressure'], 'Non-invasive ventilation': ['fio2', 'pressure'], 'Nasal cannula': ['flow', 'fio2'],'Oxygen mask': ['flow', 'fio2'], 'Room air': [] };
 // Respiratory support of a chart in time order: every setting of every record (Edit keeps the earlier ones in `settings`, server side).
+// Ventilator mode narrows invasive ventilation: VCV sets volume and rate, PCV rate, PSV only pressure support (all with PEEP and FiO₂).
+const ventilatorKeys = { VCV: ['tidalVolume', 'setRate'], PCV: ['setRate'], PSV: ['pressureSupport'] };
+export const respiratoryKeysFor = (mode, ventilatorMode) => mode === 'Invasive mechanical ventilation' ? ['ventilatorMode', ...(ventilatorKeys[ventilatorMode] || ventilatorKeys.VCV), 'peep', 'fio2'] : respiratoryFields[mode] || [];
 export const respiratoryTimeline = record => (record.specialties || []).filter(item => item.kind === 'respiratorySupport').flatMap(item => item.settings || [{ ...item.values, by: item.author }]).toSorted((a, b) => Date.parse(a.changedAt) - Date.parse(b.changedAt));
-export const respiratoryText = setting => [setting.mode, setting.ventilatorMode, setting.tidalVolume != null && `${setting.tidalVolume} mL`, setting.setRate != null && `${setting.setRate} breaths/min`, setting.peep != null && `PEEP ${setting.peep} cmH₂O`, setting.flow != null && `${setting.flow} L/min`, setting.fio2 != null && `FiO₂ ${setting.fio2} %`, setting.pressure != null && `${setting.pressure} cmH₂O`].filter(Boolean).join(' · ');
+export const respiratoryText = setting => [setting.mode, setting.ventilatorMode, setting.pressureSupport != null && `PS ${setting.pressureSupport} cmH₂O`, setting.tidalVolume != null && `${setting.tidalVolume} mL`, setting.setRate != null && `${setting.setRate} breaths/min`, setting.peep != null && `PEEP ${setting.peep} cmH₂O`, setting.flow != null && `${setting.flow} L/min`, setting.fio2 != null && `FiO₂ ${setting.fio2} %`, setting.pressure != null && `${setting.pressure} cmH₂O`].filter(Boolean).join(' · ');
 
 // What the kitchen gets for one patient on a date: the active diet order's menu (ordered, or one per restriction), restrictions, meals, supplement and note.
+// SIM16: nil by mouth from a later time leaves the diet order active until then (stopsAt); the kitchen stops it from that day on.
+// shortcut: meals have no set times, so the whole day of the stop is nil by mouth (no dinner before a 22:00 start); add meal times when wards ask.
+export const liveDietOrder = (item, at = getDemoNow()) => item.kind === 'dietOrder' && item.status === 'Active' && item.values?.from <= tallinnDate(at) && !(item.stopsAt && Date.parse(item.stopsAt) <= Date.parse(at));
 export function kitchenDiet(record, date = tallinnDate(getDemoNow()), catalogues = seedCatalogues) {
-  const order = (record.specialties || []).filter(item => item.kind === 'dietOrder' && item.status === 'Active' && item.values.from <= date).at(-1);
+  const order = (record.specialties || []).filter(item => item.kind === 'dietOrder' && item.status === 'Active' && item.values.from <= date && !(item.stopsAt && tallinnDate(item.stopsAt) <= date)).at(-1);
   const ids = order?.values.restrictions || [], menuIds = order?.values.menuId ? [order.values.menuId] : automaticMenu(ids, catalogues.menus);
   const menus = (menuIds || []).map(id => catalogues.menus.find(item => item.id === id)?.label || id);
   return { menuId: menuIds?.[0] || null, menus, menu: menus.join(' + ') || null, restrictions: ids, meals: order?.values.meals || meals.map(([id]) => id),
-    supplement: order?.values.supplementId ? [...catalogues.enteral, ...catalogues.parenteral].find(item => item.id === order.values.supplementId)?.label : null, note: order?.values.note || null, automatic: !order?.values.menuId, ordered: Boolean(order) };
+    supplement: order?.values.supplementId ? [...catalogues.enteral, ...catalogues.parenteral].find(item => item.id === order.values.supplementId)?.label : null, supplementDose: order?.values.supplementDose || null, note: order?.values.note || null, automatic: !order?.values.menuId, ordered: Boolean(order),
+    texture: iddsiFood[order?.values.textureLevel] || null, drinks: iddsiDrink[order?.values.drinkLevel] || null, orderId: order?.id || null, from: order?.values.from || null };
 }
 // Kitchen order list for a date and meal: inpatients with their ordered or automatic menu, grouped by department, ward, floor or menu.
 export function kitchenList(records, { date = tallinnDate(getDemoNow()), meal = 'lunch', groupBy = 'ward', catalogues = seedCatalogues } = {}) {
@@ -535,16 +589,83 @@ export function newbornCode(birthDate, sex, serial) {
 // Demo deadline support: PsAS ??12(4),13(2?3), https://www.riigiteataja.ee/akt/111032023073.pdf ; verify the current statutory form and psychiatric qualifications separately.
 export const specialtyClinicalSources = { safety: 'https://www.nice.org.uk/guidance/NG225/chapter/recommendations', involuntary: 'https://www.riigiteataja.ee/akt/111032023073.pdf', restraint: 'https://www.riigiteataja.ee/et/dyn/131122024024/id/125072012003', death: 'https://www.riigiteataja.ee/akt/104032015046' };
 // Involuntary treatment: the permitted end (48 hours, or the court order's last day) and the hours left.
+export function involuntaryDetails(item) {
+  const { basis, courtOrder, courtUntil } = item.values;
+  return item.extension
+    ? { basis: 'Court order', courtOrder: item.extension.courtOrder, courtUntil: item.extension.until }
+    : { basis, courtOrder, courtUntil };
+}
+
 export function permittedEnd(record) {
+  // A status-only copy (care assistant) carries the end instead of the legal basis.
+  if (!record.values.basis && record.permittedUntil) return record.permittedUntil;
   const values = record.values, court = record.extension || (values.basis === 'Court order' ? { until: values.courtUntil } : null);
   return court ? tallinnTimeToISO(court.until + 'T23:59') : new Date(Date.parse(values.start) + 48 * 3600000).toISOString();
 }
+// The same limited extract feeds the preview and the saved court message. A holding
+// may precede the decision by up to a day. Unlinked records need a separate release.
+export function courtNoticePayload(item, record, at = getDemoNow()) {
+  const { start, grounds, patientInformedAt, representative, courtId } = item.values;
+  const { basis } = involuntaryDetails(item);
+  const from = Date.parse(start) - 86400000, until = Math.min(Date.parse(at), Date.parse(item.endedAt || at));
+  const restraints = (record.specialties || []).filter(entry => entry.kind === 'restraint' &&
+    item.encounterId && entry.encounterId === item.encounterId && entry.patientId === item.patientId &&
+    ['Active', 'Ended'].includes(entry.status) && Date.parse(entry.values.start) >= from && Date.parse(entry.values.start) <= until)
+    .map(entry => ({ method: entry.values.method, start: entry.values.start, endedAt: Date.parse(entry.endedAt) <= until ? entry.endedAt : null }));
+  return {
+    kind: item.kind, patient: { name: record.patient.name, personalCode: record.patient.personalCode },
+    values: { start, basis, grounds, patientInformedAt, representative, courtId },
+    entries: item.entries.filter(entry => Date.parse(entry.time) <= until).map(({ time, examinerId, by }) => ({ time, examinerId, by })),
+    restraints, permittedUntil: permittedEnd(item), author: item.author,
+  };
+}
+export const contactKey = name => (name || '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const phoneKey = contact => {
+  const digits = (contact.phone || '').replace(/\D/g, '').replace(/^00/, '');
+  return digits.replace(/^372(?=\d{7,8}$)/, '');
+};
+// A legacy contact with a different spelling or an old phone number can link
+// two entries. Carry a refusal through each match, independent of list order.
+function matchingContacts(contacts, selected) {
+  const matches = new Set(selected);
+  for (const known of matches) {
+    const key = contactKey(known.name), phone = phoneKey(known);
+    for (const item of contacts) {
+      if ((key && key === contactKey(item.name)) || (phone && phone === phoneKey(item))) matches.add(item);
+    }
+  }
+  return matches;
+}
+export function disclosureContacts(patient) {
+  const people = new Map(), primary = patient.contact?.nextOfKin;
+  const contacts = [...(primary?.name ? [primary] : []), ...(patient.contacts || [])];
+  const refused = matchingContacts(contacts, contacts.filter(item => item.information === 'No'));
+  for (const contact of contacts) {
+    const key = contactKey(contact.name);
+    if (!key) continue;
+    const previous = people.get(key);
+    if (previous && contact.information !== 'Yes') continue;
+    people.set(key, refused.has(contact) ? { ...contact, information: 'No' } : contact);
+  }
+  return [...people.values()];
+}
+// A typed recipient such as "Kaido Tamm, former partner" or "Kaido" names a refused contact.
+export function refusedContact(patient, recipient) {
+  const key = contactKey(recipient);
+  return key ? disclosureContacts(patient).find(item => item.information === 'No' && (key.includes(contactKey(item.name)) || contactKey(item.name).startsWith(key))) : undefined;
+}
+export function relativeNoticeRecipients(patient) {
+  const contacts = disclosureContacts(patient), primary = patient.contact?.nextOfKin;
+  const kin = primary?.name ? matchingContacts(contacts, [primary]) : new Set();
+  return contacts.filter(contact => contact.information === 'Yes' || (!kin.has(contact) && contact.information !== 'No'));
+}
+
 export function involuntaryState(record, now = getDemoNow()) {
   const end = permittedEnd(record), hoursLeft = (Date.parse(end) - Date.parse(now)) / 3600000;
   const noticeSent = (record.messages || []).some(item => item.key === 'courtNotice');
   const relativeNoticeDue = new Date(Date.parse(record.values.start) + 12 * 3600000).toISOString(), assessmentDue = new Date(Date.parse(record.values.start) + 24 * 3600000).toISOString();
   const assessed = (record.entries || []).some(entry => entry.examinerId && entry.examinerId !== record.authorId), relativeNotified = (record.messages || []).some(entry => entry.key === 'relativeNotice');
-  return { end, hoursLeft, relativeNoticeDue, assessmentDue, assessed, relativeNotified, expired: record.status === 'Active' && hoursLeft <= 0, noticeSent, courtNeeded: record.status === 'Active' && !record.extension && record.values.basis !== 'Court order' };
+  return { end, hoursLeft, relativeNoticeDue, assessmentDue, assessed, relativeNotified, expired: record.status === 'Active' && hoursLeft <= 0, noticeSent, courtNeeded: record.status === 'Active' && !record.extension && record.values.basis === 'Emergency decision (up to 48 hours)' };
 }
 
 // Candidate search: patients matching age, sex, active diagnoses (ICD-10 prefixes) and a latest laboratory value.
@@ -620,8 +741,28 @@ export function antiDDue(record, { records = [], labResults = [] } = {}) {
   if ((record.doseRecords || []).some(dose => dose.action === 'given' && antiD.has(dose.medicationId) && Date.parse(dose.time) >= Date.parse(birth.values.birthTime))) return null;
   return { birthId: birth.id, dueAt: new Date(Date.parse(birth.values.birthTime) + 72 * 3600000).toISOString(), babyGroup: babyGroup && babyGroup !== 'Unknown' ? babyGroup : null };
 }
+// A checked order describes all observations in its log. Changing its terms
+// would retrospectively relabel those checks. Assignment remains editable.
+export const fixedObservationFields = item => item?.kind === 'observation' && item.entries?.length
+  ? ['start', 'observationLevel', 'observationMinutes', 'orderedById'] : [];
+export const isObserverOrder = item => ['observation', 'restraint'].includes(item.kind);
+export const observerOrderForTask = (task, record) => (record?.specialties || [])
+  .find(item => isObserverOrder(item) && item.taskIds?.includes(task.id));
+
+// An active observation or restraint with an interval: the next check falls due one interval after the last entry (or the start).
+export function observationCheckDue(item) {
+  if (!['observation', 'restraint'].includes(item.kind) || item.status !== 'Active' || !item.values.observationMinutes) return null;
+  return new Date(Math.max(Date.parse(item.values.start), ...(item.entries || []).map(entry => Date.parse(entry.time))) + item.values.observationMinutes * 60000).toISOString();
+}
+// The time of the next check entered after one was saved: one interval later, never past now, so missed checks are caught up in order.
+export function nextCheckTime(item, savedAt, now) {
+  const next = Date.parse(savedAt) + (item.values?.observationMinutes || 0) * 60000;
+  return new Date(item.values?.observationMinutes && Number.isFinite(next) ? Math.min(next, Date.parse(now)) : Date.parse(now)).toISOString();
+}
+const checkOverdue = (item, now) => { const due = observationCheckDue(item); return due && Date.parse(due) < Date.parse(now) ? due : null; };
+const wardId = record => departments.flatMap(unit => unit.wards).find(ward => ward.label === record.patient.location?.ward)?.id;
 export function specialtyBadges(record, now = getDemoNow(), context = {}) {
-  const active = (record.specialties || []).filter(item => !['Withdrawn', 'Completed', 'Closed', 'Ended', 'Stopped', 'Not proceeding', 'Recovery completed'].includes(item.status));
+  const active = (record.specialties || []).filter(item => !['Withdrawn', 'Completed', 'Closed', 'Ended', 'Stopped', 'Not proceeding', 'Recovery completed', 'Returned from leave', 'Cancelled'].includes(item.status));
   const badges = [];
   // SIM14 4O17: the pregnancy ends with its birth record.
   const born = (record.specialties || []).some(item => item.kind === 'birth' && item.status !== 'Entered in error' && item.values?.birthTime);
@@ -629,10 +770,27 @@ export function specialtyBadges(record, now = getDemoNow(), context = {}) {
   if (antiD) badges.push({ text: 'RhD negative · anti-D due by {time}', params: { time: tallinnClock(antiD.dueAt) }, tone: 'red', id: antiD.birthId });
   for (const item of active) {
     if (item.kind === 'safetyPlan') badges.push({ text: 'Safety plan active', tone: 'teal', id: item.id });
-    if (item.kind === 'restraint') badges.push({ text: 'Enhanced observation', tone: 'amber', id: item.id });
+    if (item.kind === 'restraint') badges.push({ text: 'Restraint: {method}', params: { method: item.values.method }, tone: 'red', id: item.id });
     if (item.kind === 'observation') badges.push({ text: 'Observation: {level}', params: { level: item.values.observationLevel }, tone: 'amber', id: item.id });
+    if (checkOverdue(item, now)) badges.push({ text: 'Observation check overdue', tone: 'red', id: item.id });
     if (item.kind === 'studyEnrolment') badges.push({ text: 'Clinical study: {study}', params: { study: item.values.studyId }, tone: 'teal', id: item.id });
-    if (item.kind === 'involuntary') { const state = involuntaryState(item, now); badges.push(state.expired ? { text: 'Involuntary treatment: time limit passed', tone: 'red', id: item.id } : { text: 'Involuntary treatment: {hours} h left', params: { hours: Math.floor(state.hoursLeft) }, tone: 'amber', id: item.id }); }
+    // Away: the latest entry is leaving the ward; overdue once the agreed return time has passed.
+    if (item.kind === 'leave') {
+      const event = (item.entries || []).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1)?.event;
+      const missing = item.status === 'Did not return' || event === 'Did not return on time' || (event === 'Left the ward' && Date.parse(item.values.until) < Date.parse(now));
+      if (missing) badges.push({ text: 'Did not return from leave', tone: 'red', id: item.id });
+      else if (event === 'Left the ward') badges.push({ text: 'On leave until {time}', params: { time: tallinnClock(item.values.until) }, tone: 'amber', id: item.id });
+    }
+    // Under a court order the badge names its last day instead of the 48-hour countdown.
+    if (item.kind === 'involuntary') {
+      const state = involuntaryState(item, now);
+      badges.push(state.expired ? { text: 'Involuntary treatment: time limit passed', tone: 'red', id: item.id } : state.courtNeeded ? { text: 'Involuntary treatment: {hours} h left (until {time})', params: { hours: Math.floor(state.hoursLeft), time: tallinnClock(state.end) }, tone: 'amber', id: item.id } : { text: 'Involuntary treatment until {date}', params: { date: tallinnClock(state.end).slice(0, 5) }, tone: 'amber', id: item.id });
+      // Legal deadlines; status-only copies (no grounds) cannot tell, so they get none.
+      if (item.values.grounds && item.status === 'Active') {
+        if (!state.relativeNotified && Date.parse(state.relativeNoticeDue) < Date.parse(now)) badges.push({ text: 'Relatives not notified: deadline passed', tone: 'red', id: item.id, legal: true });
+        if (!state.assessed && Date.parse(state.assessmentDue) < Date.parse(now)) badges.push({ text: 'Independent assessment overdue', tone: 'red', id: item.id, legal: true });
+      }
+    }
     if (item.kind === 'pregnancy' && !born) { const age = gestation(item.values.lmp, tallinnDate(now)); badges.push({ text: item.values.rhesus === 'Negative' ? 'Pregnancy {weeks}+{days} weeks · RhD negative' : 'Pregnancy {weeks}+{days} weeks', params: age, tone: 'teal', id: item.id }); }
     if (item.kind === 'dietOrder' && item.values.restrictions.includes('nbm')) badges.push({ text: 'Nil by mouth', tone: 'amber', id: item.id });
     // SIM13 3N1: an active stroke pathway is a time-critical flag for everyone who opens the chart.
@@ -660,7 +818,14 @@ export function specialtyTasks(records, user, now = getDemoNow(), { appointments
       if (record.encounters?.some(encounter => encounter.dischargeDestination === 'Deceased') && item.kind !== 'donation') continue;
       if (item.kind === 'nutritionPlan' && item.authorId === user?.id && item.values.reassessOn <= addDays(today, 1)) tasks.push({ patientId, id: item.id, time: item.values.reassessOn + 'T09:00:00+02:00', text: 'Nutrition reassessment due' });
       if (item.kind === 'homeNutrition' && item.status !== 'Stopped' && item.values.responsibleId === user?.id && item.values.nextContact <= addDays(today, 1)) tasks.push({ patientId, id: item.id, time: item.values.nextContact + 'T09:00:00+02:00', text: 'Home nutrition contact due' });
-      if (item.kind === 'involuntary' && item.status === 'Active' && (item.authorId === user?.id)) {
+      // A missed check reaches the observer, the author and the nurses of the patient's ward (the observer may be busy elsewhere).
+      const overdue = checkOverdue(item, now);
+      if (overdue && (item.values.nurseId === user?.id || item.authorId === user?.id || (isNurse(user) && wardId(record) && wardId(record) === (user.wardCover?.wardId ?? user.wardId)))) tasks.push({ patientId, id: item.id, time: overdue, text: 'Observation check overdue' });
+      // The deciding psychiatrist and the stay's responsible doctor get the deadlines; the records office sends the court notice.
+      if (item.kind === 'involuntary' && item.status === 'Active' && releasesRecords(user)) {
+        const state = involuntaryState(item, now);
+        if (state.courtNeeded && !state.noticeSent) tasks.push({ patientId, id: item.id, time: state.end, text: 'Send the court notice and apply for a court order' });
+      } else if (item.kind === 'involuntary' && item.status === 'Active' && (item.authorId === user?.id || record.encounters?.some(encounter => encounter.status === 'Active' && encounter.responsibleUserId === user?.id))) {
         const state = involuntaryState(item, now);
         if (!state.relativeNotified) tasks.push({ patientId, id: item.id, time: state.relativeNoticeDue, text: 'Record notification of relatives or the legal representative' });
         if (!state.assessed) tasks.push({ patientId, id: item.id, time: state.assessmentDue, text: 'Independent psychiatric assessment due' });

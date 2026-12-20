@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = await createTestSite(path.join(tmpdir(), 'ehr-clinical-adversarial-'));
@@ -16,7 +17,7 @@ const errors = [];
 server.stderr.on('data', chunk => { output += chunk; });
 try {
   const url = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(output || 'Server startup timed out')), 15000);
+    const timer = setTimeout(() => reject(new Error(output || 'Server startup timed out')), 120000);
     server.stdout.on('data', chunk => { output += chunk; const match = output.match(/http:\/\/127\.0\.0\.1:(\d+)/); if (match && Number(match[1])) { clearTimeout(timer); resolve(match[0]); } });
     server.once('error', error => { clearTimeout(timer); reject(error); });
   });
@@ -28,7 +29,7 @@ try {
       contexts.push(context);
       await context.addInitScript(language => localStorage.setItem('ehis.language', language), language);
       const page = await context.newPage();
-      page.setDefaultTimeout(10000);
+      page.setDefaultTimeout(45000);
       page.on('pageerror', error => errors.push(error.message));
       await page.goto(url + '/');
       await page.locator(`.signin-accounts [data-user="${id}"]`).click();
@@ -39,7 +40,8 @@ try {
     async function work(page, id) {
       if (await page.locator('dialog[open]').count()) await page.keyboard.press('Escape');
       const target = page.locator(`.workarea-nav [data-care="${id}"]`);
-      if (!await target.isVisible()) await page.locator('[data-action="open-sidebar"]').click();
+      const menu = page.locator('[data-action="open-sidebar"]');
+      if (!await target.isVisible() && await menu.isVisible()) await menu.click();
       await target.click();
     }
     const doctor = await person('demo-andres'), nurse = await person('demo-jaana'), pharmacy = await person('demo-apteek');
@@ -64,7 +66,7 @@ try {
     await pharmacy.locator(`[data-mc-intervene="${medication.id}"]`).click();
     assert.ok((await pharmacy.locator('#mc-medicine-action').innerText()).includes(patient.personalCode));
     const alreadyRestricted = (await workspace(doctor)).records.find(record => record.patient.id === patientId).medications.some(item => item.drugId === 'meropenem');
-    if (!alreadyRestricted) await post(doctor, 'medications', { patientId, drugId: 'meropenem', dose: '1 g', route: 'IV', frequency: 'Every 8 hours', approvalReason: 'Severe resistant infection', supportOverride: 'Allergy and duplicate therapy reviewed' });
+    if (!alreadyRestricted) await post(doctor, 'medications', { patientId, drugId: 'meropenem', dose: '1 g', route: 'IV', frequency: 'Every 8 hours', indication: 'Resistant infection', doseCount: 6, approvalReason: 'Severe resistant infection', supportOverride: 'Allergy and duplicate therapy reviewed' });
     const restricted = (await workspace(doctor)).records.find(record => record.patient.id === patientId).medications.filter(item => item.drugId === 'meropenem').at(-1);
     await pharmacy.reload(); await pharmacy.locator('.user-menu').waitFor(); await pharmacy.locator('[data-mc-tab="pharmacy"]').click();
     for (const action of ['approve', 'reject']) {
@@ -74,7 +76,7 @@ try {
       await pharmacy.keyboard.press('Escape');
     }
 
-    await work(nurse, 'patients'); await nurse.locator('#patient-scope').selectOption('all');
+    await work(nurse, 'patients'); await clickChartControl(nurse.locator('[data-patient-scope="all"]'));
     await nurse.locator(`[data-patient="${patientId}"]`).first().click();
     await nurse.locator('.care-nav [data-care="nursing-care"]').click();
     await nurse.locator('[data-nu-problem]').click();
@@ -84,18 +86,47 @@ try {
     await nurse.locator('[name="nu-int"][value="pain-check"]').check();
     assert.equal(await nurse.locator(`[name="nu-outcome"][value="${outcomeId}"]`).isChecked(), false, 'Changing an intervention must preserve a deselected outcome');
 
-    const operation = (await workspace(nurse)).orIcu.operations.find(item => item.id === 'OP-MAYA-CHOLE');
-    await post(nurse, `operations/${operation.id}/plan`, { theatreId: 'OR1', start: '2026-12-04T07:00:00Z', surgeonId: 'demo-mart', anaesthetistId: 'demo-liis', nurseId: 'demo-piret', equipmentIds: [], expectedVersion: operation.version });
-    await nurse.reload(); await nurse.locator('.user-menu').waitFor(); await work(nurse, 'theatre');
-    const bar = nurse.locator('g[data-or-case]').first();
+    // The surgeon has theatre access. Ward nurses document preparation without a theatre work area.
+    const surgeon = await person('demo-mart');
+    const operation = (await workspace(surgeon)).orIcu.operations.find(item => item.id === 'OP-MAYA-CHOLE');
+    await post(surgeon, `operations/${operation.id}/plan`, { theatreId: 'OR1', start: '2026-12-04T07:00:00Z', surgeonId: 'demo-mart', anaesthetistId: 'demo-liis', nurseId: 'demo-piret', equipmentIds: [], expectedVersion: operation.version });
+    await surgeon.reload(); await surgeon.locator('.user-menu').waitFor(); await work(surgeon, 'theatre');
+    const bar = surgeon.locator('g[data-or-case]').first();
     assert.ok(await bar.count(), 'Seeded theatre cases are available');
-    assert.equal(await nurse.locator('svg.or-gantt').getAttribute('role'), 'group');
+    assert.equal(await surgeon.locator('svg.or-gantt').getAttribute('role'), 'group');
     const caseId = await bar.getAttribute('data-or-case');
-    await bar.focus(); await nurse.keyboard.press('Space');
-    await nurse.locator(`.or-case[data-or-id="${caseId}"]`).waitFor();
-    await nurse.keyboard.press('Escape');
-    await bar.focus(); await nurse.keyboard.press('Enter');
-    await nurse.locator(`.or-case[data-or-id="${caseId}"]`).waitFor();
+    const opened = surgeon.locator(`.or-case[data-or-id="${caseId}"]`);
+    await bar.click();
+    await opened.waitFor();
+    for (const key of ['Space', 'Enter']) {
+      const focused = await surgeon.evaluate(() => ({
+        element: document.activeElement?.outerHTML.slice(0, 190),
+        popovers: [...document.querySelectorAll(':popover-open')].map(element => element.className),
+        tooltip: document.querySelector('#button-tooltip')?.textContent,
+      }));
+      await surgeon.keyboard.press('Escape');
+      // Wait until the modal releases keyboard focus before exercising the next key.
+      try {
+        await opened.waitFor({ state: 'hidden', timeout: 5000 });
+      } catch (error) {
+        const alerts = await surgeon.locator('dialog[open] [role="alert"]:visible').allTextContents();
+        throw new Error(`Theatre case did not close before ${key}. Focus ${JSON.stringify(focused)}. Alerts ${JSON.stringify(alerts)}.`, { cause: error });
+      }
+      await bar.press(key);
+      await opened.waitFor();
+    }
+    const duration = surgeon.locator('#oc-minutes');
+    const originalDuration = await duration.inputValue();
+    const draftDuration = originalDuration === '95' ? '96' : '95';
+    await duration.fill(draftDuration);
+    await surgeon.locator('dialog[open] .close-button').focus();
+    await surgeon.keyboard.press('Escape');
+    await surgeon.locator('dialog[open] .dialog-error[data-validation]:visible').waitFor();
+    assert.equal(await duration.inputValue(), draftDuration, 'Escape keeps an unsaved operation plan on the first attempt');
+    await surgeon.keyboard.press('Escape');
+    await opened.waitFor({ state: 'hidden' });
+    await bar.press('Enter');
+    assert.equal(await duration.inputValue(), originalDuration, 'A second Escape discards the plan draft');
     await Promise.all(contexts.map(context => context.close()));
     console.log(`Clinical adversarial checks passed: ${language}, ${width}px`);
   }

@@ -5,6 +5,7 @@ import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { demoPassword } from '../server/ehr-security.mjs';
 import { translate } from '../ehr/i18n.js';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 await withEhrBrowser(async ({ browser, url }) => {
   await mkdir(new URL('../artifacts/', import.meta.url), { recursive: true });
@@ -20,7 +21,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     const workspace = async () => (await (await page.request.get(url + '/api/ehr/workspace')).json());
     const chart = async () => {
       await page.locator('.workarea-nav [data-care="patients"]').click();
-      await page.locator('#patient-scope').selectOption('all');
+      await clickChartControl(page.locator('[data-patient-scope="all"]'));
       await page.locator('[data-patient="DEMO-2048"]').first().click();
     };
     await page.goto(url + '/');

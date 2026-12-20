@@ -5,8 +5,13 @@ import { ageOn } from './adt.js';
 import { perinatalReference } from './perinatal.js';
 import { allows } from './permissions.js';
 import { isAdmin } from './care-teams.js';
+import { emergencyAreaFor } from './wards.js';
 
 export const canRecordInfection = user => allows(user, 'editPatient');
+// Looking back across ward assignments is limited to infection-control staff.
+// Every named result also requires the viewer's ordinary chart access.
+export const canReviewRoomHistory = user => canRecordInfection(user) && !user?.supervised && !user?.supportRole
+  && ['Infection control', 'Infectious diseases'].includes(user?.specialty);
 export const canTreat = user => allows(user, 'diagnose');
 export const isLaboratory = user => user?.role === 'laboratory';
 
@@ -23,6 +28,11 @@ export const organisms = [
   { id: 'efcm', label: 'Enterococcus faecium', panel: ['amp', 'van', 'lzd', 'nit'] },
   { id: 'efcl', label: 'Enterococcus faecalis', panel: ['amp', 'van', 'lzd', 'nit'] },
   { id: 'cdif', label: 'Clostridioides difficile', panel: [] },
+  // SIM16: secondary bacterial pneumonia and the usual blood culture contaminant.
+  { id: 'spne', label: 'Streptococcus pneumoniae', panel: ['amp', 'cro', 'cxm', 'dox', 'sxt', 'van', 'lzd'] },
+  { id: 'hinf', label: 'Haemophilus influenzae', panel: ['amp', 'cxm', 'cro', 'dox', 'sxt'] },
+  { id: 'cons', label: 'Coagulase-negative staphylococci', panel: ['oxa', 'sxt', 'dox', 'van', 'lzd'] },
+  { id: 'sepi', label: 'Staphylococcus epidermidis', panel: ['oxa', 'sxt', 'dox', 'van', 'lzd'] },
 ];
 // LM6/M2: the Gram stain finding, a preliminary report on its own; LT2: C. difficile GDH, toxin and PCR results.
 export const gramFindings = ['Gram-positive cocci in clusters', 'Gram-positive cocci in chains', 'Gram-positive rods', 'Gram-negative rods', 'Gram-negative cocci', 'Yeasts', 'No organisms seen'];
@@ -58,9 +68,9 @@ export function alertsFor(isolate) {
 // enters an MIC (S/I/R from the breakpoints) or an S/I/R without MIC; a blank antibiotic was not tested.
 // Growth without an identified organism, or an organism without any susceptibility yet, is a preliminary report:
 // releasing it needs the finding in the comment (e.g. "Gram-positive cocci in clusters, identification to follow").
-export function draftMicro(input, complete = false) {
+export function draftMicro(input, complete = false, assayOnly = false) {
   const micro = input?.micro;
-  if (!micro || typeof micro !== 'object' || Array.isArray(micro) || input.values !== undefined || input.report !== undefined || Object.keys(micro).some(key => !['material', 'growth', 'organisms', 'comment', 'gram', 'cdiff', 'positiveSets', 'timeToPositivity'].includes(key))) throw new Error('Enter the culture result.');
+  if (!micro || typeof micro !== 'object' || Array.isArray(micro) || input.values !== undefined || input.report !== undefined || Object.keys(micro).some(key => !['material', 'growth', 'organisms', 'comment', 'gram', 'cdiff', 'positiveSets', 'timeToPositivity', 'final'].includes(key)) || typeof (micro.final ?? false) !== 'boolean') throw new Error('Enter the culture result.');
   // SIM12 3L1: a positive blood culture's time to positivity in hours (port vs peripheral set: catheter-related infection).
   const ttp = micro.timeToPositivity ?? null;
   if (ttp !== null && (typeof ttp !== 'number' || !Number.isFinite(ttp) || ttp <= 0 || ttp > 168 || micro.growth !== true || micro.material !== 'Blood culture')) throw new Error('Enter the time to positivity of a positive blood culture in hours (up to 168).');
@@ -71,12 +81,19 @@ export function draftMicro(input, complete = false) {
   const cdiff = micro.cdiff && typeof micro.cdiff === 'object' && !Array.isArray(micro.cdiff) ? Object.fromEntries(Object.entries(micro.cdiff).filter(([, value]) => value)) : micro.cdiff ? null : {};
   if (!cdiff || Object.entries(cdiff).some(([key, value]) => !cdiffTests.some(([id]) => id === key) || !cdiffResults.includes(value))) throw new Error('Choose positive or negative for each C. difficile test.');
   if (!materials.includes(micro.material)) throw new Error('Choose the specimen material.');
-  // A saved draft may leave growth undecided (null); release needs the choice.
-  if (typeof micro.growth !== 'boolean' && (complete || micro.growth !== null)) throw new Error('Choose growth or no growth.');
+  // A dedicated stool assay has no culture result. Retain the culture path for older,
+  // combined reports, but never turn an absent culture into a negative one.
+  if (assayOnly) {
+    if (micro.growth != null || micro.material !== 'Stool' || micro.gram || micro.positiveSets || ttp !== null ||
+        (micro.organisms !== undefined && (!Array.isArray(micro.organisms) || micro.organisms.length))) {
+      throw new Error('Enter only stool assay findings for this order.');
+    }
+    if (complete && !cdiff.toxin && !cdiff.pcr) throw new Error('Enter the toxin A/B or toxin gene PCR result.');
+  } else if (typeof micro.growth !== 'boolean' && (complete || micro.growth !== null)) throw new Error('Choose growth or no growth.');
   // A positive toxin or PCR is a C. difficile finding: the organism is listed so alerts and the register follow.
   const toxigenic = cdiff.toxin === 'Positive' || cdiff.pcr === 'Positive';
   const given = micro.growth === false ? [] : micro.organisms ?? [];
-  const list = toxigenic && micro.growth === true && Array.isArray(given) && !given.some(entry => entry?.organismId === 'cdif') ? [...given, { organismId: 'cdif' }] : given;
+  const list = toxigenic && (assayOnly || micro.growth === true) && Array.isArray(given) && !given.some(entry => entry?.organismId === 'cdif') ? [...given, { organismId: 'cdif' }] : given;
   if (!Array.isArray(list) || list.length > 3) throw new Error('Enter up to three organisms.');
   const seen = new Set(), organismsOut = list.map(entry => {
     const organism = organisms.find(item => item.id === entry?.organismId);
@@ -107,9 +124,11 @@ export function draftMicro(input, complete = false) {
   });
   const comment = micro.comment === undefined ? '' : micro.comment;
   if (typeof comment !== 'string' || comment.length > 500) throw new Error('The comment can contain up to 500 characters.');
-  const preliminary = micro.growth === true && (!organismsOut.length || organismsOut.some(entry => organisms.find(item => item.id === entry.organismId).panel.length && !Object.keys(entry.susceptibility).length));
+  // 3f: the laboratory may finalise an identified organism without susceptibility (e.g. a contaminant); growth without an organism stays preliminary.
+  if (micro.final === true && micro.growth === true && !organismsOut.length) throw new Error('Identify the organism before releasing the final report.');
+  const preliminary = micro.final !== true && micro.growth === true && (!organismsOut.length || organismsOut.some(entry => organisms.find(item => item.id === entry.organismId).panel.length && !Object.keys(entry.susceptibility).length));
   if (complete && preliminary && !comment.trim() && !micro.gram) throw new Error('Enter the organism and susceptibility, the Gram stain finding, or describe the preliminary finding in the comment.');
-  return { micro: { material: micro.material, growth: micro.growth, organisms: organismsOut, ...(micro.gram ? { gram: micro.gram } : {}), ...(sets ? { positiveSets: micro.positiveSets } : {}), ...(ttp !== null ? { timeToPositivity: ttp } : {}), ...(Object.keys(cdiff).length ? { cdiff } : {}), ...(comment.trim() ? { comment: comment.trim() } : {}), ...(preliminary ? { preliminary: true } : {}) } };
+  return { micro: { material: micro.material, growth: assayOnly ? null : micro.growth, organisms: organismsOut, ...(micro.gram ? { gram: micro.gram } : {}), ...(sets ? { positiveSets: micro.positiveSets } : {}), ...(ttp !== null ? { timeToPositivity: ttp } : {}), ...(Object.keys(cdiff).length ? { cdiff } : {}), ...(comment.trim() ? { comment: comment.trim() } : {}), ...(preliminary ? { preliminary: true } : {}) } };
 }
 
 const culture = (id, patientId, encounterId, time, ward, material, found) => ({
@@ -125,12 +144,14 @@ export const seedCultures = [
   culture('MB-SEED-5', 'DEMO-2048', 'current', '2026-11-18T08:30:00+02:00', 'ICU', 'Urine', []),
   culture('MB-SEED-6', 'DEMO-2048', 'current', '2026-11-17T21:45:00+02:00', 'Ward 4B', 'Blood culture', []),
 ];
-// Released culture results (seeded plus entered) flattened to isolates with their alerts.
+// SIM16: a positive local PCR of a register agent (influenza) is a detection with that agent as its alert, without an organism.
+const detectionsOf = row => Object.entries(row.qualitative || {}).filter(([id, value]) => tests[id]?.agentId && value === 'Positive').map(([testId]) => ({ id: `${row.id}#${testId}`, resultId: row.id, patientId: row.patientId, encounterId: row.encounterId, time: row.time, ward: row.ward || '', material: tests[testId].specimen, testId, alerts: [tests[testId].agentId] }));
+// Released culture results (seeded plus entered) flattened to isolates with their alerts, plus positive PCR detections.
 export function isolatesFrom(rows) {
-  return rows.filter(row => row.micro && ['Released', 'Amended'].includes(row.status)).flatMap(row => row.micro.organisms.map((entry, index) => {
+  return rows.filter(row => (row.micro || row.qualitative) && ['Released', 'Amended'].includes(row.status)).flatMap(row => row.micro ? row.micro.organisms.map((entry, index) => {
     const isolate = { id: `${row.id}#${index}`, resultId: row.id, patientId: row.patientId, encounterId: row.encounterId, time: row.time, ward: row.ward || '', material: row.micro.material, ...entry };
     return { ...isolate, alerts: alertsFor(isolate) };
-  })).sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
+  }) : detectionsOf(row)).sort((a, b) => Date.parse(b.time) - Date.parse(a.time));
 }
 const quantile = (values, q) => { const sorted = values.toSorted((a, b) => a - b); return sorted.length ? sorted[Math.min(sorted.length - 1, Math.ceil(q * sorted.length) - 1)] : null; };
 // Cumulative antibiogram: first isolate per patient and organism in the period, %S, MIC50 and MIC90 per antibiotic.
@@ -174,13 +195,14 @@ export const agents = [
   { id: 'vre', label: 'VRE', isolation: 'Contact' },
   { id: 'cdiff', label: 'Clostridioides difficile', short: 'C. difficile', isolation: 'Enteric' },
   { id: 'noro', label: 'Norovirus', isolation: 'Enteric' },
-  { id: 'influenza', label: 'Influenza', isolation: 'Droplet' },
+  { id: 'influenza', label: 'Influenza', isolation: 'Contact and droplet' },
   { id: 'covid', label: 'COVID-19', isolation: 'Droplet' },
   { id: 'tb', label: 'Pulmonary tuberculosis', short: 'TB', isolation: 'Airborne' },
 ];
-export const isolationTypes = ['Contact', 'Enteric', 'Droplet', 'Airborne', 'Protective', 'None'];
-// Ordered: a later status replaces an earlier one for the same agent (suspected → carrier → infection).
-export const statusKinds = ['Suspected', 'Carrier', 'Infection'];
+export const isolationTypes = ['Contact', 'Enteric', 'Droplet', 'Contact and droplet', 'Airborne', 'Protective', 'None'];
+// Ordered: a later status replaces an earlier one for the same agent (exposed contact → suspected → carrier → infection).
+// SIM16: an exposed contact (e.g. a roommate of an influenza patient) is watched under precautions until the incubation period ends.
+export const statusKinds = ['Exposed contact', 'Suspected', 'Carrier', 'Infection'];
 export const agentLabel = id => agents.find(item => item.id === id)?.label || id;
 // The patient header names organisms by their short name (MRSA, ESBL, CPE); the full name is in its tooltip and dialog.
 export const agentShort = id => agents.find(item => item.id === id)?.short || agentLabel(id);
@@ -214,14 +236,31 @@ export function alertOrganismTasks(result, before, assigneeIds, time) {
   const earlier = new Set(isolatesFrom(before ? [before] : []).flatMap(item => item.alerts));
   const fresh = [...new Set(isolatesFrom([result]).flatMap(item => item.alerts))].filter(id => !earlier.has(id));
   if (!fresh.length) return [];
-  const body = `${result.micro.material}: ${fresh.map(agentLabel).join(', ')}`;
+  const body = `${isolatesFrom([result])[0].material}: ${fresh.map(agentLabel).join(', ')}`;
   return [...new Set(assigneeIds.filter(Boolean))].map(assignedTo => ({ id: `TASK-ALERT-${result.id}-${result.version}-${assignedTo}`, patientId: result.patientId, assignedTo, kind: 'review', label: 'Alert organism: check isolation and the infection register', body, resultId: result.id, priority: 'High', status: 'open', createdAt: time, dueAt: time, version: 1 }));
 }
+// SIM16 1c: a registered exposed contact is a work item for the contact's own doctor and nurse, so their ward watches for symptoms.
+// The TASK-ALERT- prefix lets nurses close it, like the alert-organism item.
+export const exposedContactTasks = (entry, assigneeIds, time) => [...new Set(assigneeIds.filter(Boolean))].map(assignedTo => ({ id: `TASK-ALERT-${entry.id}-${assignedTo}`, patientId: entry.patientId, assignedTo, kind: 'review', label: 'Exposed contact: watch for symptoms and check isolation', body: [agentLabel(entry.agentId), entry.note].filter(Boolean).join(' · '), priority: 'High', status: 'open', createdAt: time, dueAt: time, version: 1 }));
 const activeAt = (row, at) => row.status !== 'Entered in error' && Date.parse(row.from) <= Date.parse(at) && (!row.to || Date.parse(row.to) > Date.parse(at));
 export const activeInfections = (patientId, rows, at = getDemoNow()) => rows.filter(row => row.kind && row.type === 'infection' && row.patientId === patientId && activeAt(row, at));
+// A contact entry alone establishes neither carrier status nor an isolation order.
+export const carrierScreeningDue = (row, stay, cultures) => row.kind === 'Carrier' && row.isolation !== 'None'
+  && !cultures.some(item => item.patientId === row.patientId && /screening/i.test(item.micro?.material) && Date.parse(item.time) >= Date.parse(stay.start));
 // For r4's general isolation flag: the active isolation entries of a patient ([] when none).
 export const activeIsolation = (patientId, rows, at = getDemoNow()) => activeInfections(patientId, rows, at).filter(row => row.isolation !== 'None').map(row => ({ id: row.id, agentId: row.agentId, agent: agentLabel(row.agentId), isolation: row.isolation, from: row.from, to: row.to }));
 
+// SIM16 contact tracing: the patients sharing the index patient's room now (a ward room's beds share the prefix of their
+// name, 17-1 and 17-2; in the emergency department the treatment area). Earlier contacts (a bay before admission) are added by hand.
+// shortcut: no bed occupancy history is read; use the location audit if contacts from earlier rooms should be listed too.
+export function roomContacts(patientId, records, edBeds = []) {
+  const place = records.find(item => item.patient.id === patientId)?.patient.location || {};
+  const room = bed => String(bed).replace(/^bed\s*/i, '').split('-')[0], area = bay => emergencyAreaFor(bay, edBeds)?.id;
+  // ED isolation rooms are single side rooms, not a shared area.
+  const shares = other => place.setting === 'Emergency' ? other.setting === 'Emergency' && Boolean(place.bay && other.bay) && ![undefined, 'isolation'].includes(area(place.bay)) && area(other.bay) === area(place.bay)
+    : place.setting === 'Inpatient' && Boolean(place.bed && other.bed) && other.setting === 'Inpatient' && other.ward === place.ward && room(other.bed) === room(place.bed);
+  return records.filter(record => !record.restricted && record.patient.id !== patientId && shares(record.patient.location || {}));
+}
 // ---- Hospital-acquired infections (ECDC-style surveillance) ----
 export const haiTypes = ['Bloodstream infection', 'Urinary tract infection', 'Pneumonia', 'Surgical site infection', 'C. difficile infection'];
 export const haiDevices = ['None', 'Central venous catheter', 'Urinary catheter', 'Ventilator', 'Surgical procedure'];
@@ -267,8 +306,8 @@ export function draftNotification(input, now = getDemoNow()) {
   return { code: input.code, onset: input.onset, certainty: input.certainty, source: plain(input.source, 'Probable source', 300, false) };
 }
 // Mock answer of a national register (Health Board TA-, cancer registry VR-): a report without a valid personal code is refused.
-export const healthBoardAnswer = (patient, sequence, prefix = 'TA') => /^\d{11}$/.test(patient.personalCode || '')
-  ? { status: 'Accepted', reference: `${prefix}-2026-${String(sequence).padStart(5, '0')}` }
+export const healthBoardAnswer = (patient, sequence, prefix = 'TA', now = getDemoNow()) => /^\d{11}$/.test(patient.personalCode || '')
+  ? { status: 'Accepted', reference: `${prefix}-${tallinnDate(now).slice(0, 4)}-${String(sequence).padStart(5, '0')}` }
   : { status: 'Rejected', error: 'The register needs a valid personal identification code.' };
 
 // ---- Prevention of infections in high-risk patients ----
@@ -434,6 +473,9 @@ export function qualityFindings(indices, testIds, rules) {
 
 // ---- Pathology ----
 export const pathologySteps = ['Accessioned', 'Grossed', 'Stained', 'Reported', 'Archived'];
+export const hasPathologyInterpretation = result => Boolean(
+  result?.report?.microscopy?.trim() || result?.report?.conclusion?.trim() || result?.snomedCodes?.length
+);
 export function draftBlocks(blocks, stains) {
   if (!Array.isArray(blocks) || !blocks.length || blocks.length > 20) throw new Error('Enter one to twenty blocks.');
   const seen = new Set();
@@ -525,7 +567,9 @@ export const seedConfig = {
 };
 // Guidelines tied to a diagnosis: a listed ICD-10 prefix matches the code (J44 matches J44.1).
 export const guidelinesFor = (guidelines, code) => (guidelines || []).filter(item => item.codes && item.codes.split(',').some(prefix => prefix.trim() && code.startsWith(prefix.trim())));
-export const canEditCatalogue = (key, user, role) => catalogues[key]?.owner === 'laboratory' ? role === 'laboratory' && isLaboratory(user) : isAdmin(user);
+// SIM16: only the laboratory lead (manageLabCatalogues) or an administrator changes laboratory catalogues and sees work per person.
+export const canManageLabCatalogues = user => isAdmin(user) || allows(user, 'manageLabCatalogues');
+export const canEditCatalogue = (key, user, role) => catalogues[key]?.owner === 'laboratory' ? role === 'laboratory' && isLaboratory(user) && canManageLabCatalogues(user) : isAdmin(user);
 // Validates a catalogue's entries against its fields; keyed catalogues list each key once.
 export function checkCatalogue(key, items) {
   const schema = catalogues[key];

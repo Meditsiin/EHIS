@@ -1,12 +1,17 @@
 import { fixture } from './ehr-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { openReferrals, referralWorkItems, referralOverdue } from '../ehr/referrals.js';
+import { openReferrals, referralWorkItems, referralOverdue, referralLabel, visitPriority } from '../ehr/referrals.js';
 
 const maya = 'DEMO-2048', nora = 'DEMO-2062';
 const consult = { patientId: maya, encounterId: 'current', targetType: 'specialty', targetId: 'cardiology', priority: 'Urgent', question: 'New atrial fibrillation. Rate control and anticoagulation?' };
 
 const referral = (data, id) => data.referrals.find(item => item.id === id);
+
+test('a consult requested from an emergency visit defaults to Urgent, other visits to Routine', () => {
+  const record = { encounters: [{ id: 'ed', type: 'Emergency' }, { id: 'ward', type: 'Inpatient' }] };
+  assert.deepEqual(['ed', 'ward', 'unknown'].map(id => visitPriority(record, id)), ['Urgent', 'Routine', 'Routine']);
+});
 
 test('only doctors and residents send referrals, to known targets in a valid encounter', async () => {
   const app = await fixture();
@@ -144,13 +149,13 @@ test('only the requester cancels; open outpatient referrals are listed for sched
   } finally { await app.close(); }
 });
 
-test('SIM12 1G1/1D18: a service request reaches the doctors of that specialty, not only its listed members', async () => {
+test('a service request reaches the doctors of that specialty, not only its listed members', async () => {
   const { serviceConsultants, referralRecipients } = await import('../ehr/referrals.js');
   assert.ok(serviceConsultants('specialty', 'gastroenterology').some(person => person.id === 'demo-jaan'));
   assert.ok(referralRecipients({ targetType: 'specialty', targetId: 'gastroenterology' }).includes('demo-siim'), 'Listed members still receive it');
 });
 
-test('SIM13 0S13: a recipient links a consultation note they signed earlier as the answer to the request', async () => {
+test('a recipient links a consultation note they signed earlier as the answer to the request', async () => {
   const app = await fixture();
   try {
     const alex = await app.as('demo-andres'), elena = await app.as('demo-eleri'), sam = await app.as('demo-siim');
@@ -168,5 +173,21 @@ test('SIM13 0S13: a recipient links a consultation note they signed earlier as t
     assert.equal((await alex(`/patients/${maya}/history`)).data.history.find(item => item.entityId === id).action, 'referral.answered');
     const second = (await alex('/referrals', 'POST', consult)).data.referrals.find(item => item.status === 'Requested');
     assert.equal((await elena(`/referrals/${second.id}/link-note`, 'POST', { expectedVersion: second.version, noteId: note.id })).status, 409, 'A note answers one request');
+  } finally { await app.close(); }
+});
+
+test('API: a consultation request may name a consultant of the service; every member still receives it', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres');
+    const consult = { patientId: 'DEMO-2048', encounterId: 'current', targetType: 'specialty', targetId: 'cardiology', priority: 'Urgent', question: 'Rate control?' };
+    assert.equal((await doctor('/referrals', 'POST', { ...consult, consultantId: 'demo-siim' })).status, 400, 'not a cardiology doctor');
+    assert.equal((await doctor('/referrals', 'POST', { ...consult, targetType: 'colleague', targetId: 'demo-siim', consultantId: 'demo-siim' })).status, 400);
+    const response = await doctor('/referrals', 'POST', { ...consult, consultantId: 'demo-peeter' });
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+    const saved = response.data.referrals.find(item => item.consultantId === 'demo-peeter');
+    assert.match(referralLabel(saved), /^Consultation request · Cardiology · /);
+    const eleri = await app.as('demo-eleri');
+    assert.equal((await eleri(`/referrals/${saved.id}/accept`, 'POST', { expectedVersion: saved.version })).status, 200, 'another member of the service still answers it');
   } finally { await app.close(); }
 });

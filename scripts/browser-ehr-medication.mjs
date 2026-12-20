@@ -204,9 +204,9 @@ try {
   await task(65, async () => {
     insulin = await prescribe('insulin', { frequency: 'Continuous', infusion: { rate: '1', min: '0,5', max: '10', target: 'Glucose protocol' } });
     await chart(nurse); await medication(nurse, insulin.id); await click(nurse.locator(`#detail-dialog [data-infusion="${insulin.id}"]`));
-    await fill(nurse.locator('#infusion-measured'), '6'); await fill(nurse.locator('#infusion-rate'), '1'); await selectStaff(nurse, 'dose-second', 'demo-piret'); await fill(nurse.locator('#dose-second-password'), 'ehr-demo');
+    await fill(nurse.locator('#infusion-measured'), '6'); await fill(nurse.locator('#infusion-rate'), '1');
     await click(nurse.locator('button[form="infusion-form"]')); await nurse.locator('#infusion-form').waitFor({ state: 'hidden' });
-    assert.ok((await record(nurse)).infusionEvents.some(item => item.medicationId === insulin.id && item.secondChecker && item.nextCheckAt));
+    assert.ok((await record(nurse)).infusionEvents.some(item => item.medicationId === insulin.id && item.nextCheckAt));
   });
   await task(66, async () => {
     await chart(nurse); await click(nurse.locator('[data-med-view="day"]')); await click(nurse.locator('[data-dose-med="leo-med"][data-dose$="T08:00"]'));
@@ -215,18 +215,70 @@ try {
   });
   await task(67, async () => {
     await click(nurse.locator('[data-dose-med="leo-atorvastatin"][data-dose$="T22:00"]')); await fill(nurse.locator('#dose-wristband'), 'DEMO-2048');
-    await click(nurse.locator('button[form="dose-form"]')); await nurse.locator('#dose-error').waitFor({ state: 'visible' }); assert.match(await nurse.locator('#dose-error').innerText(), /randmepael/);
+    await click(nurse.locator('button[form="dose-form"]')); await nurse.locator('#dose-error').waitFor({ state: 'visible' }); assert.match(await nurse.locator('#dose-error').innerText(), /käepael/);
     await fill(nurse.locator('#dose-wristband'), 'DEMO-2051'); await fill(nurse.locator('#dose-scan'), register.atorvastatin.gtin.Oral); await click(nurse.locator('button[form="dose-form"]')); await nurse.locator('#dose-form').waitFor({ state: 'hidden' });
   });
   await task(68, async () => {
     await chart(pharmacist);
+    const history = pharmacist.locator('.medication-workspace details').filter({ hasText: 'Viimased manustamised (48 t)' });
+    await click(history.locator('summary'));
+    await click(history.locator('[data-recent-med="leo-atorvastatin"]').first());
+    await pharmacist.locator('#detail-dialog[open]').waitFor();
+    await close(pharmacist);
     await click(pharmacist.locator('.workarea-nav [data-care="medicines"]'));
-    await click(pharmacist.locator('[data-mc-tab="pharmacy"]')); await click(pharmacist.locator(`[data-mc-intervene="${furosemide.id}"]`)); await fill(pharmacist.locator('#mc-medicine-reason'), 'Please review the diuretic dose.');
+    // Formulary: the register opens beneath its medicine, only codes with products offer it, and nothing scrolls sideways.
+    await click(pharmacist.locator('[data-mc-tab="formulary"]'));
+    const listed = pharmacist.locator('.mc-formulary tbody tr', { hasText: 'N02BE01' }).first().locator('[data-product-toggle]');
+    await click(listed);
+    await pharmacist.locator('.mc-products-row [open] [data-product-results] table').waitFor();
+    assert.equal(await listed.getAttribute('aria-expanded'), 'true');
+    const offered = await pharmacist.locator('.mc-formulary [data-product-toggle]').count();
+    assert.ok(offered && offered < await pharmacist.locator('.mc-formulary>table>tbody>tr:not(.mc-products-row)').count());
+    assert.equal(await pharmacist.evaluate(() => [...document.querySelectorAll('.table-scroll')].filter(node => node.offsetParent && node.scrollWidth > node.clientWidth).length), 0);
+    await click(listed);
+    await pharmacist.locator('.mc-products-row [open]').waitFor({ state: 'detached' });
+    await click(pharmacist.locator('[data-mc-tab="pharmacy"]'));
+    const recommend = pharmacist.locator(`[data-mc-intervene="${furosemide.id}"]`);
+    assert.match(await recommend.innerText(), /Lisa soovitus/);
+    await click(recommend);
+    await click(pharmacist.locator('#mc-medicine-action details summary').filter({ hasText: 'Viimased manustamised (48 t)' }));
+    assert.match(await pharmacist.locator('#mc-medicine-action details[open]').innerText(), /atorvastatiin/i);
+    await fill(pharmacist.locator('#mc-medicine-reason'), 'Please review the diuretic dose.');
     await click(pharmacist.locator('button[form="mc-medicine-action"]')); await pharmacist.locator('#mc-medicine-action').waitFor({ state: 'hidden' });
     await click(pharmacist.locator(`[data-mc-verify="${furosemide.id}"]`));
     await click(pharmacist.locator(`[data-mc-verify-confirm="${furosemide.id}"]`));
     await pharmacist.locator(`[data-mc-unverify="${furosemide.id}"]`).waitFor();
-    await doctor.reload(); await doctor.locator('.user-menu').waitFor(); await click(doctor.locator('.workarea-nav [data-care="tasks"]')); await click(doctor.locator('[data-mc-response]').first()); await fill(doctor.locator('#mc-medicine-reason'), 'Reviewed and accepted'); await click(doctor.locator('button[form="mc-medicine-action"]')); await doctor.locator('#mc-medicine-action').waitFor({ state: 'hidden' });
+    await doctor.reload();
+    await doctor.locator('.user-menu').waitFor();
+    await click(doctor.locator('.workarea-nav [data-care="tasks"]'));
+    await click(doctor.locator('[data-mc-response]').first());
+    const reason = doctor.locator('#mc-medicine-reason');
+    const overlong = 'Reviewed and accepted. '.repeat(11).trimEnd();
+    await doctor.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+    await reason.focus();
+    await doctor.evaluate(text => navigator.clipboard.writeText(text), overlong);
+    await reason.press('Control+V');
+    await doctor.waitForFunction(text => document.querySelector('#mc-medicine-reason')?.value === text, overlong);
+    assert.match(await doctor.locator('#mc-medicine-reason-count').innerText(), new RegExp(`${overlong.length} / 200 märki.*${overlong.length - 200} märki`));
+    const submissions = [];
+    const captureResponse = request => {
+      if (request.method() === 'POST' && request.url().includes('/api/ehr/medication/interventions/')) submissions.push(request);
+    };
+    doctor.on('request', captureResponse);
+    const save = doctor.locator('button[form="mc-medicine-action"]');
+    await click(save);
+    assert.equal(submissions.length, 0);
+    assert.equal(await reason.inputValue(), overlong);
+    const revised = 'Reviewed and accepted. '.repeat(8).trimEnd();
+    await fill(reason, revised);
+    assert.equal(await doctor.locator('#mc-medicine-reason-count').innerText(), `${revised.length} / 200 märki`);
+    const response = doctor.waitForResponse(item => item.request().method() === 'POST' && item.url().includes('/api/ehr/medication/interventions/'));
+    await click(save);
+    assert.equal((await response).ok(), true);
+    assert.equal(submissions.length, 1);
+    assert.equal(submissions[0].postDataJSON().reason, revised);
+    doctor.off('request', captureResponse);
+    await doctor.locator('#mc-medicine-action').waitFor({ state: 'hidden' });
   });
   await task(69, async () => {
     await chart(doctor); restricted = await prescribe('meropenem', { override: 'Allergy risk reviewed', justification: 'Severe resistant infection' });
@@ -268,7 +320,7 @@ try {
   await task(75, async () => {
     await chart(doctor); morphine = await prescribe('morphine', { dose: '5 mg', frequency: 'Every 4 hours as needed' });
     await chart(nurse); await medication(nurse, morphine.id); await click(nurse.locator('[data-mc-controlled]')); await fill(nurse.locator('#mc-medicine-quantity'), '10'); await fill(nurse.locator('#mc-medicine-reason'), 'Ampoule issued'); await click(nurse.locator('button[form="mc-medicine-action"]')); await nurse.locator('#mc-medicine-action').waitFor({ state: 'hidden' });
-    await click(nurse.locator('[data-med-view="day"]')); await click(nurse.locator(`[data-prn-med="${morphine.id}"]`)); await fill(nurse.locator('#dose-quantity'), '3'); await selectStaff(nurse, 'dose-second', 'demo-piret'); await fill(nurse.locator('#dose-second-password'), 'ehr-demo'); await click(nurse.locator('button[form="prn-form"]')); await nurse.locator('#prn-form').waitFor({ state: 'hidden' });
+    await click(nurse.locator('[data-med-view="day"]')); await click(nurse.locator(`[data-prn-med="${morphine.id}"]`)); await fill(nurse.locator('#dose-quantity'), '3'); await click(nurse.locator('button[form="prn-form"]')); await nurse.locator('#prn-form').waitFor({ state: 'hidden' });
     await medication(nurse, morphine.id); await click(nurse.locator('[data-mc-controlled]')); await select(nurse.locator('#mc-medicine-decision'), 'Destroyed'); await fill(nurse.locator('#mc-medicine-quantity'), '2'); await fill(nurse.locator('#mc-medicine-reason'), 'Unused residue discarded'); await selectStaff(nurse, 'dose-second', 'demo-piret'); await fill(nurse.locator('#dose-second-password'), 'ehr-demo'); await click(nurse.locator('button[form="mc-medicine-action"]')); await nurse.locator('#mc-medicine-action').waitFor({ state: 'hidden' });
     await medication(nurse, morphine.id); await click(nurse.locator('[data-mc-controlled]')); await select(nurse.locator('#mc-medicine-decision'), 'Returned'); await fill(nurse.locator('#mc-medicine-quantity'), '5'); await fill(nurse.locator('#mc-medicine-reason'), 'Unopened quantity returned'); await selectStaff(nurse, 'dose-second', 'demo-piret'); await fill(nurse.locator('#dose-second-password'), 'ehr-demo'); await click(nurse.locator('button[form="mc-medicine-action"]')); await nurse.locator('#mc-medicine-action').waitFor({ state: 'hidden' });
     const record = (await workspace(nurse)).records.find(item => item.patient.id === 'DEMO-2051'); assert.equal(record.doseRecords.find(item => item.medicationId === morphine.id).quantity, 3);

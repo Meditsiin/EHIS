@@ -1,3 +1,4 @@
+import { administrationGroupsFor } from '../ehr/navigation.js';
 // Reveal only the chart section/menu containing the requested control, using its normal UI opener.
 export async function revealChartControl(control, onReveal = () => {}) {
   if (await control.isVisible()) return;
@@ -38,9 +39,17 @@ export async function selectOnlyChoice(page, id, value, onAction = () => {}) {
 
 // Patients outside the current unit only appear after an explicit search.
 export async function findPatient(page, id, onAction = () => {}) {
-  await page.locator('#patient-scope').selectOption('all'); onAction();
+  await clickChartControl(page.locator('[data-patient-scope="all"]')); onAction();
   await page.locator('#patient-status').selectOption('all'); onAction();
   await page.locator('#patient-search').fill(id); onAction();
   await page.locator(`[data-patient="${id}"]`).first().click(); onAction();
   await page.locator('#access-form, .care-nav').first().waitFor();
+}
+
+// Administration views sit under grouped tabs: open the tab (named by its first view), then the view if the tab has a switch.
+export async function openAdminView(page, view) {
+  const group = administrationGroupsFor({ admin: true }).find(views => views.some(([id]) => id === view))?.[0][0] || view;
+  const tab = page.locator(`[data-admin-group="${group}"]`), choice = page.locator(`[data-admin-view="${view}"]`);
+  if (await tab.count()) await tab.click();
+  if (group !== view && await choice.count()) await choice.click();
 }

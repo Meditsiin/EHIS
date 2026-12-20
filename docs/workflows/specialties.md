@@ -1,11 +1,11 @@
 ## Intensiivravi ja dialüüs
 
 ### Voodimonitori sidumine ja vabastamine
-<!-- 85 | ICU bedside monitor wristband binding intensiivravi voodimonitor randmepael patsiendiseos -->
+<!-- 85 | ICU bedside monitor wristband binding intensiivravi voodimonitor randmepael käepael patsiendiseos -->
 
-1. Ava õige patsiendi haiguslugu ja **Intensiivravi → Seo monitor**. Vali monitor ning kinnita patsiendi isik randmepaela järgi. Demos sisesta randmepaela väljale haigusloo number.
+1. Ava õige patsiendi haiguslugu ja **Intensiivravi → Seo monitor**. Vali monitor ning kinnita patsiendi isik käepaela järgi. Demos sisesta käepaela väljale haigusloo number.
 2. Vali **Impordi voodimonitorist (demo)**. Kontrolli mõõtmiste kellaaega, ühikuid ja päritolu ning veendu, et avatud on endiselt õige patsient.
-3. Enne voodikoha korduskasutust vali **Eemalda monitori seos**. Ava järgmise patsiendi haiguslugu ja loo uus seos tema randmepaelaga.
+3. Enne voodikoha korduskasutust vali **Eemalda monitori seos**. Ava järgmise patsiendi haiguslugu ja loo uus seos tema käepaelaga.
 4. Kontrolli uue impordi järel mõlema patsiendi vaadet. Varasemad näidud peavad jääma eelmise patsiendi juurde. Import demonstreerib seadmeandmeid kohapeal.
 
 ### Hingamistoetuse muutmine
@@ -15,7 +15,7 @@
 2. Uuel kirjel on vaikimisi valitud **Invasiivne mehaaniline ventilatsioon**. Kontrolli toe liiki, sisesta tegelik algusaeg ja valitud liigiga seotud näidud ning salvesta esmane seisund.
 3. Toe muutumisel ava sama kirje muutmine ning sisesta uus viis ja muutuse aeg. Näiteks CPAP ja ninakanüül dokumenteeritakse eraldi ajaliste seisunditena.
 4. Kahe või enama eri ajal salvestatud seadistuse korral näed graafikutel muutusi ajas. Igal real on oma skaala. Nool võrdleb väärtust eelmise seadistusega. Puuduvat väärtust tähistab kriips.
-5. Vali graafikul ajahetk või liigu nooltega. **Viimane** taastab viimase seisu. Ava **Hingamistoetuse muutused**, et vaadata kõiki sissekandeid koos aegade ja autoritega. Lõpetamisel märgi toe lõpp, mitte uut aktiivset topeltkirjet.
+5. Vali graafikul ajahetk või liigu nooltega. **Viimane** taastab viimase seisu. Ava **Hingamistoetuse muutused**, et vaadata kõiki sissekandeid koos aegade ja autoritega. Lõpetamisel märgi toe lõpp, mitte uut topeltkirjet. Endotrahheaaltoru eemaldamine lõpetab ventilatsiooni.
 
 ### Infusiooni kiirus ja lisandid
 <!-- 87 | infusion rate concentration pump KCl infusioon kiirus kontsentratsioon lisand asendamine -->
@@ -45,13 +45,13 @@
 ### Valu, sedatsiooni ja deliiriumi hindamise üleandmine
 <!-- 90 | VAS RASS CAM-ICU recurring assessment handover valu sedatsioon deliirium korduv ülesanne vahetus -->
 
-1. Ava patsiendi **Skoorid** ja vali VAS, RASS või CAM-ICU. Sisesta skaala lähteandmed ja hindamise tegelik aeg ning salvesta tulemus.
+1. Ava patsiendi **Skoorid** ja vali VAS, RASS või CAM-ICU. Intensiivravis ava RASS ja CAM-ICU ka hingamistoetuse paneeli nuppudest **+ RASS** ja **+ CAM-ICU**. Sisesta skaala lähteandmed ja hindamise tegelik aeg ning salvesta tulemus; RASS ja GCS on ka jälgimislehel.
 2. Kontrolli arvutatud tulemust ja varasemate hinnangute trendi. Puuduvat lähteandmestikku ei asenda üksnes vabatekstiline märkus.
 3. Loo hindamise jätkamiseks korduv ülesanne, määra sagedus, tähtaeg ja järgmise vahetuse vastutaja.
 4. Järgmine õde avab ülesandest patsiendi, teeb uue skaala hindamise ja kontrollib tulemust enne ülesande lõpetamist. Vahetuse üleandmises kontrolli ka täitmata hindamisi.
 
 ### Korduva dialüüsi luba ja broneerimine
-<!-- 91 | recurring dialysis booking permission series calendar dialüüs broneerimisluba seeria kalender patsiendibroneering -->
+<!-- 91 | recurring dialysis booking permission series calendar weekly dialüüs broneerimisluba korduvbroneering nädalas seeria kalender patsiendibroneering -->
 
 1. Ava arstina patsiendi **Erialakirjed → Dialüüs** ja loo dialüüsi broneerimisluba. Määra kehtivus, seansside arv nädalas ja vajaduse korral patsiendi enda broneerimise õigus.
 2. Vali **Broneeri dialüüsiseeria**. Määra dialüüsikoht, alguskuupäev, nädalapäevad ja seansside arv kuni 36.
@@ -98,11 +98,12 @@
 ### Plaanilise operatsiooni ootejärjekord ja saaliplaan
 <!-- 98 | elective surgery waiting list theatre booking approval plaaniline operatsioon ootenimekiri saaliplaan kinnitamine -->
 
-1. Ava **Operatsioonid ja saaliplaan → Registreeri operatsioonile**. Vali patsient, ravijuht ja protseduur. Uuringu korral vali **Ava uuringutellimus** ja broneeri aeg kalendris. Saaliplaani vajava operatsiooni korral sisesta näidustus, prioriteet ja soovitud kuupäev.
-2. Ava **Ootenimekiri** ja leia loodud juhtum. Olemasoleva samalaadse avatud tellimuse hoiatusel kontrolli tellimust enne uue loomist ning põhjenda vajalik duplikaat.
-3. Ava juhtumi **Planeerimine**. Määra saal, algusaeg, kirurg, vajadusel anestesioloog, õde ja seadmed. Osakonnaõde saab avada sama juhtumi ettevalmistuse vaates **Õendusabi → Õendusplaan → Protseduuri ettevalmistus**.
-4. Lahenda saali, personali ja seadmete konfliktid ning kontrolli ettevalmistuse puudusi. Õigusega kasutaja kinnitab juhtumi nupuga **Kinnita plaani: broneeri saal ja aeg**.
-5. Kontrolli päeva plaanis kinnitatud aega ja meeskonda. Puuduva nõusoleku, anestesioloogi, hindamise või heakskiiduga kinnitamine nõuab süsteemis põhjendatud erandit.
+1. Ava **Operatsioonid ja saaliplaan → Registreeri operatsioonile**. Vali patsient, ravijuht ja protseduur. Uuringu korral vali **Ava uuringutellimus** ja broneeri aeg kalendris. Operatsioonil sisesta näidustus, prioriteet ja soovitud kuupäev. Kellaaeg on valikuline. Kontrolli välja **Kestus (min)**.
+2. **Ootenimekiri** näitab ainult sulle avatud haiguslugude operatsioone. Kordustellimuse hoiatusel kontrolli eelmist tellimust ja põhjenda vajalik duplikaat.
+3. Ava juhtumi **Planeerimine**. Määra saal, algusaeg, kestus, kirurg, vajadusel assisteerivad kirurgid, anestesioloog, õde ja seadmed. Osakonnaõde saab avada sama juhtumi ettevalmistuse vaates **Õendusabi → Õendusplaan → Protseduuri ettevalmistus**.
+4. Kontrolli operatsiooni lõpuaega, koristusaega ja ettevalmistust. Lahenda saali, personali ja seadmete konfliktid. Õigusega kasutaja kinnitab juhtumi nupuga **Kinnita plaani: broneeri saal ja aeg**.
+5. Kontrolli aega ja meeskonda. Puuduva nõusoleku, anestesioloogi, hindamise või heakskiiduga kinnitamine nõuab põhjendatud erandit.
+6. Taasvastuvõtul kontrolli ravijuhtu. Vali **Seo praeguse haiglaraviga**, korda ettevalmistust ja hindamist ning kinnita plaan uuesti.
 
 ### Erakorraline operatsioon täis saaliplaanis
 <!-- 102 | emergency surgery reschedule theatre conflict notification erakorraline operatsioon ümbertõstmine konflikt teavitus -->
@@ -110,13 +111,13 @@
 1. Ava **Operatsioonid ja saaliplaan**, registreeri uus juhtum ja vali **Kiireloomulisus** (nt **Erakorraline · Vahetu**). Valves anestesioloog saab kohe ülesande ja näeb juhtumit päevaplaani kohal loendis **Erakorralised operatsioonid ilma saali ja ajata**.
 2. Kontrolli päeva plaani graafilises või tabelvaates. Ava ümbertõstetava plaanilise operatsiooni **Planeerimine** ja määra uus aeg või saal.
 3. Sisesta edasilükkamise põhjus ning kontrolli mõlema operatsiooni saali, meeskonna, seadmete ja koristusaja konflikte.
-4. Erakorralise juhtumi **Planeerimine** pakub erakorralise operatsioonitoa, praeguse aja ja anestesioloogi. Opereeriv arst või anestesioloog vajutab **Kinnita plaani: broneeri saal ja aeg**; muudetud plaan salvestatakse samas sammus. Puuduvad valmisoleku punktid vajavad põhjendust.
-5. Nõusolek märgitakse **Ettevalmistus** vahekaardil: kes andis, kirjalik või suuline ning aeg. Kontrolli uues päevaplaanis muutuse põhjust ning osaliste teavituse tulemust.
+4. Erakorralise juhtumi **Planeerimine** pakub erakorralise operatsioonitoa, praeguse aja ja anestesioloogi. Meeskonna liige vajutab **Kinnita plaani: broneeri saal ja aeg** või dokumenteerib kohe: esimene ajatempel, kontroll-leht, loendus või materjal kinnitab erakorralise juhtumi ja märgib puuduvad valmisoleku punktid.
+5. Nõusolek märgitakse **Ettevalmistus** vahekaardil: kes andis, kirjalik või suuline ning aeg; ilma selleta vajab lõpetamine põhjendust. Kontrolli uues päevaplaanis muutuse põhjust ning osaliste teavituse tulemust.
 
 ### Operatsioonieelne anestesioloogiline hindamine
 <!-- 99 | preoperative anaesthesia assessment ASA premedication operatsioonieelne anesteesia hindamine eeltäitmine premedikatsioon -->
 
-1. Ava vastava operatsiooni juhtumis **Hindamine** anestesioloogi õigustega. Kontrolli operatsiooni, diagnooside, ravimite ja allergiate eeltäidetud andmeid.
+1. Ava vastava operatsiooni juhtumis **Hindamine** anestesioloogi õigustega. Kontrolli operatsiooni, diagnoose ja allergiaid. Võrdle ravijuhu korraldusi koduravimite, ravipauside ja viimase annuse andmetega. Allkirjastatud hindamisel säilib allkirjastamise ajal nähtud teave.
 2. Täida ASA klass, hingamistee hinnang, kavandatud anesteesia ning riskid. Lisa soovitused, mida meeskond peab saaliplaanis nägema.
 3. Salvesta või allkirjasta hindamine vastavalt tööetapile. Kontrolli saaliplaanist, et soovituste märge on nähtav.
 4. Vali sobiv premedikatsiooni komplekt ja **Telli premedikatsioon**. Kontrolli iga rea aega ja allergiahoiatusi ning seejärel loodud ravimikorraldusi patsiendi ravimivaates.
@@ -126,17 +127,19 @@
 
 1. Ava kinnitatud operatsiooni **Anesteesia**. Vali vorm ja tegelik vormi algusaeg ning käivita selle vormiga dokumenteerimine.
 2. Lisa ravimid eelvalikust või sisestades ravimi, annuse, ühiku ja manustamisaja. Kontrolli, et ravimikokkuvõte vastab salvestatud manustamistele.
-3. Vali kasutatavad seadmeparameetrid ja impordi monitori või anesteesiaseadme demoväärtused. Puuduva ühenduse korral kasuta käsitsi näitude sisestamist koos tegeliku ajaga.
+3. Vali kasutatavad seadmeparameetrid ja impordi monitori või anesteesiaseadme demoväärtused. Sisesta mõõdetud väärtused tegeliku ajaga. Käsitsi sisestatud näit asendab sama hetke demonäidu. Kontrolli näitu ja allikat tabelis.
 4. Ava **Ajatemplid ja kontroll-lehed**. Ajaväljal on vaate avamise aeg; muuda see vajadusel tegelikuks ajaks ja vajuta sündmuse real **Märgi**. Iga salvestuse järel näitab väli taas praegust aega.
-5. Täida kirurgilise ohutuse kontrollnimekiri ja kriitilised sündmused. Lõpetamisel kõrvalda kohustuslike väljade teated ning kontrolli **Kokkuvõte** vaadet. Vale ajamärk paranda põhjusega olemasoleval real.
+5. Salvesta muudatused ja vali **Värskenda operatsiooni andmeid**, et näha kolleegide kontrolle. Täida kirurgilise ohutuse kontrollnimekiri ja kriitilised sündmused. Lõpetamisel kõrvalda kohustuslike väljade teated ning kontrolli **Kokkuvõte** vaadet. Vale ajamärk paranda põhjusega olemasoleval real.
 
 ### Ärkamisruum ja jälgimise jätkamine
 <!-- 101 | recovery room transfer location monitoring service code ärkamisruum üleandmine asukoht jälgimine teenusekood -->
 
-1. Ava päeva saaliplaanist õige operatsioon ja selle **Ärkamisruum** sakk. Kontrolli seniseid sündmusi ja patsiendi asukohta.
-2. Sisesta tegelik saabumisaeg ning registreeri ärkamisruumi saabumine. Statsionaarne patsient liigub vabale ärkamisruumi voodikohale ja tekib vastav teenuserida.
-3. Jätka näitude sisestamist või monitori demoimporti samas ärkamisruumi vaates. Kontrolli, et andmed on seotud selle patsiendi ja operatsiooniga.
-4. Lahkumisel vali sihtkohaks osakond või intensiivravi, sisesta tegelik aeg ja registreeri väljumine. Kontrolli asukohta, üleandmist ja teenuserida, et üks liikumine ei oleks arvestatud topelt.
+1. Operatsioonitoast lahkumisel vali **Ajatemplid ja kontroll-lehed** väljal **Lahkub** ärkamisruum või intensiivravi. Intensiivravi korral liigub patsient vabale intensiivravi voodikohale ja saab intensiivravi profiili. EMO patsient hospitaliseeri enne: **EMO lahkumine või hospitaliseerimine**.
+2. Ava ärkamisruumi korral selle **Ärkamisruum** sakk. Kontrolli seniseid sündmusi ja patsiendi asukohta.
+3. Sisesta tegelik saabumisaeg ning registreeri ärkamisruumi saabumine. Statsionaarne patsient liigub vabale ärkamisruumi voodikohale ja tekib vastav teenuserida.
+4. Jätka näitude sisestamist või monitori demoimporti samas ärkamisruumi vaates. Kontrolli, et andmed on seotud selle patsiendi ja operatsiooniga.
+5. Vali sihtkoht ja märgi tegelik lahkumisaeg. Kontrolli asukohta, üleandmist ja teenuserida.
+6. Kordusoperatsioonile minnes vali **Tagasi operatsioonituppa** koos uue operatsiooni numbriga. Märgi saabumine uues juhtumis. Ärkamisruumi voodikoht säilib järgmise üleviimiseni.
 
 ### Koronarograafia ja PKI protokoll
 <!-- 92 | cardiology coronary angiography PCI cath lab contrast radiation kardioloogia koronarograafia PKI angiograafia kontrastaine kiirgusdoos -->
@@ -144,7 +147,7 @@
 1. Registreeri invasiivne kardioloogiline protseduur **Operatsioonid ja saaliplaan** kaudu ning määra sobiv ruum, aeg, meeskond ja seadmed.
 2. Ava juhtumi **Ettevalmistus** ning täida nõusoleku ja teiste protseduurieelsete eelduste kontroll. Kontrolli neerufunktsiooni ja seotud tulemusi patsiendi haigusloost.
 3. Kontrolli protseduuri päeva plaani. Seadme töönimekirja demot näed patsiendi **Erialakirjed → Kardioloogia** kaudu.
-4. Ava **Protseduur ja proovimaterjalid → Struktureeritud protseduuriprotokoll**. Dokumenteeri punktsioonikoht, kahjustused, kontrastaine maht, fluoroskoopia doos ja tüsistused.
+4. Ava **Protseduur, proovid ja loendused → Struktureeritud protseduuriprotokoll**. Dokumenteeri punktsioonikoht, kahjustused, kontrastaine maht, fluoroskoopia doos ja tüsistused.
 5. Lisa kasutatud materjalid ja stendid koos partii või seerianumbriga ning vali **Salvesta protseduuriprotokoll**. Kontrolli protokolli ja materjalide loendi seost sama protseduuriga.
 
 ### Insulditeekond ja protseduurijärgsed korraldused
@@ -159,16 +162,17 @@
 ### Operatsioon, implantaat ja materjalid
 <!-- 94,103,160 | operation note implant barcode NOMESCO sterile lot serial operatsiooniprotokoll implantaat vöötkood steriilne partii seerianumber -->
 
-1. Ava kinnitatud operatsiooni **Operatsioon** sakk. Arst sisestab struktureeritud protseduurikoodid, lisakoodid ja operatsiooni kirjelduse ning salvestab mustandi või allkirjastab selle.
+1. Ava kinnitatud operatsiooni **Operatsioon** sakk. Arst sisestab struktureeritud protseduurikoodid, lisakoodid ja operatsiooni kirjelduse ning salvestab mustandi või allkirjastab selle. Kombineeritud operatsioonil lisab teine kirurg pärast seda **+ Lisa oma operatsiooni kirjeldus** oma koodidega.
 2. Lisa materjal vöötkoodi skannides või käsitsi. Kontrolli nimetust, kogust, partiinumbrit, seerianumbrit, aegumisaega ja implantaadi suurust.
 3. Steriilse komplekti puhul kontrolli steriliseerimistsükli ja vabastamise olekut. Puuduvate jälgitavusandmete korral kasuta selleks ettenähtud põhjusevälja, kui see on lubatud.
 4. Ava protseduuri sakk ja **Implantaadi juhised**. Seo implantaadi seerianumber, implantaadi diagnoosikood ja patsiendi juhised ning salvesta.
 5. Kontrolli materjalikulu ja implantaadi kirjet patsiendi andmetes. Vaata hoiatused üle enne operatsiooni lõpetamist. Teenuste ja NOMESCO valik sõltub seadistatud kataloogidest.
+6. Lõpetamisel tühistatakse avatud väljakutsed ja plaanimuudatuse teavitused. Varasema sidumata ülesande korral vali **Kontrolli sidumata operatsiooniteavitust** ja põhjenda vajadusel selle tagasivõtmist.
 
 ### Instrumentide loendus ja operatsiooniproovi teekond
 <!-- 104,105 | instrument count sterilisation surgical specimen pathology traceability instrumentide loendus tampoon steriliseerimine proovimaterjal patoloogia jälgitavus -->
 
-1. Ava operatsiooni **Protseduur ja proovimaterjalid → Operatsiooniloendused**. Vali loenduse etapp, sisesta instrumentide ja tampoonide arvud ning **Salvesta loendus**.
+1. Ava operatsiooni **Protseduur, proovid ja loendused → Operatsiooniloendused**. Loenduse saad avada ka kontroll-lehelt. Vali etapp, sisesta tampoonide, nõelte ja instrumentide arv ning vali **Salvesta loendus**. Linnuke ei salvesta koguseid.
 2. Erinevuse korral sisesta selgitus ja kontrolli kõigi etappide võrdlust. Steriliseerimisele saatmiseks vali komplekt, partii ja sihtkoht ning **Saada steriliseerimisele**.
 3. Lisa iga proov eraldi. Märgi anatoomiline koht, lateraalsus, unikaalne anum, materjal, uuringu liik ja tegelik võtmisaeg ning **Lisa proovimaterjal ja laboritellimus**.
 4. Üleandmisel sisesta tegelik saatmisaeg ja vali **Kinnita üleandmine**. Kontrolli iga anuma tellimust ja olekut eraldi.
@@ -184,6 +188,8 @@
 4. Kontrolli uue kliinilise broneeringu vormis seadme blokeeringut või hooldusmärget. Pärast perioodi parandamist kontrolli uuesti nii hooldusolekut kui ka patsiendi tegelikku broneeringut.
 
 ## Onkoloogia
+
+Avatud haigusloota näitab **Onkoloogia → Patsient** kõiki onkoloogia andmetega patsiente: diagnoosi ja staadiumi, raviteekonna järgmist etappi, konsiiliumi olekut ja järgmist ravipäeva. Vali nimi, et avada patsiendi onkoloogia vaade.
 
 ### Keemiaraviskeem ja ravivisiit
 <!-- 108 | chemotherapy regimen FOLFOX BSA supportive treatment keemiaraviskeem kehapindala ravikuur tugiravi ravivisiit -->
@@ -207,7 +213,7 @@
 <!-- 109 | cytotoxic infusion barcode second checker reaction stop tsütostaatikum infusioon vöötkood teine kontrollija reaktsioon lõpetamine -->
 
 1. Ava õena **Onkoloogia → Ravikuurid → Vaata üle ja manusta** ning vali konkreetne valmistatud preparaat.
-2. Alguse registreerimiseks vali sündmus, sisesta tegelik aeg ning skanni patsiendi randmepael ja toote vöötkood. Lisa teine kontrollija ja tema nõutud kinnitus.
+2. Alguse registreerimiseks vali sündmus, sisesta tegelik aeg ning skanni patsiendi käepael ja toote vöötkood. Lisa teine kontrollija ja tema nõutud kinnitus.
 3. Vali **Registreeri manustamine** ja kontrolli, et just valitud preparaadi infusioon sai alustatud. Sama tsükli teised preparaadid vajavad oma sündmusi.
 4. Reaktsiooni korral vali vastav sündmus, sisesta aeg ja reaktsiooni kirjeldus. Käimasoleva infusiooni reaktsiooni või lõpu registreerimine ei nõua uut skannimist.
 5. Reaktsiooni järel saab jätkamise otsuse kinnitada arst. Registreeri tegelik lõpp ning lõpeta tsükkel alles pärast kõigi alustatud preparaatide lõpetamist.
@@ -271,6 +277,16 @@
 4. Haiglatekkese infektsiooni korral ava pakutud juhu hindamine või loo juhtum käsitsi. Kontrolli seost hospitaliseerimise, materjali ja tegeliku kliinilise otsusega.
 5. Vale või lõppenud kande korral kasuta **Nakkuste ja kandluse register → Lõpeta või paranda**. Osakonna statistika ja kumulatiivse antibiogrammi puhul kontrolli perioodi, isolaatide arvu ning MIC-väärtusi. Demo murdepunktid ei ole ravisoovitus.
 
+### Gripp, palatikaaslased ja kohort
+<!-- - | influenza PCR outbreak isolate roommates droplet contact tracing exposed contact room contacts cohort gripp puhang piisk kontaktne palatikaaslased kohort -->
+
+1. Kahtluse korral (nt EMO-s) vali päises **⋯ → + Isolatsioon**. Positiivne **Gripi PCR** ilmub **Infektsioonikontroll → Tööloend** registreerimata leidudesse; infektsioonikontrolli õde, raviarst ja tellija saavad ülesande.
+2. Vali **Lisa registrisse** ja kontrolli tekitajat **Gripp**; isolatsioon on vaikimisi **Kontakt ja piisk**.
+3. Vali **Isolatsioonis patsiendid → Palatikaaslased**. Praeguse palati või EMO ala patsiendi juures vali **Registreeri kontaktsena**. See ei määra isolatsiooni.
+4. Määra jaotises **Palatikohtade ajalugu** ajavahemik ja otsi kattuvusi. Kontrolli tegelikku kokkupuudet eraldi, sest voodikoht säilib ka ajutise eemaloleku ajal. Piiratud juurdepääsuga vasted võivad olla peidetud. Varasema kontakti jaoks vali **+ Lisa kontaktne**. Raviarst ja õde saavad jälgimisülesande.
+5. Voodi valikul on sama tekitajaga palati vabad voodid märgitud **Kohort: Gripp**. **Õendusplaanis** vali isolatsiooniprobleemile piiskisolatsiooni tegevus.
+6. Isolatsiooni lõpetamiseks vali päises tekitaja nupp (nt **Gripp**) ja **Lõpeta või paranda**. Õendusplaani probleemi sulgemine isolatsiooni ei lõpeta.
+
 ### Nakkushaiguse teatis ja immuniseerimise dokument
 <!-- 147 | NAKIS notifiable disease immunisation vaccination passport nakkushaiguse teatis vaktsineerimine immuniseerimispass -->
 
@@ -322,7 +338,7 @@
 <!-- 174 | information consent form tablet signature scan preparation leaflet teavitus nõusolekuvorm tahvel allkiri skann ettevalmistusjuhend -->
 
 1. Ava tellimuste juures teavitus- ja nõusolekuvormide kogu ning vali kehtiv vorm. Uue vormi lisamiseks kasuta vormikogu muutmise õigusega kasutajat.
-2. Seo vorm õige patsiendi ja toiminguga. Tahvlil allkirjastamisel ava allkirjastamise töövoog, lase patsiendil kinnitada ning kontrolli salvestatud allkirja olekut.
+2. Seo vorm õige patsiendi ja toiminguga. Tahvlil allkirjastamisel ava allkirjastamise töövoog, lase patsiendil kinnitada ning kontrolli salvestatud allkirja olekut. Alla 18-aastase eest allkirjastab vanem või seaduslik esindaja: täida **Seos patsiendiga**.
 3. Paberil allkirjastamise korral prindi vorm ning lisa sama vormi skannitud koopia väljale väike PNG- või JPEG-pilt. Vali **Salvesta allkirjastatud vorm** ning kontrolli salvestatud vormi juures skanni loetavust ja allkirjastaja andmeid.
 4. Ava uuringutellimus ja lisa vastav ettevalmistusjuhend. Kontrolli saajat ja lubatud edastusviisi ning käivita juhendi saatmine.
 5. Kontrolli nii tellimuse küljes olevat juhendit kui ka saatmise olekut. Kohalik e-kirja järjekord ei tõenda kirja tegelikku jõudmist patsiendini ning lisatud skann ei muuda automaatselt iga teise vormi nõusolekuolekut.

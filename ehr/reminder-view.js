@@ -69,7 +69,7 @@ function reminderItem(row, now) {
 export function reminderPanel() {
   const now = getDemoNow(), rows = reminders().toSorted((a, b) =>
     Number(reminderDue(b, now)) - Number(reminderDue(a, now)) || Date.parse(a.dueAt) - Date.parse(b.dueAt));
-  return rows.length ? `<section class="panel"><div class="panel-header"><h2>${h(t('My reminders'))}</h2></div>
+  return rows.length ? `<section class="panel"><div class="panel-header"><h2 class="row">${icon('clock')}${h(t('My reminders'))}</h2></div>
     <div class="work-task-list">${rows.map(row => reminderItem(row, now)).join('')}</div></section>` : '';
 }
 

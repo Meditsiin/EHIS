@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { demoNow, tallinnDate, addDays } from '../ehr/model.js';
-import { slotTimes } from '../ehr/orders.js';
+import { slotTimes, seedSlotsAround } from '../ehr/orders.js';
 import { availableStudyDates, studyTimeFields, prerequisiteFields, readPrerequisites, machineCalendarRows, hoursPeriodFields } from '../ehr/study-scheduling.js';
 
 const today = tallinnDate(demoNow), near = addDays(today, 1), distant = addDays(today, 45);
@@ -168,4 +168,9 @@ test('study safety radios keep unanswered distinct from an explicit No and retai
   assert.deepEqual(readPrerequisites(container, examination, config, 'safety'), { 'Pacemaker or ICD': false, Weight: 1.5 });
   values.delete('0');
   assert.deepEqual(readPrerequisites(container, examination, config, 'safety'), { Weight: 1.5 }, 'An unanswered required question is omitted for validation instead of becoming No');
+});
+
+test('procedure calendars open the seeded hours around a later demo date', () => {
+  const later = addDays(today, 40), day = addDays(later, 14);
+  assert.ok(seedSlotsAround(`${later}T08:00:00Z`).some(slot => slot.studyId === 'services-gastroscopy' && slot.date === day), 'endoscopy has hours two weeks after the moved clock');
 });

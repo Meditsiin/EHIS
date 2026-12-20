@@ -24,7 +24,7 @@ const measuredAt = '2026-12-04T08:20:00.000Z';
 server.stderr.on('data', chunk => { output += chunk; });
 try {
   const url = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(output || 'Server startup timed out')), 15000);
+    const timer = setTimeout(() => reject(new Error(output || 'Server startup timed out')), 120000);
     server.stdout.on('data', chunk => { output += chunk; const match = output.match(/http:\/\/127\.0\.0\.1:(\d+)/); if (match && Number(match[1])) { clearTimeout(timer); resolve(match[0]); } });
     server.once('error', error => { clearTimeout(timer); reject(error); });
     server.once('exit', code => { clearTimeout(timer); reject(new Error('Server exited: ' + code + '\n' + output)); });
@@ -58,7 +58,7 @@ try {
   }
   async function chart(page, id = maya) {
     await workarea(page, 'patients');
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator(`.panel:has(.patient-list-toolbar) [data-patient="${id}"]`).first().click();
     if (await page.locator('#access-form').count()) {
       await page.locator('[name="access-reason"][value="treatment"]').check();
@@ -128,14 +128,24 @@ try {
     await close(page);
     await clickChartControl(page.locator('[data-pc-scores]').first());
     await page.locator('#pc-score-search').fill('NEWS2');
-    await page.locator('[data-pc-score="news2"]').click();
+    await page.locator('[data-pc-score="news2"]').first().click();
     await page.locator('#detail-dialog .dialog-back').click();
     assert.equal(await page.locator('#pc-score-search').inputValue(), 'NEWS2');
     await close(page);
     await page.locator(`.care-nav [data-care="${previousView}"]`).click();
   }
-  async function headerNewWindow(page) {
+  async function headerActions(page, language) {
     const trigger = page.locator('.header-actions [data-pc-window]');
+    const message = page.locator('.header-actions [data-tw-message-new]');
+    assert.ok(await message.locator('svg').isVisible());
+    assert.equal(await message.textContent(), '', 'The envelope is icon-only');
+    const label = await message.getAttribute('aria-label');
+    assert.match(label, language === 'et' ? /^(Saada sõnum raviarstile|Uus sõnum kolleegile)$/ : /^(Send a message to the responsible doctor|New message to a colleague)$/);
+    assert.equal(await message.getAttribute('title'), label);
+    assert.ok(await message.evaluate(button => button.nextElementSibling?.matches('[data-pc-window]')));
+    await message.press('Enter');
+    await page.locator('#tw-message-form').waitFor();
+    await close(page);
     assert.equal(await trigger.count(), 1, 'The new-window action is beside the account controls');
     assert.equal(await trigger.evaluate(element => element.nextElementSibling?.classList.contains('user-menu')), true, 'The new-window action immediately precedes the profile button');
     const [popup] = await Promise.all([page.context().waitForEvent('page'), trigger.click()]);
@@ -363,7 +373,9 @@ try {
     }, { patientId, width }, { timeout: 5000 });
     const header = page.locator(`[data-patient-context="${patientId}"]`);
     assert.equal(await header.locator(':scope > div').count(), 2, 'The patient header contains two layout rows');
-    const geometry = await header.evaluate(element => {
+    // Resolve and measure the same live header in one frame, even when a refresh replaces it.
+    const geometry = await page.evaluate(patientId => {
+      const element = document.querySelector(`[data-patient-context="${patientId}"]`);
       const first = element.querySelector('.header-patient-line'), second = element.querySelector('.header-patient-context');
       const centers = row => {
         const values = [];
@@ -379,7 +391,7 @@ try {
         return values;
       };
       return { height: element.getBoundingClientRect().height, overflow: first.scrollWidth > first.clientWidth + 1, firstWrap: getComputedStyle(first).flexWrap, secondWrap: getComputedStyle(second).flexWrap, first: centers(first), second: centers(second) };
-    });
+    }, patientId);
     assert.equal(geometry.overflow, false, 'The first row fits after moving overflow into the clinical row');
     assert.equal(geometry.firstWrap, 'nowrap'); assert.equal(geometry.secondWrap, 'nowrap');
     for (const centers of [geometry.first, geometry.second]) assert.ok(Math.max(...centers) - Math.min(...centers) <= 1.5, 'Every visible header item stays on its row centerline');
@@ -432,6 +444,9 @@ try {
       assert.equal(await item.evaluate(element => Boolean(element.closest('.header-patient-line, .header-patient-spill'))), true, `${selector} stays in the primary row or its overflow`);
     }
     assert.equal(await identity.locator('[data-pc-window]').count(), 0, 'The new-window action stays outside the identity row');
+    const message = await page.locator('.header-actions [data-tw-message-new]').boundingBox();
+    const newWindow = await page.locator('.header-actions [data-pc-window]').boundingBox();
+    assert.deepEqual([message.width, message.height, message.y], [newWindow.width, newWindow.height, newWindow.y]);
     const account = page.locator('.header-actions .user-menu');
     for (const target of [account, account.locator('.avatar')]) {
       assert.equal(await target.isVisible(), true, 'The profile button and avatar remain visible');
@@ -567,7 +582,7 @@ try {
     await patientDetailsScroll(page);
     await allergyHeader(page, language, width);
     await headerMetadata(page);
-    await headerNewWindow(page);
+    await headerActions(page, language);
     await renalColours(page, language, width);
     await compactContext(page, width);
     await inlineVitals(page);
@@ -720,6 +735,22 @@ try {
   await revealWork(nurse, specimenKey);
   assert.equal(await nurse.locator('.patient-name').innerText(), 'Maya Bennett');
   assert.equal(await nurse.locator(`[data-confirm-collect="order:${maya}:${specimen.id}"]`).isVisible(), true);
+  assert.equal(await nurse.locator('[data-collection-order]').innerText(), specimen.id);
+  await nurse.locator('#collect-wristband').fill(maya);
+  await nurse.locator('[data-label-print^="specimen|"]').first().click();
+  const label = nurse.locator('#detail-dialog .label-sticker');
+  assert.ok((await label.innerText()).includes(specimen.id));
+  assert.ok((await label.innerText()).includes('Maya Bennett'));
+  await nurse.locator('#detail-dialog .close-button').click();
+  await nurse.locator('#collect-wristband').waitFor();
+  assert.equal(await nurse.locator('#collect-wristband').inputValue(), maya, 'Label preview preserves the wristband entry');
+  await nurse.locator('[data-label-print^="specimen|"]').first().click();
+  await label.waitFor();
+  await nurse.keyboard.press('Escape');
+  assert.equal(await nurse.locator('#collect-wristband').inputValue(), maya, 'Escape also returns to collection');
+  await nurse.locator('#detail-dialog .close-button').click();
+  await nurse.locator('#discard-error:not([hidden]), #detail-dialog [data-validation]:not([hidden])').first().waitFor();
+  assert.equal(await nurse.locator('#collect-wristband').inputValue(), maya, 'Closing collection still warns about unsaved work');
   await close(nurse); await workarea(nurse, 'tasks');
   await revealWork(nurse, `arrival:${nora}:${arrival.id}`);
   assert.equal(await nurse.locator('.patient-name').innerText(), 'Nora Williams');

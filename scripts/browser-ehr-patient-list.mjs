@@ -42,7 +42,7 @@ await withEhrBrowser(async ({ browser, url, directory }) => {
   async function patients(page) {
     await page.locator('.workarea-nav [data-care="patients"]').first().click();
     await page.locator('#patient-status').waitFor();
-    await page.locator('#patient-scope').selectOption('mine');
+    await clickChartControl(page.locator('[data-patient-scope="mine"]'));
   }
   const leo = page => page.locator('[data-patient="DEMO-2051"][data-patient-encounter="current"]');
   await doctor.goto(url + '/');
@@ -61,7 +61,8 @@ await withEhrBrowser(async ({ browser, url, directory }) => {
     for (const column of ['name', 'doctor', 'nurse']) assert(sizes[column] > Math.max(sizes.tasks, sizes.tests), JSON.stringify(sizes));
     for (const role of ['doctor', 'nurse']) {
       const names = patientRow.locator(`[data-column="${role}"] .patient-staff-name`);
-      assert.equal(await names.count(), 2);
+      // Ward 4B nursing has a day and a night nurse besides the named nurse.
+      assert.equal(await names.count(), role === 'doctor' ? 2 : 3);
       assert(await names.evaluateAll(items => items.every(node => {
         const range = document.createRange();
         range.selectNodeContents(node);
@@ -111,7 +112,7 @@ await withEhrBrowser(async ({ browser, url, directory }) => {
   assert.equal(await status.inputValue(), 'current', 'Reloading restores the default filter');
   await doctor.locator('#patient-status').selectOption('unfinished');
   assert.equal(await leo(doctor).count(), 0, 'Signing removes the stay from unfinished epikriis');
-  await doctor.locator('#patient-scope').selectOption('previous');
+  await clickChartControl(doctor.locator('[data-patient-scope="previous"]'));
   await doctor.locator('#patient-status').selectOption('discharged');
   await leo(doctor).click();
   await clickChartControl(doctor.locator(`[data-epi-open="${summary.id}"]`));
@@ -128,7 +129,7 @@ await withEhrBrowser(async ({ browser, url, directory }) => {
   await student.locator('#patient-status').selectOption('discharged');
   assert.equal(await leo(student).count(), 0, 'Withheld encounter dates stay private');
   await student.locator('#patient-status').selectOption('all');
-  await student.locator('#patient-scope').selectOption('previous');
+  await clickChartControl(student.locator('[data-patient-scope="previous"]'));
   await student.setViewportSize({ width: 820, height: 1024 });
   await student.getByRole('button', { name: 'Open patient', exact: true }).click();
   await search(student).fill(workspace.records.find(row => row.patient.id === 'DEMO-2051').patient.name);
@@ -136,13 +137,48 @@ await withEhrBrowser(async ({ browser, url, directory }) => {
   await student.locator('#access-form').waitFor();
   await student.locator('.dialog-back').click();
   await student.locator('#detail-dialog .close-button').click();
-  assert.equal(await student.locator('#patient-scope').inputValue(), 'previous');
-  await student.locator('[data-patient="DEMO-2051"]').first().click();
+  assert.equal(await student.locator('[data-patient-scope="previous"]').getAttribute('aria-pressed'), 'true');
+  const openingStatus = student.locator('#chart-opening-status');
+  const openingMessage = openingStatus.filter({ hasText: 'Opening patient chart…' });
+  const row = student.locator('[data-patient="DEMO-2051"]').first();
+  const checkAccess = /\/api\/ehr\/workspace\?checkAccess=DEMO-2051(?:&|$)/;
+  const preflight = Promise.withResolvers();
+  let checks = 0;
+  await student.route(checkAccess, async route => {
+    checks++;
+    await preflight.promise;
+    await route.continue();
+  });
+  try {
+    await row.click();
+    await openingMessage.waitFor();
+    assert.equal(await row.evaluate(node => node === document.activeElement), true);
+    await row.click();
+    assert.equal(await student.locator('#access-form').count(), 0);
+  } finally {
+    preflight.resolve();
+  }
   await student.locator('#access-form').waitFor();
+  await openingStatus.waitFor({ state: 'detached' });
+  await student.unroute(checkAccess);
+  assert.equal(checks, 1, 'Repeated chart selection shares the pending access check');
   await student.locator('[name="access-reason"][value="treatment"]').check();
-  await student.locator('button[form="access-form"]').click();
+  const accessPath = '**/api/ehr/patients/DEMO-2051/access';
+  const access = Promise.withResolvers();
+  await student.route(accessPath, async route => {
+    await access.promise;
+    await route.continue();
+  });
+  try {
+    await student.locator('button[form="access-form"]').click();
+    await openingMessage.waitFor();
+  } finally {
+    access.resolve();
+  }
   await student.locator('#access-form').waitFor({ state: 'hidden' });
   await student.locator('[data-patient-context="DEMO-2051"]').waitFor();
+  await openingStatus.waitFor({ state: 'detached' });
+  await student.unroute(accessPath);
   await patients(student);
   await student.locator('#patient-status').selectOption('discharged');
   await leo(student).click();
@@ -159,7 +195,7 @@ await withEhrBrowser(async ({ browser, url, directory }) => {
   await patients(student);
   assert.equal(await student.locator('#patient-status option:checked').textContent(), 'Käimasolev ravi');
   assert.equal(await student.locator('#patient-status option[value="unfinished"]').textContent(), 'Epikriis lõpetamata');
-  assert.equal(await student.locator('#patient-scope option[value="previous"]').textContent(), 'Varem ravitud');
+  assert.equal(await student.locator('[data-patient-scope="previous"]').textContent(), 'Varem ravitud');
   const historyDb = new PostgresDatabase(path.join(directory, 'ehr'));
   try {
     historyDb.exec(`INSERT INTO encounters (patient_id,id,data)
@@ -229,7 +265,7 @@ await withEhrBrowser(async ({ browser, url, directory }) => {
     await page.locator('[data-patient-context="ARCH-1"]').waitFor();
     if (await page.locator('[data-action="open-sidebar"]').isVisible()) await page.locator('[data-action="open-sidebar"]').click();
     await patients(page);
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('#patient-status').selectOption('all');
     await page.locator('#patient-search').fill('ARCH-1');
     await page.locator('.source-link[data-patient="ARCH-1"]').first().waitFor();

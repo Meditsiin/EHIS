@@ -41,9 +41,9 @@ test('all group filters partition the complete orderable catalogue without repea
 });
 
 test('cardiac, hormone, glucose, tumour, drug and iron groups are distinct', () => {
-  const expected = { cardiac: ['troponin', 'ck', 'ntprobnp'], hormones: ['tsh', 'pth'],
+  const expected = { cardiac: ['troponin', 'ck', 'ntprobnp'], hormones: ['tsh', 'hcg', 'pth'],
     glucose: ['glucose', 'pocglucose', 'hba1c'], tumour: ['cea', 'ca199'],
-    drug: ['tacrolimus', 'ciclosporin', 'vancomycin', 'gentamicin'], iron: ['ferritin', 'tsat'] };
+    drug: ['tacrolimus', 'ciclosporin', 'vancomycin', 'gentamicin', 'paracetamol', 'ethanol', 'salicylate'], iron: ['ferritin', 'tsat'] };
   for (const [group, ids] of Object.entries(expected)) {
     assert.deepEqual(browse('all', group).ids.filter(id => configuredTests[id]), ids);
   }
@@ -53,6 +53,8 @@ test('microbiology and immunology include their registry domains alongside local
   for (const [group, local, domain] of [['microbiology', 'culture', 'MB'], ['immunology', 'ttgiga', 'AU']]) {
     const { ids } = browse('all', group);
     assert.equal(ids.includes(local), catalogueTest(local));
+    // Local cultures stay orderable in full catalogue mode even without a registry entry.
+    if (group === 'microbiology') for (const id of ['culture', 'bloodculture', 'flupcr']) assert.ok(ids.includes(id === 'flupcr' ? 'panel:fluab' : id) && catalogueTest(id), id);
     if (!sample) {
       const registry = browse('elhr', group).ids;
       assert.ok(registry.length > 40);

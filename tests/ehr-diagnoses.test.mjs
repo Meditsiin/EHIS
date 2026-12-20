@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createEhrApi } from '../server/ehr-api.mjs';
 import { icd10, searchIcd10, icd10Name, suggestIcd10 } from '../ehr/icd10.js';
-import { seedDiagnoses, mergeDiagnoses, mainDiagnosis, encounterDiagnoses, problemList, draftDiagnosis } from '../ehr/diagnoses.js';
+import { seedDiagnoses, mergeDiagnoses, mainDiagnosis, encounterDiagnoses, problemList, draftDiagnosis, defaultCertainty } from '../ehr/diagnoses.js';
+import { patientResources } from '../server/ehr-fhir.mjs';
 import { patientRecords } from '../ehr/model.js';
 import { demoPassword } from '../server/ehr-security.mjs';
 import { noteSuggestions } from '../ehr/note-suggestions.js';
@@ -339,5 +340,21 @@ test('reviewed diagnosis reuse validates the source and preserves its recorded p
     assert.deepEqual(history.after.copiedFrom, saved.copiedFrom);
     const nurse = await app.as('demo-jaana');
     assert.equal((await nurse('/diagnoses', 'POST', body)).status, 403);
+  } finally { await app.close(); }
+});
+
+test('a diagnosis keeps an optional validated side and exports it; emergency diagnoses start as suspected', async () => {
+  const record = { ...structuredClone(patientRecords.find(item => item.patient.id === maya)), diagnoses: mergeDiagnoses(maya) };
+  const current = { ...draftDiagnosis(dx('S72.0', 'Secondary', { side: 'Right' }), record), id: 'dx-hip', version: 1 };
+  assert.equal(draftDiagnosis(dx('S72.0', 'Secondary', { certainty: 'Suspected' }), record, current).side, 'Right', 'a change without the field keeps the side');
+  record.diagnoses.push({ ...current, patientId: maya, author: 'Andres Mägi', time: '2026-12-04T08:00:00Z' });
+  assert.equal(patientResources(record).find(item => item.resourceType === 'Condition' && item.code.coding[0].code === 'S72.0').bodySite[0].text, 'Right');
+  assert.deepEqual([defaultCertainty({ type: 'Emergency' }), defaultCertainty({ type: 'Inpatient' })], ['Suspected', 'Confirmed']);
+  const app = await fixture();
+  try {
+    assert.equal((await app.request('/diagnoses', 'POST', dx('S72.0', 'Secondary', { side: 'Middle' }))).status, 400);
+    const response = await app.request('/diagnoses', 'POST', dx('S72.0', 'Secondary', { side: 'Left' }));
+    assert.equal(response.status, 200, response.data.error);
+    assert.equal(recordOf(response.data, maya).diagnoses.find(item => item.code === 'S72.0').side, 'Left');
   } finally { await app.close(); }
 });

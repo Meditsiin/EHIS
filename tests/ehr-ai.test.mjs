@@ -671,7 +671,8 @@ test('chat scopes the record, grounds answers and only proposes validated draft 
   await ask({ patientId: null, encounterId: null, view: 'tasks', history: [{ question: 'Where?', answer: 'Tasks' }] });
   const general = JSON.parse(prompts[1].prompt);
   assert.equal(general.chart, '');
-  assert.deepEqual(general.actions, []);
+  assert.deepEqual(general.actions.map(item => item.id), ['open']);
+  assert.ok(general.actions[0].fields.target.options.every(([id]) => id.startsWith('page:') || ['register', 'search', 'care-teams', 'new-team'].includes(id)));
   assert.equal(general.conversation[0].answer, 'Tasks');
   assert.equal(disclosures.length, 1);
   assert.deepEqual(sent.at(-1), { message: 'Transport prepared.', sources: [] });
@@ -690,7 +691,7 @@ test('chat scopes the record, grounds answers and only proposes validated draft 
   assert.match(labs.guide, /Visiidita: seotakse proovi võtmisel/);
   assert.match(labs.guide, /Proovivõtu aeg → Muu aeg…/);
   assert.equal(labs.chart, '');
-  assert.deepEqual(prompts.at(-1).schema.properties.action.enum, ['none']);
+  assert.deepEqual(prompts.at(-1).schema.properties.action.enum, ['open', 'none']);
   assert.deepEqual(sent.at(-1), { message: 'Transport prepared.', sources: [] });
   await ask({ text: 'Eia, täpselt, ma tahan statsionaarsele patsiendile planeerida ambulatoorse telefonivisiidi (ilma ajata) ja vereanalüüsid',
     language: 'et', history: [{ question, answer: 'Kontrolli Abi → Kasutusjuhend. Kaalium 7,0.' }] });
@@ -723,11 +724,11 @@ test('chat scopes the record, grounds answers and only proposes validated draft 
   const death = JSON.parse(prompts.at(-1).prompt);
   assert.equal(death.workflow, true);
   assert.equal(death.chart, '');
-  assert.deepEqual(death.actions, []);
+  assert.deepEqual(death.actions.map(item => item.id), ['open']);
   assert.match(death.workflows[0].steps, /Sihtkoht → Surnud/);
   assert.equal(death.workflows[0].labels.Surnud, 'Deceased');
   assert.ok(death.workflows.some(article => article.steps.includes('Allkirjasta ja saada')));
-  assert.deepEqual(prompts.at(-1).schema.properties.action.enum, ['none']);
+  assert.deepEqual(prompts.at(-1).schema.properties.action.enum, ['open', 'none']);
 
   // The destination is on another chart tab. The last navigation request must not pull in lab procedures.
   await ask({ text: 'Näita kus kopsuröntgenit tellida', language: 'et', view: 'lab all admission',
@@ -743,8 +744,8 @@ test('chat scopes the record, grounds answers and only proposes validated draft 
   assert.match(xray.workflows[0].steps, /Piltdiagnostika → Uus radioloogiatellimus/);
   assert.match(xray.workflows[0].steps, /Uuring.*Röntgenülesvõte.*Piirkond.*Rindkere/);
   assert.equal(xray.chart, '');
-  assert.deepEqual(xray.actions, []);
-  assert.deepEqual(prompts.at(-1).schema.properties.action.enum, ['none']);
+  assert.deepEqual(xray.actions.map(item => item.id), ['open']);
+  assert.deepEqual(prompts.at(-1).schema.properties.action.enum, ['open', 'none']);
 
   await ask({ text: 'How do I order a colonoscopy?', patientId: null, encounterId: null, view: 'patients' });
   const noChart = JSON.parse(prompts.at(-1).prompt);
@@ -762,7 +763,7 @@ test('chat scopes the record, grounds answers and only proposes validated draft 
   assert.equal(prompts.at(-1).schema.properties.lookup, undefined);
   assert.equal(second.workflows[0].heading, 'Kopsuröntgeni tellimine');
   assert.equal(second.chart, '');
-  assert.deepEqual(second.actions, []);
+  assert.deepEqual(second.actions.map(item => item.id), ['open']);
   assert.doesNotMatch(prompts.at(-1).prompt, /Transport prepared|Keila Hooldekodu|Helicopter/);
   assert.deepEqual(sent.at(-1), { message: 'Transport prepared.', sources: [] });
   await ask({ text: 'Show lab results' });
@@ -774,6 +775,49 @@ test('chat scopes the record, grounds answers and only proposes validated draft 
 
   attachedAllowed = true;
   afterReply = null;
+  const original = { ...reply };
+  delete reply.lookup;
+  reply.action = 'open';
+  reply.values = [{ field: 'target', value: 'duplicate' }];
+  await ask({ text: 'How do I merge two patients?' });
+  const merge = JSON.parse(prompts.at(-1).prompt);
+  assert.equal(merge.workflow, true);
+  assert.equal(merge.chart, '');
+  assert.equal(merge.ui.administrator, false);
+  assert.deepEqual(merge.actions.map(action => action.id), ['open']);
+  assert.deepEqual(sent.at(-1).values, reply.values);
+  assert.match(merge.workflows[0].steps, /Haldus → Patsiendiohutus\*\* jaotise \*\*Võimalikud topeltkirjed/);
+  assert.doesNotMatch(prompts.at(-1).prompt, /Maya Bennett|99000002048|DEMO-2048/);
+  for (const target of ['admin:duplicates', 'merge', 'clear-duplicate', '/patients/123/merge', 'confirm-order']) {
+    reply.values = [{ field: 'target', value: target }];
+    await ask({ text: 'How do I merge patients?' });
+    assert.equal(sent.at(-1).action, undefined, target);
+  }
+  reply.values = [{ field: 'target', value: 'duplicate' }];
+  await ask({ text: 'How do I merge patients?', patientId: null, encounterId: null });
+  assert.equal(sent.at(-1).action, undefined);
+  const accessQuestion = 'Soovin anda ligipääsu oma patsientidele ka residendile. Kuidas seda teha?';
+  reply.values = [{ field: 'target', value: 'care-teams' }];
+  reply.message = 'Ava **Patient list → Care teams**. Vali **Members** ja **Save team**.';
+  await ask({ text: accessQuestion, language: 'et' });
+  const access = JSON.parse(prompts.at(-1).prompt);
+  assert.equal(access.workflow, true);
+  assert.equal(access.chart, '');
+  assert.ok(access.context.navigation.includes('Patsiendiloend'));
+  assert.equal(access.actions[0].label, 'Ava EHIS-es');
+  assert.equal(new Map(access.actions[0].fields.target.options).get('care-teams'), 'Patsiendiloend → Ravimeeskonnad');
+  assert.doesNotMatch(JSON.stringify(access.actions), /Patient list|Care teams|Temporary access/);
+  assert.equal(sent.at(-1).message, 'Ava **Patsiendiloend → Ravimeeskonnad**. Vali **Liikmed** ja **Salvesta meeskond**.');
+  assert.deepEqual(sent.at(-1).values, reply.values);
+  reply.message = '**Administration → Roles** ei ole siin vajalik. Ava **Patient list**.';
+  await ask({ text: 'Kõigile patsientidele, kuna resident ei näe kõiki osakondi', language: 'et',
+    history: [{ question: accessQuestion, answer: 'Patient list' }] });
+  const followUpAccess = JSON.parse(prompts.at(-1).prompt);
+  assert.equal(followUpAccess.chart, '');
+  assert.deepEqual(followUpAccess.conversation, [{ question: accessQuestion }]);
+  assert.match(followUpAccess.workflows[0].steps, /Salvesta ravimeeskond/);
+  assert.equal(sent.at(-1).message, '**Haldus → Rollid** ei ole siin vajalik. Ava **Patsiendiloend**.');
+  Object.assign(reply, original);
   const chatId = 'c0ffee00-1111-4444-8888-222222222222';
   const history = (body, reader = user) => ai.handle({ method: 'POST', body }, {}, '/profile/chat-history', reader, {});
   const open = { action: 'open', patientId: maya, encounterId: 'current', id: chatId };

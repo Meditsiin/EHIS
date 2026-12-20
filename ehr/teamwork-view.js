@@ -8,10 +8,10 @@ import { getDemoNow, tallinnDate, formulary, warningText, vitalSummary } from '.
 import { departments } from './wards.js';
 import { holidayOn } from './outpatient.js';
 import { escalationActive, canTeamwork, managesRoster, hoursOf, monthOf, replacements, restWarnings, staffReport, reorderQuantity, stockReplacements, outOfStock } from './teamwork.js';
-import { addButton, h, r, field, select, searchableSelect, footer, errorBox, decimal, decimalInput, decimalText, panel } from './views.js';
+import { addButton, viewTabs, pageHeading, badge, icon, h, r, field, select, searchableSelect, footer, errorBox, decimal, decimalInput, decimalText, panel } from './views.js';
 import { patientPicker, patientLabel } from './patient-search.js';
 import { staffPicker, staffPickerValues } from './staff-search.js';
-import { calendarNavigation, handleCalendarNavigation } from './scheduling.js';
+import { calendarDays, calendarNavigation, handleCalendarNavigation } from './scheduling.js';
 let app;
 const data = () => app.state.teamwork || { messages: [], handovers: [], shifts: [], absences: [], swaps: [], events: [], notices: [], stock: [], stockOrders: [] };
 const ui = () => app.state.teamworkUi ||= { tab: 'messages', unitId: app.state.currentUser?.headOf || 'medicine', month: tallinnDate(getDemoNow()).slice(0, 7) };
@@ -23,9 +23,42 @@ const patient = id => app.records().find(record => record.patient.id === id);
 const input = (id, value = '', extra = '') => `<input id="${id}" value="${h(value)}" ${extra}/>`;
 const button = (label, attr) => `<button class="secondary-button" ${attr}>${h(t(label))}</button>`;
 const rowsOf = () => [...data().shifts, ...data().absences, ...data().events];
+const tabIcons = { messages: 'mail', handovers: 'clipboard', roster: 'calendar', report: 'chart', stock: 'pill' };
+const patientLink = id => `<button class="source-link" data-patient="${h(id)}">${h(patient(id)?.patient.name || id)}</button>`;
+const participants = row => `${h(personName(row.senderId))} → ${h(personName(row.recipientId))}`;
+const markRead = attr => `<button class="text-button row" ${attr}>${icon('check')}${h(t('Mark read'))}</button>`;
+
+function emptyPanel(symbol, label, action = '') {
+  return `<section class="panel tw-empty">
+    <span class="empty-icon">${icon(symbol)}</span><h2>${h(t(label))}</h2>${action}
+  </section>`;
+}
+
 function notes() {
-  const unread = data().notices.filter(row => !row.readAt);
-  return unread.length ? panel('Staff notifications', unread.map(row => `<p>${h(t(row.label))} · ${app.stamp(row.at)} ${row.label === 'Review consultation coverage' ? button('Consultation coverage',`data-coverage-view="coverage" data-cover-unit="${h(row.unitId)}"`) : ''}${button('Mark read', `data-tw-notice="${h(row.id)}"`)}</p>`).join('')) : '';
+  const unread = data().notices.filter(row => !row.readAt).toReversed();
+  if (!unread.length) return '';
+  // Keep alerts and requests visible even with many routine updates.
+  const routine = ['New patient message', 'Staff schedule published', 'Department event published', 'Medical duty handover accepted', 'A task you assigned was completed'];
+  const { updates = [], alerts = [] } = Object.groupBy(unread, row => routine.includes(row.label) ? 'updates' : 'alerts');
+  const shown = alerts.length ? 0 : 2;
+  const older = updates.slice(shown);
+  const notice = row => `<article class="work-task">
+    <div><strong>${h(t(row.label))}</strong>
+      ${row.label === 'Allergy found after identification' ? patientLink(row.sourceId) : ''}
+      ${row.reference ? `<div class="tw-meta">${h(t('Review reference'))}: ${h(row.reference)}</div>` : ''}
+      <div class="tw-meta">${app.stamp(row.at)}</div>
+    </div>
+    <div class="work-task-actions">
+      ${row.label === 'Review consultation coverage' ? button('Consultation coverage', `data-coverage-view="coverage" data-cover-unit="${h(row.unitId)}"`) : ''}
+      ${markRead(`data-tw-notice="${h(row.id)}"`)}
+    </div></article>`;
+  return `<section class="panel tw-notices">
+    <div class="panel-header"><h2 class="row">${icon('list')}${h(t('Staff notifications'))} <span class="badge">${unread.length}</span></h2></div>
+    ${alerts.map(notice).join('')}${updates.slice(0, shown).map(notice).join('')}
+    ${older.length ? `<button class="text-button row" data-tw-more aria-expanded="${!!ui().moreNotices}" aria-controls="tw-older">
+      ${icon('chevronDown')}${h(t('Other notifications ({count})', { count: older.length }))}
+    </button><div id="tw-older" ${ui().moreNotices ? '' : 'hidden'}>${older.map(notice).join('')}</div>` : ''}
+  </section>`;
 }
 // Duty handover is medical work; the staff indicator report is for department heads; nurses and heads keep the department stock.
 export const teamworkTabs = me => [['messages', 'Messages to colleagues'], ['handovers', 'Medical duty handover'], ['roster', 'Staff schedule'], ['report', 'Staff indicator report'], ['stock', 'Department stock (demo)']]
@@ -38,7 +71,14 @@ export function renderTeamwork() {
   const view = ui(), tabs = teamworkTabs(user());
   if (!tabs.some(([id]) => id === view.tab)) view.tab = tabs[0][0];
   const body = view.tab === 'messages' ? messages() : view.tab === 'handovers' ? handovers() : view.tab === 'stock' ? stock() : view.tab === 'report' ? report() : roster();
-  return `<div class="workspace-heading"><h1>${h(t('Teamwork'))}</h1></div><div class="segmented wrap">${tabs.map(([id, label]) => `<button data-tw-tab="${id}" aria-pressed="${view.tab === id}">${h(t(label))}</button>`).join('')}</div><div data-reminder-panel>${reminderPanel()}</div>${notes()}${body}`;
+  const unread = data().messages.filter(row => !row.readAt && row.recipientId === user().id).length;
+  return `${pageHeading(h(t('Teamwork')), viewTabs('tw-tab', tabs.map(([id, label]) => [id, label, tabIcons[id], id === 'messages' && unread]), view.tab, 'Teamwork'))}
+    <div class="teamwork stack">
+      <div class="tw-layout ${['messages', 'handovers'].includes(view.tab) ? 'tw-communication' : ''}">
+        <div class="tw-updates"><div data-reminder-panel>${reminderPanel()}</div>${notes()}</div>
+        <div class="stack tw-content">${body}</div>
+      </div>
+    </div>`;
 }
 export function openTeamMessage(row) {
   if (!row) return;
@@ -47,28 +87,85 @@ export function openTeamMessage(row) {
     ? button('Reply', `data-tw-message-new="${h(row.senderId)}" data-tw-reply-patient="${h(row.patientId)}"`) : '';
   const manual = mine && !row.urgent && !row.readAt ? button('Mark read', `data-tw-message-read="${h(row.id)}"`) : '';
   const detail = `${h(personName(row.senderId))} · ${app.stamp(row.at)}`;
-  app.openDialog('Message from a colleague', `<strong>${h(patient(row.patientId)?.patient.name || row.patientId)}</strong><p class="small muted">${detail}</p><p class="epi-text">${h(row.text)}</p>${errorBox()}`, reply + manual, 'Teamwork');
+  app.openDialog('Message from a colleague', `<strong>${h(patient(row.patientId)?.patient.name || row.patientId)}</strong><p class="small muted">${detail}</p><p class="epi-text">${h(row.generated ? recordText(row.text) : row.text)}</p>${errorBox()}`, reply + manual, 'Messages');
   if (mine && row.urgent && !row.readAt) app.saveChange(`teamwork/messages/${row.id}/read`, {}, 'Read receipt recorded.', { keepDialog: true, errorId: 'dialog-error' });
 }
+function messageItem(row) {
+  const mine = row.recipientId === user().id;
+  const needsOpen = mine && row.urgent && !row.readAt;
+  const reply = mine && !needsOpen && people().some(person => person.id === row.senderId);
+  return `<article class="work-task tw-message ${mine && !row.readAt ? 'tw-unread' : ''}">
+    <div class="grow">
+      <div class="row wrap"><strong>${patientLink(row.patientId)}</strong>
+        ${row.urgent ? badge('Urgent', 'red') : ''}
+        ${escalationActive(row) ? badge(t('Escalated to {name}', { name: row.escalation.userName }), 'amber') : ''}
+        ${row.readAt ? '' : badge('Unread', mine ? 'amber' : 'neutral')}
+      </div>
+      <div class="tw-meta row wrap"><span>${participants(row)}</span><span>${app.stamp(row.at)}</span></div>
+      ${needsOpen ? '' : `<p class="epi-text">${h(row.generated ? recordText(row.text) : row.text)}</p>`}
+      ${row.readAt ? `<div class="tw-meta row">${icon('check')}${h(t('Read by {name} at {time}', { name: row.readBy, time: app.stamp(row.readAt) }))}</div>` : ''}
+    </div>
+    ${mine ? `<div class="work-task-actions">
+      ${needsOpen ? button('Read message', `data-tw-open="${h(row.id)}"`) : ''}
+      ${reply ? button('Reply', `data-tw-message-new="${h(row.senderId)}" data-tw-reply-patient="${h(row.patientId)}"`) : ''}
+      ${!row.urgent && !row.readAt ? markRead(`data-tw-message-read="${h(row.id)}"`) : ''}
+    </div>` : ''}
+  </article>`;
+}
+
 function messages() {
-  const rows = data().messages.toReversed().map(row => `<article class="work-task"><div><strong><button class="source-link" data-patient="${h(row.patientId)}">${h(patient(row.patientId)?.patient.name || row.patientId)}</button></strong><p>${h(personName(row.senderId))} → ${h(personName(row.recipientId))} · ${app.stamp(row.at)}${row.urgent ? ` <span class="badge red">${h(t('Urgent'))}</span>` : ''}</p>${escalationActive(row) ? `<span class="badge amber">${h(t('Escalated to {name}', { name: row.escalation.userName }))}</span>` : ''}${row.urgent && !row.readAt && row.recipientId === user().id ? button('Read message', `data-tw-open="${h(row.id)}"`) : `<p class="epi-text">${h(row.text)}</p>`} <small>${row.readAt ? h(t('Read by {name} at {time}', { name: row.readBy, time: app.stamp(row.readAt) })) : h(t('Unread'))}</small></div>${row.recipientId === user().id && (!row.urgent || row.readAt) && people().some(person => person.id === row.senderId) ? button('Reply', `data-tw-message-new="${h(row.senderId)}" data-tw-reply-patient="${h(row.patientId)}"`) : ''}${row.recipientId === user().id && !row.urgent && !row.readAt ? button('Mark read', `data-tw-message-read="${h(row.id)}"`) : ''}</article>`).join('');
-  return panel('Messages to colleagues', `<p class="small muted">${h(t('A message about a patient to a named colleague. Unread messages appear in their My work overview.'))}</p>${rows || `<p class="empty">${h(t('No patient messages.'))}</p>`}`, addButton('New message to a colleague', 'data-tw-message-new'));
+  const compose = addButton('New message to a colleague', 'data-tw-message-new');
+  const rows = data().messages.toReversed();
+  if (!rows.length) return emptyPanel('mail', 'No patient messages.', compose);
+  const filter = ui().messageFilter || 'all';
+  const visible = rows.filter(row => filter === 'all' || (filter === 'sent' ? row.senderId === user().id : !row.readAt && row.recipientId === user().id));
+  const options = [['all', 'All messages'], ['unread', 'Unread for me'], ['sent', 'Sent']];
+  return `<section class="panel tw-inbox">
+    <div class="panel-header">
+      <div class="segmented">${options.map(([id, label]) => `<button data-tw-filter="${id}" aria-pressed="${filter === id}">${h(t(label))}</button>`).join('')}</div>
+      ${compose}
+    </div>
+    ${visible.map(messageItem).join('') || `<p class="empty">${h(t('No messages match this filter.'))}</p>`}
+  </section>`;
 }
 function composeMessage(replyTo = '', replyPatient = '') {
   const recipients = people().filter(person => person.id !== user().id);
   // No preselected recipient: typing a name starts from an empty field. A reply goes to the sender about the same patient.
-  app.openDialog(replyPatient ? 'Reply' : 'New message to a colleague', `<form id="tw-message-form" class="stack">${patientPicker('tw-patient', 'Patient', app.records().filter(record => !record.restricted), replyPatient || app.state.patientId)}${staffPicker('tw-recipient', 'Recipients', recipients, replyTo ? [replyTo] : null, { required: true, multiple: true, placeholder: 'Name, role, specialty or ward' })}${field('Message', '<textarea id="tw-text" maxlength="2000" rows="4" required></textarea>')}<label class="check-row"><input type="checkbox" id="tw-urgent"/>${h(t('Urgent: shown first in their My work overview'))}</label>${errorBox()}</form>`, footer('tw-message-form', 'Send'), 'Teamwork');
+  app.openDialog(replyPatient ? 'Reply' : 'New message to a colleague', `<form id="tw-message-form" class="stack">${patientPicker('tw-patient', 'Patient', app.records().filter(record => !record.restricted), replyPatient || app.state.patientId)}${staffPicker('tw-recipient', 'Recipients', recipients, replyTo ? [replyTo] : null, { required: true, multiple: true, placeholder: 'Name, role, specialty or ward' })}${field('Message', '<textarea id="tw-text" maxlength="2000" rows="4" required></textarea>')}<label class="check-row"><input type="checkbox" id="tw-urgent"/>${h(t('Urgent: shown first in their My work overview'))}</label>${errorBox()}</form>`, footer('tw-message-form', 'Send'), 'Messages');
 }
+function handoverTask(offered) {
+  const task = app.state.tasks.find(task => task.id === offered.id);
+  const status = task?.status === 'done' ? 'Completed' : task?.status === 'cancelled' ? 'Cancelled' : 'open';
+  const action = task?.assignedTo === user().id && task.status === 'open'
+    ? task.kind === 'score' ? button('Record assessment', `data-pc-score-task="${h(task.id)}"`) : button('Complete task', `data-task-complete="${h(task.id)}"`)
+    : '';
+  return `<div class="row wrap tw-task"><span>${h(task?.label || offered.id)} · ${r(status)}</span>${action}</div>`;
+}
+
 function handovers() {
-  const rows = data().handovers.toReversed().map(row => `<article class="nursing-problem"><h3>${h(personName(row.senderId))} → ${h(personName(row.recipientId))} <span class="badge">${r(row.status)}</span></h3><p>${h(t('Duty until {time}', { time: app.stamp(row.endAt) }))}</p>${row.items.map(item => `<h4><button class="source-link" data-patient="${h(item.patientId)}">${h(patient(item.patientId)?.patient.name || item.patientId)}</button></h4><dl class="source-details">${['identification', 'situation', 'background', 'assessment', 'recommendation'].map(key => `<dt>${h(t(key[0].toUpperCase() + key.slice(1)))}</dt><dd class="epi-text">${h(item[key])}</dd>`).join('')}</dl>${item.tasks.map(offered => { const task = app.state.tasks.find(task => task.id === offered.id); return `<p>${h(task?.label || offered.id)} · ${r(task?.status === 'done' ? 'Completed' : task?.status === 'cancelled' ? 'Cancelled' : 'open')}${task?.assignedTo === user().id && task.status === 'open' ? task.kind === 'score' ? button('Record assessment', `data-pc-score-task="${h(task.id)}"`) : button('Complete task', `data-task-complete="${h(task.id)}"`) : ''}</p>`; }).join('')}`).join('')}${row.status === 'Offered' && row.recipientId === user().id ? button('Accept duty handover', `data-tw-handover-accept="${h(row.id)}"`) : row.acceptedAt ? `<p>${h(t('Accepted by {name} at {time}', { name: row.acceptedBy, time: app.stamp(row.acceptedAt) }))}</p>` : ''}</article>`).join('');
-  return panel('Medical duty handover', rows || `<p class="empty">${h(t('No duty handovers.'))}</p>`, ['doctor', 'resident'].includes(user().role) ? button('Offer ISBAR handover', 'data-tw-handover-new') : '');
+  const offer = ['doctor', 'resident'].includes(user().role) ? addButton('Offer ISBAR handover', 'data-tw-handover-new') : '';
+  if (!data().handovers.length) return emptyPanel('clipboard', 'No duty handovers.', offer);
+  const rows = data().handovers.toReversed().map(row => `<article class="panel tw-handover">
+    <div class="panel-header">
+      <div><h2 class="row wrap">${participants(row)} <span class="badge ${row.acceptedAt ? 'teal' : 'amber'}">${r(row.status)}</span></h2>
+      <p>${h(t('Duty until {time}', { time: app.stamp(row.endAt) }))}</p></div>
+      ${row.acceptedAt ? `<span class="tw-meta">${h(t('Accepted by {name} at {time}', { name: row.acceptedBy, time: app.stamp(row.acceptedAt) }))}</span>` : ''}
+    </div>
+    <div class="tw-patients">${row.items.map(item => `<section>
+      <h3>${patientLink(item.patientId)}</h3>
+      <dl class="source-details">${handoverFields.map(key => `<dt>${h(t(key[0].toUpperCase() + key.slice(1)))}</dt><dd class="epi-text">${h(item[key])}</dd>`).join('')}</dl>
+      ${item.tasks.map(handoverTask).join('')}
+    </section>`).join('')}</div>
+    ${row.status === 'Offered' && row.recipientId === user().id ? `<div class="panel-header">${button('Accept duty handover', `data-tw-handover-accept="${h(row.id)}"`)}</div>` : ''}
+  </article>`).join('');
+  return (offer ? `<div class="tw-actions">${offer}</div>` : '') + rows;
 }
 const handoverFields = ['identification', 'situation', 'background', 'assessment', 'recommendation'];
 function patientHandover(record, index) {
   const latest = (record.vitals || []).filter(row => row.status !== 'Entered in error').toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
   const main = (record.diagnoses || []).find(row => row.kind === 'Main' && row.status !== 'Entered in error');
   const defaults = { identification: `${record.patient.name} · ${record.patient.personalCode || record.patient.id}`, situation: main?.code || record.patient.admissionReason || '-', background: record.patient.conditions?.join('; ') || '-', assessment: latest ? [warningText(latest.values, record.patient, latest.time), vitalSummary(latest.values)].filter(Boolean).join(' · ') : '-', recommendation: '' };
-  const tasks = app.state.tasks.filter(task => task.patientId === record.patient.id && task.assignedTo === user().id && task.status === 'open' && ['review', 'consultation', 'deterioration', 'score'].includes(task.kind));
+  const tasks = app.state.tasks.filter(task => task.patientId === record.patient.id && task.assignedTo === user().id && task.status === 'open' && !task.careTransitionId && ['review', 'consultation', 'deterioration', 'score'].includes(task.kind));
   return `<fieldset data-tw-handover-patient="${h(record.patient.id)}"><legend>${h(record.patient.name)}</legend>${handoverFields.map(key => field(key[0].toUpperCase() + key.slice(1), `<textarea data-isbar="${key}" rows="2" maxlength="1000" required>${h(defaults[key])}</textarea>`)).join('')}<div class="choice-list">${tasks.map(task => `<label><input type="checkbox" data-handover-task="${h(task.id)}" checked/>${h(task.label)} · ${app.stamp(task.dueAt)}</label>`).join('')}</div></fieldset>`;
 }
 function composeHandover() {
@@ -84,18 +181,57 @@ function prepareHandover() {
   });
   box.replaceChildren(...nodes); box.dataset.prepared = 'true';
 }
-function filters(extra = '') { const view = ui(); return `<div class="row wrap">${field('Department', searchableSelect('tw-unit', 'Department', departments.filter(unit => !unit.emergency).map(unit => [unit.id, r(unit.label)]), view.unitId))}${calendarNavigation({ prefix: 'staff-calendar', date: `${view.month}-01`, range: 'month', ranges: [], dateId: 'tw-calendar-day' })}${extra}</div>`; }
-// The user's own choice, kept in the profile on the server; holidays are shown until switched off.
+function filters(extra = '') {
+  const view = ui();
+  const department = searchableSelect('tw-unit', 'Department', departments.filter(unit => !unit.emergency).map(unit => [unit.id, r(unit.label)]), view.unitId);
+  const calendar = view.tab === 'stock' ? '' : calendarNavigation({ prefix: 'staff-calendar', date: `${view.month}-01`, range: 'month', ranges: [], dateId: 'tw-calendar-day' });
+  return `<div class="row wrap tw-filters">${field('Department', department)}${calendar}${extra}</div>`;
+}
 const showHolidays = () => user().preferences?.showHolidays !== false;
+
+function rosterCalendar(members, own, month) {
+  const warnings = restWarnings(own), today = tallinnDate(getDemoNow());
+  const days = calendarDays(`${month}-01`, 'month').map(date => {
+    const weekday = new Date(date).getUTCDay(), holiday = showHolidays() && holidayOn(date);
+    const label = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][weekday];
+    const style = date === today ? 'tw-today' : holiday || !weekday || weekday === 6 ? 'tw-weekend' : '';
+    return { date, label, style, holiday };
+  });
+  const shifts = Map.groupBy(own, row => `${row.userId}/${tallinnDate(row.start)}`);
+  const absences = Map.groupBy(data().absences.map(row => ({
+    userId: row.userId, first: tallinnDate(row.start), last: tallinnDate(new Date(Date.parse(row.end) - 1).toISOString())
+  })), row => row.userId);
+  const cell = (person, { date, style }) => {
+    const booked = shifts.get(`${person.id}/${date}`) || [];
+    const absent = absences.get(person.id)?.some(row => date >= row.first && date <= row.last);
+    return `<td class="${style}">${booked.map(row => `
+      <button class="text-button" data-tw-shift="${h(row.id)}" data-status="${h(row.status)}">${app.time(row.start)}–<wbr>${app.time(row.end)}${row.status === 'Draft' ? ' *' : ''}</button>
+      ${warnings.has(row.id) ? `<small>${h(t('Rest below 11 hours (demo flag)'))}</small>` : ''}`).join('')}
+      ${absent ? badge('Absent', 'amber') : ''}</td>`;
+  };
+  return `<div class="table-scroll tw-calendar"><table>
+    <caption>${h(t('Published staff calendar; draft changes are shown to managers.'))}</caption>
+    <thead><tr><th scope="col">${h(t('Staff member'))}</th>${days.map(({ date, label, holiday, style }) =>
+      `<th scope="col" class="${style}" title="${h(holiday ? recordText(holiday) : date)}"><span>${h(t(label))}</span>${date.slice(-2)}${holiday ? ' ★' : ''}</th>`).join('')}</tr></thead>
+    <tbody>${members.map(person => `<tr><th scope="row">${h(person.name)}</th>${days.map(day => cell(person, day)).join('')}</tr>`).join('')}</tbody>
+  </table></div>`;
+}
 function roster() {
   if (ui().coverage) return coverageView(app);
   const view = ui(), own = data().shifts.filter(row => row.unitId === view.unitId && monthOf(row) === view.month), unit = departments.find(unit => unit.id === view.unitId), manager = managesRoster(user(), view.unitId);
   const members = people().filter(person => own.some(row => row.userId === person.id) || unit.wards.some(ward => ward.id === person.wardId));
-  const count = new Date(Number(view.month.slice(0, 4)), Number(view.month.slice(5)), 0).getDate(), dates = Array.from({ length: count }, (_, index) => `${view.month}-${String(index + 1).padStart(2, '0')}`), warnings = restWarnings(own);
-  const calendar = `<div class="table-scroll"><table><caption>${h(t('Published staff calendar; draft changes are shown to managers.'))}</caption><thead><tr><th>${h(t('Staff member'))}</th>${dates.map(date => { const holiday = showHolidays() && holidayOn(date); return `<th title="${h(holiday ? recordText(holiday) : date)}">${date.slice(-2)}${holiday ? ' ★' : ''}</th>`; }).join('')}</tr></thead><tbody>${members.map(person => `<tr><th>${h(person.name)}</th>${dates.map(date => { const shifts = own.filter(row => row.userId === person.id && tallinnDate(row.start) === date), absent = data().absences.some(row => row.userId === person.id && date >= tallinnDate(row.start) && date <= tallinnDate(new Date(Date.parse(row.end) - 1).toISOString())); return `<td>${shifts.map(row => `<button class="text-button" data-tw-shift="${h(row.id)}">${app.time(row.start)}–${app.time(row.end)}${row.status === 'Draft' ? ' *' : ''}</button>${warnings.has(row.id) ? `<small>${h(t('Rest below 11 hours (demo flag)'))}</small>` : ''}`).join('')}${absent ? `<span class="badge amber">${h(t('Absent'))}</span>` : ''}</td>`; }).join('')}</tr>`).join('')}</tbody></table></div>`;
-  const events = data().events.filter(row => row.unitId === view.unitId && monthOf(row) === view.month).map(row => `<li>${app.stamp(row.start)} · ${h(row.label)} · ${row.participantIds.map(id => h(personName(id))).join(', ')}</li>`).join('');
+  const calendar = rosterCalendar(members, own, view.month);
+  const events = data().events.filter(row => row.unitId === view.unitId && monthOf(row) === view.month).map(row => `
+    <article class="tw-event"><strong>${h(row.label)}</strong><div class="tw-meta row">${icon('clock')}${app.stamp(row.start)} – ${app.time(row.end)}</div>
+      <p class="small">${row.participantIds.map(id => h(personName(id))).join(', ')}</p></article>`).join('');
   const swaps = data().swaps.filter(row => row.unitId === view.unitId).map(row => { const shift = data().shifts.find(shift => shift.id === row.shiftId), candidates = shift ? replacements(shift, rowsOf(), people()) : []; return `<article class="work-task"><div>${h(personName(row.userId))} · ${shift ? app.stamp(shift.start) : ''} · ${r(row.status)}${row.replacementId ? ` → ${h(personName(row.replacementId))}` : ''}</div>${['Requested', 'Proposed'].includes(row.status) && (row.userId === user().id || manager) ? `${staffPicker('tw-replacement-' + row.id, 'Choose replacement', candidates, null)}${button('Request substitution', `data-tw-swap-propose="${h(row.id)}"`)}` : ''}${row.status === 'Proposed' && row.replacementId === user().id ? button('Accept substitution', `data-tw-swap-accept="${h(row.id)}"`) : ''}</article>`; }).join('');
-  return filters(`<label class="check-row"><input id="tw-holidays" type="checkbox" ${showHolidays() ? 'checked' : ''}/><span>${h(t('Show public holidays'))}</span></label>`) + panel('Staff schedule', calendar, `${button('Consultation coverage','data-coverage-view="coverage"')}${manager ? addButton('Add shift', 'data-tw-shift-new') + button('Publish schedule', 'data-tw-publish') + button('Department event', 'data-tw-event-new') : ''}${button('Report absence', 'data-tw-absence-new')}`) + panel('Department events', `<ul>${events || `<li>${h(t('No department events.'))}</li>`}</ul>`) + panel('Duty substitutions', swaps || `<p>${h(t('No duty substitutions.'))}</p>`);
+  const controls = button('Consultation coverage', 'data-coverage-view="coverage"')
+    + (manager ? addButton('Add shift', 'data-tw-shift-new') + button('Publish schedule', 'data-tw-publish') + addButton('Department event', 'data-tw-event-new') : '')
+    + button('Report absence', 'data-tw-absence-new');
+  return filters(`<label class="check-row"><input id="tw-holidays" type="checkbox" ${showHolidays() ? 'checked' : ''}/><span>${h(t('Show public holidays'))}</span></label>`)
+    + panel('Staff schedule', calendar, controls)
+    + `<div class="tw-pair">${panel('Department events', events || `<p class="empty">${h(t('No department events.'))}</p>`)}
+       ${panel('Duty substitutions', swaps || `<p class="empty">${h(t('No duty substitutions.'))}</p>`)}</div>`;
 }
 function shiftDialog(id = '') {
   const row = data().shifts.find(row => row.id === id), editable = managesRoster(user(), row?.unitId || ui().unitId), start = row?.start || new Date(Date.parse(getDemoNow()) + 86400000).toISOString(), end = row?.end || new Date(Date.parse(start) + 8 * 3600000).toISOString();
@@ -106,7 +242,15 @@ function absenceDialog() { app.openDialog('Report absence', `<form id="tw-absenc
 function eventDialog() { app.openDialog('Department event', `<form id="tw-event-form" class="stack">${field('Event', '<input id="tw-label" maxlength="120" required/>')}${app.timeField('tw-start', 'Start', getDemoNow())}${app.timeField('tw-end', 'End', new Date(Date.parse(getDemoNow()) + 3600000).toISOString())}<div class="choice-list">${people().map(person => `<label><input name="tw-participant" type="checkbox" value="${h(person.id)}"/>${h(person.name)}</label>`).join('')}</div>${errorBox()}</form>`, footer('tw-event-form', 'Publish event'), 'Staff schedule'); }
 function report() {
   const rows = staffReport(data().shifts, ui().unitId, ui().month), headers = ['Staff member', 'Planned hours', 'Actual hours', 'Overtime hours', 'Missing attendance entries'];
-  return filters() + panel('Staff indicator report', `<p class="small">${h(t('Missing attendance is shown separately; unrecorded hours are not assumed worked.'))}</p><div class="table-scroll"><table><thead><tr>${headers.map(label => `<th>${h(t(label))}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr><td>${h(personName(row.userId))}</td><td>${h(decimalText(row.planned))}</td><td>${h(decimalText(row.actual))}</td><td>${h(decimalText(row.overtime))}</td><td>${row.missingActual}</td></tr>`).join('')}</tbody></table></div>`, button('Export CSV', 'data-tw-export'));
+  const download = button('Export CSV', 'data-tw-export');
+  if (!rows.length) return filters() + emptyPanel('chart', 'No shifts for this month.', download);
+  const table = `<div class="table-scroll"><table class="tw-report">
+    <thead><tr>${headers.map(label => `<th scope="col">${h(t(label))}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(row => `<tr><td>${h(personName(row.userId))}</td>
+      <td data-label="${h(t('Planned hours'))}">${h(decimalText(row.planned))}</td><td data-label="${h(t('Actual hours'))}">${h(decimalText(row.actual))}</td>
+      <td data-label="${h(t('Overtime hours'))}">${h(decimalText(row.overtime))}</td><td data-label="${h(t('Missing attendance entries'))}">${row.missingActual ? `<span class="badge amber">${row.missingActual}</span>` : '0'}</td>
+    </tr>`).join('')}</tbody></table></div>`;
+  return filters() + panel('Staff indicator report', `<p class="small muted">${h(t('Missing attendance is shown separately; unrecorded hours are not assumed worked.'))}</p>${table}`, download);
 }
 const drugName = drugId => formulary.find(drug => drug.id === drugId)?.name || drugId;
 const replacementText = ids => ids.length ? ` ${h(t('Replacement in stock: {list}', { list: ids.map(id => recordText(drugName(id))).join(', ') }))}` : '';
@@ -118,9 +262,26 @@ export function stockWarning(record, drugId) {
 function stock() {
   const view = ui(), rows = data().stock.filter(row => row.unitId === view.unitId), orders = data().stockOrders.filter(row => row.unitId === view.unitId);
   const ordered = drugId => orders.some(row => row.drugId === drugId && row.status === 'Requested');
-  const status = row => row.quantity <= 0 ? `${h(t('Out of stock'))}${replacementText(stockReplacements(row.drugId, data().stock, row.unitId))}` : h(t(row.quantity < row.minimum ? 'Below minimum: reorder recommended' : 'In stock'));
-  const reorder = row => ordered(row.drugId) ? h(t('Order sent')) : reorderQuantity(row) ? button(t('Send order for {count}', { count: reorderQuantity(row) }), `data-tw-stock-reorder="${h(row.drugId)}"`) : '';
-  return filters() + panel('Department stock (demo)', `<p>${h(t('Counted demo inventory; pharmacy orders stay local.'))}</p><div class="table-scroll"><table><thead><tr>${['Medicine', 'Quantity', 'Minimum stock', 'Maximum stock', 'Status', ''].map(label => `<th>${label ? h(t(label)) : ''}</th>`).join('')}</tr></thead><tbody>${rows.map(row => `<tr><td>${r(drugName(row.drugId))}</td><td>${row.quantity}${row.countedBy ? `<br><span class="small muted">${h(row.countedBy)} · ${app.stamp(row.countedAt)}</span>` : ''}</td><td>${row.minimum}</td><td>${row.maximum ?? '–'}</td><td>${status(row)}</td><td>${button('Count stock', `data-tw-stock-count="${h(row.drugId)}"`)}${reorder(row)}</td></tr>`).join('')}</tbody></table></div>${orders.map(row => `<p>${r(drugName(row.drugId))} · ${row.quantity} · ${r(row.status)}${row.status === 'Requested' && user().role === 'pharmacist' ? button('Confirm supply', `data-tw-stock-receive="${h(row.id)}"`) : ''}</p>`).join('')}`, button('Count medicine', 'data-tw-stock-count=""') + button('Order medicine for department', 'data-tw-stock-new'));
+  const status = row => row.quantity <= 0
+    ? badge('Out of stock', 'red') + replacementText(stockReplacements(row.drugId, data().stock, row.unitId))
+    : row.quantity < row.minimum ? badge('Below minimum: reorder recommended', 'amber') : badge('In stock', 'teal');
+  const reorder = row => ordered(row.drugId) ? badge('Order sent') : reorderQuantity(row) ? button(t('Send order for {count}', { count: reorderQuantity(row) }), `data-tw-stock-reorder="${h(row.drugId)}"`) : '';
+  const headers = ['Medicine', 'Quantity', 'Minimum stock', 'Maximum stock', 'Status', ''];
+  const inventory = rows.length ? `<div class="table-scroll"><table class="tw-stock">
+    <thead><tr>${headers.map(label => `<th scope="col">${label ? h(t(label)) : ''}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map(row => `<tr>
+      <td>${r(drugName(row.drugId))}</td>
+      <td data-label="${h(t('Quantity'))}"><strong>${row.quantity}</strong>${row.countedBy ? `<div class="tw-meta">${h(row.countedBy)} · ${app.stamp(row.countedAt)}</div>` : ''}</td>
+      <td data-label="${h(t('Minimum stock'))}">${row.minimum}</td><td data-label="${h(t('Maximum stock'))}">${row.maximum ?? '–'}</td><td>${status(row)}</td>
+      <td><div class="tw-actions">${button('Count stock', `data-tw-stock-count="${h(row.drugId)}"`)}${reorder(row)}</div></td>
+    </tr>`).join('')}</tbody></table></div>` : `<p class="empty">${h(t('No stock counts for this department.'))}</p>`;
+  const requests = orders.map(row => `<article class="row wrap tw-order">
+    <strong>${r(drugName(row.drugId))} × ${row.quantity}</strong>
+    <span class="badge ${row.status === 'Requested' ? 'amber' : 'teal'}">${r(row.status)}</span>
+    ${row.status === 'Requested' && user().role === 'pharmacist' ? button('Confirm supply', `data-tw-stock-receive="${h(row.id)}"`) : ''}
+  </article>`).join('');
+  return filters() + panel('Department stock (demo)', `<p class="small muted">${h(t('Counted demo inventory; pharmacy orders stay local.'))}</p>${inventory}${requests}`,
+    button('Count medicine', 'data-tw-stock-count=""') + addButton('Order medicine for department', 'data-tw-stock-new'));
 }
 function stockCountDialog(drugId) {
   const row = data().stock.find(item => item.unitId === ui().unitId && item.drugId === drugId);
@@ -134,10 +295,23 @@ export function installTeamwork(context) {
   installConsultantRoster(app);
   const save = (route, body, message) => app.saveChange(route, body, message, { errorId: 'dialog-error' });
   document.addEventListener('click', event => {
+    const more = event.target.closest('[data-tw-more]');
+    if (more) {
+      ui().moreNotices = !ui().moreNotices;
+      more.setAttribute('aria-expanded', String(ui().moreNotices));
+      app.root.querySelector('#tw-older').hidden = !ui().moreNotices;
+      return;
+    }
     if (handleCalendarNavigation(event, 'staff-calendar', ({ date }) => { ui().month = date.slice(0, 7); app.render(); })) return;
-    const target = event.target.closest('[data-tw-open], [data-tw-tab], [data-tw-notice], [data-tw-message-new], [data-tw-message-read], [data-tw-handover-new], [data-tw-handover-prepare], [data-tw-handover-accept], [data-tw-shift-new], [data-tw-shift], [data-tw-publish], [data-tw-absence-new], [data-tw-event-new], [data-tw-swap-propose], [data-tw-swap-accept], [data-tw-export], [data-tw-stock-new], [data-tw-stock-receive], [data-tw-stock-count], [data-tw-stock-reorder]'); if (!target) return;
+    const target = event.target.closest('[data-tw-open], [data-tw-filter], [data-tw-tab], [data-tw-notice], [data-tw-message-new], [data-tw-message-read], [data-tw-handover-new], [data-tw-handover-prepare], [data-tw-handover-accept], [data-tw-shift-new], [data-tw-shift], [data-tw-publish], [data-tw-absence-new], [data-tw-event-new], [data-tw-swap-propose], [data-tw-swap-accept], [data-tw-export], [data-tw-stock-new], [data-tw-stock-receive], [data-tw-stock-count], [data-tw-stock-reorder]'); if (!target) return;
     const d = target.dataset;
-    if (d.twTab) { ui().coverage = false; if (ui().unitId === 'emergency') ui().unitId = 'medicine'; ui().tab = d.twTab; return app.render(); }
+    if (d.twFilter) {
+      ui().messageFilter = d.twFilter;
+      app.render();
+      app.root.querySelector('[data-tw-filter][aria-pressed="true"]')?.focus({ preventScroll: true });
+      return;
+    }
+    if (d.twTab) { ui().messageFilter = 'all'; ui().coverage = false; if (ui().unitId === 'emergency') ui().unitId = 'medicine'; ui().tab = d.twTab; return app.render(); }
     if (d.twMessageNew !== undefined) return composeMessage(d.twMessageNew, d.twReplyPatient || '');
     if (d.twOpen) return openTeamMessage(data().messages.find(row => row.id === d.twOpen));
     if (d.twMessageRead) return save(`teamwork/messages/${d.twMessageRead}/read`, {}, 'Read receipt recorded.');

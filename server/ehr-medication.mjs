@@ -1,18 +1,19 @@
 // R7 medication chart API: formulary and chart configuration, decision support on every prescription, approval and supply,
 // verbal orders with countersignature, the prescription centre and national medication list mocks, adverse drug reactions
 // and blood products. Hooked into server/ehr-api.mjs; the rules live in ehr/medication-chart.js.
-import { getDemoNow, tallinnDate, validDate, draftPrescription, isCurrentMedication, checkAdministration, correctionDose, isSingleBag, infusionState, formulary } from '../ehr/model.js';
-import { canPrescribe, canAdminister, canRecordHomeMedication, isAdmin, canManageBeds } from '../ehr/care-teams.js';
+import { randomBytes } from 'node:crypto';
+import { getDemoNow, tallinnDate, validDate, doseMg, prnLimits, draftPrescription, isCurrentMedication, checkAdministration, checkDoseAdministration, correctionDose, isSingleBag, infusionState, formulary } from '../ehr/model.js';
+import { canPrescribe, canAdminister, canRecordHomeMedication, isAdmin, headsDepartment } from '../ehr/care-teams.js';
 import { departments } from '../ehr/wards.js';
 import {
-  drugInfo, checkFormularyConfig, checkChartSettings, decisionSupport, requiresWarningOverride, orderWorkflow, pharmacyMessage, effectiveStatus, verbalModes, supplyStatuses, checkScan, doseWristband,
+  drugInfo, checkFormularyConfig, checkChartSettings, decisionSupport, requiresWarningOverride, orderWorkflow, pharmacyMessage, effectiveStatus, verbalModes, supplyStatuses, checkScan, doseWristband, bedsideChecks,
   draftOtherHomeMedicine, queryPrescriptionCentre, draftEPrescription, prescriptionCoverage, prescriptionDiscount, fhirMedicationBundle, draftAdverseReaction, reactionAllergyText,
   draftBloodOrder, bedsideMismatches, bloodMessage, checkVitals, compatible, unitGroups, reactionTypes, reactionSeverities, bloodProducts,
-  checkMtpRatio, emergencyGroupAllowed, injectionSites, injectedRoute, painScored, interventionTypes, interventionDecisions, groupOf, formularyDrugNamed, advanceApproval, isInfectionSpecialist,
+  checkMtpRatio, emergencyGroupAllowed, injectionSites, injectedRoute, painScored, interventionTypes, interventionDecisions, groupOf, formularyDrugNamed, advanceApproval, isInfectionSpecialist, roundTimes,
 } from '../ehr/medication-chart.js';
-import { activeEncounter } from '../ehr/adt.js';
+import { activeEncounter, stayEncounterIds } from '../ehr/adt.js';
 
-const medicationFields = ['patientId', 'encounterId', 'drugId', 'dose', 'dosePerKg', 'route', 'frequency', 'times', 'timesFromStart', 'repeat', 'infusion', 'indication', 'startAt', 'endAt', 'ownSupply', 'minimumIntervalHours', 'maximumDailyMg', 'maximumDoses', 'infuseOverMinutes', 'doseCount', 'supportOverride', 'approvalReason', 'dosingIntent', 'weekdays', 'firstDoseNow', 'firstDose', 'nursingInstructions', 'holdParameter', 'correctionScale', 'spo2Target'];
+const medicationFields = ['patientId', 'encounterId', 'drugId', 'dose', 'dosePerKg', 'route', 'frequency', 'times', 'timesFromStart', 'repeat', 'infusion', 'indication', 'startAt', 'endAt', 'ownSupply', 'minimumIntervalHours', 'maximumDailyMg', 'maximumDoses', 'infuseOverMinutes', 'diluent', 'diluentMl', 'doseCount', 'supportOverride', 'approvalReason', 'dosingIntent', 'weekdays', 'firstDoseNow', 'firstDose', 'nursingInstructions', 'startCondition', 'holdParameter', 'correctionScale', 'spo2Target'];
 const bloodFields = ['patientId', 'encounterId', 'productId', 'units', 'urgency', 'attributes', 'neededAt', 'operationId', 'indication'];
 const bloodActions = {
   crossmatch: ['unitNumber', 'group', 'expiry', 'result'],
@@ -20,21 +21,29 @@ const bloodActions = {
   issue: ['unitNumbers', 'time', 'receivedById'],
   // SIM14 decision 4: the blood bank releases a crossmatched or returned, never transfused unit back to stock.
   release: ['unitNumber', 'reason'],
-  check: ['unitNumber', 'wristband', 'secondCheckerId', 'secondPassword'],
+  'hold-unit': ['unitNumber', 'reason'],
+  'clear-hold': ['unitNumber', 'reason'],
+  check: ['unitNumber', 'wristband', 'secondCheckerId', 'secondPassword', 'secondCheckToken'],
   start: ['unitNumber', 'time', 'vitals'],
   finish: ['unitNumber', 'time', 'volume', 'vitals', 'noReaction'],
-  reaction: ['unitNumber', 'time', 'type', 'severity', 'note'],
+  reaction: ['unitNumber', 'time', 'type', 'severity', 'note', 'volume', 'vitals'],
   return: ['unitNumber', 'reason'],
   cancel: ['reason'],
   // A stale order (no transfusion a day after it was needed) is confirmed as still needed, or cancelled.
   confirm: [],
-  // Massive transfusion: an uncrossmatched unit given at once, its missing data completed after stabilisation.
-  emergency: ['unitNumber', 'group', 'time'],
-  complete: ['unitNumber', 'result', 'wristband', 'secondCheckerId', 'secondPassword', 'time', 'volume'],
+  // Emergency blood (MTP or an Emergency order): the blood bank releases uncrossmatched units, the ward gives one at once and
+  // completes its bedside check and volume after stabilisation; the blood bank records the retrospective crossmatch (SIM17).
+  'emergency-release': ['unitNumber', 'group', 'expiry', 'time', 'receivedById'],
+  'retro-crossmatch': ['unitNumber', 'result'],
+  emergency: ['unitNumber', 'time', 'wristband', 'secondCheckerId', 'secondPassword', 'secondCheckToken'],
+  complete: ['unitNumber', 'wristband', 'secondCheckerId', 'secondPassword', 'secondCheckToken', 'time', 'volume'],
 };
 // Glucose given for hypoglycaemia is followed by a capillary glucose check after 15 minutes.
 const hypoglycaemia = ['glucose-20', 'glucose-10'];
 const instant = value => typeof value === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? Date.parse(value) : NaN;
+// Why a second checker's confirmation was refused: a spent or expired ID-card/Smart-ID/Mobile-ID confirmation, a wrong password, or none.
+const secondRefusal = body => body.secondCheckToken ? 'The second checker’s confirmation has expired or was already used. Confirm again.'
+  : body.secondPassword ? 'The second checker’s password is incorrect.' : 'The second checker confirms their identity in this dialog.';
 
 export function createMedication(db, { fail, fields, text, change, currentTime, nextId, roleRequired, saveDetail, saveMedication, saveHome, saveTask, saveDose, prescriptionEncounter, verifySecond, people }) {
   db.exec(`CREATE TABLE IF NOT EXISTS medication_config (id TEXT PRIMARY KEY, data TEXT NOT NULL CHECK(data IS JSON), rowid BIGINT GENERATED BY DEFAULT AS IDENTITY UNIQUE);
@@ -53,9 +62,9 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
   function data() { return { config: config() }; }
   // Starting a controlled-drug syringe driver, or a new syringe, issues its content (mg) to the controlled-drug register.
   function issueInfusion(record, medication, infusion, user) {
-    const mg = String(medication.dose).match(/^([\d.]+) mg\b/);
+    const mg = String(medication.dose).match(/^([\d.]+) (mg|mcg)\b/); // SIM17: a fentanyl syringe holds micrograms
     if (!['started', 'bag'].includes(infusion.action) || !mg || !drugInfo(medication.drugId, config())?.controlled) return;
-    save({ id: sequence('controlled-drug', 'CD'), type: 'controlled', patientId: record.patient.id, medicationId: medication.id, ward: record.patient.location?.ward, action: 'Issued', quantity: Number(mg[1]), unit: 'mg', reason: infusion.action === 'started' ? 'Syringe driver started' : 'New syringe', by: user.name, secondBy: infusion.secondBy || null, at: infusion.time || currentTime() });
+    save({ id: sequence('controlled-drug', 'CD'), type: 'controlled', patientId: record.patient.id, medicationId: medication.id, ward: record.patient.location?.ward, action: 'Issued', quantity: Number(mg[1]) / (mg[2] === 'mcg' ? 1000 : 1), unit: 'mg', reason: infusion.action === 'started' ? 'Syringe driver started' : 'New syringe', by: user.name, secondBy: infusion.secondBy || null, at: infusion.time || currentTime() });
   }
   // The doctor responsible for the current hospital stay, else for any open visit (an old outpatient visit may still be active).
   const responsibleOf = record => record.encounters.find(item => item.status === 'Active' && item.type === 'Inpatient')?.responsibleUserId || activeEncounter(record)?.responsibleUserId || people().find(item => item.name === record.patient.clinician)?.id;
@@ -110,22 +119,39 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
   function administration(record, body, user, infusion = false, givenBy = null) {
     const medication = record.medications.find(item => item.id === body.medicationId);
     if (!medication) fail(400, 'Choose a medication belonging to this patient.');
-    // A dose given before admission was checked where it was given: no wristband, scan or second check here.
+    const confirmation = {};
+    if (medication.startCondition && body.action === 'given') {
+      const evidence = typeof body.conditionEvidence === 'string' && body.conditionEvidence.trim();
+      if (body.conditionMet !== true || !evidence || evidence.length > 200 || /[\u0000-\u001f\u007f]/.test(evidence)) fail(400, 'Confirm the condition is met and enter supporting details (1 to 200 characters).');
+      confirmation.conditionMet = true;
+      confirmation.conditionEvidence = evidence;
+    } else if (body.conditionMet !== undefined || body.conditionEvidence !== undefined) fail(400, 'Confirm a condition only for a conditional dose.');
+    // Outside administrations were checked where they were given.
     if (body.elsewhere !== undefined) return {};
     if (infusion && body.action === 'stopped') { if (body.quantity !== undefined && (!(body.quantity >= 0) || !Number.isFinite(body.quantity))) fail(400, 'Enter a valid administered quantity in mg.'); return body.quantity !== undefined ? { quantity: body.quantity } : {}; }
-    if (body.action !== 'given' && !infusion) return {};
-    try { checkAdministration(medication, body.time, infusion && Boolean(body.runUntil)); } catch (error) { fail(409, error.message, { code: error.code }); }
-    const band = doseWristband(record.patient, body.wristband);
+    const resume = !infusion && body.action === 'resume';
+    if (body.action !== 'given' && !infusion && !resume) return {};
+    try {
+      if (!infusion && body.action === 'given') checkDoseAdministration(record, medication, body);
+      else checkAdministration(medication, body.time, infusion && Boolean(body.runUntil));
+    } catch (error) { fail(409, error.message, { code: error.code }); }
+    const band = resume && body.wristband !== undefined && typeof body.wristband !== 'string' ? null : doseWristband(record.patient, body.wristband);
     if (band === null) fail(409, 'Wrong patient: the wristband does not match this chart.');
-    const info = drugInfo(medication.drugId, config());
+    const settings = config(), checks = bedsideChecks(medication, settings, resume ? record.doseRecords.find(item => item.id === body.doseId) : null);
+    if (checks.wristband && !band) fail(409, 'Scan the wristband again to resume this dose.');
     let secondChecker;
-    if (info?.highRisk || medication.infusion?.additives?.some(item => item.id === 'kcl')) {
+    if (checks.second) {
       const second = people().find(item => item.id === body.secondCheckerId);
       // SIM14 3K7: documenting a dose another nurse gave, the signed-in recorder may be the one who checked it with them.
       const self = givenBy && second?.id === user.id;
-      if (!second || second.id === (givenBy || user).id || !canAdminister(second) || !(self || verifySecond(second.id, body.secondPassword))) fail(409, 'A different nurse or doctor must sign in to confirm this high-risk medicine.');
+      // SIM16 2g: say which part is missing: the second person, or their own confirmation in the same dialog.
+      if (!second || second.id === (givenBy || user).id || !canAdminister(second)) fail(409, 'Choose the second checker: a different nurse or doctor who checks this dose with you.');
+      if (!(self || verifySecond(second.id, body.secondPassword, body.secondCheckToken))) fail(409, secondRefusal(body));
       secondChecker = { id: second.id, name: second.name, at: currentTime() };
     }
+    const bedside = { ...(band ? { wristband: band } : {}), ...(secondChecker ? { secondChecker } : {}) };
+    if (resume) return bedside;
+    const info = drugInfo(medication.drugId, settings);
     const scanned = !infusion && body.barcode ? scan(medication, body.barcode) : null;
     if (body.quantity !== undefined && (!(body.quantity > 0) || !Number.isFinite(body.quantity))) fail(400, 'Enter a positive quantity given.');
     // Pre-dose pain score of an analgesic dose, 0 (no pain) to 10.
@@ -145,15 +171,16 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
     // An intermittent IV dose given as a short infusion may record when it ended.
     let endTime = null;
     if (body.endTime !== undefined) {
-      const end = typeof body.endTime === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(body.endTime) ? Date.parse(body.endTime) : NaN, start = Date.parse(body.time);
-      if (infusion || medication.route !== 'IV' || !Number.isFinite(end) || !(end > start) || end > start + 24 * 3600000 || end > Date.parse(currentTime())) fail(400, 'Enter an infusion end after the start, within 24 hours and not in the future.');
+      const end = typeof body.endTime === 'string' && validDate(body.endTime.slice(0, 10)) && /T(?:[01]\d|2[0-3]):\d\d(?::\d\d(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(body.endTime) ? Date.parse(body.endTime) : NaN, start = Date.parse(body.time);
+      if (infusion || medication.route !== 'IV' || !Number.isFinite(end) || !(end > start) || end > start + 24 * 3600000 || end > Date.parse(currentTime())) fail(400, 'Enter an infusion end after the start, within 24 hours and not in the future. Leave it empty while the infusion is running.');
       endTime = new Date(end).toISOString();
     }
     if (body.quantity !== undefined && !infusion) {
-      const dose = (body.prescribedDose || medication.dose).match(/^([\d.]+) (mg|g)$/), maximum = dose && Number(dose[1]) * (dose[2] === 'g' ? 1000 : 1);
+      const maximum = doseMg(body.prescribedDose || medication.dose);
       if (!info?.controlled || !maximum || body.quantity > maximum) fail(400, 'The quantity given must not exceed the prescribed controlled dose in mg.');
     }
-    return { ...(band ? { wristband: band } : {}), ...(scanned ? { scanned } : {}), ...(secondChecker ? { secondChecker } : {}), ...(body.quantity ? { quantity: body.quantity } : {}), ...(body.painScore !== undefined ? { painScore: body.painScore } : {}), ...(body.reasonCode ? { reasonCode: body.reasonCode } : {}), ...(correction || {}), ...(endTime ? { endTime } : {}), ...(body.site ? { site: body.site } : {}), ...(batch ? { batch } : {}) };
+    const timing = medication.infuseOverMinutes && !endTime ? { timingVersion: randomBytes(16).toString('hex') } : {};
+    return { ...confirmation, ...bedside, ...timing, ...(scanned ? { scanned } : {}), ...(body.quantity ? { quantity: body.quantity } : {}), ...(body.painScore !== undefined ? { painScore: body.painScore } : {}), ...(body.reasonCode ? { reasonCode: body.reasonCode } : {}), ...(correction || {}), ...(endTime ? { endTime } : {}), ...(body.site ? { site: body.site } : {}), ...(batch ? { batch } : {}) };
   }
   function administrationTasks(record, dose, user) {
     const medication = record.medications.find(item => item.id === dose.medicationId);
@@ -212,7 +239,8 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
       record.pharmacyInterventions = own.filter(item => item.type === 'intervention');
       record.controlledDrugEntries = own.filter(item => item.type === 'controlled');
       record.adverseReactions = own.filter(item => item.type === 'reaction');
-      record.bloodOrders = own.filter(item => item.type === 'blood');
+      // SIM17 2j: an order placed before the group and screen was released shows the group known now (the lab applyTo runs first).
+      record.bloodOrders = own.filter(item => item.type === 'blood').map(order => order.patient.bloodType === 'Unknown' && unitGroups.includes(record.patient.bloodType) ? { ...order, patient: { ...order.patient, bloodType: record.patient.bloodType } } : order);
       record.bloodProtocols = own.filter(item => item.type === 'mtp');
       record.prescriptionCentre = own.filter(item => item.type === 'query').at(-1) || null;
       record.ePrescriptions = own.filter(item => item.type === 'eprescription');
@@ -264,8 +292,13 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
     return change(action, 'medication', current.id, record.patient.id, current, updated);
   }
   function blood(order, action, body, user, orders) {
+    // A stopped pack may retain units for return, retrospective testing and documentation.
+    // Recheck the protocol itself: stopping it need not change a partially filled order's version.
+    const stopped = order.mtpId && !entries('mtp').some(item => item.id === order.mtpId && item.status === 'Active');
+    if (stopped && ['crossmatch', 'issue', 'emergency-release', 'confirm'].includes(action)) fail(409, 'The massive transfusion protocol has been stopped.');
     if (['Cancelled', 'Completed'].includes(order.status) && ['check', 'start', 'return'].includes(action)) fail(409, 'This order is already closed.');
     const time = currentTime(), unit = order.unitsIssued.find(item => item.number === String(body.unitNumber || '').trim().toUpperCase());
+    if (['start', 'emergency'].includes(action) && unit?.crossmatch === 'Incompatible') fail(409, 'The unit is not crossmatch compatible.', { code: 'blood_mismatch' });
     function newUnitNumber() {
       const number = text(body.unitNumber, 'Unit number', 30).toUpperCase();
       if (!/^[A-Z0-9-]{6,30}$/.test(number)) fail(400, 'Enter the unit number from the bag label.');
@@ -275,8 +308,28 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
     }
     const withUnit = patch => ({ ...order, unitsIssued: order.unitsIssued.map(item => item === unit ? { ...item, ...patch } : item) });
     const needUnit = (statuses, message) => { if (!unit || !statuses.includes(unit.status)) fail(409, message); };
-    const vitals = value => { try { return checkVitals(value); } catch (error) { fail(400, error.message); } };
+    const vitals = (value, options) => { try { return checkVitals(value, options); } catch (error) { fail(400, error.message); } };
+    const givenVolume = value => {
+      const max = bloodProducts.find(item => item.id === order.productId).unitMl * 1.5;
+      if (!Number.isInteger(value) || value < 1 || value > max) fail(400, `Enter the volume given, 1 to ${max} mL.`);
+      return value;
+    };
     const at = (value, label) => { const parsed = instant(value); if (!Number.isFinite(parsed) || parsed > Date.parse(time) || parsed < Date.parse(time) - 12 * 3600000) fail(400, `Choose a ${label} within the last 12 hours.`); return new Date(parsed).toISOString(); };
+    // SIM14 decision 4: units leave the blood bank at a (possibly back-dated) time to a named member of staff.
+    const issueOf = () => {
+      const issuedAt = at(body.time, 'time of issue'), receiver = typeof body.receivedById === 'string' && person(body.receivedById);
+      if (!receiver || receiver.disabled || !canAdminister(receiver)) fail(400, 'Choose who received the units.');
+      return { at: issuedAt, by: user.name, receivedBy: receiver.name, receivedById: receiver.id };
+    };
+    // SIM17 decision 4: an emergency unit's wristband and second checker are optional at the start and required at completion
+    // unless both were recorded then. A wristband or checker that is given is always verified.
+    const wristbandOf = () => { const band = String(body.wristband || '').trim().toUpperCase(); if (band !== order.patient.recordNumber.toUpperCase()) fail(409, 'The wristband does not belong to the patient on the order.'); return band; };
+    const checkerOf = () => {
+      const second = person(body.secondCheckerId);
+      if (!second || !canAdminister(second) || second.id === user.id) fail(400, 'A second person must confirm the check.');
+      if (!verifySecond(second.id, body.secondPassword, body.secondCheckToken)) fail(409, secondRefusal(body));
+      return second;
+    };
     switch (action) {
       case 'crossmatch': {
         if (!['Ordered', 'Ready'].includes(order.status)) fail(409, 'Units are crossmatched for an open order only.');
@@ -296,12 +349,10 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
         const numbers = Array.isArray(body.unitNumbers) ? body.unitNumbers.map(item => String(item).trim().toUpperCase()) : [];
         const chosen = order.unitsIssued.filter(item => item.status === 'Crossmatched' && numbers.includes(item.number));
         if (!numbers.length || new Set(numbers).size !== numbers.length || chosen.length !== numbers.length) fail(409, 'Choose crossmatched units that are not yet issued.');
-        const issuedAt = at(body.time, 'time of issue');
-        if (chosen.some(item => item.expiry < tallinnDate(issuedAt))) fail(409, 'The unit has expired.');
-        // SIM14 decision 4: the receiver is a named member of staff.
-        const receiver = typeof body.receivedById === 'string' && person(body.receivedById);
-        if (!receiver || receiver.disabled || !canAdminister(receiver)) fail(400, 'Choose who received the units.');
-        const issue = { at: issuedAt, by: user.name, receivedBy: receiver.name, receivedById: receiver.id };
+        if (chosen.some(item => item.hold)) fail(409, 'The blood bank must lift the unit hold first.');
+        const issue = issueOf();
+        if (chosen.some(item => item.expiry < tallinnDate(issue.at))) fail(409, 'The unit has expired.');
+        const issuedAt = issue.at;
         return { ...order, unitsIssued: order.unitsIssued.map(item => chosen.includes(item) ? { ...item, status: 'Issued', issue } : item), messages: [...order.messages, bloodMessage('BPS^O29', order, time, `Units ${numbers.join(', ')} issued ${issuedAt} · received by ${issue.receivedBy}`)] };
       }
       case 'check': {
@@ -310,7 +361,7 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
         const problems = bedsideMismatches(order, unit, { wristband: body.wristband, unitNumber: body.unitNumber, secondCheckerId: second && canAdminister(second) ? second.id : null, userId: user.id });
         if (problems.length) fail(409, `Do not transfuse: ${problems.join(' ')}`, { code: 'blood_mismatch', problems });
         // The second person confirms with their own password, as for high-risk medicines: naming a colleague is not a check.
-        if (!verifySecond(second.id, body.secondPassword)) fail(409, 'The second checker’s password is incorrect.');
+        if (!verifySecond(second.id, body.secondPassword, body.secondCheckToken)) fail(409, secondRefusal(body));
         return withUnit({ check: { at: time, by: user.name, secondBy: second.name, wristband: String(body.wristband).trim().toUpperCase() } });
       }
       case 'start': {
@@ -322,68 +373,104 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
       }
       case 'finish': {
         needUnit(['Transfusing'], 'Choose a unit being transfused.');
-        const product = bloodProducts.find(item => item.id === order.productId);
-        if (!Number.isInteger(body.volume) || body.volume < 1 || body.volume > product.unitMl * 1.5) fail(400, `Enter the volume given, 1 to ${product.unitMl * 1.5} mL.`);
+        const volume = givenVolume(body.volume);
         const end = at(body.time, 'end time');
         if (Date.parse(end) <= Date.parse(unit.start.at)) fail(400, 'The transfusion ends after it starts.');
         if (body.noReaction !== undefined && typeof body.noReaction !== 'boolean') fail(400, 'Choose whether a transfusion reaction was observed.');
-        const next = withUnit({ status: 'Transfused', end: { at: end, by: user.name, volume: body.volume, vitals: vitals(body.vitals), ...(body.noReaction ? { noReaction: true } : {}) } });
+        const next = withUnit({ status: 'Transfused', end: { at: end, by: user.name, volume, vitals: vitals(body.vitals), ...(body.noReaction ? { noReaction: true } : {}) } });
         return finish(next, order, time, `Unit ${unit.number} transfused · ${body.volume} mL`);
       }
       case 'reaction': {
+        if (unit?.reaction) fail(409, 'A reaction is already recorded for this unit.');
         needUnit(['Transfusing', 'Transfused'], 'Choose a unit that was transfused.');
         if (!reactionTypes.includes(body.type) || !reactionSeverities.includes(body.severity)) fail(400, 'Choose the type and severity of the reaction.');
-        const reaction = { at: at(body.time, 'reaction time'), type: body.type, severity: body.severity, note: text(body.note, 'Actions taken', 300), by: user.name };
-        const next = withUnit({ status: unit.status === 'Transfusing' ? 'Stopped (reaction)' : unit.status, reaction });
-        return finish(next, order, time, `Transfusion reaction · unit ${unit.number} · ${body.type} · ${body.severity}`);
+        const reactionTime = at(body.time, 'reaction time');
+        if (Date.parse(reactionTime) < Date.parse(unit.start?.at)) fail(400, 'The reaction cannot precede the start of the transfusion.');
+        const reaction = { at: reactionTime, type: body.type, severity: body.severity, note: text(body.note, 'Actions taken', 300), by: user.name };
+        const stopping = unit.status === 'Transfusing';
+        if (!stopping && (body.volume !== undefined || body.vitals !== undefined)) fail(400, 'Stop details can only be recorded for a running transfusion.');
+        const volume = body.volume === undefined ? null : givenVolume(body.volume);
+        const recordedVitals = body.vitals === undefined ? null : vitals(body.vitals, { partial: true });
+        const next = withUnit(stopping ? {
+          status: 'Stopped (reaction)', reaction, end: { at: reactionTime, by: user.name, volume, vitals: recordedVitals },
+          ...(unit.incomplete && unit.check && volume !== null ? { incomplete: false } : {}),
+        } : { reaction });
+        return finish(next, order, time, `Transfusion reaction · unit ${unit.number} · ${body.type} · ${body.severity}${volume === null ? '' : ` · ${volume} mL given`}`);
       }
       case 'return': {
         needUnit(['Issued'], 'Only an issued unit that was not started can be returned.');
         const next = withUnit({ status: 'Returned', returned: { at: time, by: user.name, reason: text(body.reason, 'Return reason', 200) } });
         return finish(next, order, time, `Unit ${unit.number} returned unused · ${body.reason.trim()}`);
       }
+      case 'hold-unit':
+      case 'clear-hold': {
+        // Keep the reservation until the bank explicitly clears the hold and decides the unit's disposition.
+        needUnit(['Crossmatched'], 'Choose a reserved unit that has not been issued.');
+        if (Boolean(unit.hold) === (action === 'hold-unit')) fail(409, 'Review the current hold status of the unit.');
+        const entry = { at: time, by: user.name, reason: text(body.reason, 'Reason', 200) };
+        if (action === 'hold-unit') return withUnit({ hold: entry });
+        return withUnit({ hold: null, holdHistory: [...(unit.holdHistory || []), { ...unit.hold, cleared: entry }] });
+      }
       case 'release': {
+        if (unit?.hold) fail(409, 'The blood bank must lift the unit hold first.');
         needUnit(['Crossmatched', 'Returned'], 'Only a crossmatched or returned unit that was not transfused goes back to stock.');
         const next = withUnit({ status: 'Released to stock', released: { at: time, by: user.name, reason: text(body.reason, 'Reason', 200) } });
         // A ready order that lost a reserved unit waits for a new crossmatch; a started one with nothing left open is complete.
         const open = next.unitsIssued.some(item => ['Crossmatched', 'Issued', 'Transfusing'].includes(item.status));
-        return { ...next, status: next.status === 'Ready' && allocated(next) < next.units ? 'Ordered' : next.status === 'In progress' && !open ? 'Completed' : next.status, messages: [...order.messages, bloodMessage('BPS^O29', order, time, `Unit ${unit.number} released to stock · ${body.reason.trim()}`)] };
+        return { ...next, status: stopped && !open ? 'Completed' : next.status === 'Ready' && allocated(next) < next.units ? 'Ordered' : next.status === 'In progress' && !open ? 'Completed' : next.status, messages: [...order.messages, bloodMessage('BPS^O29', order, time, `Unit ${unit.number} released to stock · ${body.reason.trim()}`)] };
+      }
+      case 'emergency-release': {
+        // SIM17: emergency O-negative is given without waiting for the massive transfusion protocol.
+        if (!order.mtpId && order.urgency !== 'Emergency') fail(409, 'Uncrossmatched units are released only for an emergency order or the massive transfusion protocol.');
+        if (['Cancelled', 'Completed'].includes(order.status) || allocated(order) >= order.units) fail(409, 'All ordered units are already crossmatched or released.');
+        const number = newUnitNumber();
+        if (!emergencyGroupAllowed(order.productId, order.patient.bloodType, body.group)) fail(409, 'Give group O red cells (RhD negative for an RhD-negative patient), and plasma compatible with the patient (AB when the group is unknown).', { code: 'blood_mismatch' });
+        if (!validDate(body.expiry) || body.expiry < tallinnDate(time)) fail(400, 'Enter an expiry date that has not passed.');
+        const issue = issueOf();
+        const issued = { number, group: body.group, expiry: body.expiry, crossmatch: 'Not done (emergency)', crossmatchedAt: null, crossmatchedBy: '', status: 'Issued', incomplete: true, emergency: true, issue };
+        const next = { ...order, unitsIssued: [...order.unitsIssued, issued] };
+        return { ...next, status: order.status === 'Ordered' && allocated(next) >= order.units ? 'Ready' : order.status, messages: [...order.messages, bloodMessage('BPS^O29', order, time, `Emergency unit ${number} ${body.group} issued uncrossmatched ${issue.at} · received by ${issue.receivedBy}`)] };
+      }
+      case 'retro-crossmatch': {
+        if (unit?.crossmatch !== 'Not done (emergency)') fail(409, 'Choose an emergency unit that is not yet crossmatched.');
+        if (!['Compatible', 'Incompatible'].includes(body.result)) fail(400, 'Choose the crossmatch result.');
+        // SIM17 3c: the retrospective crossmatch is against a known group, with the same ABO/RhD check as a crossmatch.
+        if (!unitGroups.includes(order.patient.bloodType)) fail(409, 'The patient’s blood group is unknown: release the group and screen first.');
+        if (body.result === 'Compatible' && !compatible(order.productId, order.patient.bloodType, unit.group)) fail(409, `A ${unit.group} unit is not ABO/RhD compatible with a ${order.patient.bloodType} patient.`, { code: 'blood_mismatch' });
+        return { ...withUnit({ crossmatch: body.result, crossmatchedAt: time, crossmatchedBy: user.name }), messages: [...order.messages, bloodMessage('BPS^O29', order, time, `Unit ${unit.number} retrospective crossmatch ${body.result.toLowerCase()}`)] };
       }
       case 'emergency': {
-        if (!order.mtpId) fail(409, 'Uncrossmatched units are given only under the massive transfusion protocol.');
-        if (['Cancelled', 'Completed'].includes(order.status) || order.unitsIssued.filter(item => !['Returned', 'Released to stock'].includes(item.status)).length >= order.units) fail(409, 'All units of this order are already given.');
-        const number = newUnitNumber();
-        if (!emergencyGroupAllowed(order.productId, order.patient.bloodType, body.group)) fail(409, 'Give group O red cells, and plasma compatible with the patient (AB when the group is unknown).', { code: 'blood_mismatch' });
-        const issued = { number, group: body.group, expiry: null, crossmatch: 'Not done (emergency)', crossmatchedAt: null, crossmatchedBy: '', status: 'Transfusing', incomplete: true, start: { at: at(body.time, 'start time'), by: user.name, vitals: null } };
-        return { ...order, unitsIssued: [...order.unitsIssued, issued], status: 'In progress', messages: [...order.messages, bloodMessage('BTS^O31', order, time, `Emergency unit ${number} ${body.group} given uncrossmatched`)] };
+        if (!unit?.incomplete || unit.status !== 'Issued') fail(409, 'Choose an uncrossmatched unit issued by the blood bank.');
+        const start = at(body.time, 'start time');
+        if (unit.expiry && unit.expiry < tallinnDate(start)) fail(409, 'The unit has expired.');
+        const wristband = body.wristband ? wristbandOf() : null, second = body.secondCheckerId ? checkerOf() : null;
+        const check = wristband && second ? { check: { at: time, by: user.name, secondBy: second.name, wristband } } : {};
+        return { ...withUnit({ status: 'Transfusing', start: { at: start, by: user.name, vitals: null, ...(wristband ? { wristband } : {}), ...(second ? { secondBy: second.name } : {}) }, ...check }), status: 'In progress', messages: [...order.messages, bloodMessage('BTS^O31', order, time, `Emergency unit ${unit.number} ${unit.group} given uncrossmatched`)] };
       }
       case 'complete': {
-        if (!unit?.incomplete) fail(409, 'Choose an emergency unit whose data is still to be completed.');
-        if (!['Compatible', 'Incompatible'].includes(body.result)) fail(400, 'Choose the crossmatch result.');
-        if (String(body.wristband || '').trim().toUpperCase() !== order.patient.recordNumber.toUpperCase()) fail(409, 'The wristband does not belong to the patient on the order.');
-        const second = person(body.secondCheckerId);
-        if (!second || !canAdminister(second) || second.id === user.id) fail(400, 'A second person must confirm the check.');
-        if (!verifySecond(second.id, body.secondPassword)) fail(409, 'The second checker’s password is incorrect.');
-        const product = bloodProducts.find(item => item.id === order.productId);
-        if (!Number.isInteger(body.volume) || body.volume < 1 || body.volume > product.unitMl * 1.5) fail(400, `Enter the volume given, 1 to ${product.unitMl * 1.5} mL.`);
-        const end = at(body.time, 'end time');
-        if (Date.parse(end) <= Date.parse(unit.start.at)) fail(400, 'The transfusion ends after it starts.');
-        const next = withUnit({ incomplete: false, crossmatch: body.result, crossmatchedAt: time, crossmatchedBy: user.name, check: { at: time, by: user.name, secondBy: second.name, wristband: order.patient.recordNumber, late: true }, status: unit.status === 'Transfusing' ? 'Transfused' : unit.status, end: unit.end || { at: end, by: user.name, volume: body.volume, vitals: null } });
-        return finish(next, order, time, `Emergency unit ${unit.number} completed · crossmatch ${body.result.toLowerCase()} · ${body.volume} mL`);
+        if (!unit?.incomplete || !unit.start) fail(409, 'Choose an emergency unit whose data is still to be completed.');
+        const second = unit.check ? null : (wristbandOf(), checkerOf());
+        const volume = unit.end?.volume ?? givenVolume(body.volume);
+        const end = unit.end?.at ?? at(body.time, 'end time');
+        if (!unit.end && Date.parse(end) <= Date.parse(unit.start.at)) fail(400, 'The transfusion ends after it starts.');
+        // The crossmatch is the blood bank's retrospective step ('retro-crossmatch'), never entered at the bedside.
+        const next = withUnit({ incomplete: false, check: unit.check || { at: time, by: user.name, secondBy: second.name, wristband: order.patient.recordNumber, late: true }, status: unit.status === 'Transfusing' ? 'Transfused' : unit.status, end: { ...(unit.end || { at: end, by: user.name, vitals: null }), volume } });
+        return finish(next, order, time, `Emergency unit ${unit.number} completed${unit.end?.volume == null ? ` · ${volume} mL` : ''}`);
       }
       case 'confirm': {
         if (['Cancelled', 'Completed'].includes(order.status) || order.unitsIssued.some(item => item.start)) fail(409, 'Only an open order with no transfusion started is confirmed.');
         return { ...order, confirmed: { at: time, by: user.name } };
       }
       case 'cancel': {
+        if (order.unitsIssued.some(item => item.hold)) fail(409, 'The blood bank must lift the unit hold first.');
         if (order.unitsIssued.some(item => ['Transfusing', 'Transfused', 'Stopped (reaction)'].includes(item.status))) fail(409, 'A transfusion has started; return the remaining units instead.');
         if (['Cancelled', 'Completed'].includes(order.status)) fail(409, 'This order is already closed.');
         return { ...order, status: 'Cancelled', cancellation: { at: time, by: user.name, reason: text(body.reason, 'Cancellation reason', 200) }, messages: [...order.messages, bloodMessage('OMB^O27', order, time, `Order cancelled · ${body.reason.trim()}`)] };
       }
     }
   }
-  // Compatible units still held for the order.
-  const allocated = order => order.unitsIssued.filter(item => item.crossmatch === 'Compatible' && !['Returned', 'Released to stock'].includes(item.status)).length;
+  // Compatible or emergency-released units still held for the order, so no unit is allocated twice.
+  const allocated = order => order.unitsIssued.filter(item => (item.crossmatch === 'Compatible' || item.emergency || item.incomplete) && !['Returned', 'Released to stock'].includes(item.status)).length;
   // A transfusion event, reaction or return goes to the Blood Centre; the order completes when no unit is left open.
   function finish(next, order, time, detail) {
     const open = next.unitsIssued.some(item => ['Crossmatched', 'Issued', 'Transfusing'].includes(item.status));
@@ -427,8 +514,10 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
         try { items = checkFormularyConfig(body.items); } catch (error) { fail(400, error.message); }
       } else {
         if (!departments.some(item => item.id === body.departmentId)) fail(400, 'Choose a known department.');
-        if (!canManageBeds(user, body.departmentId)) fail(403, 'Only the department head or an administrator changes the medication chart settings.');
-        try { items = { ...current.chart, [body.departmentId]: checkChartSettings(body.settings) }; } catch (error) { fail(400, error.message); }
+        if (!headsDepartment(user, body.departmentId)) fail(403, 'Only the department head or an administrator changes the medication chart settings.');
+        // A field left out keeps its saved value; an explicit empty `times: {}` clears the round times.
+        const settings = body.settings && typeof body.settings === 'object' && !Array.isArray(body.settings) ? { ...current.chart[body.departmentId], ...body.settings } : body.settings;
+        try { items = { ...current.chart, [body.departmentId]: checkChartSettings(settings) }; } catch (error) { fail(400, error.message); }
       }
       const before = { items: current[match[1]], version: current.versions[match[1]] }, after = { items, version: before.version + 1 };
       writeConfig.run(match[1], JSON.stringify({ id: match[1], ...after }));
@@ -463,17 +552,17 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
         const reason = text(body.reason, 'Reason', 200);
         return updateMedication(record, medication, { antibioticReview: { decision: body.decision, reason, by: user.name, at }, ...(body.decision === 'Stop' ? { status: 'Stopped', end: at, stopReason: reason, stoppedBy: user.name } : {}) }, 'medication.antibioticReviewed');
       }
-      fields(body, ['action', 'quantity', 'reason', 'secondCheckerId', 'secondPassword']);
+      fields(body, ['action', 'quantity', 'reason', 'secondCheckerId', 'secondPassword', 'secondCheckToken']);
       if (!canAdminister(user) && user.role !== 'pharmacist') fail(403, 'Your staff role cannot record controlled drug movements.');
       if (!drugInfo(medication.drugId, config())?.controlled) fail(400, 'Choose a controlled medicine.');
       if (!['Issued', 'Returned', 'Destroyed'].includes(body.action) || !(body.quantity > 0) || !Number.isFinite(body.quantity)) fail(400, 'Choose a movement and enter a positive quantity in mg.');
       let secondBy = null;
       if (body.action !== 'Issued') {
         const second = person(body.secondCheckerId);
-        if (!second || second.id === user.id || !canAdminister(second) || !verifySecond(second.id, body.secondPassword)) fail(409, 'A different nurse or doctor must sign in to confirm the residue.');
+        if (!second || second.id === user.id || !canAdminister(second) || !verifySecond(second.id, body.secondPassword, body.secondCheckToken)) fail(409, 'A different nurse or doctor must sign in to confirm the residue.');
         secondBy = second.name;
       }
-      const own = record.controlledDrugEntries.filter(item => item.medicationId === medication.id), administered = record.doseRecords.filter(item => item.medicationId === medication.id && item.action === 'given').reduce((sum, item) => sum + (item.quantity || parseFloat(item.prescribedDose || medication.dose)), 0);
+      const own = record.controlledDrugEntries.filter(item => item.medicationId === medication.id), administered = record.doseRecords.filter(item => item.medicationId === medication.id && item.action === 'given').reduce((sum, item) => sum + (item.quantity || doseMg(item.prescribedDose || medication.dose) || 0), 0);
       const balance = own.reduce((sum, item) => sum + (item.action === 'Issued' ? item.quantity : -item.quantity), 0) - administered - (record.infusionEvents || []).filter(item => item.medicationId === medication.id).reduce((sum, item) => sum + (item.quantity || 0), 0);
       if (body.action !== 'Issued' && body.quantity > balance) fail(409, 'The residue exceeds the unaccounted controlled drug quantity.');
       const entry = { id: sequence('controlled-drug', 'CD'), type: 'controlled', patientId: record.patient.id, medicationId: medication.id, ward: record.patient.location?.ward, action: body.action, quantity: body.quantity, unit: 'mg', reason: text(body.reason, 'Reason', 200), by: user.name, secondBy, at };
@@ -566,15 +655,43 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
     if (route === '/medications/verbal') {
       roleRequired(role, 'clinician');
       if (!canAdminister(user) || canPrescribe(user)) fail(403, 'Nurses record verbal and telephone orders; doctors prescribe directly.');
-      fields(body, [...medicationFields, 'orderedById', 'mode']);
+      fields(body, [...medicationFields, 'orderedById', 'mode', 'receivedAt', 'readBack']);
       const record = recordOf(snapshot, body.patientId), orderer = person(body.orderedById);
       if (!orderer || orderer.role !== 'doctor' && orderer.role !== 'resident') fail(400, 'Choose the doctor who gave the order.');
       if (!verbalModes.includes(body.mode)) fail(400, 'Choose whether the order was verbal or by telephone.');
-      const encounterId = body.encounterId === undefined ? activeEncounter(record)?.id || 'current' : prescriptionEncounter(record, body.encounterId);
+      const encounterId = prescriptionEncounter(record, body.encounterId);
+      const encounter = record.encounters.find(item => item.id === encounterId);
+      const scheduled = encounter?.status === 'Scheduled';
+      const encounterStart = Date.parse(encounter?.start);
+      const now = currentTime(), recorded = Date.parse(now);
+      if (!Number.isFinite(encounterStart) || (!scheduled && (encounter.status !== 'Active' || encounterStart > recorded))) {
+        fail(400, 'Choose an active or scheduled encounter of this patient.');
+      }
       let draft;
-      try { draft = draftPrescription(body, record, { verbal: true }); } catch (error) { fail(error.code ? 409 : 400, error.message, error.code ? { code: error.code } : {}); }
-      const { startAt, endAt, ...details } = draft, now = currentTime(), start = startAt || now;
-      const medication = decorate({ ...details, id: sequence('medication', 'RX'), encounterId, start, ...(endAt ? { end: endAt } : {}), status: Date.parse(start) > Date.parse(now) ? 'Scheduled' : 'Active', authorId: orderer.id, author: orderer.name, verbalOrder: { mode: body.mode, orderedById: orderer.id, orderedBy: orderer.name, recordedById: user.id, recordedBy: user.name, recordedAt: now, countersignedAt: null } }, record);
+      try { draft = draftPrescription(body, record, { verbal: true, rounds: roundTimes(config(), record) }); } catch (error) { fail(error.code ? 409 : 400, error.message, error.code ? { code: error.code } : {}); }
+      const { startAt, endAt, ...details } = draft, start = startAt || now;
+      // The form records an explicit start or receipt only to minute precision.
+      const startsBeforeEncounter = time => Math.floor(time / 60000) < Math.floor(encounterStart / 60000);
+      // A call can precede a scheduled visit. It must not activate treatment now.
+      if (scheduled && (!startAt || Date.parse(start) <= recorded)) fail(400, 'Enter a future treatment start for this scheduled visit.');
+      if (startsBeforeEncounter(Date.parse(start))) fail(400, 'Enter a treatment start at or after the encounter start.');
+      let receivedAt;
+      if (body.receivedAt !== undefined) {
+        const received = instant(body.receivedAt);
+        if (!Number.isFinite(received) || !validDate(body.receivedAt.slice(0, 10)) ||
+            (!scheduled && startsBeforeEncounter(received)) || received > Math.min(recorded, Date.parse(start))) {
+          fail(400, 'Enter an order receipt time within this visit or stay, at or before the treatment start and signing time.');
+        }
+        receivedAt = new Date(received).toISOString();
+      }
+      if (body.readBack !== undefined && typeof body.readBack !== 'boolean') fail(400, 'Choose a valid order read-back status.');
+      const verbalOrder = {
+        mode: body.mode, orderedById: orderer.id, orderedBy: orderer.name,
+        recordedById: user.id, recordedBy: user.name, recordedAt: now, countersignedAt: null,
+        ...(receivedAt ? { receivedAt } : {}),
+        ...(body.readBack !== undefined ? { readBack: body.readBack } : {}),
+      };
+      const medication = decorate({ ...details, id: sequence('medication', 'RX'), encounterId, start, ...(endAt ? { end: endAt } : {}), status: Date.parse(start) > Date.parse(now) ? 'Scheduled' : 'Active', authorId: orderer.id, author: orderer.name, verbalOrder }, record);
       saveMedication.run(medication.id, JSON.stringify(medication));
       return change('medication.verbalOrder', 'medication', medication.id, record.patient.id, null, medication);
     }
@@ -610,7 +727,7 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
     if (route === '/home-medications/other') {
       roleRequired(role, 'clinician');
       if (!canRecordHomeMedication(user)) fail(403, 'Students cannot change the home medication list.');
-      fields(body, ['patientId', 'name', 'dose', 'route', 'frequency', 'indication', 'category', 'source', 'timing', 'from', 'until', 'givenElsewhere']);
+      fields(body, ['patientId', 'name', 'dose', 'route', 'frequency', 'indication', 'category', 'source', 'timing', 'from', 'fromTime', 'until', 'givenElsewhere', 'lastTaken']);
       if (body.source === 'New prescription' && !canPrescribe(user)) fail(403, 'Only doctors prescribe medicines.');
       const record = recordOf(snapshot, body.patientId);
       // SIM12 5W3/5Ph1: a typed formulary medicine ("Pantoprasool 40 mg") goes through the medicine search, which sets route, form and checks.
@@ -643,15 +760,15 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
       return body.ids.map(id => {
         const item = query.items.find(entry => entry.id === id);
         if (!item) fail(400, 'Choose prescriptions from the answer.');
-        const base = { patientId: record.patient.id, dose: item.dose, route: item.route, frequency: item.frequency, indication: item.indication, source: 'Prescription centre' };
+        const base = { patientId: record.patient.id, dose: item.dose, route: item.route, frequency: item.frequency, ...prnLimits(item), indication: item.indication, source: 'Prescription centre' };
         let draft;
         try {
           if (item.drugId) {
-            const { drugId, name, form, dose, route: drugRoute, frequency, indication, source } = draftPrescription({ ...base, drugId: item.drugId }, record, { home: true });
-            draft = { drugId, name, form, dose, route: drugRoute, frequency, indication, source };
+            const { drugId, name, form, dose, route: drugRoute, frequency, indication, source, minimumIntervalHours, maximumDailyMg, maximumDoses } = draftPrescription({ ...base, drugId: item.drugId }, record, { home: true });
+            draft = { drugId, name, form, dose, route: drugRoute, frequency, indication, source, minimumIntervalHours, maximumDailyMg, maximumDoses };
           } else draft = { ...draftOtherHomeMedicine({ ...base, name: item.name, category: item.category || 'Prescription medicine' }, record), form: item.form };
         } catch (error) { fail(error.code ? 409 : 400, error.message); }
-        const entry = { version: 1, id: sequence('home', 'HOME'), status: 'Taking', recordedAt: currentTime(), recordedBy: user.name, authorId: user.id, patientId: record.patient.id, ...draft, ...(item.until ? { until: item.until } : {}), ePrescription: { id: item.id, prescribedAt: item.prescribedAt, prescriber: item.prescriber, dispensedAt: item.dispensedAt } };
+        const entry = { version: 1, id: sequence('home', 'HOME'), status: 'Taking', recordedAt: currentTime(), recordedBy: user.name, authorId: user.id, patientId: record.patient.id, ...draft, ...(item.from ? { from: item.from, fromTime: item.fromTime } : {}), ...(item.until ? { until: item.until } : {}), ePrescription: { id: item.id, prescribedAt: item.prescribedAt, prescriber: item.prescriber, dispensedAt: item.dispensedAt } };
         saveHome.run(entry.id, JSON.stringify(entry));
         record = { ...record, homeMedications: [...record.homeMedications, entry] };
         return change('homeMedication.imported', 'homeMedication', entry.id, record.patient.id, null, entry);
@@ -660,9 +777,14 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
     if (route === '/medication/e-prescriptions') {
       roleRequired(role, 'clinician');
       if (!canPrescribe(user)) fail(403, 'Only doctors prescribe medicines.');
-      fields(body, body.items === undefined ? ['patientId', 'ids', 'prescription', 'options'] : ['patientId', 'items']);
+      fields(body, body.items === undefined ? ['patientId', 'ids', 'prescription', 'options', 'paper'] : ['patientId', 'items', 'paper']);
       const record = recordOf(snapshot, body.patientId);
-      if (!/^\d{11}$/.test(record.patient.personalCode || '')) fail(409, 'The prescription centre (demo) needs a valid personal identification code. Identify the patient first.');
+      // SIM17: a patient without an Estonian personal code (a tourist) gets a printed prescription for use abroad instead;
+      // it never reaches the prescription centre and carries no Estonian reimbursement.
+      if (![undefined, true, false].includes(body.paper)) fail(400, 'The request contains an unsupported field.');
+      const paper = body.paper === true, coded = /^\d{11}$/.test(record.patient.personalCode || '');
+      if (paper && coded) fail(409, 'This patient has a personal identification code. Create an e-prescription instead.');
+      if (!paper && !coded) fail(409, 'The prescription centre (demo) needs a valid personal identification code. Identify the patient first.');
       // Keep single-prescription callers working, but never share one set of options across medicines.
       if (body.items === undefined && (body.prescription ? body.ids?.length : !Array.isArray(body.ids) || body.ids.length !== 1)) fail(400, 'Enter prescription details separately for each medicine.');
       const lines = body.items ?? [{ id: body.ids?.[0], prescription: body.prescription, options: body.options }];
@@ -687,9 +809,10 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
         if (home && home.status !== 'Taking') fail(409, 'This medicine was discontinued on the going-home list.');
         if (record.ePrescriptions.some(item => item.fromMedicationId === id && item.status !== 'Annulled (demo)')) fail(409, `${medication?.name || id} already has an e-prescription.`);
         let item;
-        try { item = draftEPrescription(medication, record, user, sequence('eprescription', 'ERX-DEMO'), currentTime(), options, snapshot.admin.config.diagnosisCodes); } catch (error) { fail(400, error.message); }
+        try { item = draftEPrescription(medication, record, user, sequence('eprescription', paper ? 'RX-PAPER' : 'ERX-DEMO'), currentTime(), paper ? { ...options, fullPrice: true, response: 'Accepted' } : options, snapshot.admin.config.diagnosisCodes); } catch (error) { fail(400, error.message); }
+        if (paper) item = { ...item, paper: true, status: 'Printed (paper)', discount: 0 };
         save({ ...item, type: 'eprescription' });
-        return change('ePrescription.issued', 'prescriptionCentre', item.id, record.patient.id, null, item);
+        return change(paper ? 'prescription.paper' : 'ePrescription.issued', 'prescriptionCentre', item.id, record.patient.id, null, item);
       });
     }
     match = route.match(/^\/medication\/e-prescriptions\/([^/]+)\/(retry|annul)$/);
@@ -774,11 +897,25 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
         record = recordOf(snapshot, current.patientId);
         protocol = match[2] === 'stop' ? { ...current, status: 'Stopped', stoppedAt: time, stoppedBy: user.name, timeline: [...current.timeline, { at: time, by: user.name, event: 'Protocol stopped', note: body.reason ? text(body.reason, 'Reason', 200) : '' }] } : current;
       }
-      if (match[2] === 'stop') { save(protocol); return change('bloodProtocol.stopped', 'bloodOrder', protocol.id, protocol.patientId, entries('mtp').find(item => item.id === protocol.id), protocol); }
+      if (match[2] === 'stop') {
+        const before = entries('mtp').find(item => item.id === protocol.id), note = protocol.timeline.at(-1).note, reason = `MTP stopped${note ? `: ${note}` : ''}`;
+        save(protocol);
+        // SIM17 3j: unfilled packs close with the protocol; an order holding units stays open for the blood bank to release them to stock.
+        const cancelled = entries('blood').filter(order => order.mtpId === protocol.id && order.status === 'Ordered' && !allocated(order)).map(order => {
+          const updated = { ...order, status: 'Cancelled', cancellation: { at: time, by: user.name, reason }, messages: [...order.messages, bloodMessage('OMB^O27', order, time, `Order cancelled · ${reason}`)], version: (order.version || 1) + 1 };
+          save(updated);
+          return change('bloodOrder.cancel', 'bloodOrder', order.id, order.patientId, order, updated);
+        });
+        return [change('bloodProtocol.stopped', 'bloodOrder', protocol.id, protocol.patientId, before, protocol), ...cancelled];
+      }
+      // SIM17 3b: the ED visit of the protocol closes on admission; later packs go on the open visit that continued it.
+      const open = item => ['Active', 'Scheduled'].includes(item.status);
+      const encounterId = !match[1] || record.encounters.some(item => item.id === protocol.encounterId && open(item)) ? protocol.encounterId
+        : record.encounters.find(item => open(item) && stayEncounterIds(record, item.id).includes(protocol.encounterId))?.id || fail(409, 'The visit of this massive transfusion protocol has ended. Stop the protocol and start a new one on the open visit.');
       const pack = protocol.packs + 1, changes = [];
       for (const product of bloodProducts.filter(item => protocol.ratio[item.id])) {
         let draft;
-        try { draft = draftBloodOrder({ productId: product.id, units: protocol.ratio[product.id], urgency: 'Emergency', attributes: [], neededAt: time, encounterId: protocol.encounterId, indication: `Massive transfusion protocol ${protocol.id} · pack ${pack}` }, record); } catch (error) { fail(400, error.message); }
+        try { draft = draftBloodOrder({ productId: product.id, units: protocol.ratio[product.id], urgency: 'Emergency', attributes: [], neededAt: time, encounterId, indication: `Massive transfusion protocol ${protocol.id} · pack ${pack}` }, record); } catch (error) { fail(400, error.message); }
         const order = { id: sequence('blood', 'BLD'), type: 'blood', ...draft, mtpId: protocol.id, mtpPack: pack, status: 'Ordered', orderedAt: time, orderedBy: user.name, orderedById: user.id, unitsIssued: [], messages: [] };
         order.messages.push(bloodMessage('OMB^O27', order, time, `Emergency · massive transfusion pack ${pack}`));
         save(order);
@@ -788,10 +925,10 @@ export function createMedication(db, { fail, fields, text, change, currentTime, 
       save(after);
       return [change(before ? 'bloodProtocol.pack' : 'bloodProtocol.activated', 'bloodOrder', after.id, after.patientId, before, after), ...changes];
     }
-    match = route.match(/^\/blood-orders\/([^/]+)\/(crossmatch|issue|release|check|start|finish|reaction|return|cancel|confirm|emergency|complete)$/);
+    match = route.match(/^\/blood-orders\/([^/]+)\/(crossmatch|issue|release|hold-unit|clear-hold|check|start|finish|reaction|return|cancel|confirm|emergency-release|retro-crossmatch|emergency|complete)$/);
     if (match) {
       // SIM12 1L1/2N18: the blood bank (laboratory) crossmatches and issues the units; the ward keeps the bedside steps.
-      const bank = ['crossmatch', 'issue', 'release'].includes(match[2]);
+      const bank = ['crossmatch', 'issue', 'release', 'hold-unit', 'clear-hold', 'emergency-release', 'retro-crossmatch'].includes(match[2]);
       roleRequired(role, bank ? 'laboratory' : 'clinician');
       if (bank ? user.role !== 'laboratory' : ['cancel', 'confirm'].includes(match[2]) ? !canPrescribe(user) : !canAdminister(user)) fail(403, 'Your staff role cannot change this blood product order.');
       fields(body, [...bloodActions[match[2]], 'expectedVersion']);

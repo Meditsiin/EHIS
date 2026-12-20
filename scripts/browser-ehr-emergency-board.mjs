@@ -2,11 +2,8 @@ import assert from 'node:assert/strict';
 import { withEhrBrowser } from './browser-ehr-fixture.mjs';
 import { demoPassword } from '../server/ehr-security.mjs';
 
-process.env.EHR_ENVIRONMENT = 'demo';
-process.env.EHR_CATALOGUES = 'sample';
-await withEhrBrowser(async ({ browser, url }) => {
-  const errors = [];
-  async function signedIn(userId, language, width) {
+function signInFor(browser, url, errors) {
+  return async function signedIn(userId, language, width) {
     const page = await browser.newPage({ viewport: { width, height: 720 }, timezoneId: 'Europe/Tallinn' });
     page.setDefaultTimeout(10000);
     page.on('pageerror', error => errors.push(error.message));
@@ -16,7 +13,14 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.goto(url);
     await page.locator('.user-menu').waitFor();
     return page;
-  }
+  };
+}
+
+process.env.EHR_ENVIRONMENT = 'demo';
+process.env.EHR_CATALOGUES = 'sample';
+await withEhrBrowser(async ({ browser, url }) => {
+  const errors = [];
+  const signedIn = signInFor(browser, url, errors);
   async function navigate(page, destination) {
     const link = page.locator(`.workarea-nav [data-care="${destination}"]`);
     if (!await link.isVisible()) await page.locator('[data-action="open-sidebar"]').click();
@@ -24,7 +28,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   }
   async function checkHeight(page) {
     const et = await page.locator('html').getAttribute('lang') === 'et';
-    assert.equal(await page.locator('.ward-heading h1').innerText(), et ? 'Voodikohad' : 'Ward beds');
+    assert.equal(await page.locator('.topbar .page-title').innerText(), et ? 'Voodikohad' : 'Ward beds');
     assert.equal(await page.locator('.ward-occupancy').innerText(), et ? '11 patsienti · 6/11 ravikohta hõivatud' : '11 patients · 6/11 bays occupied');
     assert.equal(await page.locator('.workarea-nav [data-care="emergency"]').count(), 0);
     assert.equal(await page.locator('#ward-filter').inputValue(), 'ed');
@@ -35,25 +39,24 @@ await withEhrBrowser(async ({ browser, url }) => {
   }
   async function openBoard(page) {
     await navigate(page, 'ward');
+    // A doctor without a ward starts at the ward chooser.
+    if (!await page.locator('#ward-filter').inputValue()) await page.locator('#ward-filter').selectOption('4a');
     const picker = page.locator('.workspace-heading #ward-filter-search');
     const position = await picker.boundingBox();
     assert.ok(position);
     const checkPicker = async () => {
       assert.equal(await page.locator('#ward-filter-search').count(), 1);
       assert.equal(await page.locator('[data-action="return-ward"]').count(), 0);
-      const heading = page.locator('.ward-heading h1');
+      const heading = page.locator('.topbar .page-title');
       assert.equal(await heading.innerText(), await page.locator('.workarea-nav [data-care="ward"] .sidebar-text').first().textContent());
       assert.ok(await heading.isVisible());
-      const title = await heading.boundingBox();
-      const divider = await heading.evaluate(el => getComputedStyle(el, '::after').borderInlineEndWidth);
-      assert.equal(divider, position.y < title.y + title.height ? '1px' : '0px');
       const summary = page.locator('.ward-occupancy');
       const ward = await page.locator('#ward-filter').inputValue();
       const occupancy = { '4a': '16/32', '4b': '24/33', '3a': '6/15', hospice: '2/4' };
       if (occupancy[ward]) assert.equal(await summary.locator('strong').innerText(), occupancy[ward]);
       if (page.viewportSize().width >= 1280) {
         const count = await summary.boundingBox();
-        assert.ok(title.x + title.width <= position.x && position.x + position.width <= count.x);
+        assert.ok(position.x + position.width <= count.x, 'Occupancy follows the ward picker');
         assert.ok(Math.abs(count.y - position.y) < 15);
       }
       assert.deepEqual(await picker.boundingBox(), position);
@@ -190,4 +193,70 @@ await withEhrBrowser(async ({ browser, url }) => {
   }
   assert.deepEqual(errors, []);
   console.log('ER list, rooms, consultation routing and chart access passed.');
+});
+
+// The public demo deliberately locks administrator settings. Use a disposable development site for the team configuration.
+process.env.EHR_ENVIRONMENT = 'development';
+await withEhrBrowser(async ({ browser, url }) => {
+  const errors = [];
+  const signedIn = signInFor(browser, url, errors);
+  // Register another ambulance while the first nurse is still filling out the arrival.
+  // An urgent team call also grants access, so it must follow the actual saved identity.
+  const admin = await signedIn('demo-andres', 'en', 1440);
+  const headers = { 'X-Demo-Role': 'clinician' };
+  const setting = await admin.request.put(url + '/api/ehr/admin/settings/traumaTeamIds', { headers, data: { value: ['demo-indrek'] } });
+  assert.equal(setting.status(), 200);
+  await admin.close();
+  const er = await signedIn('demo-mari', 'en', 390);
+  const workspace = await (await er.request.get(url + '/api/ehr/workspace')).json();
+  const triage = await signedIn('demo-ed-triage', 'et', 820);
+  await triage.locator('[data-ed-arrival="arrived"]').click();
+  await triage.locator('#ed-mode').selectOption('Ambulance');
+  await triage.locator('#ed-letter-hospital').fill('Kiirabi A (demo)');
+  await triage.locator('#ed-letter-treatment').fill('Veeniühendus');
+  await triage.locator('#ed-sex').selectOption('Female');
+  await triage.locator('#ed-age').fill('38');
+  await triage.locator('#ed-complaint').fill('Trauma A');
+  await triage.locator('[name="ed-flag"][value="Self-harm risk"]').check();
+  await triage.locator('#ed-trauma').check();
+  const other = await er.request.post(url + '/api/ehr/emergency/arrivals', { headers, data: {
+    unknown: { name: 'Unknown man', sex: 'Male', age: 48 }, expected: false,
+    time: workspace.now, arrivalMode: 'Ambulance', complaint: 'Trauma B', flags: [],
+  } });
+  assert.equal(other.status(), 200);
+  const called = triage.waitForRequest(request => request.url().endsWith('/teamwork/messages') && request.method() === 'POST');
+  const saved = triage.waitForResponse(response => response.url().endsWith('/emergency/arrivals'));
+  await triage.locator('button[form="ed-arrival-form"]').click();
+  const { registeredPatientId, records } = await (await saved).json();
+  assert.ok(registeredPatientId);
+  assert.equal((await called).postDataJSON().patientId, registeredPatientId);
+  const arrival = records.find(row => row.patient.id === registeredPatientId).emergency[0];
+  assert.equal(arrival.transferLetter.treatment, 'Veeniühendus');
+  const row = triage.locator('.ed-list tr').filter({ hasText: 'Trauma A' });
+  await row.locator('[data-ed-action="triage"]').click();
+  await triage.locator('[name="ed-level"][value="2"]').check();
+  await triage.locator('#ed-wristband').fill(registeredPatientId);
+  for (const [component, option] of Object.entries({ eye: '0', verbal: '1', motor: '0' })) {
+    await triage.locator('#ed-gcs-' + component).selectOption(option);
+  }
+  await triage.locator('button[form="ed-triage-form"]').click();
+  await row.locator('[data-ed-visit]').first().click();
+  assert.match(await triage.locator('#detail-dialog').innerText(), /14 · [^\n]*4 · [^\n]*4 · [^\n]*6/);
+  await triage.locator('#detail-dialog .dialog-header .close-button').click();
+  await row.locator('[data-ed-action="asq"]').click();
+  await triage.locator('#pc-score-form[data-score="asq"]').waitFor();
+  for (const id of ['wished', 'better', 'thoughts', 'tried']) await triage.locator('#pc-item-' + id).selectOption('0');
+  const acuity = triage.locator('#pc-item-acute');
+  assert.equal(await acuity.inputValue(), '0');
+  await triage.locator('#pc-item-wished').selectOption('1');
+  assert.equal(await acuity.inputValue(), '');
+  assert.equal(await acuity.evaluate(select => select.querySelector('option[value="0"]').disabled), true);
+  for (const id of ['wished', 'better', 'thoughts', 'tried', 'acute']) await triage.locator('#pc-item-' + id).selectOption(id === 'acute' ? '2' : '1');
+  const scored = triage.waitForResponse(response => response.url().endsWith('/scores') && response.request().method() === 'POST');
+  await triage.locator('button[form="pc-score-form"]').click();
+  const assessed = (await (await scored).json()).records.find(item => item.patient.id === registeredPatientId).scores.at(-1);
+  assert.deepEqual([assessed.scoreId, assessed.encounterId, assessed.total], ['asq', arrival.encounterId, 2]);
+  await triage.close();
+  assert.deepEqual(errors, []);
+  console.log('Concurrent arrival, trauma call and ED screen passed.');
 });

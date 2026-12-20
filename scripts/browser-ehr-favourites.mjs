@@ -1,6 +1,7 @@
 import { withEhrBrowser } from './browser-ehr-fixture.mjs';
 import assert from 'node:assert/strict';
 import { demoPassword } from '../server/ehr-security.mjs';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 await withEhrBrowser(async ({ browser, url }) => {
   const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/Tallinn', viewport: { width: 1440, height: 900 } });
@@ -55,7 +56,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   assert.equal(await page.locator('.sidebar [data-ops-module="reports"]').count(), 1, 'Legacy view pins do not duplicate navigation');
   const extra = workspace.records.find(record => !record.restricted && !patients.includes(record));
   assert.ok(extra, 'The fixture includes an unpinned patient');
-  await page.locator('#patient-scope').selectOption('all');
+  await clickChartControl(page.locator('[data-patient-scope="all"]'));
   await page.locator(`.source-link[data-patient="${extra.patient.id}"]`).first().click();
   for (const count of [20, 19]) {
     const saved = page.waitForResponse(response => response.url().endsWith('/api/ehr/profile/preferences') && response.request().method() === 'PUT');
@@ -127,8 +128,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   await group.click();
   assert.deepEqual(await recentIds(), [extra.patient.id, 'DEMO-2048'], 'The open chart does not migrate when switching hospitals');
   await close.click();
-  await page.locator('.user-menu').click();
-  await page.locator('[data-action="sign-out"]').click();
+  await page.locator('.header-actions [data-action="sign-out"]').click();
   await page.locator('.signin-accounts [data-user="demo-andres"]').click();
   await page.locator('#signin-submit').click();
   await group.waitFor();
@@ -171,7 +171,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   assert.equal(visit.length, 20, 'The fixture has enough accessible patients for two pages');
   for (const id of visit) {
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await openFromList(id);
     await page.locator(`[data-patient-context="${id}"]`).waitFor();
   }

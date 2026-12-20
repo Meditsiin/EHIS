@@ -11,6 +11,8 @@ const yesNo = points => [[0, 'No'], [points, 'Yes']];
 const ranges = (labels, points) => labels.map((label, index) => [points[index], label]);
 const scale = (from, to) => Array.from({ length: to - from + 1 }, (_, index) => [from + index, String(from + index)]);
 const choice = (id, label, options) => ({ id, label, options });
+// GUSS subtest points with their meaning; the option shows its points after the label.
+const gussStep = (passed = 'Passed: swallows at once, no cough, drooling or voice change') => [[0, 'Failed: no swallow, or not tested after an earlier failure'], [1, 'Failed: several signs'], [2, 'Failed: several signs'], [3, 'Failed: several signs'], [4, 'Failed: one sign (delayed swallow, cough, drooling or voice change)'], [5, passed]];
 const check = (id, label, points = 1) => ({ id, label, points });
 const number = (id, label, unit, min, max, step = 1) => ({ id, label, unit, min, max, step });
 const labNumber = (testId, label, unit, min, max, step) => ({ ...number(testId, label, unit, min, max, step), binding: 'lab:' + testId });
@@ -22,6 +24,7 @@ const female = patient => patient?.sex === 'Female';
 const frequency = [[0, 'Never'], [1, 'Less than monthly'], [2, 'Monthly'], [3, 'Weekly'], [4, 'Daily or almost daily']];
 const harm = [[0, 'No'], [2, 'Yes, but not in the last year'], [4, 'Yes, during the last year']];
 const dozing = [[0, 'Would never doze'], [1, 'Slight chance of dozing'], [2, 'Moderate chance of dozing'], [3, 'High chance of dozing']];
+const pupilReactions = [[0, 'Brisk reaction'], [1, 'Sluggish reaction'], [2, 'No reaction (fixed)']];
 const problems = [[1, 'No problems'], [2, 'Slight problems'], [3, 'Moderate problems'], [4, 'Severe problems'], [5, 'Unable or extreme problems']];
 
 // Use the same editable expressions for the built-ins and their local versions.
@@ -53,6 +56,21 @@ export const builtInScores = [
   ].map(([label, yes, no], index) => choice('q' + (index + 1), label, [[yes, 'Yes'], [no, 'No'], [0, 'Do not know']])), bands: [[-4, 'Doubtful', 'neutral'], [1, 'Possible', 'neutral'], [5, 'Probable', 'neutral'], [9, 'Definite', 'neutral']] },
   // Kroenke et al. 2001: scoring only; this demo wording/translation is not a validated instrument form.
   { id: 'phq9', label: 'Depression symptom questionnaire (PHQ-9 demo)', short: 'PHQ-9', group: 'Psychiatry', reference: 'https://onlinelibrary.wiley.com/doi/full/10.1046/j.1525-1497.2001.016009606.x', note: 'Review symptoms over the last two weeks. Demo wording and translation; this score does not diagnose depression or predict suicide.', items: ['Reduced interest or pleasure', 'Depressed mood', 'Sleep disturbance', 'Low energy', 'Appetite change', 'Negative feelings about oneself', 'Difficulty concentrating', 'Psychomotor change', 'Thoughts of death or self-harm'].map((label, index) => choice('q' + (index + 1), label, [[0, 'Not at all'], [1, 'Several days'], [2, 'More than half the days'], [3, 'Nearly every day']])), bands: [[0, 'Minimal symptoms', 'neutral'], [5, 'Mild symptoms', 'neutral'], [10, 'Moderate symptoms', 'amber'], [15, 'Moderately severe symptoms', 'amber'], [20, 'Severe symptoms', 'amber']] },
+  // NIMH ASQ: four questions, and the acuity question only after a yes. A screen for who needs a safety assessment, not a prediction.
+  { id: 'asq', label: 'Ask Suicide-Screening Questions (ASQ screen)', short: 'ASQ', group: 'Psychiatry', reference: 'https://www.nimh.nih.gov/research/research-conducted-at-nimh/asq-toolkit-materials', note: 'A screen, not a risk prediction. Ask the last question only if any answer is yes. A positive screen needs a brief suicide safety assessment by a clinician; an acute positive screen needs constant observation and a full mental health evaluation. Demo wording.', items: [
+    choice('wished', 'In the past few weeks, have you wished you were dead?', yesNo(1)),
+    choice('better', 'In the past few weeks, have you felt that you or your family would be better off if you were dead?', yesNo(1)),
+    choice('thoughts', 'In the past week, have you been having thoughts about killing yourself?', yesNo(1)),
+    choice('tried', 'Have you ever tried to kill yourself?', yesNo(1)),
+    choice('acute', 'Are you having thoughts of killing yourself right now?', [[0, 'Not asked: all answers no'], [0, 'No'], [1, 'Yes, now']]),
+  ], formula: 'if(acute, 2, if(points > 0, 1, 0))', format: '{band}', bands: [[0, 'Negative screen', 'teal'], [1, 'Non-acute positive screen', 'amber'], [2, 'Acute positive screen', 'red']] },
+  // CIWA-Ar (Sullivan et al. 1989): alcohol withdrawal, scored by asking and observing; the as-needed benzodiazepine follows the total.
+  { id: 'ciwaar', label: 'Clinical Institute Withdrawal Assessment for Alcohol (CIWA-Ar)', short: 'CIWA-Ar', group: 'Nursing', quickTotal: true, partial: true, note: 'Score each item by asking and observing. Items 1–9 score 0 to 7, orientation 0 to 4. Items left blank are saved as not scored, or a total alone may be entered.', items: [
+    ['nausea', 'Nausea and vomiting (0 none, 7 constant)'], ['tremor', 'Tremor (0 none, 7 severe even with arms not extended)'], ['sweats', 'Paroxysmal sweats (0 none, 7 drenching)'],
+    ['anxiety', 'Anxiety (0 at ease, 7 acute panic)'], ['agitation', 'Agitation (0 normal activity, 7 constantly moving)'], ['tactile', 'Tactile disturbances (0 none, 7 continuous hallucinations)'],
+    ['auditory', 'Auditory disturbances (0 none, 7 continuous hallucinations)'], ['visual', 'Visual disturbances (0 none, 7 continuous hallucinations)'], ['headache', 'Headache or fullness in the head (0 none, 7 extremely severe)'],
+  ].map(([id, label]) => choice(id, label, scale(0, 7))).concat(choice('orientation', 'Orientation (0 oriented, 4 disoriented to place or person)', scale(0, 4))),
+  bands: [[0, 'Minimal withdrawal', 'teal'], [10, 'Moderate withdrawal', 'amber'], [19, 'Severe withdrawal', 'red']] },
 
   { id: 'nrs2002', label: 'Nutritional Risk Screening 2002', short: 'NRS-2002', group: 'Nursing', reference: 'https://www.espen.org/documents/Screening.pdf', note: 'Grade nutritional impairment and disease severity using the NRS-2002 criteria. Age 70 or older adds one point; a total of 3 or more indicates nutritional risk.', prefill: patient => ({ age: ageIndex(patient, [70]), ...(patient.weightKg && patient.heightCm ? { bmi: Math.round(patient.weightKg / (patient.heightCm / 100) ** 2 * 10) / 10 } : {}) }), items: [
     { ...number('bmi', 'Body mass index (for review)', 'kg/m²', 5, 100, 0.1), optional: true },
@@ -67,7 +85,7 @@ export const builtInScores = [
     choice('thinking', 'Disorganised thinking present', yesNo(1)),
   ], formula: 'if(rass < -3, -1, acute && inattention && (rass != 0 || thinking))', format: '{band}', bands: [[-1, 'Unable to assess', 'neutral'], [0, 'CAM-ICU negative', 'teal'], [1, 'CAM-ICU positive', 'red']] },
   // 4AT (MacLullich et al.): rapid delirium screen for ward patients; demo wording, not the official test form.
-  { id: 'fourat', label: '4AT rapid assessment test for delirium', short: '4AT', group: 'Nursing', quickTotal: true, reference: 'https://www.the4at.com/', note: 'Screen for delirium and cognitive impairment. Score each item by observation and short questions; 4 or more suggests possible delirium. Demo wording; use the official 4AT form.', items: [
+  { id: 'fourat', label: '4AT rapid assessment test for delirium', short: '4AT', group: 'Nursing', quickTotal: true, reference: 'https://www.the4at.com/', note: 'Screen for delirium and cognitive impairment. Score each item by observation and short questions; 4 or more suggests possible delirium.', items: [
     choice('alertness', 'Alertness', [[0, 'Normal, or mild sleepiness under 10 seconds after waking'], [4, 'Clearly abnormal']]),
     choice('amt4', 'AMT4: age, date of birth, place, current year', [[0, 'No mistakes'], [1, '1 mistake'], [2, '2 or more mistakes, or untestable']]),
     choice('attention', 'Attention: months of the year backwards', [[0, '7 months or more correctly'], [1, 'Starts but under 7 months, or refuses'], [2, 'Untestable: cannot start because unwell, drowsy or inattentive']]),
@@ -78,6 +96,13 @@ export const builtInScores = [
     choice('verbal', 'Verbal response', [[5, 'Oriented'], [4, 'Confused'], [3, 'Words'], [2, 'Sounds'], [1, 'None']]),
     choice('motor', 'Motor response', [[6, 'Obeys commands'], [5, 'Localising'], [4, 'Normal flexion'], [3, 'Abnormal flexion'], [2, 'Extension'], [1, 'None']]),
   ], bands: [[3, 'Severe', 'red'], [9, 'Moderate', 'amber'], [13, 'Mild', 'teal']] },
+  // SIM16: pupils for neurological observations next to GCS: size in mm (option points) and light reaction, right and left.
+  // The result is the worse finding: unequal by 1 mm or more or sluggish (1), fixed (2).
+  { id: 'pupils', label: 'Pupils', short: 'Pupils R/L', group: 'Neurology', items: [
+    choice('rightSize', 'Right pupil size (mm)', scale(1, 8)), choice('rightReaction', 'Right pupil reaction to light', pupilReactions),
+    choice('leftSize', 'Left pupil size (mm)', scale(1, 8)), choice('leftReaction', 'Left pupil reaction to light', pupilReactions),
+  ], formula: 'max(max(rightReaction, leftReaction), if(abs(rightSize - leftSize) >= 1, 1, 0))', format: '{rightSize}/{leftSize} mm',
+  bands: [[0, 'Equal, brisk', 'teal'], [1, 'Unequal or sluggish', 'amber'], [2, 'Fixed pupil', 'red']] },
   { id: 'rass', label: 'Richmond Agitation-Sedation Scale', short: 'RASS', group: 'Intensive care', signed: true, items: [
     choice('level', 'Level', [[4, '+4 Combative'], [3, '+3 Very agitated'], [2, '+2 Agitated'], [1, '+1 Restless'], [0, '0 Alert and calm'], [-1, '-1 Drowsy'], [-2, '-2 Light sedation'], [-3, '-3 Moderate sedation'], [-4, '-4 Deep sedation'], [-5, '-5 Unarousable']]),
   ], bands: [[-5, 'Deep sedation', 'red'], [-3, 'Sedated', 'amber'], [0, 'Alert and calm', 'teal'], [1, 'Agitated', 'amber'], [3, 'Very agitated or combative', 'red']] },
@@ -175,6 +200,11 @@ export const builtInScores = [
       bilirubin, inr, labNumber('creatinine', 'Creatinine', 'µmol/L', 0.1, 5000, 0.1), labNumber('sodium', 'Sodium', 'mmol/L', 50, 250, 0.1),
       choice('dialysis', 'At least 2 dialysis sessions or 24 hours of continuous venovenous haemodialysis (CVVHD) in the past 7 days', yesNo(0)),
     ], formula: meldNa, bands: [] },
+  // King's College criteria for paracetamol-induced acute liver failure (with the lactate criterion), prefilled from the latest labs.
+  { id: 'kcc', label: 'King’s College criteria (paracetamol liver failure)', short: 'King’s College', group: 'Hepatology', note: 'Met when pH is below 7.30 or lactate above 3.0 mmol/L after fluid resuscitation, or when INR is above 6.5, creatinine above 300 µmol/L and encephalopathy is grade III–IV together. Check the sample times.', items: [
+    labNumber('ph', 'pH (arterial or venous)', '', 6.5, 8, 0.01), inr, labNumber('creatinine', 'Creatinine', 'µmol/L', 0.1, 5000, 0.1), labNumber('lactate', 'Lactate', 'mmol/L', 0.1, 30, 0.1),
+    choice('encephalopathy', 'Hepatic encephalopathy', [[0, 'None or grade I–II'], [1, 'Grade III–IV']]),
+  ], formula: 'if(ph < 7.3 || lactate > 3 || (inr > 6.5 && creatinine > 300 && encephalopathy), 1, 0)', format: '{band}', bands: [[0, 'Criteria not met', 'teal'], [1, 'Criteria met: discuss transplant with the liver unit', 'red']] },
   { id: 'wells', label: 'Wells score for pulmonary embolism', short: 'Wells PE', group: 'Emergency', items: [
     check('dvt', 'Clinical signs of deep vein thrombosis', 3), check('likely', 'Pulmonary embolism is the most likely diagnosis', 3), check('hr', 'Heart rate > 100/min', 1.5),
     check('immobile', 'Immobilisation ≥ 3 days or surgery in the previous 4 weeks', 1.5), check('previous', 'Previous DVT or pulmonary embolism', 1.5), check('haemoptysis', 'Haemoptysis', 1),
@@ -183,6 +213,13 @@ export const builtInScores = [
   { id: 'curb65', label: 'CURB-65', short: 'CURB-65', group: 'Emergency', items: [
     check('confusion', 'Confusion'), check('urea', 'Urea > 7 mmol/L'), check('rr', 'Respiratory rate ≥ 30/min'), check('bp', 'Systolic < 90 or diastolic ≤ 60 mmHg'), check('age', 'Age ≥ 65 years'),
   ], bands: [[0, 'Low risk', 'teal'], [2, 'Moderate risk', 'amber'], [3, 'High risk', 'red']], prefill: patient => ({ age: patient?.dob ? ageOn(patient.dob) >= 65 : undefined }) },
+  // The result is the level as a percentage of the line (100 mg/L at 4 hours, halving every 4 hours).
+  { id: 'paracetamolLine', label: 'Paracetamol treatment line', short: 'Paracetamol line', group: 'Emergency', note: 'For a single acute ingestion 4 to 24 hours before the sample: the line is 100 mg/L at 4 hours and halves every 4 hours. It does not apply to a staggered or unknown-time ingestion: then start acetylcysteine regardless of the level.', items: [
+    choice('ingestion', 'Ingestion', [[0, 'Single ingestion at a known time'], [1, 'Staggered or unknown time: the line does not apply']]),
+    { ...number('hours', 'Hours from ingestion to the sample', 'h', 4, 24, 0.5), optional: true },
+    { ...labNumber('paracetamol', 'Paracetamol level', 'mg/L', 0, 1000, 1), optional: true },
+  ], formula: 'if(ingestion, -1, round(paracetamol / (100 * pow(0.5, (hours - 4) / 4)) * 100))', format: '{band}',
+  bands: [[-1, 'Line does not apply: treat regardless of the level', 'red'], [0, 'Below the treatment line', 'teal'], [100, 'At or above the treatment line: treat', 'red']] },
   { id: 'bmi', label: 'Body mass index', short: 'BMI', group: 'Calculators', unit: 'kg/m²', items: [number('weight', 'Weight', 'kg', 0.5, 400, 0.1), number('height', 'Height', 'cm', 30, 250, 0.5)],
     formula: 'round(weight / pow(height / 100, 2) * 10) / 10',
     bands: [[0, 'Underweight', 'amber'], [18.5, 'Normal weight', 'teal'], [25, 'Overweight', 'amber'], [30, 'Obesity', 'red']], prefill: patient => ({ weight: patient?.weightKg, height: patient?.heightCm }) },
@@ -199,9 +236,24 @@ export const builtInScores = [
     bands: [[0, 'No pain', 'teal'], [1, 'Mild pain', 'teal'], [4, 'Moderate pain', 'amber'], [7, 'Severe pain', 'red']] },
   { id: 'vas', label: 'Visual analogue scale for pain', short: 'VAS', group: 'Pain', unit: 'mm', items: [number('vas', 'Distance from the “no pain” end of a 100 mm line', 'mm', 0, 100)], formula: 'vas',
     bands: [[0, 'No pain', 'teal'], [5, 'Mild pain', 'teal'], [45, 'Moderate pain', 'amber'], [75, 'Severe pain', 'red']] },
-  { id: 'guss', label: 'Gugging Swallowing Screen', short: 'GUSS', group: 'Neurology', note: 'Enter the points of each subtest from the GUSS form.', items: [
-    choice('indirect', 'Indirect swallowing test', scale(0, 5)), choice('semisolid', 'Semisolid swallowing', scale(0, 5)), choice('liquid', 'Liquid swallowing', scale(0, 5)), choice('solid', 'Solid swallowing', scale(0, 5)),
-  ], bands: [[0, 'Severe dysphagia, high aspiration risk', 'red'], [10, 'Moderate dysphagia, aspiration risk', 'amber'], [15, 'Slight dysphagia, low aspiration risk', 'amber'], [20, 'No or slight dysphagia', 'teal']] },
+  // SIM16 1a: the GUSS stops at the first subtest under 5 points; later subtests count 0, so a failed water swallow is never "low risk".
+  { id: 'guss', label: 'Gugging Swallowing Screen', short: 'GUSS', group: 'Neurology', note: 'Enter the points of each subtest from the GUSS form. Stop at the first subtest under 5 points: later subtests count 0.', items: [
+    choice('indirect', 'Indirect swallowing test', gussStep('Passed: alert, coughs on request, swallows saliva without drooling or voice change')),
+    choice('semisolid', 'Semisolid swallowing', gussStep()), choice('liquid', 'Liquid swallowing', gussStep()), choice('solid', 'Solid swallowing', gussStep()),
+  ], formula: 'if(indirect < 5, indirect, if(semisolid < 5, indirect + semisolid, if(liquid < 5, indirect + semisolid + liquid, indirect + semisolid + liquid + solid)))', bands: [[0, 'Severe dysphagia, high aspiration risk', 'red'], [10, 'Moderate dysphagia, aspiration risk', 'amber'], [15, 'Slight dysphagia, low aspiration risk', 'amber'], [20, 'No or slight dysphagia', 'teal']] },
+  // SIM16: Barthel index of activities of daily living (Mahoney & Barthel 1965; bands after Shah et al. 1989).
+  { id: 'barthel', label: 'Barthel index of activities of daily living', short: 'Barthel', group: 'Rehabilitation', note: 'Score what the patient does, not what they could do. Help or supervision of any kind means the patient is not independent.', items: [
+    choice('feeding', 'Feeding', [[0, 'Unable'], [5, 'Needs help cutting, spreading butter or a modified diet'], [10, 'Independent']]),
+    choice('bathing', 'Bathing', [[0, 'Dependent'], [5, 'Independent']]),
+    choice('grooming', 'Grooming', [[0, 'Needs help with personal care'], [5, 'Independent: face, hair, teeth, shaving']]),
+    choice('dressing', 'Dressing', [[0, 'Dependent'], [5, 'Needs help, does about half unaided'], [10, 'Independent, including buttons, zips and laces']]),
+    choice('bowels', 'Bowels', [[0, 'Incontinent or needs enemas'], [5, 'Occasional accident'], [10, 'Continent']]),
+    choice('bladder', 'Bladder', [[0, 'Incontinent, or catheterised and unable to manage alone'], [5, 'Occasional accident'], [10, 'Continent']]),
+    choice('toilet', 'Toilet use', [[0, 'Dependent'], [5, 'Needs some help, can do something alone'], [10, 'Independent: on and off, dressing, wiping']]),
+    choice('transfers', 'Transfers (bed to chair and back)', [[0, 'Unable, no sitting balance'], [5, 'Major help (one or two people), can sit'], [10, 'Minor help (verbal or physical)'], [15, 'Independent']]),
+    choice('mobility', 'Mobility on level surfaces', [[0, 'Immobile or under 50 m'], [5, 'Wheelchair independent, over 50 m'], [10, 'Walks with help of one person, over 50 m'], [15, 'Independent, over 50 m (may use an aid)']]),
+    choice('stairs', 'Stairs', [[0, 'Unable'], [5, 'Needs help (verbal, physical or carrying an aid)'], [10, 'Independent']]),
+  ], bands: [[0, 'Total dependency', 'red'], [21, 'Severe dependency', 'red'], [61, 'Moderate dependency', 'amber'], [91, 'Slight dependency', 'amber'], [100, 'Independent', 'teal']] },
   { id: 'audit', label: 'Alcohol Use Disorders Identification Test', short: 'AUDIT', group: 'Questionnaires', items: [
     choice('q1', 'How often do you have a drink containing alcohol?', [[0, 'Never'], [1, 'Monthly or less'], [2, '2–4 times a month'], [3, '2–3 times a week'], [4, '4 or more times a week']]),
     choice('q2', 'How many drinks containing alcohol do you have on a typical day when you are drinking?', [[0, '1 or 2'], [1, '3 or 4'], [2, '5 or 6'], [3, '7 to 9'], [4, '10 or more']]),
@@ -278,6 +330,15 @@ export function scoreCatalogue(config = {}) {
 }
 export const enabledScores = (config = {}) => scoreCatalogue(config).filter(item => !(config.disabled || []).includes(item.id));
 export const findScore = (config, id) => scoreCatalogue(config).find(item => item.id === id) || null;
+// SIM16: advice shown with a result band, kept out of the editable definition. A failed GUSS leads to nil by mouth and the speech therapy referral.
+const nilByMouthAdvice = 'Nil by mouth until the speech and language therapist’s assessment. Request a speech and language therapy consultation.';
+const bandAdvice = {
+  ciwaar: { 'Moderate withdrawal': 'Give the as-needed benzodiazepine if prescribed for this score, then repeat the score in 1 hour.', 'Severe withdrawal': 'Give the as-needed benzodiazepine if prescribed and call the doctor. Repeat the score in 1 hour.' },
+  guss: { 'Severe dysphagia, high aspiration risk': nilByMouthAdvice, 'Moderate dysphagia, aspiration risk': nilByMouthAdvice, 'Slight dysphagia, low aspiration risk': 'Request a speech and language therapy consultation before oral intake is changed.' } };
+export const scoreAdvice = (scoreId, band) => bandAdvice[scoreId]?.[band] ?? null;
+// An answer that needs action whatever the total: PHQ-9 item 9 (thoughts of death or self-harm) on any day.
+const itemAdvice = { phq9: [['q9', 1, 'Item 9 is positive: assess suicide risk today and record or review the safety assessment and plan.']] };
+export const scoreItemAdvice = (scoreId, values = {}) => (itemAdvice[scoreId] || []).filter(([id, min]) => values?.[id] >= min).map(([, , text]) => text);
 export function recordedScore(config, entry) {
   return config.history?.find(item => item.id === entry.scoreId && (item.revision || 0) === (entry.revision || 0)) || findScore(config, entry.scoreId);
 }
@@ -289,6 +350,13 @@ export function partialScore(definition, values = {}) {
   const answered = definition.items.filter(item => Number.isInteger(values[item.id]) && item.options[values[item.id]]);
   return { sum: answered.reduce((sum, item) => sum + item.options[values[item.id]][0], 0), answered: answered.length, count: definition.items.length };
 }
+// The built-in ASQ records “not asked” only after four negative answers.
+// Locally authored scales have their own item sets and scoring rules.
+export function asqFollowUp(definition, values) {
+  if (definition.id !== 'asq' || !builtInScores.includes(definition)) return null;
+  const answers = [values.wished, values.better, values.thoughts, values.tried];
+  return answers.includes(1) ? 'required' : answers.every(answer => answer === 0) ? 'optional' : null;
+}
 export function calculateScore(definition, values) {
   if (!values || typeof values !== 'object' || Array.isArray(values)) fail(400, 'Answer every item of the score.');
   // quickTotal scales also take a total alone, e.g. transcribed from a paper form; it must lie within the scale.
@@ -298,9 +366,13 @@ export function calculateScore(definition, values) {
     if (!Number.isInteger(values.total) || values.total < low || values.total > high) fail(400, `Enter a total from ${low} to ${high}.`);
   } else if (Object.keys(values).some(key => !definition.items.some(item => item.id === key))) fail(400, 'The score contains an unknown item.');
   let sum = quick ? values.total : 0;
+  // Partial scales (CIWA-Ar) total the scored items; the rest are saved as not scored.
+  const notScored = definition.partial && !quick ? definition.items.filter(item => item.options && values[item.id] === undefined).map(item => item.id) : [];
+  if (notScored.length === definition.items.length) fail(400, 'Score at least one item or enter the total.');
   for (const item of quick ? [] : definition.items) {
     const value = values[item.id];
     if (item.optional && (value === undefined || value === null || Number.isNaN(value))) continue;
+    if (notScored.includes(item.id)) continue;
     if (item.options) {
       if (!Number.isInteger(value) || value < 0 || value >= item.options.length) fail(400, 'Answer every item of the score.');
       sum += item.options[value][0];
@@ -311,7 +383,8 @@ export function calculateScore(definition, values) {
       if (typeof value !== 'number' || !Number.isFinite(value) || value < item.min || value > item.max) fail(400, `Enter ${item.label} from ${item.min} to ${item.max}.`);
     }
   }
-  return scoreFormula(definition, values, sum);
+  if (asqFollowUp(definition, values) === 'required' && values.acute === 0) fail(400, 'A positive ASQ answer requires the current thoughts question.');
+  return { ...scoreFormula(definition, values, sum), ...(notScored.length ? { notScored } : {}) };
 }
 
 // Binding names are an allowlist, not property paths into the workspace.

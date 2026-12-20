@@ -88,3 +88,8 @@ test('Naranjo stores validated answers and reports causality without changing ce
   assert.equal(caseDetailValue('allergyDetails', [row({ naranjo: null })])[0].naranjo, null);
   for (const answers of [{}, { ...naranjo, q2: 3 }, { ...naranjo, total: 99 }, { ...naranjo, q3: true }, [], false]) bad([row({ naranjo: answers })]);
 });
+
+test('a reaction date may be a year, a month or a full date, never invalid or in the future', () => {
+  for (const onset of ['2019', '2019-05', '2019-05-14']) assert.equal(caseDetailValue('allergyDetails', [row({ onset })])[0].onset, onset);
+  for (const onset of ['19', '2019-13', '2019-02-30', '14.05.2019', '1899', '2999']) bad([row({ onset })]);
+});

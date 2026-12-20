@@ -7,7 +7,7 @@ EHIS (Estonian Health Information System, Eesti tervise infosüsteem) on kohalik
 ## Alustamine
 
 - Ava rakendus veebilehitsejas aadressil, mille administraator on andnud (kohalikus paigalduses `http://127.0.0.1:4173/`).
-- Vali sisselogimisviis ja demokonto. Konto vahetamiseks klõpsa üleval paremal oma nimel, vali **Profiil ja seaded → Logi välja** ning logi uue kontoga sisse.
+- Vali sisselogimisviis ja demokonto. Konto vahetamiseks vali üleval paremal profiilinupu kõrval ukse ja noole ikoon **Logi välja** ning logi uue kontoga sisse.
 - Keele valid profiiliakna jaotises **Keel** (**English** või **Eesti**). Valik jääb sellesse brauserisse meelde.
 - Kui sul on mitu töörolli, vali **Profiil ja seaded → Tööroll → Salvesta profiil**. Tööroll muudab vaikimisi vaateid ja kande liiki. Avatud haiguslugu, autor ja määratud õigused säilivad.
 - Külgriba ahendatakse nupuga **Ahenda külgriba**. Tahvelarvutis avaneb patsiendi haiguslugu ahendatud külgribaga. Kitsal ekraanil avaneb külgriba menüünupust ja sulgub Esc-klahviga.
@@ -33,7 +33,7 @@ Vahekaardile või aknasse naastes kontrollib portaal ligipääsu taustal. Avatud
 ## Patsiendi leidmine ja haigusloo avamine
 
 1. Vali külgribal **Patsiendiloend**. Vaikimisi on valitud **Käimasolev ravi**. Kõigi ravistaatuste nägemiseks vali **Kõik olekud**. Vaates **Välja kirjutatud** näed iga patsiendi viimast haiglaravi. Valik **Varasemad haiglaravid** avab vanemad ravijuhud samas loendis.
-2. Vali ulatus: **Minu patsiendid**, **Minu meeskonnad**, **Kõik patsiendid** või kolleegi patsiendid.
+2. Vali ulatus: **Minu patsiendid** (ka sinu meeskondade patsiendid), **Minu osakond**, **Varem ravitud** või **Kõik patsiendid**. Kolleegi patsientide nägemiseks vali **Kõik patsiendid** ja töötaja filtrist tema nimi.
 3. Kirjuta otsinguväljale nimi, isikukood või haigusloo number. Nimekiri kitseneb kirjutamise ajal.
 4. Klõpsa patsiendi nimel. Kui patsient ei ole sinu raviteamis ega osakonnas, küsitakse juurdepääsu põhjust; põhjus salvestatakse juurdepääsulogisse.
 
@@ -187,7 +187,7 @@ Vali külgribal **Aruanded**. Koondaruanded näitavad arve. Haiguslugude otsingu
 
 ## Abi ja dokumentatsioon
 
-Ava **Abi → Töövood** ja vali teema ning tegevus. Otsing hõlmab kõiki dokumente ja avab valitud jaotise. **Prindi või salvesta PDF-ina** prindib kogu avatud dokumendi.
+Ava **Abi → Töövood** ja vali teema ning tegevus. Otsing hõlmab kõiki dokumente ja avab valitud jaotise. **Prindi** prindib kogu avatud dokumendi või salvestab selle PDF-ina.
 
 ## Tehisintellekti abiline
 
@@ -199,7 +199,9 @@ Abiline võrdleb küsimust juhendite, sinu õiguste, vormide väljade, tellimust
 
 Valik **Kaasa haiguslugu** lubab saata valitud raviepisoodi lubatud kliinilised andmed tehisintellekti teenusele. Kui abiline tuvastab kasutusjuhiste küsimuse, edastab ta haigusloost ainult valitud raviepisoodi liigi ja oleku. Sõnum ja varasemad küsimused lähevad teenusele ka siis. Andmete edastamine logitakse. Üldküsimuse korral eemalda valik. Patsiendi, raviepisoodi või selle valiku muutmine tühjendab vestluse. Nimekirjades patsiendi andmeid ei kaasata.
 
-Abiline saab pakkuda sama patsiendi vaate vahetamist või mustandi avamist. Kontrolli vastuseid ja kõiki välju. Salvestad või kinnitad ise tavalisel vormil. Kasuta ainult väljamõeldud andmeid.
+Küsi näiteks „Kuidas ühendada patsiendi topeltkirjeid?“. Eia kirjeldab samme ja võib pakkuda nuppu töövaate või vormi avamiseks. Patsiendi valik jääb sulle. Topeltkirje korral ava uuem kirje. Nupp **Kontrolli topeltkirjet** avab märkimise vormi või juba märgitud kirjel administraatorile ühendamise eelvaate.
+
+Kui avad haigusloo vormi juhise juurest, leiad sammud vormi algusest valikuga **Eia juhised**. Kui palud koostada näiteks saatekirja, radioloogiatellimuse või ülesande, saab Eia täita osa välju. Kontrolli patsienti, ravijuhtu ja kõiki välju, sealhulgas vaikeväärtusi. Salvesta, saada või kinnita ise tavalisel vormil. Vestluse nupp ei salvesta kannet, ei esita tellimust ega ühenda kirjeid. Kasuta ainult väljamõeldud andmeid.
 
 ## Administraatorile
 
@@ -207,7 +209,7 @@ Vali teenus asutuse seadetes. Rolli muutmisel määra jaotises **Tehisintellekti
 
 ### Haiglate andmevahetus ja intsidendid
 
-1. Ava **Süsteem → Haiglate andmevahetus**. Värskenda vaadet, kontrolli partneri nime ja tunnust ning viimase päringu tulemust. Nurjunud päring üksi ei tähenda, et haigla on isoleeritud.
+1. Ava **Süsteem → Andmevahetus**. Värskenda vaadet, kontrolli partneri nime ja tunnust ning viimase päringu tulemust. Nurjunud päring üksi ei tähenda, et haigla on isoleeritud.
 2. Kui kahtlustad partnerhaiglas turvaintsidenti, vali **Isoleeri haigla**. Sisesta tundliku teabeta intsidendi viide. Kontrolli, et olek on **Eraldatud**. Otsus kehtib sinu asutuses. Teiste haiglate haldurid peavad andmevahetuse oma asutuses eraldi peatama.
 3. Teavita iga haiglat kokkulepitud sõltumatu kanali kaudu. EHIS ei saada teadet. Talleta eraldi saatmise ja kättesaamise kinnituse viited. Häire märkimine loetuks ei kinnita partneri vastust.
 4. Palu kliinilisel juhil hinnata partnerilt saadud andmeid ja nende põhjal tehtud raviotsuseid. Vali **Registreeri kliiniline hinnang** ja sisesta hinnangu viide. Patsiendiandmeid registrisse ei kanta.
@@ -217,7 +219,7 @@ Vali teenus asutuse seadetes. Rolli muutmisel määra jaotises **Tehisintellekti
 
 **Haldus** (ainult administraatoritele) sisaldab töötajaid, asutuse seadeid, katalooge ja auditilogi.
 
-Kasutaja määratud vormide muutmiseks ava **Haldus → Andmeväljad**. Ühe välja muutmiseks vali selle nimi. Uue välja lisamiseks vali **Lisa väli**. Vali olemasolev vorm või **Uus vorm** ja sisesta uue vormi nimi. Kui mustand on salvestatud, näed vormide loendis mustandit. Statistika ja salvestatud väärtuste otsing kasutavad avaldatud välju.
+Kasutaja määratud vormide muutmiseks ava **Haldus → Kataloogid → Andmeväljad**. Ühe välja muutmiseks vali selle nimi. Uue välja lisamiseks vali **Lisa väli**. Vali olemasolev vorm või **Uus vorm** ja sisesta uue vormi nimi. Kui mustand on salvestatud, näed vormide loendis mustandit. Statistika ja salvestatud väärtuste otsing kasutavad avaldatud välju.
 
 1. Määra välja liik, valikud, kohustuslikkus, piirväärtused ja nähtavusreeglid ning vajuta **Salvesta mustand**. Mitme välja muutmiseks, järjestamiseks või eemaldamiseks vali **Loo mustand** või **Muuda mustandit**. Sama mustandi saad avada ka jaotises **Kataloogid → Kasutaja määratud andmeväljad**. Failist lisamiseks vali lisatoimingute menüüst **Impordi mustandisse**. Mustandi salvestamine ei muuda haiguslugudes kasutatavaid avaldatud vorme.
 2. Vali **Katseta mustandit** ning katsetatav vorm ja patsient. Saad muuta ainult katsetamiseks kasutatavat vanust ja sugu, et kontrollida näiteks laste, täiskasvanute või ühe soo jaoks nähtavaid välju. Need valikud ei muuda patsiendi tegelikke andmeid.
@@ -232,7 +234,7 @@ Avaldatud versioonide vaatamiseks vali **Veel → Versioonid**. Varasema versioo
 - **Andmebaas**: tabelid ja ridade arv, terviklikkuse kontroll, logi kirjutamine andmebaasi, tihendamine ning seadistuse eksport ja import (ilma patsiendiandmeteta).
 - **Varukoopiad**: **Tee varukoopia kohe**, varukoopiate loend, **Kontrolli** ja **Taasta**. Taastamiseks tuleb sisestada varukoopia nimi; enne taastamist tehakse praegusest seisust turvakoopia. Ajakavas määratakse varundamise sagedus ja varukoopiate säilitusaeg. Uued koopiad on krüpteeritud. Taastamisel säilivad kehtivad paroolid ja kasutajaõigused.
 - **Andmekaitsetaotlused** kuvatakse arhiveerimise ja säilitamise vaates. Menetle taotlus, seejärel sisesta otsuse viide ja märgi tulemus. Patsient näeb otsust portaalis. Otsuse märkimine ise ei muuda haiguslugu.
-- **Arhiveerimine ja säilitamine**: säilitustähtajad (kliinilised andmed vähemalt 30 aastat, juurdepääsulogi, aegunud sisselogimised, teavitused) ja arhiveerimisreeglid (RHK-10 koodi algus ja kuude arv pärast haigusjuhu sulgemist). **Arhiveeri kohe** käivitab töö kohe, muidu käib see kord päevas.
+- **Arhiveerimine**: säilitustähtajad (kliinilised andmed vähemalt 30 aastat, juurdepääsulogi, aegunud sisselogimised, teavitused) ja arhiveerimisreeglid (RHK-10 koodi algus ja kuude arv pärast haigusjuhu sulgemist). **Arhiveeri kohe** käivitab töö kohe, muidu käib see kord päevas.
 - **Teavitused**: automaatsed teavitused serveri vigade, aeglaste päringute, ebaõnnestunud või hilinenud varunduse ja andmebaasi vigade kohta; teavitusreeglid, kanalid (veebikonks ja e-post on demokanalid) ja **hooldusteade**, mida näidatakse kõigile kasutajatele ekraani allservas.
 - **Jõudlus**: viimase koormustesti tulemused vastamisaja nõuete kaupa.
 

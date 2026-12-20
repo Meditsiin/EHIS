@@ -48,6 +48,14 @@ test('legacy prose, repeated headings, hidden notes and incomplete histories do 
   assert.equal(carryHistory({ ...record, notes: [] }, encounterId, kind, [{ ...seedNursingEntries[0], patientId: 'DEMO-OTHER' }]), undefined);
 });
 
+test('a signed free-text nursing history counts as the latest assessment without inferred answers', () => {
+  const note = { ...history('en'), id: 'free', body: 'Calm, walks alone, eats well.' };
+  const [latest] = nursingAssessments({ notes: [note] }, []);
+  assert.equal(latest.noteId, 'free');
+  assert.deepEqual(latest.answers, {});
+  assert.equal(latest.note, 'Calm, walks alone, eats well.');
+});
+
 test('handover excludes cancelled results and future records and lists unfinished interventions with their due times', () => {
   const since = '2026-12-04T07:00:00+02:00', future = '2026-12-04T12:00:00+02:00';
   const sections = handoverSections({ ...record, notes: [{ ...history('en'), time: future }],

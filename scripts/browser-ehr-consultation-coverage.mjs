@@ -55,7 +55,7 @@ await withEhrBrowser(async ({browser,url}) => {
     await admin.locator('.consult-grid').waitFor();
     const ed = admin.locator('[data-roster-scope="ed"]');
     const wards = admin.locator('[data-roster-scope="wards"]');
-    // Only emergency department staff start on the ED scope; others see every duty (SIM13 0H7).
+    // Only emergency department staff start on the ED scope; others see every duty.
     assert.equal(await admin.locator('[data-roster-scope=""]').getAttribute('aria-pressed'),'true');
     await ed.click();
     assert.equal(await ed.getAttribute('aria-pressed'),'true');
@@ -85,6 +85,16 @@ await withEhrBrowser(async ({browser,url}) => {
     assert.equal(await admin.locator('.consult-grid tbody tr').count(),31);
     assert.match(await admin.locator('.consult-grid thead').innerText(),lang === 'et' ? /Sisehaiguste valvearst \(II ring\)/i : /Internal medicine on call \(II\)/i);
     await sizes(admin,'.consultant-roster');
+    // The page, not the month card, scrolls vertically, and the date header stays in view.
+    assert.ok(await admin.locator('.consult-grid').evaluate(el => el.scrollHeight <= el.clientHeight + 1));
+    const headTop = await admin.evaluate(async () => {
+      scrollBy(0,600);
+      await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const top = document.querySelector('.consult-grid thead th').getBoundingClientRect().top;
+      scrollTo(0,0);
+      return top;
+    });
+    assert.ok(headTop >= 0 && headTop < 40, 'roster header top ' + headTop);
     await admin.locator('[data-scheduling-prefix="consult-roster"] [data-scheduling-shift="1"]').click();
     const cell = admin.locator('[data-duty-date="2027-01-03"][data-duty-id="IM-CALL"]');
     await cell.click();
@@ -148,7 +158,7 @@ await withEhrBrowser(async ({browser,url}) => {
     const assigned = await signIn('demo-siim',lang,390);
     await navigate(assigned,'tasks');
     const task = assigned.locator('.work-task').filter({hasText:'Fictional review ' + lang}).first();
-    // SIM13 0S10: the recipient accepts from the row; the request opens with Answer and the row offers Answer too.
+    // the recipient accepts from the row; the request opens with Answer and the row offers Answer too.
     await task.locator('[data-referral-action="accept"]').click();
     await assigned.locator('dialog [data-referral-answer]').waitFor();
     await assigned.locator('dialog .close-button').click();

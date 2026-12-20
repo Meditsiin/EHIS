@@ -4,12 +4,19 @@ import { fixture } from './ehr-fixture.mjs';
 import { defaultNurse } from '../ehr/care-teams.js';
 import { seedAdminConfig } from '../ehr/admin.js';
 import { capacityCensus, used, planned, treatingId } from '../ehr/bed-capacity.js';
+import { today } from '../ehr/model.js';
+import { receivingDepartment, stepDownDepartment } from '../ehr/bed-capacity-view.js';
 
 const row = (departmentId, general, intensive = 0, protectedBeds = []) => ({ departmentId, general, intensive, protectedBeds });
 const byWard = (data, id) => data.capacity.wards.find(item => item.wardId === id);
 const total = (data, id) => data.capacity.totals.find(item => item.departmentId === id);
 const stay = record => record.encounters.find(item => item.type === 'Inpatient' && item.status === 'Active');
 const patient = (data, id) => data.records.find(record => record.patient.id === id);
+
+test('a transfer to a ward of another department defaults to that department; nurses keep the step-down rule', () => {
+  assert.deepEqual([receivingDepartment('Ward 4B', 'Psychiatric ward'), receivingDepartment('Psychiatric ward', 'Ward 4B'), receivingDepartment('Ward 4B', 'Ward 4A'), receivingDepartment('ICU', 'Ward 3A')], ['psychiatry', 'medicine', null, 'surgery']);
+  assert.deepEqual([stepDownDepartment('Ward 4B', 'Psychiatric ward'), stepDownDepartment('ICU', 'Ward 3A')], [null, 'surgery']);
+});
 
 test('an extra general bed in place of intensive care shows a type excess without double-counting the patient', () => {
   const census = beds => capacityCensus(beds.map(bed => ({
@@ -57,7 +64,10 @@ test('physical nursing follows the bed while the doctor, department and overflow
     assert.equal(changed.status, 200, changed.data.error);
     assert.equal(used(total(changed.data, 'nephrology')), 1);
     assert.equal(stay(patient(changed.data, id)).responsibleUserId, 'demo-andres');
-    assert.equal((await doctor(path + '/details/location', 'PUT', { value: { setting: 'Inpatient', ward: 'Ward 4B', bed: '11' } })).status, 200);
+    const returnToWard = () => doctor(path + '/details/location', 'PUT', { value: { setting: 'Inpatient', ward: 'Ward 4B', bed: '11' } });
+    assert.equal((await returnToWard()).status, 409, 'The previous bed is awaiting cleaning');
+    assert.equal((await doctor('/beds/4b-11', 'PUT', { status: 'Available' })).status, 200);
+    assert.equal((await returnToWard()).status, 200);
     assert.equal(patient((await renal('/workspace')).data, id).restricted, true);
     const report = await doctor('/reports/bed-capacity');
     assert.equal(report.status, 200, report.data.error);
@@ -121,5 +131,47 @@ test('shared plans validate capacity, date limits, protections, access and versi
     assert.equal(ward.rows[0].general, 8);
     assert.equal(ward.rows[1].overflow, 1);
     assert.equal((await admin(url, 'PUT', body)).status, 409);
+  } finally { await app.close(); }
+});
+
+test('a head nurse with the bed manager right opens, closes and books beds in her department but does not admit', async () => {
+  const app = await fixture();
+  try {
+    const headNurse = await app.as('demo-headnurse'), wardNurse = await app.as('demo-3a-nurse');
+    const ok = response => { assert.equal(response.status, 200, response.data?.error); return response.data; };
+    const me = ok(await headNurse('/workspace')).currentUser;
+    assert.deepEqual([me.permissions.includes('manageBeds'), me.headOf], [true, null], 'The right, not department headship');
+    assert.equal((await wardNurse('/wards/3a/beds', 'POST', { number: 'T1', x: 5, y: 5, temporary: true })).status, 403, 'A ward nurse');
+    assert.equal((await headNurse('/wards/4b/beds', 'POST', { number: 'T1', x: 5, y: 5, temporary: true })).status, 403, 'Another department');
+    ok(await headNurse('/wards/3a/beds', 'POST', { number: 'T1', x: 5, y: 5, temporary: true }));
+    ok(await headNurse('/beds/3a-1', 'PUT', { status: 'Closed' }));
+    assert.equal((await wardNurse('/beds/3a-1', 'PUT', { status: 'Available' })).status, 403);
+    const booking = { patientId: 'DEMO-2062', ward: 'Ward 3A', bed: '2', from: today(), nights: 1, reason: 'Planned admission' };
+    assert.equal((await wardNurse('/bed-bookings', 'POST', booking)).status, 403);
+    const booked = ok(await headNurse('/bed-bookings', 'POST', booking)).bedBookings.find(item => item.patientId === booking.patientId && item.status === 'Booked');
+    assert.equal((await headNurse(`/bed-bookings/${booked.id}/admit`, 'POST', { expectedVersion: booked.version })).status, 403, 'She does not admit');
+    assert.equal((await headNurse(`/bed-bookings/${booked.id}/cancel`, 'POST', { expectedVersion: booked.version, reason: '' })).status, 400, 'A reason is required');
+    ok(await headNurse(`/bed-bookings/${booked.id}/cancel`, 'POST', { expectedVersion: booked.version, reason: 'Bed needed for casualties' }));
+  } finally { await app.close(); }
+});
+
+test('a bed manager cancels only their department\'s bookings and gains no chart access', async () => {
+  const ok = response => { assert.equal(response.status, 200, JSON.stringify(response.data)); return response.data; };
+  const nora = 'DEMO-2062';
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres');
+    const headNurse = await app.as('demo-headnurse'), wardNurse = await app.as('demo-3a-nurse');
+    const restricted = async () => ok(await headNurse('/workspace')).records.find(item => item.patient.id === nora)?.restricted;
+    assert.equal(await restricted(), true, 'The head nurse does not read the chart');
+    const book = async (ward, bed) => ok(await doctor('/bed-bookings', 'POST', { patientId: nora, ward, bed, from: today(), nights: 1, reason: 'Planned admission' }))
+      .bedBookings.find(item => item.patientId === nora && item.ward === ward && item.status === 'Booked');
+    const ward3a = await book('Ward 3A', '1'), ward4b = await book('Ward 4B', '11');
+    const cancel = (user, item) => user(`/bed-bookings/${item.id}/cancel`, 'POST', { expectedVersion: item.version, reason: 'Bed needed for another patient' });
+    assert.equal((await cancel(wardNurse, ward3a)).status, 403, 'A ward nurse does not manage bookings');
+    assert.equal((await cancel(headNurse, ward4b)).status, 403, 'Another department\'s booking needs chart access');
+    ok(await cancel(headNurse, ward3a));
+    assert.equal(ok(await doctor('/workspace')).bedBookings.find(item => item.id === ward3a.id).status, 'Cancelled');
+    assert.equal(await restricted(), true, 'Cancelling grants no chart access');
   } finally { await app.close(); }
 });

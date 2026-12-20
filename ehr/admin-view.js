@@ -11,7 +11,7 @@ import { patientPicker } from './patient-search.js';
 import { staffPicker, staffPickerValues } from './staff-search.js';
 import {
   adminCatalogues, fieldsOf, checkItems, importRows, mergeImport, activeOn, codeOn, listOf, formNames, formFields, fieldStatistics, searchSnomed, snomedTerm,
-  harmLevels, isAdministrator, canFillForms, incidentRelated, checkFormSave,
+  harmLevels, isAdministrator, canFillForms, incidentRelated, checkFormSave, canCorrectIncidentTime,
 } from './admin.js';
 import { addButton, inputValue, richText, h, r, field, select, searchableSelect, footer, errorBox, showError, icon, sectionHeader, actionMenu, decimal, decimalText, decimalInput } from './views.js';
 import { activeEncounter } from './adt.js';
@@ -289,26 +289,48 @@ function incidentDialog(id) {
   if (!item) return;
   const admin = isAdministrator(user());
   const action = item.status === 'Reported' ? ['review', 'Start review', 'Review note'] : item.status === 'Under review' ? ['close', 'Close incident', 'Actions taken'] : null;
-  const log = item.log.map(entry => `<li>${app.stamp(entry.at)} · ${h(entry.by)} · ${h(t({ review: 'Review started', close: 'Closed', send: 'Sent to the registry (demo)' }[entry.action]))}${entry.note ? richText(entry.note) : ''}</li>`).join('');
-  const form = admin && action ? `<form id="adm-incident-form" class="stack" data-id="${h(item.id)}" data-step="${action[0]}">${field(action[2], `<textarea data-rich-text id="adm-incident-note" rows="3" maxlength="1000" aria-label="${h(t(action[2]))}" ${action[0] === 'close' ? 'required' : ''}></textarea>`)}</form>` : '';
-  const buttons = `${form ? `<button type="submit" form="adm-incident-form" class="primary-button">${h(t(action[1]))}</button>` : ''}${admin && item.status === 'Closed' && !item.registry ? `<button class="primary-button" data-adm-incident-send="${h(item.id)}">${h(t('Send to registry (demo)'))}</button>` : ''}`;
+  const log = item.log.map(entry => entry.action === 'correct-time'
+    ? `<li>${app.stamp(entry.at)} · ${h(entry.by)} · ${h(t('Event time corrected'))}<div>${app.stamp(entry.previousTime)} → ${app.stamp(entry.correctedTime)}</div><p>${h(entry.note)}</p></li>`
+    : `<li>${app.stamp(entry.at)} · ${h(entry.by)} · ${h(t({ review: 'Review started', close: 'Closed', send: 'Sent to the registry (demo)' }[entry.action]))}${entry.note ? richText(entry.note) : ''}</li>`).join('');
+  const form = admin && action ? `<form id="adm-incident-form" class="stack" data-id="${h(item.id)}" data-version="${h(item.version)}" data-step="${action[0]}">${field(action[2], `<textarea data-rich-text id="adm-incident-note" rows="3" maxlength="1000" aria-label="${h(t(action[2]))}" ${action[0] === 'close' ? 'required' : ''}></textarea>`)}</form>` : '';
+  const correct = canCorrectIncidentTime(user(), item) ? `<button class="secondary-button" data-adm-incident-correct="${h(item.id)}">${icon('edit')}${h(t('Correct event time'))}</button>` : '';
+  const buttons = `${correct}${form ? `<button type="submit" form="adm-incident-form" class="primary-button">${h(t(action[1]))}</button>` : ''}${admin && item.status === 'Closed' && !item.registry ? `<button class="primary-button" data-adm-incident-send="${h(item.id)}">${h(t('Send to registry (demo)'))}</button>` : ''}`;
   app.openDialog(item.type, `<dl class="source-details"><dt>${h(t('Patient'))}</dt><dd>${h(incidentPatient(item))}${item.encounterId ? ' · ' + h(item.encounterId) : ''}</dd><dt>${h(t('Time'))}</dt><dd>${app.stamp(item.time)}</dd>${item.unit ? `<dt>${h(t('Unit'))}</dt><dd>${h(item.unit)}</dd>` : ''}${item.related ? `<dt>${h(t('Medicine or order involved'))}</dt><dd>${r(item.related.label)}</dd>` : ''}<dt>${h(t('Harm'))}</dt><dd>${h(t(item.harm))}</dd><dt>${h(t('Status'))}</dt><dd>${h(t(item.status))}</dd><dt>${h(t('Reported by'))}</dt><dd>${h(item.reportedBy)} · ${app.stamp(item.reportedAt)}</dd><dt>${h(t('What happened'))}</dt><dd>${richText(item.description)}</dd><dt>${h(t('Immediate action'))}</dt><dd>${richText(item.action || '–')}</dd>${item.actions ? `<dt>${h(t('Actions taken'))}</dt><dd>${richText(item.actions)}</dd>` : ''}${item.registry ? `<dt>${h(t('Registry'))}</dt><dd><span class="badge teal">${h(t('Sent (demo)'))}</span> ${h(item.registry.messageId)} · ${app.stamp(item.registry.sentAt)}</dd>` : ''}</dl>${log ? `<ol class="small">${log}</ol>` : ''}${form}${errorBox()}`, buttons, 'Patient safety incident');
 }
-export function reportDialog(withPatient) {
+function correctIncidentDialog(id) {
+  const item = data().incidents.find(entry => entry.id === id);
+  if (!item || !canCorrectIncidentTime(user(), item)) return;
+  app.openDialog('Correct event time', `<form id="adm-correct-incident-form" class="stack" data-id="${h(item.id)}" data-version="${h(item.version)}">${app.timeField('adm-correct-incident-time', 'When it happened', item.time)}${field('Correction reason', '<textarea id="adm-correct-incident-reason" rows="3" maxlength="1000" required></textarea>')}${errorBox()}</form>`, footer('adm-correct-incident-form', 'Save'), 'Patient safety incident');
+}
+function saveIncidentCorrection(form) {
+  let time;
+  try { time = app.readInputTime('#adm-correct-incident-time'); } catch (error) { return showError(error.message); }
+  const id = form.dataset.id;
+  app.saveChange(`incidents/${id}/correct-time`, { expectedVersion: Number(form.dataset.version), time, reason: form.querySelector('#adm-correct-incident-reason').value }, 'Incident time corrected.', { errorId: 'dialog-error', afterSave: () => incidentDialog(id) });
+}
+// prefill (SIM16 fall event, nursing-view.js): { typeId, time, description, fallId }.
+export function reportDialog(withPatient, prefill = {}) {
   const record = withPatient ? app.record() : null, encounterId = record && app.state.encounterId !== 'all' ? app.state.encounterId : (record && activeEncounter(record)?.id) || '';
   const types = (config().incidentTypes || []).filter(item => activeOn(item, today()));
-  app.openDialog('Report incident', `<form id="adm-report-form" class="stack" data-patient="${h(record?.patient.id || '')}" data-encounter="${h(encounterId)}">${record ? `<p class="small muted">${h(record.patient.name)}${encounterId ? ' · ' + h(encounterId) : ''}</p>` : `<p class="small muted">${h(t('Not linked to a patient.'))}</p>`}<div class="field-grid">${field('Incident type', searchableSelect('adm-report-type', 'Incident type', types.map(item => [item.id, r(item.label)]), types[0]?.id))}${field('Harm', select('adm-report-harm', 'Harm', harmLevels.map(item => [item, h(t(item))]), 'No harm'))}${app.timeField('adm-report-time', 'When it happened', getDemoNow())}</div>${record ? `<div class="field-grid">${field('Unit', `<input id="adm-report-unit" maxlength="100" value="${r(record.patient.location?.ward || record.encounters.find(item => item.id === encounterId)?.location || '')}"/>`)}${field('Medicine or order involved', searchableSelect('adm-report-related', 'Medicine or order involved', [['', h(t('None'))], ...incidentRelated(record, app.state.orders || []).map(item => [item.value, r(item.label)])], ''))}</div>` : ''}${field('What happened', '<textarea data-rich-text id="adm-report-description" rows="4" maxlength="2000" required></textarea>')}${field('Immediate action', '<textarea data-rich-text id="adm-report-action" rows="2" maxlength="1000"></textarea>')}${errorBox()}</form>`, footer('adm-report-form', 'Report'), 'Patient safety incident');
+  app.openDialog('Report incident', `<form id="adm-report-form" class="stack" data-patient="${h(record?.patient.id || '')}" data-encounter="${h(encounterId)}" data-fall="${h(prefill.fallId || '')}">${record ? `<p class="small muted">${h(record.patient.name)}${encounterId ? ' · ' + h(encounterId) : ''}</p>` : `<p class="small muted">${h(t('Not linked to a patient.'))}</p>`}<div class="field-grid">${field('Incident type', searchableSelect('adm-report-type', 'Incident type', [['', '–'], ...types.map(item => [item.id, r(item.label)])], types.some(item => item.id === prefill.typeId) ? prefill.typeId : ''))}${field('Harm', select('adm-report-harm', 'Harm', harmLevels.map(item => [item, h(t(item))]), 'No harm'))}${app.timeField('adm-report-time', 'When it happened', prefill.time || getDemoNow())}</div>${record ? `<div class="field-grid">${field('Unit', `<input id="adm-report-unit" maxlength="100" value="${r(record.patient.location?.ward || record.encounters.find(item => item.id === encounterId)?.location || '')}"/>`)}${field('Medicine or order involved', searchableSelect('adm-report-related', 'Medicine or order involved', [['', h(t('None'))], ...incidentRelated(record, app.state.orders || []).map(item => [item.value, r(item.label)])], ''))}</div>` : ''}${field('What happened', `<textarea data-rich-text id="adm-report-description" rows="4" maxlength="2000" required>${h(prefill.description || '')}</textarea>`)}${field('Immediate action', '<textarea data-rich-text id="adm-report-action" rows="2" maxlength="1000"></textarea>')}${errorBox()}</form>`, footer('adm-report-form', 'Report'), 'Patient safety incident');
 }
 function saveReport(form) {
   let time;
   try { time = app.readInputTime('#adm-report-time'); } catch (error) { return showError(error.message); }
   const value = id => form.querySelector('#' + id).value;
-  app.saveChange('incidents', { patientId: form.dataset.patient || null, encounterId: form.dataset.encounter || null, typeId: value('adm-report-type'), time, harm: value('adm-report-harm'), description: value('adm-report-description'), action: value('adm-report-action'), ...(form.dataset.patient ? { unit: value('adm-report-unit').trim(), relatedId: value('adm-report-related') } : {}) }, 'Incident reported.', { errorId: 'dialog-error' });
+  app.saveChange('incidents', { patientId: form.dataset.patient || null, encounterId: form.dataset.encounter || null, typeId: value('adm-report-type'), time, harm: value('adm-report-harm'), description: value('adm-report-description'), action: value('adm-report-action'), ...(form.dataset.patient ? { unit: value('adm-report-unit').trim(), relatedId: value('adm-report-related') } : {}), ...(form.dataset.fall ? { fallId: form.dataset.fall } : {}) }, 'Incident reported.', { errorId: 'dialog-error' });
 }
 
 // ---- Chart: configured forms of the selected encounter ----
 const storedValues = (patientId, encounterId) => data().formValues.filter(item => item.patientId === patientId && item.encounterId === encounterId);
-export const incidentButton = () => `<button class="text-button" data-adm-incident-new="chart">${h(t('Report incident'))}</button>`;
+const chartReports = (record = app.record(), state = app.state) => (state.admin?.incidents || []).filter(item => item.patientId === record?.patient.id && item.reportedById === state.currentUser?.id).toSorted((a, b) => b.reportedAt.localeCompare(a.reportedAt));
+function chartReportsDialog() {
+  const reports = chartReports();
+  if (!reports.length) return;
+  app.openDialog('My incident reports', `<ul class="stack">${reports.map(item => `<li><button class="text-button" data-adm-incident="${h(item.id)}">${r(item.type)} · ${app.stamp(item.time)}</button> · ${h(t(item.status))}</li>`).join('')}</ul>`);
+}
+export const myIncidentReportsButton = (record, state) => chartReports(record, state).length ? `<button class="text-button" data-adm-incident-reports>${h(t('My incident reports'))}</button>` : '';
+export const incidentButton = () => `<button class="text-button" data-adm-incident-new="chart">${icon('plus')}${h(t('Report incident'))}</button>${myIncidentReportsButton()}`;
 // The configured forms of the selected visit, shown with its specialty records.
 export function chartForms() {
   const record = app.record(), encounterId = app.state.encounterId;
@@ -340,7 +362,7 @@ function formFieldsBody(fields, stored, editable, catalogue = config()) {
     const current = stored.find(item => item.fieldId === definition.id);
     if (definition.type === 'SNOMED CT concept' && !catalogue.snomed?.length && !current && definition.required !== 'Yes') return '';
     const meta = current ? `<small class="muted">${h(current.by)} · ${app.stamp(current.at)}</small>` : '';
-    return `<div class="field adm-form-field" data-field="${h(definition.id)}"><span>${r(definition.label)}${definition.required === 'Yes' ? ' *' : ''}${definition.code ? ` <span class="small muted">${h(definition.code)}</span>` : ''}</span>${editable ? control(definition, current, catalogue) : current && definition.type === 'Text' ? richText(current.value) : `<span>${current ? h(fieldText(definition, current.value)) : '–'}</span>`}${meta}</div>`;
+    return `<div class="field adm-form-field" data-field="${h(definition.id)}"><span>${r(definition.label)}${definition.required === 'Yes' ? ' *' : ''}${definition.code && app.state.currentUser?.admin ? ` <span class="small muted">${h(definition.code)}</span>` : ''}</span>${editable ? control(definition, current, catalogue) : current && definition.type === 'Text' ? richText(current.value) : `<span>${current ? h(fieldText(definition, current.value)) : '–'}</span>`}${meta}</div>`;
   }).join('');
 }
 function formDialog(form) {
@@ -388,7 +410,6 @@ function duplicates() {
   const name = id => { const patient = records.find(item => item.patient.id === id)?.patient; return patient ? `${patient.name} · ${patient.personalCode} · ${patient.id}` : id; };
   return `<section class="panel"><div class="panel-header"><div><h2>${h(t('Possible duplicates'))}</h2><p>${h(t('Records that doctors, nurses or administrators marked as a duplicate of another record. Open the duplicate to merge it into the correct record, correct its identity or clear the mark.'))}</p></div></div>${marked.length ? `<div class="table-scroll"><table><thead><tr><th>${h(t('Record'))}</th><th>${h(t('Duplicate of'))}</th><th>${h(t('Reason'))}</th><th>${h(t('Marked by'))}</th></tr></thead><tbody>${marked.map(item => `<tr><td><button class="text-button" data-adt-open="${h(item.patient.id)}">${h(name(item.patient.id))}</button></td><td>${h(name(item.patient.possibleDuplicate.of))}</td><td>${h(item.patient.possibleDuplicate.reason)}</td><td>${h(item.patient.possibleDuplicate.by)} · ${app.stamp(item.patient.possibleDuplicate.at)}</td></tr>`).join('')}</tbody></table></div>` : `<p class="empty">${h(t('No records are marked as possible duplicates.'))}</p>`}</section>`;
 }
-export const adminTabs = [['catalogues', 'Catalogues'], ['organisation', 'Organisation'], ['fields', 'Data fields'], ['safety', 'Patient safety'], ['duplicates', 'Possible duplicates']];
 export function renderAdminTab(id) {
   if (id === 'duplicates') return duplicates();
   if (id === 'catalogues') return `<section class="panel">${catalogueList()}</section>`;
@@ -412,7 +433,7 @@ export function installAdminView(context) {
     }
   });
   const click = event => {
-    const target = event.target.closest('[data-adm-edit], [data-adm-field], [data-adm-import], [data-adm-versions], [data-adm-preview], [data-adm-move], [data-adm-restore], [data-adm-delete-version], [data-adm-incident], [data-adm-incident-new], [data-adm-incident-send], [data-adm-form], [data-adm-test], [data-adm-publish]');
+    const target = event.target.closest('[data-adm-edit], [data-adm-field], [data-adm-import], [data-adm-versions], [data-adm-preview], [data-adm-move], [data-adm-restore], [data-adm-delete-version], [data-adm-incident], [data-adm-incident-new], [data-adm-incident-send], [data-adm-incident-correct], [data-adm-incident-reports], [data-adm-form], [data-adm-test], [data-adm-publish]');
     if (!target) return;
     const { dataset } = target;
     if (dataset.admEdit) return editorDialog(dataset.admEdit);
@@ -434,6 +455,8 @@ export function installAdminView(context) {
         : app.saveChange(`${source.path}/versions/${dataset.admDeleteVersion}/delete`, { expectedVersion: source.version }, 'Version deleted.', { errorId: 'dialog-error' });
     }
     if (dataset.admIncident) return incidentDialog(dataset.admIncident);
+    if (dataset.admIncidentCorrect) return correctIncidentDialog(dataset.admIncidentCorrect);
+    if (target.hasAttribute('data-adm-incident-reports')) return chartReportsDialog();
     if (target.hasAttribute('data-adm-incident-new')) return reportDialog(dataset.admIncidentNew === 'chart');
     if (dataset.admIncidentSend) { const item = data().incidents.find(entry => entry.id === dataset.admIncidentSend); return app.saveChange(`incidents/${item.id}/send`, { expectedVersion: item.version }, 'Incident sent to the registry (demo).', { errorId: 'dialog-error' }); }
     if (dataset.admForm) return formDialog(dataset.admForm);
@@ -489,6 +512,7 @@ export function installAdminView(context) {
     if (form.id === 'adm-import') return saveImport();
     if (form.id === 'adm-report-form') return saveReport(form);
     if (form.id === 'adm-form') return saveForm(form);
-    if (form.id === 'adm-incident-form') { const item = data().incidents.find(entry => entry.id === form.dataset.id); app.saveChange(`incidents/${item.id}/${form.dataset.step}`, { expectedVersion: item.version, note: form.querySelector('#adm-incident-note').value }, form.dataset.step === 'close' ? 'Incident closed.' : 'Review started.', { errorId: 'dialog-error' }); }
+    if (form.id === 'adm-correct-incident-form') return saveIncidentCorrection(form);
+    if (form.id === 'adm-incident-form') app.saveChange(`incidents/${form.dataset.id}/${form.dataset.step}`, { expectedVersion: Number(form.dataset.version), note: form.querySelector('#adm-incident-note').value }, form.dataset.step === 'close' ? 'Incident closed.' : 'Review started.', { errorId: 'dialog-error' });
   });
 }

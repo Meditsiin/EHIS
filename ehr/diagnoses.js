@@ -4,7 +4,7 @@ import { queueSearchPages, cancelSearch } from './catalogue-client.js';
 // Encounter diagnoses (ICD-10) and the problem list, shared by the browser and the API.
 import { getDemoNow, tallinnDate } from './model.js';
 import { findIcd10, icd10Name, rememberDiagnosis } from './icd10.js';
-import { t, getLanguage, recordText } from './i18n.js';
+import { t, getLanguage, recordText, localeTag } from './i18n.js';
 import { allows } from './permissions.js';
 import { addButton, inputValue, h, r, actionMenu, sectionHeader, errorBox, footer } from './views.js';
 import { aiEnabled, aiNotice } from './ai.js';
@@ -95,19 +95,39 @@ export function draftDiagnosis(input, record, current = null, catalogue) {
     if (input.kind === 'Main' && others.some(item => item.kind === 'Main')) invalid('This encounter already has a main diagnosis. Change that one to secondary first.', true);
     if (others.some(item => item.code === input.code)) invalid('This diagnosis is already recorded for this encounter.', true);
   }
-  return { encounterId, code: input.code, kind: input.kind, certainty: input.certainty, onset, status: input.status, onProblemList: input.onProblemList, occurrence, side };
+  return { encounterId, code: input.code, kind: input.kind, certainty: input.certainty, onset, status: input.status, onProblemList: input.onProblemList, occurrence, side, ...portalHold(input, current) };
+}
+// A doctor may hold a diagnosis or a discharge document back from the patient portal until a date (shown from that day), with a reason.
+// Left out, a change keeps the recorded hold; an empty date removes it.
+export function portalHold(input, current) {
+  const until = input.portalHoldUntil === undefined ? current?.portalHoldUntil ?? null : input.portalHoldUntil || null;
+  const reason = input.portalHoldReason === undefined ? current?.portalHoldReason ?? null : input.portalHoldReason;
+  if (until === null) return { portalHoldUntil: null, portalHoldReason: null };
+  if (typeof until !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(until) || Number.isNaN(Date.parse(until + 'T00:00:00Z')) || new Date(until + 'T00:00:00Z').toISOString().slice(0, 10) !== until
+    || (until !== current?.portalHoldUntil && until <= tallinnDate(getDemoNow()))) invalid('Enter a portal hold date after today.');
+  if (typeof reason !== 'string' || !reason.trim() || reason.length > 200 || /[\u0000-\u001f\u007f]/.test(reason)) invalid('Give the reason for holding it back from the portal (up to 200 characters).');
+  return { portalHoldUntil: until, portalHoldReason: reason.trim() };
+}
+export const portalHeld = item => Boolean(item?.portalHoldUntil) && item.portalHoldUntil > tallinnDate(getDemoNow());
+// The hold editor (date and reason), folded away unless a hold is set; `prefix` names the form's fields (dx-, epi-).
+export function portalHoldFields(prefix, values, off = '') {
+  const tomorrow = new Date(Date.parse(tallinnDate(getDemoNow()) + 'T00:00:00Z') + 86400000).toISOString().slice(0, 10);
+  return `<details class="portal-hold"${values?.portalHoldUntil ? ' open' : ''}><summary>${h(t('Hold back from the patient portal'))}</summary><div class="field-grid">`
+    + `<label class="field">${h(t('Show in the portal from'))}<input type="date" id="${prefix}portalHoldUntil" min="${tomorrow}" value="${h(values?.portalHoldUntil || '')}" ${off}/></label>`
+    + `<label class="field">${h(t('Reason for holding back'))}<input id="${prefix}portalHoldReason" maxlength="200" autocomplete="off" value="${h(values?.portalHoldReason || '')}" ${off}/></label></div></details>`;
 }
 
 // Browser: the Chart's diagnoses block and the add/edit dialog. `bindDiagnoses` receives the app's helpers once.
 let app = null;
 const name = (code, item) => (typeof item?.name === 'string' ? getLanguage() === 'et' ? item.et : item.name : item?.name?.[getLanguage()]) || icd10Name(code, getLanguage(), app?.state.admin?.config?.diagnosisCodes, tallinnDate(getDemoNow()));
 const writer = () => app.state.role === 'clinician' && canDiagnose(app.state.currentUser);
+const holdDay = value => new Intl.DateTimeFormat(localeTag(), { timeZone: 'UTC', day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(value + 'T00:00:00Z'));
 function row(item, record, problem = false) {
   const main = !problem && item.kind === 'Main';
   const metadata = [item.kind, item.certainty, item.occurrence || diagnosisOccurrence(record, item.code, item.encounterId), item.status].map(value => t(value)).join(' · ');
   const flags = [!problem && item.kind !== 'Secondary' && item.kind, item.certainty === 'Suspected' && item.certainty, item.status !== 'Active' && item.status].filter(Boolean);
   return `<button class="encounter-item chart-diagnosis${main ? ' chart-main-diagnosis' : ''}" data-dx-open="${h(item.id)}" title="${h(metadata)}">
-    <span class="chart-diagnosis-code">${h(item.code)}</span><span>${h(name(item.code, item))}${h(sideSuffix(item))}${flags.length ? ` <span class="chart-diagnosis-flags">${flags.map(value => h(t(value))).join(' · ')}</span>` : ''}</span>
+    <span class="chart-diagnosis-code">${h(item.code)}</span><span>${h(name(item.code, item))}${h(sideSuffix(item))}${flags.length ? ` <span class="chart-diagnosis-flags">${flags.map(value => h(t(value))).join(' · ')}</span>` : ''}${portalHeld(item) ? ` <span class="chart-diagnosis-flags">${h(t('Held from the portal until {date}', { date: holdDay(item.portalHoldUntil) }))}</span>` : ''}</span>
   </button>`;
 }
 
@@ -139,7 +159,7 @@ export function diagnosesBlock() {
 }
 
 const option = (value, selected) => `<option value="${h(value)}" ${value === selected ? 'selected' : ''}>${h(t(value))}</option>`;
-const results = rows => rows.map(item => `<button type="button" class="rx-result" data-dx-pick="${h(item.code)}"><strong>${h(item.code)} · ${h(name(item.code, item))}</strong>${item.release ? `<span class="small muted">${h(item.release)}</span>` : ''}</button>`).join('') || `<p class="empty">${h(t('No diagnoses match. Try a code or another word.'))}</p>`;
+const results = rows => rows.map(item => `<button type="button" class="rx-result" data-dx-pick="${h(item.code)}"><strong>${h(item.code)} · ${h(name(item.code, item))}</strong>${item.release ? `<span class="small muted">${r(item.release)}</span>` : ''}</button>`).join('') || `<p class="empty">${h(t('No diagnoses match. Try a code or another word.'))}</p>`;
 // Runs once after a diagnosis opened by newDiagnosis(code, then) is saved (e.g. the discharge summary reopens).
 let diagnosisSaved = null;
 function showDiagnosis(id, encounterId) {
@@ -156,7 +176,7 @@ function showDiagnosis(id, encounterId) {
   app.openDialog(current ? 'Diagnosis' : 'Add diagnosis', `<form id="dx-form" class="note-form" data-id="${h(current?.id || '')}" data-encounter="${h(encounter.id)}"><p class="small muted">${h(t('Encounter'))}: ${h(recordText(encounter.label))}</p>`
     + `<label class="field">${h(t('Diagnosis'))}<input type="search" id="dx-search" aria-label="${h(t('Diagnosis'))}" aria-expanded="false" aria-controls="dx-results" placeholder="${h(t('ICD-10 code or any word of the name'))}" autocomplete="off" spellcheck="false" value="${values.code ? h(`${values.code} · ${name(values.code)}`) : ''}" ${off}/></label><input type="hidden" id="dx-code" value="${h(values.code)}"/><div id="dx-results" class="rx-results search-popup" popover="manual" hidden aria-label="${h(t('Matching diagnoses'))}"></div>`
     + reuse + `<div class="field-grid">${select('kind', 'Diagnosis type', diagnosisKinds)}${select('certainty', 'Certainty', diagnosisCertainties)}${select('status', 'Status', diagnosisStatuses.slice(0, current ? 3 : 2))}${select('occurrence', 'First or repeated', diagnosisOccurrences)}<label class="field">${h(t('Side (optional)'))}<span class="select-wrap"><select id="dx-side" aria-label="${h(t('Side (optional)'))}" ${off}><option value="">${h(t('Not applicable'))}</option>${diagnosisSides.map(item => option(item, values.side)).join('')}</select></span></label><label class="field">${h(t('Onset (optional)'))}<input type="date" id="dx-onset" aria-label="${h(t('Onset (optional)'))}" max="${tallinnDate(getDemoNow())}" value="${h(values.onset || '')}" ${off}/></label></div>`
-    + `<label class="check-row"><input type="checkbox" id="dx-problem" ${values.onProblemList ? 'checked' : ''} ${off}/>${h(t('Show on the problem list'))}</label>`
+    + `<label class="check-row"><input type="checkbox" id="dx-problem" ${values.onProblemList ? 'checked' : ''} ${off}/>${h(t('Show on the problem list'))}</label>` + portalHoldFields('dx-', values, off)
     + (current ? `<p class="small muted">${h(t('Recorded by {author}', { author: current.author }))} · ${app.stamp(current.time)}${current.updatedBy ? ' · ' + h(t('Changed by {author}', { author: current.updatedBy })) : ''}</p>${current.copiedFrom ? `<p class="feedback" data-dx-provenance>${h(t('Reused from {encounter}, recorded by {author} at {time}.', { encounter: recordText(record.encounters.find(item => item.id === current.copiedFrom.encounterId)?.label || current.copiedFrom.encounterId), author: current.copiedFrom.recordedBy, time: app.stamp(current.copiedFrom.recordedAt) }))}</p>` : ''}` : '')
     + `${errorBox('dx-error')}</form>`,
   `${current ? `<button class="secondary-button" data-history="${h(current.id)}">${h(t('Revision history'))}</button>` : ''}${editable ? footer('dx-form', current ? 'Save changes' : 'Add diagnosis') : ''}`, 'Diagnoses');
@@ -255,17 +275,17 @@ function pick(code) {
 const diagnosisEditors = new WeakMap();
 function diagnosisInput(dialog) {
   const value = id => inputValue(dialog.querySelector('#dx-' + id));
-  return { code: value('code'), kind: value('kind'), certainty: value('certainty'), onset: value('onset') || null, status: value('status'), onProblemList: dialog.querySelector('#dx-problem').checked, occurrence: value('occurrence'), side: value('side') || null };
+  return { code: value('code'), kind: value('kind'), certainty: value('certainty'), onset: value('onset') || null, status: value('status'), onProblemList: dialog.querySelector('#dx-problem').checked, occurrence: value('occurrence'), side: value('side') || null, portalHoldUntil: value('portalHoldUntil') || null, portalHoldReason: value('portalHoldReason') || null };
 }
 function diagnosisEditor(form, current) {
   const panel = document.createElement('section');
   panel.hidden = true;
   form.append(panel);
   const labels = { code: 'Diagnosis', kind: 'Diagnosis type', certainty: 'Certainty', status: 'Status',
-    side: 'Side (optional)', onset: 'Onset (optional)', occurrence: 'First or repeated', onProblemList: 'Problem list' };
+    side: 'Side (optional)', onset: 'Onset (optional)', occurrence: 'First or repeated', onProblemList: 'Problem list', portalHoldUntil: 'Show in the portal from', portalHoldReason: 'Reason for holding back' };
   return versionedEditor({
     original: current, panel, labels, read: () => diagnosisInput(form),
-    project: item => ({ ...item, side: item.side || null, onset: item.onset || null }),
+    project: item => ({ ...item, side: item.side || null, onset: item.onset || null, portalHoldUntil: item.portalHoldUntil || null, portalHoldReason: item.portalHoldReason || null }),
     canApply: latest => latest.status !== 'Entered in error',
     write(changes) {
       for (const { key, saved } of changes) {

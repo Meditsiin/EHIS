@@ -27,13 +27,8 @@
 .ops-series td {white-space:nowrap}
 .ops-bar {display:inline-block;height:8px;background:var(--accent);border-radius:2px;margin-right:6px;vertical-align:middle;opacity:.6}
 .ops-save {align-items:end}
-.ops-help {display:grid;grid-template-columns:220px minmax(0,1fr);gap:12px;align-items:start}
 .ops-help>* {min-width:0}
-.ops-doc-list {display:grid;gap:6px;position:sticky;top:12px}
-.ops-doc-link {display:grid;text-align:left;border:1px solid var(--line);background:var(--surface);border-radius:8px;padding:8px 10px}
-.ops-doc-link[aria-pressed=true] {border-color:var(--accent);background:var(--hover)}
-.ops-doc-link small {color:var(--muted)}
-.ops-help-search {flex:1 1 220px;min-width:0;max-width:100%}
+.ops-help-search {max-width:36rem}
 .ops-help-search input {min-width:0}
 .ops-doc {padding:8px 24px 24px;line-height:1.55;overflow-wrap:anywhere}
 .ops-doc h2 {font-size:1.35rem}
@@ -72,12 +67,10 @@ body:has(.flowsheet-panel) .ops-banner-env.ops-environment-only {left:0;bottom:1
 [hidden]+.char-count {display:none}
 .ops-print-frame {position:fixed;width:0;height:0;border:0;visibility:hidden}
 @media (max-width:780px) {
-  .ops-help {grid-template-columns:minmax(0,1fr)}
-  .ops-doc-list {position:static;grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}
   .ops-doc {padding:4px 12px 16px}
 }
 @media print {
-  .sidebar, .topbar, .workspace-heading, .ops-doc-list, .ops-banner, .feedback {display:none !important}
+  .sidebar, .topbar, .workspace-heading, .ops-help-search, .ops-banner, .feedback {display:none !important}
   .ops-help {display:block}
   .ops-doc {border:0;box-shadow:none}
 }

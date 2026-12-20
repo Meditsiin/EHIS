@@ -16,6 +16,23 @@ function context(user = doctor) {
 }
 const result = (id, patientId, version = 1) => ({ id, patientId, encounterId: 'current', version, status: 'Released', label: 'Renal results', releasedAt: '2026-12-04T09:00:00+02:00', values: { potassium: 6.8 } });
 
+test('an overdue nursing handover still names the nurse when escalated to a doctor', () => {
+  const input = context();
+  input.state.demoUsers = [doctor, nurse];
+  const task = { id: 'T1', patientId: 'P2', assignedTo: nurse.id, assignedBy: 'Siim Pärn', kind: 'nursing', careTransitionId: 'FLOW-1',
+    label: 'Acknowledge nursing handover', priority: 'High', status: 'open', dueAt: '2026-12-04T09:00:00+02:00',
+    escalation: { userId: doctor.id, userName: doctor.name, dueAt: '2026-12-04T09:30:00+02:00' } };
+  input.state.tasks = [task, { ...task, id: 'hidden', patientId: 'HIDDEN' }];
+  const assigned = user => clinicalWorkItems({ ...input, user }).filter(item => item.kind === 'task');
+  const [alert] = assigned(doctor);
+  assert.equal(alert.owner, nurse.name);
+  assert.equal(alert.escalated, doctor.name);
+  assert.equal(alert.actionLabel, 'Review handover');
+  assert.deepEqual(assigned(nurse).map(item => item.action.sourceId), ['T1']);
+  task.status = 'done';
+  assert.deepEqual(assigned(doctor), []);
+});
+
 test('work overview scopes released results and unfinished notes to real chart and note permissions', () => {
   const input = context();
   input.state.labResults = [result('L1', 'P1'), result('L2', 'P2'), result('LH', 'HIDDEN')];
@@ -148,7 +165,7 @@ test('summary escapes patient content and exposes source actions, owner and wait
   assert.equal((compact.match(/data-work-kind=/g) || []).length, 12, 'Remaining work stays reachable in native details');
 });
 
-test('SIM12 5O1: a portal message awaiting a reply reaches the care team doctor’s work overview', () => {
+test('a portal message awaiting a reply reaches the care team doctor’s work overview', () => {
   const input = context();
   const message = { id: 'interop-PM1', type: 'interface', label: 'Message from the patient (portal)', status: 'Awaiting reply', detail: 'Can I take ibuprofen?', time: '2026-12-04T09:00:00+02:00' };
   input.records[0].events = [message, { ...message, id: 'interop-PM2', status: 'Done' }];
@@ -174,7 +191,7 @@ test('the worklist uses the same instant for escalation eligibility and ownershi
   assert.equal(clinicalWorkItems({ ...input, now: dueAt }).find(item => item.kind === 'result').owner, doctor.name);
 });
 
-test('SIM14 3N2: a high-priority task is marked urgent and listed first, like an urgent message', () => {
+test('a high-priority task is marked urgent and listed first, like an urgent message', () => {
   const input = context();
   input.state.tasks = [
     { id: 'T-NORMAL', patientId: 'P1', assignedTo: doctor.id, kind: 'review', status: 'open', priority: 'Normal', label: 'Routine review', dueAt: '2026-12-04T06:00:00+02:00' },

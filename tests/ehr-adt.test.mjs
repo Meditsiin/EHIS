@@ -15,6 +15,7 @@ import { demoPassword, openSecurity } from '../server/ehr-security.mjs';
 import { serviceRows } from '../ehr/billing.js';
 import { seedAdminConfig } from '../ehr/admin.js';
 import { caseDuration } from '../ehr/patient-case.js';
+import { emergencyPatients } from '../ehr/emergency.js';
 
 const maya = 'DEMO-2048', leo = 'DEMO-2051';
 const newCode = '38001085718', otherCode = '49403136526';
@@ -130,7 +131,10 @@ test('a bedless inpatient can be discharged and reopened without cleaning a none
 });
 
 test('personal identification codes are checksum-validated and encode birth date and sex', () => {
-  for (const { patient } of patientRecords) assert.equal(parsePersonalCode(patient.personalCode), null);
+  for (const { patient } of patientRecords) {
+    // The temporary-case exercise needs an existing identified record the registration form can match.
+    assert.deepEqual(parsePersonalCode(patient.personalCode), patient.id === 'DEMO-2070' ? { dob: patient.dob, sex: patient.sex } : null, patient.id);
+  }
   assert.deepEqual(parsePersonalCode(newCode), { dob: '1980-01-08', sex: 'Male' });
   assert.deepEqual(parsePersonalCode(otherCode), { dob: '1994-03-13', sex: 'Female' });
   assert.equal(parsePersonalCode('38001085719'), null, 'Wrong check digit');
@@ -421,7 +425,7 @@ test('a day care case shows its hours and continues as an inpatient stay in the 
     const record = recordOf(changed.data, id);
     assert.deepEqual(record.encounters.map(item => [item.id, item.type, item.status]), [[visit.id, 'Inpatient', 'Active']], 'One case, not a second one');
     assert.deepEqual([record.encounters[0].typeChanges[0].from, record.encounters[0].typeChanges[0].reason, record.patient.location.bed], ['Outpatient', 'Needs overnight observation', null]);
-    // SIM14 0O4: the visit start reads as the visit, the admission as the time of the change.
+    // The visit start reads as the visit, the admission as the time of the change.
     assert.deepEqual(record.events.filter(event => event.encounterId === visit.id).map(event => [event.label, event.time]), [['Visit started', visit.start], ['Admitted', record.encounters[0].typeChanges[0].at]]);
     const allocated = await alex(`/patients/${id}/details/location`, 'PUT', { value: { setting: 'Inpatient', ward: 'Ward 4B', bed: '11' } });
     assert.equal(allocated.status, 200, allocated.data.error);
@@ -460,6 +464,32 @@ test('an admission is cancelled through revision history; transfers show on the 
   } finally { await app.close(); }
 });
 
+test('only a vacated bed enters cleaning and its release is audited before reuse', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as(), path = `/patients/${maya}/encounters/current`;
+    const toICU = { ward: 'ICU', bed: '1', reason: 'Escalation' };
+    const moved = await doctor(`${path}/transfer`, 'POST', toICU);
+    assert.equal(moved.status, 200, moved.data.error);
+    assert.equal(moved.data.bedStatuses['4b-12'], 'Cleaning');
+    const back = { ward: 'Ward 4B', bed: '12', reason: 'Step-down' };
+    assert.equal((await doctor(`${path}/transfer`, 'POST', back)).status, 409);
+    const log = (await doctor('/admin/audit?types=bed')).data.entries;
+    assert.deepEqual(log.map(item => [item.entityId, item.before.status, item.after.status]), [['4b-12', 'Occupied', 'Cleaning']]);
+    assert.equal((await doctor('/beds/4b-12', 'PUT', { status: 'Available' })).status, 200);
+    const returned = await doctor(`${path}/transfer`, 'POST', back);
+    assert.equal(returned.status, 200, returned.data.error);
+    assert.equal(returned.data.bedStatuses['icu-1'], 'Cleaning');
+    const partner = await doctor(`${path}/provider-transfer`, 'POST', { ...back, providerId: 'lakeside', responsibleUserId: 'demo-andres' });
+    assert.equal(partner.status, 200, partner.data.error);
+    assert.deepEqual(partner.data.bedStatuses, returned.data.bedStatuses);
+    const stay = activeEncounter(recordOf(partner.data, maya), 'Inpatient');
+    const movedAgain = await doctor(`/patients/${maya}/encounters/${stay.id}/provider-transfer`, 'POST', { ...back, bed: '11', providerId: 'central', responsibleUserId: 'demo-andres' });
+    assert.equal(movedAgain.status, 200, movedAgain.data.error);
+    assert.equal(movedAgain.data.bedStatuses['4b-12'], 'Cleaning');
+  } finally { await app.close(); }
+});
+
 test('a temporary location records where the patient is while the ward bed stays theirs', async () => {
   const app = await fixture();
   try {
@@ -470,7 +500,8 @@ test('a temporary location records where the patient is while the ward bed stays
     const away = recordOf(response.data, maya).patient.location.away;
     assert.deepEqual([away.place, away.by, Boolean(away.since)], ['Examination room', 'Jaana Ilves', true]);
     assert.equal(getWardBeds('4b', response.data.records, response.data.bedStatuses).find(bed => bed.number === '12').patient.id, maya, 'The bed stays occupied by the patient');
-    // SIM13 2N12: the return (and the departure) may be back-dated, but not to before the patient left.
+    assert.notEqual(response.data.bedStatuses['4b-12'], 'Cleaning');
+    // The return (and the departure) may be back-dated, but not to before the patient left.
     const before = new Date(Date.parse(away.since) - 60000).toISOString();
     assert.equal((await location({ setting: 'Inpatient', ward: 'Ward 4B', bed: '12', at: before })).status, 400, 'A return before leaving is refused');
     assert.equal((await location({ setting: 'Inpatient', ward: 'Ward 4B', bed: '12', at: 'soon' })).status, 400);
@@ -538,5 +569,24 @@ test('reversing a legacy observation recovers the detail that preceded its autom
     const result = await doctor('/revisions/' + observed.id + '/revert', 'POST', {});
     assert.equal(result.status, 200, result.data.error);
     assert.equal(recordOf(result.data, maya).patient.weightKg, 70);
+  } finally { await app.close(); }
+});
+
+test('a back-dated emergency admission opens the stay at the departure time; invalid times are refused', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-mari');
+    const now = (await doctor('/workspace')).data.now, ago = hours => new Date(Date.parse(now) - hours * 3600000).toISOString();
+    let response = await doctor('/emergency/arrivals', 'POST', { unknown: { name: 'Unknown man, about 40', sex: 'Male', age: 40 }, expected: false, time: ago(4), arrivalMode: 'Ambulance', careLevel: 'General', complaint: 'Fall' });
+    assert.equal(response.status, 200, response.data.error);
+    const entry = emergencyPatients(response.data.records)[0], id = entry.record.patient.id;
+    const stay = data => recordOf(data, id).encounters.find(item => item.type === 'Inpatient' && item.status === 'Active');
+    const depart = time => doctor(`/emergency/${id}/${entry.encounter.id}/depart`, 'POST', { expectedVersion: entry.visit.version, disposition: 'Admitted to ward', ward: 'Ward 4B', reason: 'Observation', responsibleUserId: 'demo-mari', wristband: id, time });
+    for (const time of [ago(25), ago(-1), 'yesterday']) assert.equal((await depart(time)).status, 400, time);
+    assert.equal(stay((await doctor('/workspace')).data), undefined, 'A refused departure opens no stay');
+    response = await depart(ago(3));
+    assert.equal(response.status, 200, response.data.error);
+    assert.equal(stay(response.data).start, ago(3));
+    assert.equal(recordOf(response.data, id).encounters.find(item => item.id === entry.encounter.id).end, ago(3));
   } finally { await app.close(); }
 });

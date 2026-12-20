@@ -1,4 +1,4 @@
-import { getDemoNow, tallinnDate, doseSchedule, observationRounds } from './model.js';
+import { getDemoNow, tallinnDate, doseSchedule, observationRounds, infusionOverdue } from './model.js';
 import { activeEncounter, encounterRows } from './adt.js';
 import { allows, documentAccessLevel } from './permissions.js';
 import { escalatedTo, escalationActive } from './teamwork.js';
@@ -50,8 +50,8 @@ export function clinicalWorkItems({ records = [], state = {}, user = state.curre
     add('message', { ...message, label: message.text.length > 120 ? message.text.slice(0, 120) + '…' : message.text, status: 'Unread', encounterId: null, time: message.at }, { actionLabel: 'Read message', owner: nameOf(message.recipientId) || user.name, detail: nameOf(message.senderId) || message.by, critical: message.urgent === true });
   }
   for (const task of state.tasks || []) {
-    if ((task.assignedTo !== user.id && !escalatedTo(task, user, now)) || task.status !== 'open' || task.referralId || nurse && !nurseIds.has(task.patientId)) continue;
-    add('task', task, { actionLabel: 'Review task', owner: nameOf(task.assignedTo) || user.name, critical: task.priority === 'High', ...(task.assignedBy ? { detail: task.assignedBy } : task.kind === 'medication' && task.body ? { detail: recordText(task.body) } : {}) }); // SIM14 3N3: a medication task names the medicine
+    if ((task.assignedTo !== user.id && !escalatedTo(task, user, now)) || task.status !== 'open' || task.referralId || nurse && !task.careTransitionId && !nurseIds.has(task.patientId)) continue;
+    add('task', task, { actionLabel: task.pendingResultOrderId ? 'Review result' : task.careTransitionId ? 'Review handover' : 'Review task', owner: nameOf(task.assignedTo) || user.name, critical: task.priority === 'High', ...(task.assignedBy ? { detail: task.assignedBy } : task.kind === 'medication' && task.body ? { detail: recordText(task.body) } : {}) }); // SIM14 3N3: a medication task names the medicine
   }
   for (const record of readable) {
     if (nurse && (ward && record.patient.location?.ward !== ward || scope !== 'all' && !mine.has(record.patient.id))) continue;
@@ -111,10 +111,14 @@ export function clinicalWorkItems({ records = [], state = {}, user = state.curre
         for (const dose of doses) if (!dose.prn && openDoseStatuses.includes(dose.status)) add('dose', { id: dose.id, patientId: record.patient.id, encounterId: encounter.id, label: `${medication.name} ${dose.prescribedDose || medication.dose}`, status: dose.status },
           { actionLabel: 'Record dose', startedAt: dose.effectiveAt, dueAt: dose.effectiveAt, action: { medicationId: medication.id } });
       }
+      // SIM17 INF-START: an infusion past its start that nobody started is the nurse's work too; it opens the infusion, not a dose.
+      for (const medication of allows(user, 'administer') ? scoped.medications.filter(item => infusionOverdue(scoped, item, Date.parse(now))) : []) add('dose', { id: medication.id + '@start', patientId: record.patient.id, encounterId: encounter.id, label: `${medication.name} ${medication.dose}`, status: 'Not started' },
+        { actionLabel: 'Start infusion', startedAt: medication.start, dueAt: medication.start, action: { kind: 'infusion', medicationId: medication.id } });
       for (const round of observationRounds(scoped, today)) if (!round.set && !round.notDone) add('observation', { id: round.at, patientId: record.patient.id, encounterId: encounter.id, label: 'Scheduled observations' },
         { actionLabel: 'Record observations', startedAt: round.at, dueAt: round.at });
     }
-    for (const work of getStaffItems({ role: 'laboratory', records: nursesPatients, orders: state.orders || [], staffUpdates: state.staffUpdates || [] })) {
+    // Collecting a specimen needs the medicine-giving right, as in the chart (a care assistant or nursing student does not).
+    for (const work of allows(user, 'administer') ? getStaffItems({ role: 'laboratory', records: nursesPatients, orders: state.orders || [], staffUpdates: state.staffUpdates || [] }) : []) {
       const record = eligible.get(work.patientId), encounter = activeEncounter(record, 'Inpatient');
       if (work.status !== 'Awaiting collection' || work.encounterId !== encounter?.id || tallinnDate(work.time) > today) continue;
       add('specimen', work, { actionLabel: isPointOfCare(work, state) ? 'Record result' : 'Collect specimen', startedAt: work.time, dueAt: work.time, critical: work.priority === 'Urgent' });
@@ -131,7 +135,7 @@ export function workWaitingText(startedAt, now = getDemoNow()) {
   const minutes = Math.floor((at - start) / 60000);
   if (minutes < 60) return t('Waiting {minutes} min', { minutes });
   const hours = Math.floor(minutes / 60);
-  return hours < 24 ? t('Waiting {hours} h {minutes} min', { hours, minutes: minutes % 60 }) : t('Waiting {days} d {hours} h', { days: Math.floor(hours / 24), hours: hours % 24 });
+  return hours < 24 ? t('Waiting {hours} h {minutes} min', { hours, minutes: minutes % 60 }) : hours % 24 ? t('Waiting {days} d {hours} h', { days: Math.floor(hours / 24), hours: hours % 24 }) : t('Waiting {days} d', { days: hours / 24 });
 }
 
 export function renderClinicalWorklist({ records = [], state = {}, user = state.currentUser, now = getDemoNow(), stamp, ward = '' } = {}) {
@@ -140,8 +144,8 @@ export function renderClinicalWorklist({ records = [], state = {}, user = state.
   const expectedDay = value => new Intl.DateTimeFormat(localeTag(), { dateStyle: 'medium', timeZone: 'Europe/Tallinn' }).format(new Date(value + 'T12:00:00Z'));
   // The name opens the chart. Observation actions stay on the list for bedside rounds.
   const row = item => `<tr data-work-kind="${item.kind}"><td><button class="source-link" data-patient="${h(item.patientId)}">${h(item.patientName)}</button></td><td><strong>${item.kind === 'message' ? h(item.label) : r(item.label)}</strong><div class="small muted">${h(t(groups[item.kind]))} · ${r(item.status)}${item.detail ? ` · ${h(item.detail)}` : ''}</div>${item.escalated ? `<span class="badge amber">${h(t('Escalated to {name}', { name: item.escalated }))}</span> ` : ''}${item.critical ? `<span class="badge red">${h(t(item.kind === 'result' ? 'Critical' : 'Urgent'))}</span>` : ''}</td><td><button class="secondary-button" data-clinical-work="${h(item.id)}">${h(t(item.actionLabel))}</button></td><td>${r(item.owner)}</td><td>${item.kind === 'arrival' && !item.startedAt ? '' : `<span>${h(workWaitingText(item.startedAt, now))}</span>`}${item.dueAt ? instant(item.dueAt) < instant(now) ? `<div class="small"><span class="badge amber">${h(t('Overdue'))}: ${h(stamp(item.dueAt))}</span></div>` : `<div class="small muted">${h(t('Due'))}: ${h(stamp(item.dueAt))}</div>` : item.dueDate ? `<div class="small muted">${h(t('Expected {date}', { date: expectedDay(item.dueDate) }))}</div>` : ''}</td></tr>`;
-  const table = rows => `<div class="table-scroll"><table><thead><tr>${['Patient', 'Work item', 'Next action', 'Owner', 'Waiting and deadline'].map(label => `<th>${h(t(label))}</th>`).join('')}</tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>`;
+  const table = (rows, part) => `<div class="table-scroll" data-keep-scroll="worklist-${part}"><table><thead><tr>${['Patient', 'Work item', 'Next action', 'Owner', 'Waiting and deadline'].map(label => `<th>${h(t(label))}</th>`).join('')}</tr></thead><tbody>${rows.map(row).join('')}</tbody></table></div>`;
   const presentGroups = Object.entries(groups).filter(([kind]) => items.some(item => item.kind === kind));
   const counts = presentGroups.length > 1 ? presentGroups.map(([kind, label]) => `<span class="badge neutral">${h(t(label))}: ${items.filter(item => item.kind === kind).length}</span>`).join('') : '';
-  return `<section class="panel clinical-worklist"><div class="panel-header"><div><h2>${h(t(workingRoleFor(user) === 'nurse' ? 'Nursing work overview' : 'My work overview'))} <span class="badge neutral">${items.length}</span></h2></div></div>${counts ? `<div class="panel-body row wrap">${counts}</div>` : ''}${items.length ? table(items.slice(0, 10)) + (items.length > 10 ? `<details><summary>${h(t('Show remaining work ({count})', { count: items.length - 10 }))}</summary>${table(items.slice(10))}</details>` : '') : `<p class="empty">${h(t('No work needs your attention in this scope.'))}</p>`}</section>`;
+  return `<section class="panel clinical-worklist"><div class="panel-header"><div><h2>${h(t(workingRoleFor(user) === 'nurse' ? 'Nursing work overview' : 'My work overview'))} <span class="badge neutral">${items.length}</span></h2></div></div>${counts ? `<div class="panel-body row wrap">${counts}</div>` : ''}${items.length ? table(items.slice(0, 10), 'top') + (items.length > 10 ? `<details><summary>${h(t('Show remaining work ({count})', { count: items.length - 10 }))}</summary>${table(items.slice(10), 'rest')}</details>` : '') : `<p class="empty">${h(t('No work needs your attention in this scope.'))}</p>`}</section>`;
 }

@@ -43,6 +43,9 @@ async function fixture() {
   const databasePath = path.join(directory, 'ehr');
   let api = createEhrApi({ databasePath });
   const server = http.createServer(async (req, res) => { if (!await api.handle(req, res)) res.writeHead(404).end(); });
+  // Creating another hospital or restoring the demo can block this test process.
+  // Match the server's idle limit so the next request can reuse the connection.
+  server.keepAliveTimeout = 65000;
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const origin = `http://127.0.0.1:${server.address().port}/api/ehr`, headers = { 'Content-Type': 'application/json', 'X-Demo-Role': 'clinician' };

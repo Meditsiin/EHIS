@@ -10,9 +10,9 @@ const controls = new WeakMap(), installed = new WeakSet();
 let sequence = 0;
 export function matchingChoices(choices, query) {
   const search = foldSearch(query);
-  return choices.filter(choice => !choice.disabled && textMatches([choice.label, choice.value, choice.group].map(foldSearch), search));
+  return choices.filter(choice => !choice.disabled && textMatches([choice.label, choice.value, choice.group, choice.aliases || ''].map(foldSearch), search));
 }
-const optionsOf = select => [...select.options].map((option, index) => ({ index, value: option.value, label: option.label.trim(), group: option.parentElement.tagName === 'OPTGROUP' ? option.parentElement.label : '', disabled: option.disabled || option.hidden || option.parentElement.disabled || option.parentElement.hidden, selected: option.selected }));
+const optionsOf = select => [...select.options].map((option, index) => ({ index, value: option.value, label: option.label.trim(), aliases: option.dataset.searchAliases, group: option.parentElement.tagName === 'OPTGROUP' ? option.parentElement.label : '', disabled: option.disabled || option.hidden || option.parentElement.disabled || option.parentElement.hidden, selected: option.selected }));
 function searchOptions(select, choices, query) {
   if (!select.hasAttribute('data-search-keys')) return matchingChoices(choices, query);
   // Match shortcuts before accent folding, including when a key is unavailable.

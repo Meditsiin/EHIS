@@ -43,6 +43,30 @@ test('every literal server error message has an Estonian translation', () => {
   assert.deepEqual([...new Set(missing)], [], 'Add these messages to an ehr/locales-*.js file');
 });
 
+// The audit log and change history name each saved change by its action ("service.recode" → "service recode").
+test('every literal audit action the server saves has an Estonian record text', async () => {
+  const defined = new Set((await Promise.all(locales.map(file => import(new URL(file, directory))))).flatMap(module => Object.keys(module.default)));
+  // These audit actions are assembled dynamically along the surgical and pathology pathways.
+  const simulated = [
+    'bloodOrder check', 'bloodOrder clear-hold', 'bloodOrder crossmatch', 'bloodOrder hold-unit',
+    'bloodOrder issue', 'bloodOrder reaction', 'bloodOrder release', 'bloodOrder start',
+    'care-transition complete', 'dose given', 'homeMedication held', 'homeMedication resumed',
+    'operation approve', 'operation assess', 'operation checklist', 'operation complete',
+    'operation complete-anaesthesia', 'operation confirm', 'operation counts', 'operation drug',
+    'operation event', 'operation form', 'operation note', 'operation plan',
+    'operation prepare', 'operation sample', 'operation specimen-transfer', 'operation specimens',
+    'pathology accession', 'pathology gross', 'pathology stain', 'specialty created',
+    'specialty updated', 'weightKg updated',
+  ];
+  const server = new URL('../server/', import.meta.url), missing = simulated.filter(action => !defined.has(action));
+  for (const file of readdirSync(server).filter(name => /^ehr-.*\.mjs$/.test(name))) {
+    for (const [, action] of readFileSync(new URL(file, server), 'utf8').matchAll(/\bchange\('([\w-]+(?:\.[\w-]*[\w])+)'/g)) {
+      if (!defined.has(action.replaceAll('.', ' '))) missing.push(`${file}: ${action}`);
+    }
+  }
+  assert.deepEqual([...new Set(missing)], [], 'Add these actions to ehr/locales-records.js');
+});
+
 test('EHR translations are non-empty and keep every placeholder', async () => {
   for (const file of locales) {
     const { default: entries } = await import(new URL(file, directory));

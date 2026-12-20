@@ -62,7 +62,8 @@ dialog:has(.order-picker) .dialog-body {flex:1;min-height:0;display:flex;flex-di
 .order-lab .order-selection .draft-components {overflow:visible;max-height:none}
 .order-lab .draft-components:empty {display:none}
 .order-lab .lab-order-fields {grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.order-lab .lab-order-fields :is(input,select,textarea) {width:100%;min-width:0}
+.order-lab .lab-order-fields :is(input:not([type=checkbox],[type=radio]),select,textarea) {width:100%;min-width:0}
+.lab-order-fields .check-row {grid-column:1/-1;min-width:0;white-space:normal;overflow-wrap:anywhere}
 .order-lab .order-favorite {margin:0;flex-wrap:wrap}
 .order-lab .order-favorite .char-count {display:none}
 .lab-blood-order {align-self:flex-start;text-align:left}
@@ -133,6 +134,9 @@ dialog:has(.imaging-order-detail) {width:min(980px,calc(100vw - 32px))}
   .imaging-order-detail {grid-template-columns:minmax(0,1fr);gap:14px}
   .imaging-order-detail>.stack:last-child {display:contents}
   .imaging-order-detail .order-comments {grid-row:1}
+  /* SIM16: on phones a work item keeps the report before the comments. */
+  .imaging-work-item>.stack:last-child {display:grid}
+  .imaging-work-item .order-comments {grid-row:auto}
   dialog:has(.imaging-order-detail) .dialog-footer {flex-wrap:wrap;gap:6px;padding:10px 12px}
   dialog:has(.imaging-order-detail) .dialog-footer button {padding-inline:9px}
 }

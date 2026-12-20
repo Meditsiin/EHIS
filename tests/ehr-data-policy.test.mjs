@@ -5,11 +5,11 @@ import { startEhr } from '../scripts/clinical-review/harness.mjs';
 const patientId = 'DEMO-2048';
 const baseNote = { patientId, encounterId: 'current' };
 const role = {
-  label: 'Limited reviewer', basedOn: 'student', permissions: ['editPatient', 'recordVitals', 'searchRecords'], adGroup: '', idleMinutes: null,
+  label: 'Limited reviewer', basedOn: 'student', permissions: ['editPatient', 'recordContacts', 'recordVitals', 'searchRecords', 'exportRecord'], adGroup: '', idleMinutes: null,
   fieldAccess: { personalCode: 'none', 'contact.address': 'none', 'contact.phone': 'read', 'contact.email': 'write', allergies: 'none' },
   documentAccess: { clinical: 'none', nursing: 'read', consultation: 'write' },
 };
-const assignment = { roles: ['limited-reviewer'], admin: false, headOf: null, grants: [], revokes: [], idleMinutes: null };
+const assignment = { roles: ['limited-reviewer'], admin: false, headOf: null, wardId: '4b', grants: [], revokes: [], idleMinutes: null };
 const ok = response => { assert.equal(response.status, 200, JSON.stringify(response.data)); return response.data; };
 const recordIn = data => data.records.find(record => record.patient.id === patientId);
 const noteIn = (data, body) => recordIn(data).notes.find(note => note.body === body);

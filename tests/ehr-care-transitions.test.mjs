@@ -1,7 +1,9 @@
 ﻿import test from 'node:test';
 import assert from 'node:assert/strict';
+import { PostgresDatabase } from '../server/ehr-postgres.mjs';
 import { startEhr } from '../scripts/clinical-review/harness.mjs';
-import { isCurrentMedication } from '../ehr/model.js';
+import { isCurrentMedication, getDemoNow } from '../ehr/model.js';
+import { nursingSummarySent, openDischargeDelay } from '../ehr/care-transitions-view.js';
 import { caseItems, draftSections, documentSections, epicrisisCandidates, defaultSelection } from '../ehr/discharge.js';
 const maya='DEMO-2048',at='2026-12-04T10:30:00+02:00';
 const good=response=>{assert.equal(response.status,200,response.data.error);return response.data;};
@@ -9,9 +11,15 @@ const good=response=>{assert.equal(response.status,200,response.data.error);retu
 test('care transfers require acceptance and a complete current order review; normal stop and cancellation guards stay atomic',async()=>{
  const ehr=await startEhr();try{
   const doctor=ehr.client('demo-andres'),nurse=ehr.client('demo-jaana');
-  let data=good(await doctor('/care-transitions','POST',{patientId:maya,kind:'Transfer',targetWard:'ICU',targetBed:null,careLevel:3,reason:'Reviewed escalation',handover:'Medical transfer summary',nursingHandover:'Nursing transfer summary',receivingUserId:'demo-jaana'}));let row=data.careTransitions.rows.at(-1);
+  let data=good(await doctor('/care-transitions','POST',{patientId:maya,kind:'Transfer',targetWard:'ICU',targetBed:null,careLevel:3,reason:'Reviewed escalation',handover:'Medical transfer summary',nursingHandover:'Nursing transfer summary',receivingUserId:'demo-siim',receivingNurseId:'demo-jaana'}));let row=data.careTransitions.rows.at(-1);
   assert.equal((await doctor(`/care-transitions/${row.id}/complete`,'POST',{expectedVersion:row.version})).status,409);
-  data=good(await nurse(`/care-transitions/${row.id}/accept`,'POST',{expectedVersion:row.version}));row=data.careTransitions.rows.find(r=>r.id===row.id);
+  assert.equal((await nurse(`/care-transitions/${row.id}/accept`,'POST',{expectedVersion:row.version})).status,403);
+  data=good(await nurse(`/care-transitions/${row.id}/acknowledge-nursing`,'POST',{expectedVersion:row.version}));
+  row=data.careTransitions.rows.find(r=>r.id===row.id);
+  assert.equal(row.status,'Requested');
+  assert.equal(data.tasks.find(t=>t.id===row.taskId).status,'open');
+  assert.equal(data.tasks.find(t=>t.id===row.nursingTaskId).status,'done');
+  data=good(await ehr.client('demo-siim')(`/care-transitions/${row.id}/accept`,'POST',{expectedVersion:row.version}));row=data.careTransitions.rows.find(r=>r.id===row.id);
   const before=data.records.find(r=>r.patient.id===maya),meds=before.medications.filter(isCurrentMedication).map(m=>m.id),tasks=data.tasks.filter(t=>t.patientId===maya&&t.status==='open').map(t=>t.id);
   const review={expectedVersion:row.version,reconciled:true,continueMedicationIds:meds,stopMedicationIds:[],continueTaskIds:tasks,stopTaskIds:[]};
   data=good(await doctor('/tasks','POST',{patientId:maya,assignedTo:'demo-jaana',label:'Review changed transfer chart',body:'Review this newly added task',dueAt:at,priority:'High'}));
@@ -23,10 +31,10 @@ test('care transfers require acceptance and a complete current order review; nor
   data=good(await doctor(`/care-transitions/${row.id}/complete`,'POST',review));
   const patient=data.records.find(r=>r.patient.id===maya);assert.equal(patient.patient.location.ward,'ICU');assert.equal(patient.patient.careProfile,'Intensive care');
   assert.equal(patient.medications.find(m=>m.id===stop).status,'Stopped');assert.equal(data.tasks.find(t=>t.id===added.id).status,'Cancelled');
-  const moved=data.careTransitions.rows.find(r=>r.id===row.id);assert.equal(moved.accepted.by,'Jaana Ilves');assert.equal(moved.completed.by,'Andres Mägi');assert.equal(moved.reconciliation.continueMedicationIds.length+1,meds.length);
+  const moved=data.careTransitions.rows.find(r=>r.id===row.id);assert.equal(moved.accepted.by,'Siim Pärn');assert.equal(moved.nursingAcknowledged.by,'Jaana Ilves');assert.equal(moved.completed.by,'Andres Mägi');assert.equal(moved.reconciliation.continueMedicationIds.length+1,meds.length);
   assert.equal((await doctor(`/care-transitions/${row.id}/complete`,'POST',review)).status,409,'Stale transfer cannot replay treatment changes');
-  data=good(await doctor('/care-transitions','POST',{patientId:maya,kind:'Level change',targetWard:'ICU',targetBed:null,careLevel:2,reason:'Same-ward step-down',handover:'Level II medical and nursing plan',receivingUserId:'demo-jaana'}));let level=data.careTransitions.rows.at(-1);
-  data=good(await nurse(`/care-transitions/${level.id}/accept`,'POST',{expectedVersion:level.version}));level=data.careTransitions.rows.find(row=>row.id===level.id);
+  data=good(await doctor('/care-transitions','POST',{patientId:maya,kind:'Level change',targetWard:'ICU',targetBed:null,careLevel:2,reason:'Same-ward step-down',handover:'Level II medical and nursing plan',receivingUserId:'demo-siim'}));let level=data.careTransitions.rows.at(-1);
+  data=good(await ehr.client('demo-siim')(`/care-transitions/${level.id}/accept`,'POST',{expectedVersion:level.version}));level=data.careTransitions.rows.find(row=>row.id===level.id);
   data=good(await doctor(`/care-transitions/${level.id}/complete`,'POST',{expectedVersion:level.version,reconciled:true,continueMedicationIds:data.records.find(r=>r.patient.id===maya).medications.filter(isCurrentMedication).map(m=>m.id),stopMedicationIds:[],continueTaskIds:data.tasks.filter(t=>t.patientId===maya&&t.status==='open').map(t=>t.id),stopTaskIds:[]}));
   assert.equal(data.careTransitions.rows.find(row=>row.id===level.id).status,'Completed','A change of level can keep the same physical ward and profile');
  }finally{await ehr.close();}
@@ -47,10 +55,13 @@ test('a named off-team doctor receives and acknowledges a result after discharge
   good(await doctor(`/patients/${id}/encounters/${encounter.id}/discharge`,'POST',{destination:'Home',confirmWarnings:true}));
   data=good(await owner('/workspace'));assert.equal(data.records.find(r=>r.patient.id===id).restricted,undefined,'Server-attributed task assignment grants the treatment relationship');assert.ok(data.tasks.some(t=>t.id===row.taskId&&t.assignedById==='demo-andres'));
   assert.equal((await owner(`/care-transitions/${row.id}/complete`,'POST',{expectedVersion:row.version,followUp:'Reviewed'})).status,409,'A pending report cannot be acknowledged early');
+  const task=data.tasks.find(t=>t.id===row.taskId);
+  assert.equal((await owner(`/tasks/${row.taskId}/complete`,'POST',{expectedVersion:task.version,outcome:'Reviewed'})).status,409,'A generic task action cannot close an unseen pending result');
+  assert.equal(task.careTransitionId,row.id,'The task opens the linked result, not a generic outcome box');
   for(const status of ['Collected','Specimen received','In progress'])good(await lab('/staff','POST',{id:workId,patientId:id,role:'laboratory',status}));
   good(await lab(`/lab-results/${encodeURIComponent(workId)}/release`,'POST',{patientId:id,expectedVersion:0,report:{specimen:'Biopsy',macroscopy:'One labelled sample.',microscopy:'Demo finding.',conclusion:'Demo pathology result.'}}));
   data=good(await owner('/workspace'));assert.equal(data.careTransitions.rows.find(r=>r.id===row.id).resultReady,true);
-  data=good(await owner(`/care-transitions/${row.id}/complete`,'POST',{expectedVersion:row.version,followUp:'Result reviewed; patient contacted and follow-up arranged.'}));
+  data=good(await owner(`/care-transitions/${row.id}/complete`,'POST',{expectedVersion:row.version,expectedResultId:workId,expectedResultVersion:1,followUp:'Result reviewed; patient contacted and follow-up arranged.'}));
   assert.equal(data.careTransitions.rows.find(r=>r.id===row.id).status,'Completed');assert.equal(data.tasks.find(t=>t.id===row.taskId).status,'done');assert.ok(data.acknowledgements.some(ack=>ack.sourceId===workId&&ack.userId==='demo-siim'));
  }finally{await ehr.close();}
 });
@@ -71,7 +82,21 @@ test('pending-result completion reuses an existing acknowledgement only for its 
    assert.equal((await owner(`/care-transitions/${row.id}/complete`,'POST',{expectedVersion:row.version+1,followUp:'Reviewed'})).status,409,'Stale version remains blocked');
    assert.equal((await doctor(`/care-transitions/${row.id}/complete`,'POST',{expectedVersion:row.version,followUp:'Reviewed'})).status,403,'Only assigned owner may complete');
    assert.equal((await owner(`/care-transitions/${row.id}/complete`,'POST',{expectedVersion:row.version,followUp:''})).status,400,'Follow-up remains required');
-   data=good(await owner(`/care-transitions/${row.id}/complete`,'POST',{expectedVersion:row.version,followUp:'Reviewed and follow-up arranged'}));
+   const complete = review => owner(`/care-transitions/${row.id}/complete`,'POST',{expectedVersion:row.version,followUp:'Reviewed and follow-up arranged',...review});
+   const displayed = good(await owner('/workspace')).careTransitions.rows.find(item=>item.id===row.id);
+   assert.equal(displayed.resultId, workId);
+   assert.equal(displayed.resultVersion, amended ? 2 : 1);
+   const review = {expectedResultId:displayed.resultId,expectedResultVersion:displayed.resultVersion};
+   assert.equal((await complete({})).status,409);
+   assert.equal((await complete({...review,expectedResultId:'other'})).status,409);
+   if(amended){
+    assert.equal((await complete({...review,expectedResultVersion:1})).status,409,'An amendment arrived while the report was open');
+    const unchanged=good(await owner('/workspace'));
+    assert.equal(unchanged.tasks.find(item=>item.id===row.taskId).status,'open');
+    assert.equal(unchanged.acknowledgements.filter(item=>item.sourceId===workId).length,1);
+   }
+   data=good(await complete(review));
+   assert.equal(data.careTransitions.rows.find(item=>item.id===row.id).resultVersion,displayed.resultVersion);
    assert.equal(data.careTransitions.rows.find(item=>item.id===row.id).status,'Completed');
    assert.equal(data.tasks.find(item=>item.id===row.taskId).status,'done');
    const acks=data.acknowledgements.filter(ack=>ack.sourceId===workId);
@@ -149,16 +174,81 @@ test('a level change reviews open monitoring orders and restrictions; unticked o
  const ehr=await startEhr();try{
   const doctor=ehr.client('demo-andres'),nurse=ehr.client('demo-jaana');
   let data=good(await doctor('/service-orders','POST',{patientId:maya,encounterId:'current',serviceId:'services-urine-monitor',priority:'Routine',plannedAt:null}));const monitor=data.serviceOrders.at(-1);
-  data=good(await doctor('/care-transitions','POST',{patientId:maya,kind:'Level change',targetWard:'Ward 4B',targetBed:null,careLevel:0,monitoringHours:8,reason:'Step-down',handover:'Ward plan',receivingUserId:'demo-jaana'}));let row=data.careTransitions.rows.at(-1);
-  data=good(await nurse(`/care-transitions/${row.id}/accept`,'POST',{expectedVersion:row.version}));row=data.careTransitions.rows.find(r=>r.id===row.id);
+  data=good(await doctor('/care-transitions','POST',{patientId:maya,kind:'Level change',targetWard:'Ward 4B',targetBed:null,careLevel:0,monitoringHours:8,reason:'Step-down',handover:'Ward plan',receivingUserId:'demo-siim',receivingNurseId:'demo-jaana'}));let row=data.careTransitions.rows.at(-1);
+  data=good(await nurse(`/care-transitions/${row.id}/acknowledge-nursing`,'POST',{expectedVersion:row.version}));row=data.careTransitions.rows.find(r=>r.id===row.id);
+  data=good(await ehr.client('demo-siim')(`/care-transitions/${row.id}/accept`,'POST',{expectedVersion:row.version}));row=data.careTransitions.rows.find(r=>r.id===row.id);
   const record=data.records.find(r=>r.patient.id===maya),review=record.transitionReview;
   assert.ok(review.some(item=>item.id===monitor.id&&item.kind==='service'),'The open monitoring order is listed');assert.ok(review.some(item=>item.kind==='diet'),'The active diet order is listed');
   const base={expectedVersion:row.version,reconciled:true,continueMedicationIds:record.medications.filter(isCurrentMedication).map(m=>m.id),stopMedicationIds:[],continueTaskIds:data.tasks.filter(t=>t.patientId===maya&&t.status==='open').map(t=>t.id),stopTaskIds:[]};
   assert.equal((await doctor(`/care-transitions/${row.id}/complete`,'POST',{...base,continueOrderIds:[],stopOrderIds:[monitor.id]})).status,409,'A client that lists both sides must cover every item');
   data=good(await doctor(`/care-transitions/${row.id}/complete`,'POST',{...base,stopOrderIds:[monitor.id]}));
+  assert.equal(data.tasks.find(t=>t.label==='Observations after transfer').assignedTo,'demo-jaana');
   assert.equal(data.serviceOrders.find(o=>o.id===monitor.id).status,'Cancelled');
   assert.deepEqual(data.records.find(r=>r.patient.id===maya).patient.observationTimes.map(slot=>slot.time),['06:00','14:00','22:00'],'The monitoring interval sets the planned observation rounds');
   const done=data.careTransitions.rows.find(r=>r.id===row.id).reconciliation;assert.deepEqual(done.stopOrderIds,[monitor.id]);assert.ok(done.continueOrderIds.some(id=>review.find(item=>item.id===id)?.kind==='diet'));
+ }finally{await ehr.close();}
+});
+
+test('aftercare keeps medical acceptance and nursing acknowledgement separate, including direct task actions',async()=>{
+ const ehr=await startEhr();try{
+  const doctor=ehr.client('demo-andres'),receiver=ehr.client('demo-siim'),nurse=ehr.client('demo-jaana');
+  const request={patientId:maya,kind:'Aftercare',targetWard:'Demo rehabilitation centre',reason:'Rehabilitation',handover:'Review therapy',receivingUserId:'demo-siim',receivingNurseId:'demo-jaana'};
+  for(const invalid of [{receivingUserId:'demo-jaana'},{receivingNurseId:'demo-andres'},{receivingNurseId:'missing'},{receivingUserId:null}])
+    assert.equal((await doctor('/care-transitions','POST',{...request,...invalid})).status,400);
+  const created=good(await doctor('/care-transitions','POST',request)),row=created.careTransitions.rows.at(-1);
+  const path='/care-transitions/'+row.id,version={expectedVersion:row.version};
+  const medical=created.tasks.find(t=>t.id===row.taskId),nursing=created.tasks.find(t=>t.id===row.nursingTaskId);
+  assert.equal(medical.assignedTo,'demo-siim');assert.equal(nursing.assignedTo,'demo-jaana');
+  assert.equal(nursing.label,'Acknowledge nursing handover');assert.equal(nursing.careTransitionId,row.id);assert.equal(nursing.escalation,undefined,'Only the receiving nurse acknowledges it; it does not escalate to a doctor');
+  assert.equal((await doctor(path+'/accept','POST',version)).status,403);
+  assert.equal((await receiver(path+'/acknowledge-nursing','POST',version)).status,403);
+  assert.equal((await nurse('/tasks/'+nursing.id+'/complete','POST',{expectedVersion:nursing.version,outcome:'Done'})).status,409);
+  assert.equal((await receiver('/tasks/'+medical.id+'/assign','POST',{expectedVersion:medical.version,assignedTo:'demo-andres',reason:'Cover'})).status,409);
+  const duty={recipientId:'demo-andres',endAt:new Date(Date.parse(created.now)+3600000).toISOString(),
+    items:[{patientId:maya,identification:'Demo',situation:'Transfer',background:'Therapy',assessment:'Reviewed',recommendation:'Continue',tasks:[{id:medical.id,expectedVersion:medical.version}]}]};
+  assert.equal((await receiver('/teamwork/handovers','POST',duty)).status,400);
+  const accepted=good(await receiver(path+'/accept','POST',version));
+  const next=accepted.careTransitions.rows.find(t=>t.id===row.id);
+  assert.equal(next.status,'Accepted');assert.equal(next.accepted.byId,'demo-siim');
+  assert.equal(accepted.tasks.find(t=>t.id===nursing.id).status,'open');
+  assert.equal((await nurse(path+'/acknowledge-nursing','POST',version)).status,409);
+  assert.equal((await doctor(path+'/complete','POST',{expectedVersion:next.version})).data.error,'Awaiting nursing acknowledgement.');
+  const ack=good(await nurse(path+'/acknowledge-nursing','POST',{expectedVersion:next.version}));
+  const acknowledged=ack.careTransitions.rows.find(t=>t.id===row.id);
+  assert.equal(acknowledged.nursingAcknowledged.byId,'demo-jaana');
+  assert.deepEqual(acknowledged.accepted,next.accepted);
+  assert.equal((await nurse(path+'/acknowledge-nursing','POST',{expectedVersion:acknowledged.version})).status,409);
+  assert.equal((await nurse(path+'/complete','POST',{expectedVersion:acknowledged.version})).status,403);
+  const unnamed=good(await doctor('/care-transitions','POST',{...request,receivingUserId:null,receivingNurseId:null})).careTransitions.rows.at(-1);
+  assert.equal((await nurse('/care-transitions/'+unnamed.id+'/accept','POST',{expectedVersion:unnamed.version})).status,403);
+  good(await doctor('/care-transitions/'+unnamed.id+'/accept','POST',{expectedVersion:unnamed.version}));
+ }finally{await ehr.close();}
+});
+
+test('an older nurse-only request stays actionable without attributing medical acceptance to a nurse',async()=>{
+ const ehr=await startEhr();try{
+  const doctor=ehr.client('demo-andres'),nurse=ehr.client('demo-jaana');
+  const db=new PostgresDatabase(ehr.databasePath);
+  const requested={by:'Siim Pärn',byId:'demo-siim',at};
+  const legacy={id:'FLOW-OLD',patientId:maya,encounterId:'current',kind:'Aftercare',status:'Requested',requested,reason:'Rehabilitation',handover:'Plan',receivingUserId:'demo-jaana',taskId:'TASK-OLD',version:1};
+  const task={id:legacy.taskId,patientId:maya,kind:'nursing',assignedTo:'demo-jaana',assignedById:requested.byId,assignedBy:requested.by,label:'Accept handover',priority:'High',status:'open',dueAt:at,version:1};
+  try{
+    db.prepare('INSERT INTO task_updates (id,data) VALUES (?,?)').run(task.id,JSON.stringify(task));
+    const insert=db.prepare('INSERT INTO care_transitions (id,data) VALUES (?,?)');
+    insert.run(legacy.id,JSON.stringify(legacy));
+    insert.run('FLOW-SIGNED',JSON.stringify({...legacy,id:'FLOW-SIGNED',status:'Accepted',taskId:null,accepted:{by:'Jaana Ilves',byId:'demo-jaana',at}}));
+  }finally{db.close();}
+  const data=good(await doctor('/workspace')),row=data.careTransitions.rows.find(item=>item.id===legacy.id);
+  assert.equal(row.receivingUserId,null);assert.equal(row.receivingNurseId,'demo-jaana');
+  assert.equal(data.tasks.find(item=>item.id===task.id).label,'Acknowledge nursing handover');
+  const signed=data.careTransitions.rows.find(item=>item.id==='FLOW-SIGNED');
+  assert.equal(signed.status,'Requested');assert.equal(signed.nursingAcknowledged.byId,'demo-jaana');assert.ok(!signed.accepted);
+  assert.equal((await nurse('/care-transitions/FLOW-OLD/accept','POST',{expectedVersion:1})).status,403);
+  const accepted=good(await doctor('/care-transitions/FLOW-OLD/accept','POST',{expectedVersion:1}));
+  assert.equal(accepted.tasks.find(item=>item.id===task.id).status,'open');
+  const ack=good(await nurse('/care-transitions/FLOW-OLD/acknowledge-nursing','POST',{expectedVersion:2}));
+  assert.equal(ack.tasks.find(item=>item.id===task.id).status,'done');
+  assert.equal(ack.careTransitions.rows.find(item=>item.id===legacy.id).accepted.byId,'demo-andres');
  }finally{await ehr.close();}
 });
 
@@ -167,14 +257,14 @@ test('a receiving off-team clinician gets a direct handover task and notice, the
   const doctor=ehr.client('demo-andres'),receiver=ehr.client('demo-liis');
   let data=good(await doctor('/care-transitions','POST',{patientId:maya,kind:'Transfer',targetWard:'ICU',reason:'Escalation handover',handover:'Continue infusions and observations',receivingUserId:'demo-liis'}));
   const row=data.careTransitions.rows.at(-1),task=data.tasks.find(task=>task.id===row.taskId);
-  assert.equal(task.assignedTo,'demo-liis');assert.equal(task.label,'Accept handover');assert.equal(task.status,'open');assert.equal(task.priority,'High');
+  assert.equal(task.assignedTo,'demo-liis');assert.equal(task.label,'Accept medical handover');assert.equal(task.status,'open');assert.equal(task.priority,'High');
   data=good(await receiver('/workspace'));assert.ok(!data.records.find(record=>record.patient.id===maya).restricted);assert.ok(data.teamwork.notices.some(notice=>notice.linkId===task.id||notice.entityId===task.id||notice.sourceId===task.id));
   data=good(await receiver(`/care-transitions/${row.id}/accept`,'POST',{expectedVersion:row.version}));
   assert.equal(data.tasks.find(item=>item.id===task.id).status,'done');assert.ok(!data.records.find(record=>record.patient.id===maya).restricted,'Accepting the handover retains the documented treatment relationship');
  }finally{await ehr.close();}
 });
 
-test('SIM13 5D20: the aftercare package lists the home (discharge) medication list, refreshed at discharge, never the hospital orders',async()=>{
+test('the aftercare package lists the home (discharge) medication list, refreshed at discharge, never the hospital orders',async()=>{
  const ehr=await startEhr();try{
   const doctor=ehr.client('demo-andres');
   let data=good(await doctor('/care-transitions','POST',{patientId:maya,kind:'Aftercare',targetWard:'Rehabilitation centre (demo)',reason:'Rehabilitation',handover:'Stroke rehabilitation'}));
@@ -191,7 +281,7 @@ test('SIM13 5D20: the aftercare package lists the home (discharge) medication li
  }finally{await ehr.close();}
 });
 
-test('SIM13 5D12: a discharge can close the stay\'s open tasks, keeping those a care transition needs after discharge',async()=>{
+test('a discharge can close the stay\'s open tasks, keeping those a care transition needs after discharge',async()=>{
  const ehr=await startEhr();try{
   const doctor=ehr.client('demo-andres');
   let data=good(await doctor('/tasks','POST',{patientId:maya,assignedTo:'demo-jaana',label:'Assess the patient',body:'Old NEWS2 alert',dueAt:at,priority:'High'}));const stale=data.tasks.at(-1);
@@ -200,5 +290,30 @@ test('SIM13 5D12: a discharge can close the stay\'s open tasks, keeping those a 
   data=good(await doctor(`/patients/${maya}/encounters/current/discharge`,'POST',{destination:'Home',confirmWarnings:true,closeTasks:true}));
   assert.equal(data.tasks.find(t=>t.id===stale.id).status,'Cancelled');
   assert.equal(data.tasks.find(t=>t.id===kept).status,'open','The barrier task stays with its owner');
+ }finally{await ehr.close();}
+});
+
+test('discharge readiness counts only an accepted nursing summary of this stay and an active discharge delay',()=>{
+ const message={exchange:'tis-document',documentType:'nursing-epicrisis',status:'Accepted',patientId:'P1',encounterId:'E1'};
+ assert.ok(nursingSummarySent([message],'P1','E1'));
+ for(const change of [{status:'Failed'},{encounterId:'E0'},{documentType:'inpatient-epicrisis'}])assert.ok(!nursingSummarySent([{...message,...change}],'P1','E1'),JSON.stringify(change));
+ const delay={id:'FLOW-1',kind:'Discharge delay',status:'Active',encounterId:'E1'};
+ assert.equal(openDischargeDelay([delay],'E1'),delay);
+ assert.equal(openDischargeDelay([{...delay,status:'Completed'},{...delay,kind:'Pending result'}],'E1'),undefined);
+});
+
+test('the ward assistant list shows only the next open transport, as route and time; clinical staff get no transport rows',async()=>{
+ const ehr=await startEhr();try{
+  const nora='DEMO-2062',inHours=hours=>new Date(Date.parse(getDemoNow())+hours*3600000).toISOString();
+  const doctor=ehr.client('demo-andres'),assistant=ehr.client('demo-assistant');
+  const before=good(await assistant('/workspace')).support.directory;
+  assert.ok(before.some(r=>r.id===maya)&&!before.some(r=>r.id===nora),'Another unit\'s patient without a transport is absent');
+  good(await doctor(`/patients/${nora}/access`,'POST',{reason:{kind:'treatment'}}));
+  good(await doctor('/transports','POST',{patientId:nora,mode:'Stretcher',from:'Emergency department',to:'Radiology',time:inHours(3),oxygen:true}));
+  good(await doctor('/transports','POST',{patientId:nora,mode:'Stretcher',from:'Radiology',to:'Ward 3A',time:inHours(1)}));
+  const rows=good(await assistant('/workspace')).support.directory;
+  assert.deepEqual(rows.find(r=>r.id===nora).transport,{time:inHours(1),from:'Radiology',to:'Ward 3A',status:'Booked'});
+  assert.equal(rows.find(r=>r.id===maya).transport,undefined);
+  assert.ok(!good(await ehr.client('demo-jaana')('/workspace')).support?.directory?.some(r=>r.transport));
  }finally{await ehr.close();}
 });

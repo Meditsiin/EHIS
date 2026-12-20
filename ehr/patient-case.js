@@ -1,7 +1,7 @@
 // r4 Patient case: overview alerts and icons, extra patient details (height, isolation, disabilities, treatment limitations,
 // contact persons, insurance, studies, belongings), the EHIF insurance mock, patient search, case duration, prior cases
 // from the legacy archive, body diagram markers and prescription-change notices. Shared by the browser and the API.
-import { getDemoNow, tallinnDate, kinRelations, patientRecords } from './model.js';
+import { getDemoNow, tallinnDate, kinRelations, patientRecords, emptyListText } from './model.js';
 import { departments } from './wards.js';
 import { parsePersonalCode, ageOn } from './adt.js';
 import { patientIdsOf } from './care-teams.js';
@@ -23,7 +23,7 @@ export const limitationChoices = ['No intensive care', 'No intubation', 'NIV as 
 export const languageChoices = ['Estonian', 'Russian', 'English', 'Ukrainian', 'Finnish', 'Latvian', 'Other'];
 export const donorChoices = ['Not recorded', 'Consents to organ donation', 'Refuses organ donation'];
 export const contactRoles = ['Contact person', 'Legal representative', 'Guardian'];
-export const storagePlaces = ['With the patient', 'Ward safe', 'Hospital safe', 'Given to next of kin'];
+export const storagePlaces = ['With the patient', 'Held by unit', 'Ward safe', 'Hospital safe', 'Given to next of kin'];
 export const belongingStatuses = ['Stored', 'Returned'];
 // Planned observation rounds: quarter-hour times of day; a monitoring interval gives rounds every N hours from 06:00.
 export const quarterHours = Array.from({ length: 96 }, (_, index) => `${String(Math.floor(index / 4)).padStart(2, '0')}:${String(index % 4 * 15).padStart(2, '0')}`);
@@ -52,10 +52,13 @@ export const caseDetails = {
     { key: 'organDonor', label: 'Organ donation wish', options: donorChoices }, { key: 'advanceDirective', label: 'Advance directive', max: 300, optional: true },
     { key: 'decidedAt', label: 'Decided at', type: 'datetime', past: true }, { key: 'decidedBy', label: 'Decided by', max: 80 }, { key: 'consiliumId', label: 'Consilium', type: 'consilium', optional: true },
   ] },
-  contacts: { label: 'Other contact persons', rows: 6, columns: [{ key: 'name', label: 'Name', max: 80 }, { key: 'role', label: 'Role', options: contactRoles }, { key: 'relation', label: 'Relationship', options: kinRelations }, { key: 'phone', label: 'Phone', max: 24, optional: true, phone: true }] },
-  otherInsurance: { label: 'Other insurance', rows: 5, columns: [{ key: 'insurer', label: 'Insurer', max: 80 }, { key: 'policy', label: 'Policy number', max: 40 }, { key: 'validUntil', label: 'Valid until', type: 'date', optional: true }] },
+  contacts: { label: 'Other contact persons', rows: 6, columns: [{ key: 'name', label: 'Name', max: 80 }, { key: 'role', label: 'Role', options: contactRoles }, { key: 'relation', label: 'Relationship', options: kinRelations, choose: true }, { key: 'phone', label: 'Phone', max: 24, optional: true, phone: true },
+    // The patient's consent to tell this person about her care (e.g. by phone); "No" shows in red wherever the contact is listed.
+    { key: 'information', label: 'May receive information', options: ['Yes', 'No'], optional: true }] },
+  // SIM17: the kind tells billing which cover applies; an EHIC (European health insurance card) bills the Health Insurance Fund.
+  otherInsurance: { label: 'Other insurance', rows: 5, columns: [{ key: 'kind', label: 'Insurance type', options: ['Private insurance', 'EHIC', 'Replacement certificate'], optional: true }, { key: 'insurer', label: 'Insurer', max: 80 }, { key: 'policy', label: 'Policy or card number', max: 40 }, { key: 'validUntil', label: 'Valid until', type: 'date', optional: true }] },
   studies: { label: 'Clinical studies', rows: 5, columns: [{ key: 'study', label: 'Study', max: 120 }, { key: 'since', label: 'Since', type: 'date', past: true, optional: true }] },
-  belongings: { label: 'Belongings', rows: 20, columns: [{ key: 'item', label: 'Item', max: 120 }, { key: 'place', label: 'Stored at', options: storagePlaces }, { key: 'status', label: 'Status', options: belongingStatuses }] },
+  belongings: { label: 'Belongings', rows: 20, columns: [{ key: 'item', label: 'Item', max: 120 }, { key: 'place', label: 'Stored at', options: storagePlaces, choose: true }, { key: 'storageDetail', label: 'Unit or storage details', max: 120, optional: true }, { key: 'status', label: 'Status', options: belongingStatuses }] },
   insurance: { label: 'EHIF insurance (demo)', readOnly: true },
   observationTimes: { label: 'Planned observation times', rows: 96, columns: [{ key: 'time', label: 'Time', options: quarterHours }] },
 };
@@ -262,10 +265,14 @@ export function isSevereAllergy(entry) {
   if (entry.certainty === 'Refuted') return false;
   if (entry.severity === 'Severe' || entry.reaction === 'Anaphylaxis') return true;
   const description = String(entry.reactionDetails || '').normalize('NFKC').trim();
-  return /^(?:anaphylaxis|anafülaksia)$/i.test(description) || /\((?:severe|raske)\)$/i.test(description);
+  // SIM17: a year may follow ("anaphylaxis (2019)"); any other trailing text ("ruled out") keeps it unclassified.
+  return /^(?:anaphylaxis|anafülaksia)(?:\s*\(?\d{4}\)?)?$/i.test(description) || /\((?:severe|raske)\)$/i.test(description);
 }
 // Full summaries for existing clinical views; header labels use the separate substance field.
 export const realAllergies = patient => allergyEntries(patient).map(allergySummary);
+// Use after checking the active entries. A refuted substance alone is not a negative history.
+export const emptyAllergyLabel = patient => patient?.allergies?.includes(emptyListText.allergies)
+  ? emptyListText.allergies : patient?.allergyDetails?.length ? 'No active allergies recorded' : 'Allergies not recorded';
 const realConditions = patient => (patient.conditions || []).filter(item => item !== 'No active conditions recorded');
 // Each alert: { kind, entries: [{ text, user }] } where user marks entered text that is shown as typed.
 export function patientAlerts(record, overview = defaultOverview, implants = [], forms = []) {
@@ -323,6 +330,11 @@ export const bmiOf = patient => patient.weightKg && patient.heightCm ? Math.roun
 // ---- Body diagram ----
 export const bodyViews = ['Front', 'Back'];
 export const markKinds = ['Pain', 'Wound', 'Pressure ulcer', 'Rash', 'Bruise', 'Cannula', 'Drain', 'Stoma', 'Fracture', 'Other'];
+// SIM16: the category of a pressure injury (international NPIAP/EPUAP classification), kept on each wound measurement.
+export const pressureCategories = ['Category 1', 'Category 2', 'Category 3', 'Category 4', 'Unstageable', 'Deep tissue injury'];
+// SIM16 3b: the wound bed and exudate a wound nurse records with each measurement.
+export const woundBeds = ['Intact skin, non-blanching redness', 'Granulation', 'Slough', 'Necrotic tissue (eschar)', 'Epithelialising', 'Mixed wound bed'];
+export const exudateLevels = ['No exudate', 'Low exudate', 'Moderate exudate', 'High exudate'];
 // Coordinates are in the 200 × 400 body outline. Front view: the patient's right side is on the viewer's left.
 export function bodyRegion(view, x, y) {
   const back = view === 'Back', side = (x < 100) !== back ? 'right' : 'left';
@@ -370,7 +382,10 @@ export const allergenCatalogue = [
 export const taskNeedsOutcome = task => task?.priority === 'High' && task.kind === 'review';
 // SIM12 3P8: a repeated task is stored as one open task per occurrence; task lists show the next one and count the later ones.
 export function nextOccurrences(tasks) {
-  const key = task => task.status === 'open' && !task.referralId ? [task.patientId, task.assignedTo, task.label, task.body].join('|') : task.id;
+  const key = task => task.status === 'open' && !task.referralId ? JSON.stringify([task.patientId, task.assignedTo, task.kind, task.scoreId, task.assignedById, task.label, task.body]) : task.id;
   const series = Map.groupBy(tasks.toSorted((a, b) => Date.parse(a.dueAt) - Date.parse(b.dueAt)), key);
-  return tasks.filter(task => series.get(key(task))[0] === task).map(task => ({ ...task, later: series.get(key(task)).length - 1 }));
+  return tasks.filter(task => series.get(key(task))[0] === task).map(task => {
+    const group = series.get(key(task));
+    return { ...task, later: group.length - 1, nextDueAt: group[1]?.dueAt };
+  });
 }

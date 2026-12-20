@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { demoPassword } from '../server/ehr-security.mjs';
-import { clickChartControl } from './browser-ehr-controls.mjs';
+import { clickChartControl, openAdminView } from './browser-ehr-controls.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const directory = await createTestSite(path.join(tmpdir(), 'ehr-form-drafts-browser-'));
@@ -74,7 +74,7 @@ try {
   }
   async function catalogue() {
     await navigate('[data-action="administration"]');
-    await page.locator('[data-admin-view="catalogues"]').click();
+    await openAdminView(page, 'catalogues');
     const section = page.locator('[data-catalogue-id="fields"]');
     if (await section.getAttribute('open') === null) await section.locator('summary').click();
     return section;
@@ -82,7 +82,7 @@ try {
   async function edit() { await (await catalogue()).locator('[data-adm-edit="fields"]').click(); await page.locator('#adm-catalogue').waitFor(); }
   async function dataFields() {
     await navigate('[data-action="administration"]');
-    await page.locator('[data-admin-view="fields"]').click();
+    await openAdminView(page, 'fields');
     return page.locator('.adm-field-definitions');
   }
   async function saveField() {
@@ -91,7 +91,7 @@ try {
   }
   async function chart() {
     await navigate('.workarea-nav [data-care="patients"]');
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('#patient-search').fill('Maya Bennett');
     await page.locator('[data-patient="DEMO-2048"]').first().click();
     if (await page.locator('#access-form').count()) {

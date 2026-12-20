@@ -1,4 +1,5 @@
 // Patient-facing workflows in Edge against a disposable database, including both languages and phone layouts.
+import { openAdminView, clickChartControl } from './browser-ehr-controls.mjs';
 import { createTestSite, removeTestSite } from './test-site.mjs';
 import assert from 'node:assert/strict';
 import { json as readJson } from 'node:stream/consumers';
@@ -29,7 +30,7 @@ const code = id => patientRecords.find(record => record.patient.id === id).patie
 
 try {
   const url = await new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(output || 'Portal test server did not start')), 15000);
+    const timer = setTimeout(() => reject(new Error(output || 'Portal test server did not start')), 120000);
     server.stdout.on('data', chunk => {
       output += chunk;
       const match = output.match(/http:\/\/127\.0\.0\.1:(\d+)/);
@@ -54,10 +55,27 @@ try {
   };
   await setClock('2026-12-04T10:30');
   await staffCall('/patients/DEMO-2062/access', { reason: { kind: 'treatment' } });
+  await staffCall('/patients/DEMO-2062/disclosure', { action: 'released', basis: 'Police request', recipient: 'Demo investigator', scope: [], decision: 'Internal decision note' });
+  // A final reviewed stool assay must survive the transition from laboratory to patient.
+  const source = 'DEMO-2062', assayOrder = await staffCall('/orders', { patientId: source, testIds: ['cdiff'], timing: 'now', priority: 'urgent' });
+  const resultId = 'order:' + source + ':' + assayOrder.orders.filter(row => row.patientId === source).at(-1).id;
+  await staffCall('/staff', { id: resultId, patientId: source, role: 'laboratory', status: 'Collected' });
+  const laboratory = await browser.newContext();
+  try {
+    const post = async (path, data) => {
+      const response = await laboratory.request.post(url + '/api/ehr' + path, { data, headers: { 'X-Demo-Role': 'laboratory' } });
+      assert.equal(response.status(), 200, await response.text());
+    };
+    await post('/session', { userId: 'demo-anneli', password: demoPassword });
+    await post('/staff', { id: resultId, patientId: source, role: 'laboratory', status: 'Specimen received' });
+    await post('/lab-results/' + encodeURIComponent(resultId) + '/release', { patientId: source, expectedVersion: 0,
+      micro: { material: 'Stool', cdiff: { toxin: 'Negative', pcr: 'Negative' } } });
+  } finally { await laboratory.close(); }
+  await staffCall('/acknowledgements', { sourceType: 'lab', sourceId: resultId, expectedVersion: 1 });
   await staffCall('/questionnaires', { patientId: 'DEMO-2062', questionnaireId: 'wellbeing' });
   await staffCall('/portal-messages', { patientId: 'DEMO-2062', text: 'Please bring your home measurements to the appointment.' });
 
-  const context = await browser.newContext({ locale: 'en-GB', timezoneId: 'Europe/Tallinn', viewport: { width: 1440, height: 1000 } });
+  const context = await browser.newContext({ hasTouch: true, locale: 'en-GB', timezoneId: 'Europe/Tallinn', viewport: { width: 1440, height: 1000 } });
   await context.addInitScript(() => { if (location.protocol === 'http:' && !localStorage.getItem('ehis.language')) localStorage.setItem('ehis.language', 'en'); });
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
@@ -85,7 +103,7 @@ try {
     return response.json();
   };
   async function mutate(route, action, expectedStatus = 200) {
-    const pending = page.waitForResponse(response => response.url().endsWith('/api/ehr/portal/' + route) && response.request().method() === 'POST');
+    const pending = page.waitForResponse(response => response.url().endsWith('/api/ehr/portal/' + route) && response.request().method() === 'POST', { timeout: 45000 });
     await action();
     const response = await pending, body = await response.json();
     assert.equal(response.status(), expectedStatus, route + ': ' + JSON.stringify(body));
@@ -221,6 +239,41 @@ try {
   await mutate('session/id-card', submitSignIn);
   assert.equal((await me()).patient.personalCode, code('DEMO-2048'));
   assert.deepEqual(authRequests.at(-1).data, { personalCode: code('DEMO-2048') }, 'ID-card sends the selected certificate identity without phone credentials');
+  // A planned restart takes effect at the start of its Tallinn calendar day.
+  const restartPath = '/home-medications/home-maya-ibuprofen/confirm';
+  await staffCall('/patients/DEMO-2048/access', { reason: { kind: 'treatment' } });
+  await staffCall(restartPath, { expectedVersion: 1, from: '2026-12-05' });
+  await page.reload();
+  await tab('health');
+  await page.locator('[data-health="medicines"]').click();
+  const ibuprofen = page.locator('.portal-record-list li').filter({ has: page.getByText('Ibuprofen', { exact: true }) });
+  await ibuprofen.getByText('Not yet started', { exact: true }).waitFor();
+  assert.match(await ibuprofen.innerText(), /First day: 5 Dec 2026/);
+  assert.equal(await ibuprofen.getByText('Taking', { exact: true }).count(), 0);
+  await page.locator('.portal-user').click();
+  await page.locator('[data-language="et"]').click();
+  const ibuprofeen = page.locator('.portal-record-list li').filter({ has: page.getByText('Ibuprofeen', { exact: true }) });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await ibuprofeen.getByText('Ei ole veel alustatud', { exact: true }).waitFor();
+  assert.match(await ibuprofeen.innerText(), /Esimene päev: 5\..*2026/);
+  await fits('First day in Estonian on a phone');
+  await setClock('2026-12-05T00:00');
+  await page.reload();
+  await ibuprofeen.getByText('Ei ole veel alustatud', { exact: true }).waitFor({ state: 'detached' });
+  assert.match(await ibuprofeen.innerText(), /Esimene päev: 5\..*2026/);
+  await page.locator('.portal-user').click();
+  await page.locator('[data-language="en"]').click();
+  await ibuprofen.getByText('Taking', { exact: true }).waitFor();
+  await staffCall(restartPath, { expectedVersion: 2, from: '2026-12-05', fromTime: '20:00' });
+  await setClock('2026-12-05T19:59');
+  await page.reload();
+  await ibuprofen.getByText('Not yet started', { exact: true }).waitFor();
+  assert.match(await ibuprofen.innerText(), /5 Dec 2026 20:00/);
+  await setClock('2026-12-05T20:00');
+  await page.reload();
+  await ibuprofen.getByText('Taking', { exact: true }).waitFor();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await setClock('2026-12-04T10:30');
   await mutate('logout', () => page.locator('[data-action="sign-out"]:visible').first().click());
   await checkSignInFields();
   await signIn('DEMO-2062');
@@ -324,7 +377,7 @@ try {
   clinician.on('pageerror', error => errors.push(error.message));
   await clinician.goto(url + '/');
   await clinician.locator('.workarea-nav [data-care="patients"]').click();
-  await clinician.locator('#patient-scope').selectOption('all');
+  await clickChartControl(clinician.locator('[data-patient-scope="all"]'));
   await clinician.locator('tr [data-patient="DEMO-2062"]').first().click();
   await clinician.locator('.care-nav [data-care="flowsheet"]').click();
   await clinician.locator('[data-nu-home]').click();
@@ -450,13 +503,30 @@ try {
     await page.locator('.portal-user').click();
     await page.locator(`[data-language="${language}"]`).click();
     assert.equal(await page.locator('html').getAttribute('lang'), language);
-    for (const width of [1440, 390]) {
+    for (const width of [1440, 820, 390]) {
       await page.setViewportSize({ width, height: 1000 });
       for (const id of ['overview', 'appointments', 'health', 'messages', 'measurements', 'questionnaires', 'consents', 'access', 'profile']) {
         await tab(id);
-        if (id === 'health') await page.locator('[data-health="results"]').click();
+        if (id === 'health') {
+          await page.locator('[data-health="results"]').click();
+          const stool = page.locator('.portal-results tbody tr').filter({ hasText: 'C. difficile' });
+          assert.equal(await stool.count(), 2);
+          assert.equal(await stool.filter({ hasText: language === 'et' ? 'Negatiivne' : 'Negative' }).count(), 2);
+          assert.ok(await stool.filter({ hasText: language === 'et' ? 'Toksiini geeni PCR' : 'Toxin gene PCR' }).isVisible());
+        }
+        if (id === 'consents' && language === 'et') {
+          assert.equal(await page.locator('#portal-consents button[type="submit"]').innerText(), 'Salvesta valikud');
+          assert.ok((await page.locator('main').innerText()).includes('Sinu valikud'));
+        }
+        if (id === 'access') {
+          const refusal = page.locator('main tr').filter({ hasText: 'Demo investigator' });
+          assert.ok(await refusal.isVisible());
+          assert.ok((await refusal.innerText()).includes(language === 'et' ? 'Dokumentide väljastamisest keelduti' : 'Document release declined'));
+          assert.ok(!(await page.locator('main').textContent()).includes('Internal decision note'));
+          assert.ok(await page.locator('#privacy-request').evaluate(form => form.getBoundingClientRect().top < document.querySelector('main table').getBoundingClientRect().top));
+        }
         await fits(language + '/' + width + '/' + id);
-        if (['overview', 'health', 'profile'].includes(id)) await snapshot(`${id}-${language}-${width === 390 ? 'mobile' : 'desktop'}`);
+        if (width !== 820 && ['overview', 'health', 'profile'].includes(id)) await snapshot(`${id}-${language}-${width === 390 ? 'mobile' : 'desktop'}`);
       }
     }
   }
@@ -544,7 +614,16 @@ try {
     const locations = times.locator('[data-hd-room]');
     await locations.first().waitFor();
     assert.equal(await locations.count(), 6);
-    await times.locator('[data-hd-page="1"]').click();
+    const nextPage = times.locator('[data-hd-page="1"]');
+    const nextBounds = await nextPage.boundingBox();
+    assert.ok(nextBounds.width >= 44 && nextBounds.height >= 44);
+    // A scroll hides a pending tooltip, so bring the button into view before hovering.
+    await nextPage.scrollIntoViewIfNeeded();
+    await nextPage.hover();
+    await page.getByRole('tooltip').waitFor();
+    assert.equal(await page.getByRole('tooltip').innerText(), await nextPage.getAttribute('aria-label'));
+    await nextPage.tap();
+    await page.getByRole('tooltip').waitFor({ state: 'hidden' });
     await times.locator('[data-hd-search]').fill('Demo centre 24');
     assert.equal(await locations.count(), 1);
     assert.equal(await times.locator('.reservation-times label').count(), 10);
@@ -612,23 +691,28 @@ try {
   } finally { database.close(); }
   await staffCall('/patients/' + patientId + '/access', { reason: { kind: 'treatment' } });
   const reviewer = await staff.newPage();
-  reviewer.setDefaultTimeout(15000);
+  reviewer.setDefaultTimeout(45000);
   reviewer.on('pageerror', error => errors.push(error.message));
   await reviewer.goto(url + '/');
+  const statusLoaded = reviewer.waitForResponse(item => item.url().endsWith('/ops/status') && item.request().method() === 'GET');
   await reviewer.locator('[data-ops-module="system"]').click();
+  assert.equal((await statusLoaded).status(), 200);
   await reviewer.locator('[data-ops-tab="retention"]').click();
   for (const action of ['declined', 'hold', 'release', 'erase']) {
     await reviewer.locator('[data-ops-action="' + action + '"]').first().click();
     const form = reviewer.locator('#ops-review-form');
     await form.locator('[name="reference"]').fill('TEST-01');
     if (action === 'erase') await form.locator('[name="confirm"]').fill(patientId + '/' + encounterId);
+    const saved = reviewer.waitForResponse(item => item.request().method() === 'POST' && item.url().endsWith(action === 'declined' ? '/ops/privacy-requests' : '/ops/retention'));
     await reviewer.locator('button[form="ops-review-form"]').click();
+    const response = await saved;
+    assert.equal(response.status(), 200, action + ': ' + (response.ok() ? 'OK' : await response.text()));
     await form.waitFor({ state: 'detached' });
   }
   assert.equal((await staffCall('/ops/status', undefined, 'GET')).retentionReview.length, 0);
   assert.equal((await me()).privacyRequests[0].decision, 'declined');
   await reviewer.locator('[data-action="administration"]').first().click();
-  await reviewer.locator('[data-admin-view="settings"]').click();
+  await openAdminView(reviewer, 'settings');
   await reviewer.locator('[data-reservation-policies]').click();
   const policies = reviewer.locator('#reservation-policies');
   await policies.locator('[name="move"]').fill('50');

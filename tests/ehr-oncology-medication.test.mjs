@@ -127,6 +127,15 @@ test('prescriptions keep an explicit scheduled visit beside an admission and pre
     assert.equal(medication.encounterId, visit.id, 'Replacing a retained current prescription preserves its original completed visit');
     saveVisit(patientId, visit);
     assert.equal((await call('/session', { userId: 'demo-jaana', password: demoPassword })).status, 200);
+    const plannedCall = { ...order, drugId: 'omeprazole', dose: '20 mg', frequency: 'Once daily', orderedById: 'demo-andres', mode: 'Telephone' };
+    for (const startAt of [undefined, tallinnTimeToISO('2026-12-07T08:59')]) {
+      assert.equal((await call('/medications/verbal', { ...plannedCall, startAt })).status, 400, 'A call for a scheduled visit cannot initiate treatment before the visit');
+    }
+    const received = tallinnTimeToISO('2026-12-04T10:20');
+    const beforeVisit = await call('/medications/verbal', { ...plannedCall, receivedAt: received, readBack: true, drugId: 'thiamine', dose: '100 mg', route: 'IV', frequency: 'Once' });
+    assert.equal(beforeVisit.status, 200, beforeVisit.data.error);
+    const future = own(beforeVisit.data).medications.find(item => item.verbalOrder?.receivedAt === received);
+    assert.deepEqual([future.encounterId, future.status, future.start], [visit.id, 'Scheduled', visit.start]);
     const verbal = await call('/medications/verbal', { ...order, drugId: 'omeprazole', dose: '20 mg', frequency: 'Once daily', orderedById: 'demo-andres', mode: 'Telephone' });
     assert.equal(verbal.status, 200, verbal.data.error);
     assert.equal(own(verbal.data).medications.find(item => item.drugId === 'omeprazole').encounterId, visit.id, 'Verbal prescriptions honor the same visit');

@@ -32,7 +32,8 @@ function laboratory(sources, observations, results, snapshot) {
       const range = low == null || high == null ? '' : ` [${low}–${high}]${flag}`;
       // An amendment marks the entire panel, even when only one reading changed.
       track(snapshot, 'labs', row.id, [id, row.time, sign, row.value, unit, range]);
-      return { id: row.id, time: row.time, ...(sign && { sign }), value: row.value, range, amended: row.status === 'Amended' };
+      // The value as entered (6.0 stays 6.0), so the summary quotes it with the laboratory's precision.
+      return { id: row.id, time: row.time, ...(sign && { sign }), value: row.decimals ? row.value.toFixed(row.decimals) : row.value, range, amended: row.status === 'Amended' };
     });
     sources.push({ label: test?.label || id, unit: test?.unit || rows[0].unit || '', trend });
   }

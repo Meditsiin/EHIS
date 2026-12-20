@@ -1,7 +1,7 @@
 import { allows, fieldAccessLevel } from './permissions.js';
 import { t, recordText } from './i18n.js';
 import { canManageBeds } from './care-teams.js';
-import { addButton, h, icon, r, selectOptions } from './views.js';
+import { addButton, h, icon, r, selectOptions, pageHeading } from './views.js';
 
 // Fictional sites; a profile setting only, the wards below are shared.
 export const hospitals = [
@@ -23,6 +23,9 @@ export const departments = [
   { id: 'obstetrics', label: 'Obstetrics', wards: [{ id: 'delivery', label: 'Delivery unit' }, { id: 'postnatal', label: 'Postnatal ward' }] },
   { id: 'neonatology', label: 'Neonatology', wards: [{ id: 'nicu', label: 'NICU' }] },
   { id: 'nephrology', label: 'Nephrology', wards: [{ id: 'renal', label: 'Nephrology ward' }] },
+  { id: 'radiology', label: 'Radiology', wards: [{ id: 'radiology-unit', label: 'Radiology unit' }] },
+  { id: 'paediatrics', label: 'Paediatric department', wards: [{ id: 'paed', label: 'Paediatric ward' }] },
+  { id: 'psychiatry', label: 'Psychiatric department', wards: [{ id: 'psych', label: 'Psychiatric ward' }] },
 ];
 // Units other modules name directly, so the structure always keeps them with their type and name: the emergency module's
 // department and unit (bays, triage), and the wards that theatre recovery and intensive care move patients to by name.
@@ -104,6 +107,8 @@ export function treatingId(record) {
 }
 
 // An overflow patient remains visible to their doctors without exposing the neighbouring beds.
+// The ward a patient is located on, or null (e.g. a requester without a ward orders from the patient's ward).
+export const wardIdOf = location => departments.flatMap(unit => unit.wards).find(item => locatedIn(location?.ward, item))?.id || null;
 export function canReadWardPatient(user, record) {
   const location = record.patient.location;
   const ward = departments.flatMap(unit => unit.wards).find(item => locatedIn(location?.ward, item));
@@ -129,7 +134,7 @@ export function emergencyAreaFor(bay, beds = []) {
 }
 
 // Outpatient clinics and their consultation rooms.
-export const clinics = [{ label: 'Internal medicine', rooms: ['Consultation 1', 'Consultation 2', 'Consultation 3'] }, { label: 'Cardiology', rooms: ['Echocardiography room'] }, { label: 'Gastroenterology', rooms: ['Endoscopy room'] }, { label: 'Nephrology', rooms: ['Nephrology consultation'] }, { label: 'Dialysis', rooms: ['Dialysis station 1', 'Dialysis station 2'] }, { label: 'Oncology', rooms: ['Oncology consultation'] }, { label: 'Orthopaedics', rooms: ['Orthopaedic consultation'] }, { label: 'General surgery', rooms: ['Surgical consultation'] }, { label: 'Obstetrics', rooms: ['Antenatal consultation'] }, { label: 'Neonatology', rooms: ['Neonatal follow-up'] }];
+export const clinics = [{ label: 'Internal medicine', rooms: ['Consultation 1', 'Consultation 2', 'Consultation 3'] }, { label: 'Cardiology', rooms: ['Echocardiography room'] }, { label: 'Gastroenterology', rooms: ['Endoscopy room'] }, { label: 'Nephrology', rooms: ['Nephrology consultation'] }, { label: 'Dialysis', rooms: ['Dialysis station 1', 'Dialysis station 2'] }, { label: 'Oncology', rooms: ['Oncology consultation'] }, { label: 'Orthopaedics', rooms: ['Orthopaedic consultation'] }, { label: 'General surgery', rooms: ['Surgical consultation'] }, { label: 'Obstetrics', rooms: ['Antenatal consultation'] }, { label: 'Neonatology', rooms: ['Neonatal follow-up'] }, { label: 'Psychiatry', rooms: ['Psychiatric consultation'] }];
 
 
 // Sample ward floor plans. No ward plans of a real hospital were available to copy, so these follow the usual floor of a
@@ -197,6 +202,10 @@ const wardPlans = {
   delivery: roomsWard(4),
   postnatal: roomsWard(8),
   nicu: bayWard('Incubator room', Array(6).fill('Available')),
+  // SIM17: six single rooms on the paediatric ward, so a parent can stay overnight.
+  paed: roomsWard(6),
+  // Eight single rooms on the closed psychiatric ward.
+  psych: roomsWard(8),
 };
 // A plan edited by a department head or an administrator ({ rooms, beds }; older saves hold only the beds) replaces the
 // ward's sample plan.
@@ -213,11 +222,25 @@ export const wardLayout = (wardId, layouts = savedLayouts) => {
   // Old saved plans cover one wing; retain its edits while fitting it above the new wing.
   return [...saved.map(bed => ({ ...bed, y: tenth(bed.y * .55) })), ...source.slice(legacyCount).filter(bed => !saved.some(item => item.number === bed.number))];
 };
+// SIM16: a staff unit such as Radiology has no beds, so bed, admission, transfer, kitchen and capacity lists leave it out.
+// The emergency department stays: its bays are not ward beds.
+export const bedDepartments = () => departments.map(department => department.emergency ? department
+  : { ...department, wards: department.wards.filter(ward => wardLayout(ward.id).length) }).filter(department => department.wards.length);
+export const hasBeds = wardId => bedDepartments().some(department => department.wards.some(ward => ward.id === wardId));
 export const wardRooms = wardId => savedLayouts[wardId]?.rooms || wardPlans[wardId]?.rooms || [];
 // Room kinds and the names the plan editor gives them.
 export const roomKinds = ['patient', 'intensive', 'service', 'corridor'];
 export const roomKindLabels = { patient: 'Patient room', intensive: 'Intensive care room', service: 'Service room', corridor: 'Corridor' };
 // A bed name: letters and digits with at most one hyphen, like 12, 4-1 or INT-2.
+// A bed's NFC tag holds a link to the bed, never a patient: tapping it opens EHIS at whoever lies there now (openLink in app.js).
+// A renamed bed needs its tag written again.
+export const bedTagLink = (base, wardId, number) => `${base}#${new URLSearchParams({ ward: wardId, bed: number })}`;
+export function bedTagOf(link, base) {
+  try {
+    const url = new URL(link), params = new URLSearchParams(url.hash.slice(1));
+    return url.origin === new URL(base).origin && params.get('ward') && params.get('bed') ? { ward: params.get('ward'), bed: params.get('bed') } : null;
+  } catch { return null; }
+}
 export const validBedName = name => typeof name === 'string' && name.length <= 8 && /^[A-Za-z0-9]+(-[A-Za-z0-9]+)?$/.test(name);
 
 const statuses = ['Occupied', 'Available', 'Cleaning', 'Reserved', 'Closed'];
@@ -255,29 +278,31 @@ export function getWardBeds(wardId, records, overrides = {}) {
 export const bedChoices = (wardId, records, patientId, overrides = {}) => getWardBeds(wardId, records, overrides).filter(bed => bed.patient ? bed.patient.id === patientId : bed.status === 'Available');
 
 // The ward identifies its department. Keep both names searchable in one list.
-export function wardPicker(id, wardId, label = 'Ward') {
+// The ward view of a unit without beds (Radiology) opens the first ward, unless the user can draw the unit's plan.
+export const viewableWard = (wardId, user) => hasBeds(wardId) || canManageBeds(user, departments.find(item => item.wards.some(ward => ward.id === wardId))?.id) ? wardId : bedDepartments()[0]?.wards[0]?.id;
+// A ward without beds is offered when it is already chosen, or to a bed manager so they can draw its plan.
+export function wardPicker(id, wardId, label = 'Ward', user = null) {
   const groups = departments.map(department => {
     const alias = department.emergency ? ` (${h(t('ED'))})` : '';
-    return `<optgroup label="${r(department.label)}${alias}">${selectOptions(department.wards.map(ward => [ward.id, ward.label]), wardId, r)}</optgroup>`;
+    const wards = department.wards.filter(ward => ward.id === wardId || hasBeds(ward.id) || canManageBeds(user, department.id));
+    return wards.length ? `<optgroup label="${r(department.label)}${alias}">${selectOptions(wards.map(ward => [ward.id, ward.label]), wardId, r)}</optgroup>` : '';
   }).join('');
-  return `<span class="select-wrap"><select id="${h(id)}" aria-label="${h(t(label))}" data-searchable required ${id === 'ward-filter' ? 'data-revert-on-blur' : ''}>${groups}</select></span>`;
+  const profile = id === 'profile-ward' && !user?.wardId;
+  const empty = profile || !wardId ? `<option value="">${h(profile ? t('No default ward') : t('Choose a ward'))}</option>` : '';
+  return `<span class="select-wrap"><select id="${h(id)}" aria-label="${h(t(label))}" data-searchable ${profile ? '' : 'required'} ${id === 'ward-filter' ? 'data-revert-on-blur' : ''}>${empty}${groups}</select></span>`;
 }
 
-export function wardHeading(wardId, { occupied, total, patients }, actions = '') {
+export function wardHeading(wardId, { occupied, total, patients, user = null }, actions = '') {
   const patientCount = patients == null ? '' : `<span><strong>${patients}</strong> ${h(t(patients === 1 ? 'patient' : 'patients'))} · </span>`;
   const label = wardId === 'ed' ? t('bays occupied') : t('beds occupied');
-  return `<div class="workspace-heading spread ward-heading">
-    <div class="row wrap">
-      <h1>${h(t('Ward beds'))}</h1>
-      <div class="ward-switch">${wardPicker('ward-filter', wardId)}${icon('chevronDown')}</div>
+  return pageHeading(h(t('Ward beds')), `<div class="row wrap ward-heading">
+      <div class="ward-switch">${wardPicker('ward-filter', wardId, 'Ward', user)}${icon('chevronDown')}</div>
       <div class="ward-occupancy">${patientCount}<span><strong>${occupied}/${total}</strong> ${h(label)}</span></div>
-    </div>
-    ${actions ? `<div class="row wrap">${actions}</div>` : ''}
-  </div>`;
+    </div>`, actions);
 }
 
-export const inpatientHeading = (wardId, beds) => wardHeading(wardId, {
-  occupied: beds.filter(bed => bed.status === 'Occupied').length, total: beds.length,
+export const inpatientHeading = (wardId, beds, user = null) => wardHeading(wardId, {
+  occupied: beds.filter(bed => bed.status === 'Occupied').length, total: beds.length, user,
 });
 
 export const canPlacePatient = user => ['doctor', 'resident', 'nurse'].includes(user?.role) &&
@@ -361,5 +386,5 @@ export function renderWardWorkspace({ records, patientId, departmentId, wardId, 
   const allocation = editing ? '' : capacity(ward.id, planActions);
   const toolbar = planActions && !allocation ? `<div class="panel-body row wrap">${planActions}</div>` : '';
   const content = mode === 'list' ? allocation + list : toolbar + map + allocation;
-  return `${inpatientHeading(ward.id, beds)}<section class="panel"><div class="panel-header wrap">${counters}<div class="segmented"><button data-ward="map" aria-pressed="${mode !== 'list'}">${t('Ward layout')}</button><button data-ward="list" aria-pressed="${mode === 'list'}">${t('Patient list')}</button>${extraModes}</div></div>${queue}${content}<div class="patient-list-note spread wrap"><span>${h(recordText(department.label))} · ${h(recordText(ward.label))}.${manage ? ' ' + h(t('You can change the status of free beds in this department.')) : ''}</span>${canOpen ? `<button class="text-button" data-action="all-patients">${t('All patients')}</button>` : ''}</div></section>`;
+  return `${inpatientHeading(ward.id, beds, user)}<section class="panel"><div class="panel-header wrap">${counters}<div class="segmented"><button data-ward="map" aria-pressed="${mode !== 'list'}">${t('Ward layout')}</button><button data-ward="list" aria-pressed="${mode === 'list'}">${t('Patient list')}</button>${extraModes}</div></div>${queue}${content}<div class="patient-list-note spread wrap"><span>${h(recordText(department.label))} · ${h(recordText(ward.label))}.${manage ? ' ' + h(t('You can change the status of free beds in this department.')) : ''}</span>${canOpen ? `<button class="text-button" data-action="all-patients">${t('All patients')}</button>` : ''}</div></section>`;
 }

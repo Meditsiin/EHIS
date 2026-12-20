@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { clickChartControl } from './browser-ehr-controls.mjs';
+import { clickChartControl, selectStaff } from './browser-ehr-controls.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 await withEhrBrowser(async ({ browser, url: baseURL, directory: testDirectory }) => {
@@ -20,7 +20,7 @@ await withEhrBrowser(async ({ browser, url: baseURL, directory: testDirectory })
   const openAsSignedInUser = async () => { await page.evaluate(() => history.replaceState(null, '', location.pathname)); await page.goto(`${baseURL}/`); };
   const openDocumentation = async () => {
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2048"]').first().click();
     await page.locator('.care-nav [data-care="documentation"]').click();
   };
@@ -162,7 +162,7 @@ await withEhrBrowser(async ({ browser, url: baseURL, directory: testDirectory })
   const originalProfiles = new Map(['DEMO-2051', 'DEMO-2048'].map(id => [id, beforeIcu.records.find(record => record.patient.id === id).patient.careProfile]));
   const openPatient = async id => {
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator(`[data-patient="${id}"]`).first().click();
     if (await page.locator('#access-form').isVisible()) {
       await page.locator('[name="access-reason"][value="treatment"]').check();
@@ -171,6 +171,12 @@ await withEhrBrowser(async ({ browser, url: baseURL, directory: testDirectory })
     }
   };
   const placePatient = async (id, location) => {
+    // Moving a patient out leaves the bed for cleaning; finish cleaning the beds this check vacated before moving back.
+    for (const [bedId, status] of Object.entries((await workspace()).bedStatuses)) {
+      if (status !== 'Cleaning' || beforeIcu.bedStatuses[bedId] === 'Cleaning') continue;
+      const cleaned = await page.request.put(`${baseURL}/api/ehr/beds/${bedId}`, { headers: { 'X-Demo-Role': 'clinician' }, data: { status: 'Available' } });
+      assert.equal(cleaned.status(), 200, await cleaned.text());
+    }
     const response = await page.request.put(`${baseURL}/api/ehr/patients/${id}/details/location`, { headers: { 'X-Demo-Role': 'clinician' }, data: { value: location } });
     assert.equal(response.status(), 200, await response.text());
   };
@@ -362,6 +368,8 @@ await withEhrBrowser(async ({ browser, url: baseURL, directory: testDirectory })
     await page.locator('#ed-disposition').selectOption('Admitted to ward');
     await page.locator('#ed-ward').selectOption(ward);
     assert.equal(await page.locator('#ed-bed').inputValue(), '', 'The receiving ward can allocate a bed later');
+    assert.equal(await page.locator('#ed-responsible').inputValue(), '', 'The ED doctor is not the default ward doctor');
+    await selectStaff(page, 'ed-responsible', 'demo-eleri');
     await page.locator('#ed-wristband').fill(transferPatientId);
     await page.locator('button[form="ed-depart-form"]').click();
     await page.locator('#ed-depart-form').waitFor({ state: 'hidden' });
@@ -465,8 +473,9 @@ await withEhrBrowser(async ({ browser, url: baseURL, directory: testDirectory })
   await page.getByText('Koondvaade ei sisalda patsiendipõhiseid andmeid.', { exact: true }).waitFor();
   assert.equal(await page.locator('[data-rep-patient]').count(), 0);
   await page.locator('[data-ops-module="help"]').click();
+  await page.locator('[data-ops-doc]').first().waitFor();
   const downtimeDownload = page.waitForEvent('download');
-  await page.locator('[data-ops-downtime]').click();
+  await clickChartControl(page.locator('[data-ops-downtime]'));
   const offlinePath = path.join(testDirectory, 'downtime.html');
   await (await downtimeDownload).saveAs(offlinePath);
   const offlineContext = await browser.newContext({ offline: true, viewport: { width: 1100, height: 900 } });

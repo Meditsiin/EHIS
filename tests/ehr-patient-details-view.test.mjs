@@ -39,7 +39,7 @@ function mounted(record = leo, currentUser = { role: 'doctor' }, infectionOncolo
   return { events, saved, dialogs };
 }
 const row = (label, value, key) => `<dt>${label}</dt><dd${key ? ` data-edit="${key}"` : ''}>${value}</dd>`;
-const timeForm = times => ({ querySelectorAll: () => times.map(value => ({ querySelector: () => ({ value, matches: () => false }) })) });
+const timeForm = times => ({ querySelectorAll: () => times.map(value => ({ querySelector: () => ({ value, matches: () => false }), hasAttribute: () => false })) });
 
 test('the allergy chip names the substances, severe ones first, and counts the rest', () => {
   const badge = (allergyDetails, most = 2) => allergyBadge({ allergyDetails }, most);

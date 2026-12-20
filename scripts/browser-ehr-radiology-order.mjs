@@ -74,7 +74,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     };
     await signIn('demo-andres');
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2048"]').first().click();
     await page.locator('.care-nav [data-care="imaging"]').click();
     await page.locator('[data-img-new]').click();
@@ -331,12 +331,14 @@ await withEhrBrowser(async ({ browser, url }) => {
     assert.equal(await page.locator(`[data-staff-item="event:DEMO-2048:imaging-${local.id}"]`).count(), 1, 'Local orders still reach radiology');
     await signIn('demo-andres');
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2048"]').first().click();
     await page.locator('.care-nav [data-care="imaging"]').click();
     await page.locator(`[data-img-order="${external.id}"]`).click();
     await page.locator(`[data-img-cancel="${external.id}"]`).click();
-    await page.locator(`[data-img-cancel="${external.id}"]`).waitFor({ state: 'hidden' });
+    await page.locator('#img-cancel-reason').fill('Duplicate order');
+    await page.locator('[form="img-cancel-form"][type="submit"]').click();
+    await page.locator('#img-cancel-form').waitFor({ state: 'detached' });
     assert.equal((await workspace()).imagingOrders.find(order => order.id === external.id).status, 'cancelled', 'External order cancellation works from details');
     const beforeMri = new Set((await workspace()).imagingOrders.map(order => order.id));
     await page.locator('[data-img-new]').click();

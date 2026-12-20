@@ -3,7 +3,7 @@ import { capacityReport } from './bed-capacity-view.js';
 import { allows } from './permissions.js';
 import { validDate } from './model.js';
 import { t, recordText } from './i18n.js';
-import { inputValue, h, csvText, selectOptions } from './views.js';
+import { inputValue, h, csvText, selectOptions, viewTabs } from './views.js';
 
 // Each dataset is one table; `time` is the JSON path of the moment the row counts for, `fields` the values a report can group or filter by.
 export const reportDatasets = {
@@ -54,7 +54,7 @@ export const canAuthorReports = user => user?.admin === true || ['doctor'].inclu
 export const canSearchRecords = user => user?.admin === true || ['doctor', 'resident'].includes(user?.role);
 const groupLabel = (spec, key) => key === null ? t('All') : ['day', 'month', 'year'].includes(spec.groupBy) ? key : recordText(key);
 
-const canViewCapacity = user => user?.admin || user?.headOf || allows(user, 'searchRecords');
+const canViewCapacity = user => user?.admin || user?.headOf || allows(user, 'searchRecords') || allows(user, 'manageBeds');
 export function installReports(context) {
   app = context;
   view.date = today();
@@ -124,11 +124,11 @@ const deleteReport = id => request(async () => { view.saved = (await app.api(`re
 
 export function renderReports() {
   const user = app.state.currentUser;
-  const tabs = [['evaluation', 'Evaluations'], ['builder', 'Report builder'], ...(canViewCapacity(user) ? [['capacity', 'Bed capacity']] : []), ...(canSearchRecords(user) ? [['patients', 'Clinical patient query'], ['search', 'Record search']] : [])];
-  const controls = `<div class="segmented" aria-label="${h(t('Reports'))}">${tabs.map(([id, label]) => `<button data-rep-tab="${id}" aria-pressed="${view.tab === id}">${h(t(label))}</button>`).join('')}</div>`;
+  const tabs = [['evaluation', 'Evaluations', 'check'], ['builder', 'Report builder', 'chart'], ...(canViewCapacity(user) ? [['capacity', 'Bed capacity', 'bed']] : []), ...(canSearchRecords(user) ? [['patients', 'Clinical patient query', 'people'], ['search', 'Record search', 'search']] : [])];
+  const sections = viewTabs('rep-tab', tabs, view.tab, 'Reports');
   const body = view.tab === 'capacity' && canViewCapacity(user) ? capacityReport(view.result?.history) : view.tab === 'builder' ? builder(user) : view.tab === 'patients' && canSearchRecords(user) ? patientQuery() : view.tab === 'search' && canSearchRecords(user) ? search() : evaluation();
   const error = view.error ? `<p class="dialog-error" role="alert">${h(t(view.error))}</p>` : '';
-  return app.heading('Reports', view.tab === 'patients' ? 'Clinical queries include only charts accessible in this session.' : 'Counts from the live database. Reports show no patient details.', controls) + error + body;
+  return app.heading('Reports', '', '', sections) + error + body;
 }
 
 // One row per discharge, headers in the reader's language; dates stay ISO so spreadsheets sort them.
@@ -139,7 +139,7 @@ function patientQuery() {
   const query = view.patientQuery, result = view.patientResult;
   const input = (key, label, type = 'text') => `<label class="field">${h(t(label))}<input id="rep-clinical-${key}" type="${type}" value="${h(query[key])}" maxlength="80"/></label>`;
   const check = (key, label) => `<label class="check-row"><input id="rep-clinical-${key}" type="checkbox" ${query[key] ? 'checked' : ''}/><span>${h(t(label))}</span></label>`;
-  const form = `<section class="panel"><div class="panel-body stack"><p class="small muted">${h(t('Diagnosis filters use confirmed diagnoses on the discharged encounter.'))} ${h(t('My patients filters by the clinician who recorded the discharge.'))}</p><div class="row wrap">${input('from', 'From', 'date')}${input('to', 'To', 'date')}${input('diagnosis', 'ICD-10 code or prefix')}${input('ward', 'Ward')}${check('mine', 'My patients')}${check('aggregateOnly', 'Aggregate only (no patient rows)')}</div><div class="row wrap"><button class="primary-button" data-rep-query ${view.loading ? 'disabled' : ''}>${h(t('Run report'))}</button>${result ? `<button class="secondary-button" data-rep-export-query>${h(t('Export JSON'))}</button>${result.filters.aggregateOnly ? '' : `<button class="secondary-button" data-rep-export-csv>${h(t('Export CSV'))}</button>`}` : ''}</div></div></section>`;
+  const form = `<section class="panel"><div class="panel-body stack"><p class="small muted">${h(t('Clinical queries include only charts accessible in this session.'))} ${h(t('Diagnosis filters use confirmed diagnoses on the discharged encounter.'))} ${h(t('My patients filters by the clinician who recorded the discharge.'))}</p><div class="row wrap">${input('from', 'From', 'date')}${input('to', 'To', 'date')}${input('diagnosis', 'ICD-10 code or prefix')}${input('ward', 'Ward')}${check('mine', 'My patients')}${check('aggregateOnly', 'Aggregate only (no patient rows)')}</div><div class="row wrap"><button class="primary-button" data-rep-query ${view.loading ? 'disabled' : ''}>${h(t('Run report'))}</button>${result ? `<button class="secondary-button" data-rep-export-query>${h(t('Export JSON'))}</button>${result.filters.aggregateOnly ? '' : `<button class="secondary-button" data-rep-export-csv>${h(t('Export CSV'))}</button>`}` : ''}</div></div></section>`;
   if (!result) return form;
   const summary = `<section class="panel"><div class="panel-body"><dl class="source-details">${[['Discharges', result.summary.discharges], ['Patients', result.summary.patients], ['Mean length of stay (days)', result.summary.averageLengthDays ?? '—'], ['Readmissions within 30 days', result.summary.readmissionsWithin30Days], ...(result.summary.occupancy ? [['Bed occupancy (%)', result.summary.occupancy.percent ?? '—'], ['Occupied bed days', result.summary.occupancy.occupiedBedDays], ['Available bed days', result.summary.occupancy.availableBedDays]] : [])].map(([label, value]) => `<dt>${h(t(label))}</dt><dd>${h(value)}</dd>`).join('')}</dl></div></section>`;
   const occupancyNote = `<p class="small muted">${h(t('Occupancy uses readable admissions, recorded transfers and bed closures up to the calculation time. Clear My patients and diagnosis to include it.'))}</p>`;
@@ -188,6 +188,6 @@ function builder(user) {
 function search() {
   const result = view.search.result;
   const rows = result?.results.map(item => `<li><button class="text-button" data-rep-patient="${h(item.patientId)}">${h(item.patientName)}</button> <span class="small muted">${h(item.title)} · ${h(app.stamp(item.time))}</span><p class="small ops-snippet" translate="no">${h(item.snippet).replace(/\[\[/g, '<mark>').replace(/\]\]/g, '</mark>')}</p></li>`).join('');
-  return `<section class="panel"><div class="panel-header"><div><h2>${h(t('Search all records'))}</h2><p>${h(t('Free-text search in documentation entries of every patient. Each search is recorded in the audit log, and opening a chart asks for the reason for access.'))}</p></div></div><div class="panel-body row wrap"><label class="field">${h(t('Search words'))}<input id="rep-search-query" type="search" maxlength="100" placeholder="${h(t('Search all records'))}" value="${h(view.search.query)}"/></label><button class="primary-button" data-rep-search ${view.loading ? 'disabled' : ''}>${h(t('Search'))}</button></div>
+  return `<section class="panel"><div class="panel-header"><div><h2>${h(t('Search all records'))}</h2><p>${h(t('Free-text search in documentation entries of every patient. Each search is recorded in the audit log, and opening a chart asks for the reason for access.'))}</p></div></div><div class="panel-body row wrap align-end"><label class="field grow">${h(t('Search words'))}<input id="rep-search-query" type="search" maxlength="100" placeholder="${h(t('Search all records'))}" value="${h(view.search.query)}"/></label><button class="primary-button" data-rep-search ${view.loading ? 'disabled' : ''}>${h(t('Search'))}</button></div>
     ${result ? `<p class="patient-list-note">${h(t('{count} entries found in {ms} ms.', { count: result.total, ms: result.ms }))}</p>${rows ? `<ul class="ops-list">${rows}</ul>` : `<p class="empty">${h(t('No entries match these words.'))}</p>`}` : ''}</section>`;
 }

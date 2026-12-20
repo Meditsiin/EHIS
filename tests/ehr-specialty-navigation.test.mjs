@@ -34,7 +34,9 @@ test('specialty navigation opens dedicated patient pages with matching titles an
     assert.match(body, /Maya Bennett/);
     assert.match(body, /class="specialty-choices"/);
     assert.match(body, /data-spc-hub="screening"[^]*?Records: 1/);
-    assert.match(body, /Nutrition therapy plan/);
+    // A card names the patient's own records when it has some, else the record types the area offers.
+    assert.match(body, /data-spc-hub="nutrition"[^]*?Records: 1<\/span><\/span><span class="small muted">Home nutrition service<\/span>/);
+    assert.match(body, /Pregnancy record · Labour record/);
     assert.doesNotMatch(body, /data-spc-new|data-spc-kitchen|data-spc-studies|OTHER-SCREENING|OWN-SCREENING|Leo Anders/);
     open('screening');
     assert.equal(title, 'Screening records');

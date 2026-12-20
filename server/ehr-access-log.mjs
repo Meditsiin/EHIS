@@ -1,8 +1,13 @@
+import { roleLabels } from '../ehr/permissions.js';
 import { isDeepStrictEqual } from 'node:util';
 import { accessReasons, accessWindowMs, accessGrantExpiry, needsAccessReason, stayIdOf } from '../ehr/access-log.js';
 
 // Chart access log (W5). Readings are not changes, so they live beside the audit table and survive Reset demo like it.
 const fail = (status, message) => { throw Object.assign(new Error(message), { status }); };
+
+// An access event names the staff member's assigned role, which can differ
+// from the clinical base role used for permission checks.
+const accessRole = user => user.roles?.length === 1 && Object.hasOwn(roleLabels, user.roles[0]) ? user.roles[0] : user.role;
 
 function reasonValue(reason) {
   if (reason === undefined || reason === null) return { reason: null };
@@ -49,10 +54,12 @@ export function createAccessLog(db, currentTime, times = count => Array.from({ l
   const forgetRecentChart = (userId, hospitalId, id) => forget.run(userId, hospitalId, id).changes;
   const latest = db.prepare(`SELECT id,data FROM chart_access WHERE patient_id=? AND ehr_text(data,'$.userId')=? AND ehr_text(data,'$.action')='chart.opened' ORDER BY id DESC LIMIT 1`);
   // Keep the equality and cursor predicates usable by the indexes, including on deep pages.
-  function page({ user, patient, before, limit }) {
+  function page({ user, patient, before, limit, direct = false }) {
     const filters = ['id <= ?'], params = [before ? before - 1 : Number.MAX_SAFE_INTEGER];
     if (user) { filters.push("ehr_text(data,'$.userId') = ?"); params.push(user); }
     if (patient) { filters.push('patient_id = ?'); params.push(patient); }
+    // Apply the view filter before pagination so old disclosures remain reachable.
+    if (direct) filters.push("ehr_text(data,'$.action') <> 'record.workspace'");
     return db.prepare(`SELECT id, jsonb_set(data::jsonb,'{id}',to_jsonb('ACC-' || lpad(id::text,greatest(6,length(id::text)),'0')))::text AS data FROM chart_access
       WHERE ${filters.join(' AND ')} ORDER BY id DESC LIMIT ?`).all(...params, limit);
   }
@@ -70,7 +77,7 @@ export function createAccessLog(db, currentTime, times = count => Array.from({ l
       else if (!(given ?? reasonGivenSince(patientId, user.id, since, encounterId))) fail(400, 'You are not on this patient’s care team or ward. Give a reason for opening the chart.');
       else after.granted = true;
     }
-    return { action: 'chart.opened', entityType: 'access', entityId: patientId, patientId, userId: user.id, userName: user.name, role: user.role, time: null, seenAt: Date.now(), encounterId, before: null, after };
+    return { action: 'chart.opened', entityType: 'access', entityId: patientId, patientId, userId: user.id, userName: user.name, role: accessRole(user), time: null, seenAt: Date.now(), encounterId, before: null, after };
   }
   function repeatOf(previous, { seenAt, after, encounterId }) {
     // The demo clock stands still, so the window is measured in real time.
@@ -129,13 +136,13 @@ export function createAccessLog(db, currentTime, times = count => Array.from({ l
     const seenAt = Date.now(), expiresAt = accessGrantExpiry(body.durationHours, seenAt);
     if (expiresAt === null) fail(400, 'Enter a positive duration in hours with a valid expiry time.');
     const after = { ...reason, recipientId: recipient.id, recipientName: recipient.name, expiresAt, stayId: stayIdOf(target) };
-    const entry = { action: 'chart.accessGranted', entityType: 'access', entityId: patientId, patientId, userId: user.id, userName: user.name, role: user.role, time: currentTime(), seenAt, before: null, after };
+    const entry = { action: 'chart.accessGranted', entityType: 'access', entityId: patientId, patientId, userId: user.id, userName: user.name, role: accessRole(user), time: currentTime(), seenAt, before: null, after };
     return { id: `ACC-${String(insert(patientId, JSON.stringify(entry)).id).padStart(6, '0')}`, after };
   }
   // Printing and exporting a record are disclosures, logged beside the openings with the recipient when one is named.
   // Sharing with another hospital also carries the reason the receiver gave.
   function disclosureEntry(patientId, user, disclosure, recipient, reason, metadata, time = currentTime()) {
-    return { action: `record.${disclosure}`, entityType: 'access', entityId: patientId, patientId, userId: user.id, userName: user.name, role: user.role, time, seenAt: Date.now(), before: null, after: { ...reasonValue(reason), ...metadata, disclosure, ...(recipient ? { recipient } : {}) } };
+    return { action: `record.${disclosure}`, entityType: 'access', entityId: patientId, patientId, userId: user.id, userName: user.name, role: accessRole(user), time, seenAt: Date.now(), before: null, after: { ...reasonValue(reason), ...metadata, disclosure, ...(recipient ? { recipient } : {}) } };
   }
   function disclose(patientId, user, disclosure, recipient = null, reason, metadata = {}) {
     const entry = disclosureEntry(patientId, user, disclosure, recipient, reason, metadata);

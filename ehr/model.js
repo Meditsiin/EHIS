@@ -58,7 +58,7 @@ export function tallinnTimeToISO(value) {
 // Empty lists are recorded as explicit statements, matching the source records.
 export const emptyListText = { allergies: 'No known drug allergies', conditions: 'No active conditions recorded' };
 export const bloodTypes = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'Unknown'];
-export const kinRelations = ['Spouse', 'Partner', 'Parent', 'Daughter', 'Son', 'Sibling', 'Friend', 'Other'];
+export const kinRelations = ['Spouse', 'Partner', 'Parent', 'Daughter', 'Son', 'Sibling', 'Former partner', 'Friend', 'Other'];
 
 export const patient = {
   id: 'DEMO-2048', name: 'Maya Bennett', initials: 'MB', age: 58, sex: 'Female',
@@ -136,7 +136,7 @@ export const configuredTests = {
   aptt: { id: 'aptt', label: 'Activated partial thromboplastin time', shortLabel: 'aPTT', unit: 's', reference: [25, 37], group: 'coagulation' },
   fibrinogen: { id: 'fibrinogen', label: 'Fibrinogen', shortLabel: 'Fibrinogen', unit: 'g/L', reference: [2, 4], group: 'coagulation' },
   ddimer: { id: 'ddimer', label: 'D-dimer', shortLabel: 'D-dimer', unit: 'mg/L FEU', reference: [0, 0.5], group: 'coagulation' },
-  ph: { id: 'ph', label: 'Arterial pH', shortLabel: 'pH', unit: '', reference: [7.35, 7.45], group: 'gas' },
+  ph: { id: 'ph', label: 'pH', shortLabel: 'pH', unit: '', reference: [7.35, 7.45], group: 'gas' },
   pco2: { id: 'pco2', label: 'Partial pressure of carbon dioxide', shortLabel: 'pCO₂', unit: 'kPa', reference: [4.7, 6], group: 'gas' },
   po2: { id: 'po2', label: 'Partial pressure of oxygen', shortLabel: 'pO₂', unit: 'kPa', reference: [10, 13.3], group: 'gas' },
   hco3: { id: 'hco3', label: 'Bicarbonate', shortLabel: 'HCO₃⁻', unit: 'mmol/L', reference: [22, 26], group: 'gas' },
@@ -145,6 +145,8 @@ export const configuredTests = {
   // SIM12 2L4: the blood gas analyser also reports potassium and glucose from the same syringe.
   gask: { id: 'gask', label: 'Potassium (blood gas)', shortLabel: 'K⁺ (blood gas)', unit: 'mmol/L', reference: [3.5, 5.1], group: 'gas' },
   gasglucose: { id: 'gasglucose', label: 'Glucose (blood gas)', shortLabel: 'Glucose (blood gas)', unit: 'mmol/L', reference: [4.1, 6], group: 'gas' },
+  // SIM17: the trauma bay follows haemoglobin on the point-of-care blood gas.
+  gashb: { id: 'gashb', label: 'Haemoglobin (blood gas)', shortLabel: 'Hb (blood gas)', unit: 'g/L', reference: [120, 160], group: 'gas' },
   // PI3: ionised calcium measured at the bedside blood gas analyser; post-filter iCa monitors citrate anticoagulation of CRRT.
   ica: { id: 'ica', label: 'Ionised calcium (systemic, point of care)', shortLabel: 'iCa', unit: 'mmol/L', reference: [1.15, 1.3], group: 'gas', poc: true, specimen: 'Arterial blood · blood gas analyser' },
   icapf: { id: 'icapf', label: 'Ionised calcium post-filter (CRRT citrate, point of care)', shortLabel: 'Post-filter iCa', unit: 'mmol/L', reference: [0.25, 0.35], group: 'gas', poc: true, specimen: 'CRRT circuit post-filter · blood gas analyser' },
@@ -163,6 +165,11 @@ export const configuredTests = {
   vancomycin: { id: 'vancomycin', label: 'Vancomycin level', shortLabel: 'Vancomycin level', unit: 'mg/L', reference: [15, 20], group: 'drug', drugId: 'vancomycin' },
   // SIM14: extended-interval gentamicin; the range is the trough target (4L2: below 2 mg/L), above it the interval lengthens.
   gentamicin: { id: 'gentamicin', label: 'Gentamicin (trough level)', shortLabel: 'Gentamicin', unit: 'mg/L', reference: [0, 2], group: 'drug', drugId: 'gentamicin' },
+  // Toxicology levels measured in-house; a level below the measuring range is released as a censored value (< 50 mg/L).
+  paracetamol: { id: 'paracetamol', label: 'Paracetamol level', shortLabel: 'Paracetamol level', unit: 'mg/L', reference: [0, 20], group: 'drug' },
+  ethanol: { id: 'ethanol', label: 'Ethanol level', shortLabel: 'Ethanol', unit: 'g/L', reference: [0, 0.2], group: 'drug' },
+  salicylate: { id: 'salicylate', label: 'Salicylate level', shortLabel: 'Salicylate', unit: 'mg/L', reference: [0, 300], group: 'drug' },
+  hcg: { id: 'hcg', label: 'Human chorionic gonadotropin (serum)', shortLabel: 'hCG', unit: 'IU/L', reference: [0, 5], group: 'hormones' },
   // Kidney disease: mineral bone disorder and anaemia (iron status).
   pth: { id: 'pth', label: 'Parathyroid hormone', shortLabel: 'PTH', unit: 'pmol/L', reference: [1.6, 6.9], group: 'hormones' },
   ferritin: { id: 'ferritin', label: 'Ferritin', shortLabel: 'Ferritin', unit: 'µg/L', reference: [30, 400], group: 'iron' },
@@ -185,6 +192,10 @@ export const configuredTests = {
   pdgram: { id: 'pdgram', label: 'PD effluent Gram stain', shortLabel: 'PD Gram stain', unit: '', group: 'microbiology', report: true, micro: true, specimen: 'Peritoneal dialysis effluent' },
   pdculture: { id: 'pdculture', label: 'PD effluent culture', shortLabel: 'PD culture', unit: '', group: 'microbiology', report: true, micro: true, specimen: 'Peritoneal dialysis effluent' },
   cdiff: { id: 'cdiff', label: 'Clostridioides difficile toxin and PCR', shortLabel: 'C. difficile', unit: '', group: 'microbiology', report: true, micro: true, specimen: 'Stool' },
+  // SIM16: a local respiratory virus PCR; a positive result proposes the infection register entry of its agent (infection-oncology.js).
+  // F7: influenza A and B are separate results of one swab order (fluPcr); `flupcr` keeps its ID for results saved before the split.
+  flupcr: { id: 'flupcr', label: 'Influenza A RNA (PCR)', shortLabel: 'Influenza A PCR', unit: '', group: 'microbiology', report: true, qualitative: true, agentId: 'influenza', specimen: 'Nasopharyngeal swab' },
+  flubpcr: { id: 'flubpcr', label: 'Influenza B RNA (PCR)', shortLabel: 'Influenza B PCR', unit: '', group: 'microbiology', report: true, qualitative: true, agentId: 'influenza', specimen: 'Nasopharyngeal swab' },
 };
 
 // The server validates against the loaded release. Browsers receive only paged matches and saved selections.
@@ -195,7 +206,8 @@ export const labIdForCode = code => mappedTests.get(code) || 'elhr-' + code;
 // registry. Only unmatched ELHR rows need an external laboratory report.
 export const labRouteFor = id => id.startsWith('elhr-') ? 'external' : 'in-house';
 // Full-mode forms enrich the matching ELHR row, never append a second local list.
-export const catalogueTest = id => sample || !!(labLoinc[id] || orderCodes[id] || tests[id]?.elhr || id === 'egfr');
+// Cultures and stains have no ELHR row of their own (SIM16): the local microbiology form stays orderable.
+export const catalogueTest = id => sample || !!(labLoinc[id] || orderCodes[id] || tests[id]?.elhr || tests[id]?.micro || id === 'egfr');
 // The blood-gas form uses one specimen selector for the three ELHR ABB panels.
 export const cataloguePanel = panel => panel.id === 'gas' || panel.testIds.every(catalogueTest);
 export const referenceOnlyLab = id => !!tests[id]?.referenceOnly;
@@ -299,8 +311,11 @@ export const bloodCountPanels = [
 export const bloodCountFor = id => bloodCountPanels.find(panel => panel.testIds.includes(id) || panel.code && id === 'elhr-' + panel.code);
 export const renalPair = { ...bundle('creagfr', 'Creatinine with estimated glomerular filtration rate', ['creatinine', 'egfr']),
   shortLabel: 'Creatinine + eGFR', code: '14682-9' };
-export const orderGroups = [...bloodCountPanels, renalPair];
-export const panelForAnalyte = id => renalPair.testIds.includes(id) || id === 'elhr-62238-1' ? renalPair : bloodCountFor(id);
+// F7: one swab, two results; the combined ELHR A+B entry orders the same pair.
+export const fluPcr = { ...bundle('fluab', 'Influenza A/B RNA (PCR)', ['flupcr', 'flubpcr']), shortLabel: 'Influenza PCR', code: '62462-7' };
+export const orderGroups = [...bloodCountPanels, renalPair, fluPcr];
+export const panelForAnalyte = id => renalPair.testIds.includes(id) || id === 'elhr-62238-1' ? renalPair
+  : fluPcr.testIds.includes(id) || id === 'elhr-' + fluPcr.code ? fluPcr : bloodCountFor(id);
 export const panels = [
   ...orderGroups,
   bundle('renal', 'Renal panel', ['sodium', 'potassium', 'creatinine', 'urea', 'egfr']),
@@ -308,7 +323,7 @@ export const panels = [
   bundle('liver', 'Liver panel', ['alt', 'ast', 'alp', 'ggt', 'bilirubin', 'albumin']),
   bundle('crp', 'C-reactive protein', ['crp']),
   bundle('coag', 'Coagulation screen', ['inr', 'aptt', 'fibrinogen']),
-  bundle('gas', 'Blood gas', ['ph', 'pco2', 'po2', 'hco3', 'be', 'lactate', 'gask', 'gasglucose']),
+  bundle('gas', 'Blood gas', ['ph', 'pco2', 'po2', 'hco3', 'be', 'lactate', 'gask', 'gasglucose', 'gashb']),
   bundle('cardiac', 'Cardiac markers', ['troponin', 'ck', 'ntprobnp']),
 ];
 // Picker shortcuts stay separate from the panel IDs on saved orders. Count
@@ -486,12 +501,26 @@ export const patientRecords = [
       { id: 'previous', label: 'September clinic review', type: 'Outpatient', reason: 'Routine laboratory review', location: 'Internal medicine clinic', status: 'Completed', start: '2026-09-10T08:00:00+03:00', end: '2026-09-10T12:00:00+03:00' },
     ],
   },
+  // SIM17: the existing record of the man who arrives unidentified after the bus crash (fictional), with no active encounter.
+  {
+    patient: { id: 'DEMO-2070', name: 'Raivo Kangur', initials: 'RK', age: 40, sex: 'Male', dob: '1986-07-23', personalCode: '38607230279',
+      bloodType: 'O+', weightKg: 88, location: { setting: 'Not in care' }, allergies: ['Penicillin · anaphylaxis (2019)'], conditions: ['Hypertension', 'Hypercholesterolaemia'],
+      contact: { address: 'Proovi tee 8, 75101 Kose', phone: '+000 5550 2070', email: null, nextOfKin: { name: 'Triin Kangur', relation: 'Spouse', phone: '+372 5553 2290' } } },
+    observations: [], medications: [], notes: [], imaging: [],
+    homeMedications: [
+      ['ramipril', 'Ramipril', 'Capsule', '5 mg', 'Once daily', 'Hypertension'], ['atorvastatin', 'Atorvastatin', 'Tablet', '20 mg', 'At night', 'Hypercholesterolaemia'], ['omeprazole', 'Omeprazole', 'Capsule', '20 mg', 'Once daily', 'Dyspepsia'],
+    ].map(([drugId, ...rest]) => ({ ...homeMedication(`home-raivo-${drugId}`, drugId, ...rest, 'Prescription centre'), recordedAt: '2025-11-14T10:20:00+02:00', recordedBy: 'Eleri Raud' })),
+    vitals: [{ id: 'vitals-raivo-2025', patientId: 'DEMO-2070', round: '2025-11-14T10:00:00+02:00', time: '2025-11-14T10:05:00+02:00', values: { systolic: 146, diastolic: 92, heartRate: 72, weight: 88 }, by: 'Eleri Raud', status: 'Recorded' }],
+    events: [{ id: 'raivo-bp-review', encounterId: 'raivo-2025', time: '2025-11-14T10:00:00+02:00', label: 'Blood pressure review', type: 'encounter', status: 'Done', detail: 'Internal medicine clinic' }],
+    encounters: [{ id: 'raivo-2025', label: 'Blood pressure review', type: 'Outpatient', reason: 'Blood pressure review', location: 'Internal medicine clinic', status: 'Completed', start: '2025-11-14T10:00:00+02:00', end: '2025-11-14T10:30:00+02:00' }],
+  },
   ...createSparseWardRecords(demoNow),
 ];
 
 // Demo formulary: each route is its own product with its own doses and frequencies, so entries never need free-text parsing.
 // Doses and limits are simplified demo rules, not dosing guidance.
 // perKgBelowKg: the per-kg limit applies only under that weight (paracetamol: 60 mg/kg a day under 50 kg, else 4 g).
+// childForm: the liquid a child under 12 is given instead (SIM17); the dose stays in mg.
 // perKg: a dose prescribed in mg/kg (SIM14 neonates): the usual mg/kg doses to pick and the allowed mg/kg range of one dose.
 const daily = (maxDailyMg, maxDailyMgPerKg) => ({ maxDailyMg, ...(maxDailyMgPerKg ? { maxDailyMgPerKg } : {}) });
 // Infusion fluids run at a prescribed mL/h, continuously or as one bag, and may carry any combination of additives.
@@ -501,12 +530,13 @@ const fluid = { unit: 'mL/h', min: 10, max: 500, singleMax: 2000 };
 export const correctionDoseText = 'By correction scale';
 export const formulary = [
   { id: 'paracetamol', name: 'Paracetamol', products: [
-    { route: 'Oral', form: 'Tablet', doses: ['500 mg', '1 g'], adultDose: '1 g', frequencies: ['Every 6 hours', 'Every 8 hours', 'Every 6 hours as needed', 'Every 8 hours as needed', 'Every 4 hours as needed'], ...daily(4000, 60), perKgBelowKg: 50 },
+    { route: 'Oral', form: 'Tablet', childForm: 'Oral suspension 24 mg/mL', doses: ['500 mg', '1 g'], adultDose: '1 g', frequencies: ['Every 6 hours', 'Every 8 hours', 'Every 6 hours as needed', 'Every 8 hours as needed', 'Every 4 hours as needed'], ...daily(4000, 60), perKgBelowKg: 50 },
     { route: 'IV', form: 'Infusion', doses: ['1 g'], frequencies: ['Every 6 hours', 'Every 8 hours', 'Every 6 hours as needed', 'Every 8 hours as needed'], ...daily(4000, 60), perKgBelowKg: 50 },
     { route: 'Nasogastric', form: 'Soluble tablet', doses: ['500 mg', '1 g'], adultDose: '1 g', frequencies: ['Every 6 hours', 'Every 8 hours', 'Every 6 hours as needed', 'Every 8 hours as needed'], ...daily(4000, 60), perKgBelowKg: 50 },
   ] },
   { id: 'ibuprofen', name: 'Ibuprofen', allergyClass: 'nsaid', products: [
-    { route: 'Oral', form: 'Tablet', doses: ['200 mg', '400 mg', '600 mg', '800 mg'], adultDose: '400 mg', frequencies: ['Every 8 hours', 'Every 6 hours as needed'], ...daily(2400) },
+    // SIM17: 30 mg/kg a day under 40 kg (a child), else 2.4 g.
+    { route: 'Oral', form: 'Tablet', childForm: 'Oral suspension 20 mg/mL', doses: ['200 mg', '400 mg', '600 mg', '800 mg'], adultDose: '400 mg', frequencies: ['Every 8 hours', 'Every 8 hours as needed', 'Every 6 hours as needed'], ...daily(2400, 30), perKgBelowKg: 40 },
   ] },
   { id: 'naproxen', name: 'Naproxen', allergyClass: 'nsaid', products: [
     { route: 'Oral', form: 'Tablet', doses: ['250 mg', '500 mg'], adultDose: '500 mg', frequencies: ['Twice daily'], ...daily(1000) },
@@ -706,7 +736,57 @@ export const formulary = [
   { id: 'anti-d', name: 'Anti-D immunoglobulin', products: [{ route: 'Intramuscular', form: 'Prefilled syringe', doses: ['1500 IU'], frequencies: [] }] },
   { id: 'ferrous-sulfate', name: 'Ferrous sulfate', products: [{ route: 'Oral', form: 'Prolonged-release tablet', doses: ['100 mg'], frequencies: ['Once daily', 'Twice daily'], maxDailyMg: 200 }] },
   { id: 'folic-acid', name: 'Folic acid', products: [{ route: 'Oral', form: 'Tablet', doses: ['0.4 mg', '1 mg', '5 mg'], frequencies: ['Once daily'], maxDailyMg: 5 }] },
+  // SIM16: influenza treatment (the renal dose is in medication-chart.js) and anticoagulant reversal dosed in IU/kg.
+  { id: 'oseltamivir', name: 'Oseltamivir', products: [
+    { route: 'Oral', form: 'Capsule', doses: ['30 mg', '75 mg'], adultDose: '75 mg', defaultFrequency: 'Twice daily', frequencies: ['Twice daily', 'Once daily'], maxDailyMg: 150 },
+    { route: 'Nasogastric', form: 'Oral suspension', doses: ['30 mg', '75 mg'], adultDose: '75 mg', defaultFrequency: 'Twice daily', frequencies: ['Twice daily', 'Once daily'], maxDailyMg: 150 },
+  ] },
+  { id: 'pcc', name: 'Prothrombin complex concentrate', indication: 'Anticoagulant reversal', products: [
+    { route: 'IV', form: 'Injection', doses: ['500 IU', '1000 IU', '1500 IU', '2000 IU'], frequencies: [], maxUnits: 5000, perKg: { doses: [25, 35, 50], min: 10, max: 50, unit: 'IU' } },
+  ] },
+  // SIM17: trauma resuscitation, rapid sequence intubation, sedation and the massive transfusion adjuncts. maxMcg: the largest
+  // single dose a microgram product accepts, as maxUnits does for IU (fentanyl 1.5 mcg/kg intranasally at 30 kg is 45 mcg).
+  { id: 'ketamine', name: 'Ketamine', products: [{ route: 'IV', form: 'Injection', doses: ['25 mg', '50 mg', '100 mg'], frequencies: [], maxDoseMg: 200, perKg: { doses: [1, 1.5, 2], min: 0.5, max: 2 } }] },
+  { id: 'rocuronium', name: 'Rocuronium', products: [{ route: 'IV', form: 'Injection', doses: ['50 mg', '100 mg'], frequencies: [], maxDoseMg: 150 }] },
+  { id: 'fentanyl', name: 'Fentanyl', products: [
+    { route: 'IV', form: 'Injection', doses: ['50 mcg', '100 mcg'], frequencies: [], maxMcg: 200 },
+    { route: 'Intranasal', form: 'Nasal spray', doses: ['50 mcg'], frequencies: [], maxMcg: 100, perKg: { doses: [1.5], min: 1, max: 2, unit: 'mcg' } },
+    { route: 'IV infusion', form: 'Syringe driver', doses: ['2500 mcg in 50 mL'], frequencies: ['Continuous'], infusion: { unit: 'mcg/h', min: 10, max: 300, unitsPerMl: 50, initial: 50 } },
+  ] },
+  { id: 'propofol', name: 'Propofol', products: [{ route: 'IV infusion', form: 'Syringe driver', doses: ['500 mg in 50 mL'], frequencies: ['Continuous'], infusion: { unit: 'mg/h', min: 20, max: 400, unitsPerMl: 10, initial: 100 } }] },
+  { id: 'midazolam', name: 'Midazolam', products: [
+    { route: 'IV', form: 'Injection', doses: ['1 mg', '2 mg', '5 mg'], frequencies: [], maxDoseMg: 10 },
+    { route: 'IV infusion', form: 'Syringe driver', doses: ['50 mg in 50 mL'], frequencies: ['Continuous'], infusion: { unit: 'mg/h', min: 0.5, max: 15, unitsPerMl: 1, initial: 2 } },
+  ] },
+  { id: 'calcium-gluconate', name: 'Calcium gluconate 10%', products: [{ route: 'IV', form: 'Injection', doses: ['10 mL', '20 mL', '30 mL'], frequencies: [] }] },
+  { id: 'fibrinogen-concentrate', name: 'Fibrinogen concentrate', products: [{ route: 'IV', form: 'Injection', doses: ['1 g', '2 g', '4 g'], frequencies: [], maxDoseMg: 4000 }] },
+  // SIM17: regional analgesia for rib fractures (a block catheter infusion from ward stock), local infiltration and opioid reversal.
+  { id: 'ropivacaine', name: 'Ropivacaine', products: [
+    { route: 'Perineural infusion', form: 'Infusion bag 2 mg/mL', doses: ['400 mg in 200 mL'], frequencies: ['Continuous'], infusion: { unit: 'mg/h', min: 2, max: 30, unitsPerMl: 2, initial: 16 } },
+    { route: 'Epidural infusion', form: 'Infusion bag 2 mg/mL', doses: ['400 mg in 200 mL'], frequencies: ['Continuous'], infusion: { unit: 'mg/h', min: 2, max: 30, unitsPerMl: 2, initial: 12 } },
+  ] },
+  { id: 'lidocaine', name: 'Lidocaine', products: [{ route: 'Local infiltration', form: 'Injection 10 mg/mL (1 %)', doses: ['50 mg', '100 mg', '200 mg'], frequencies: [], maxDailyMg: 200 }] },
+  { id: 'naloxone', name: 'Naloxone', products: [{ route: 'IV', form: 'Injection', doses: ['0.1 mg', '0.2 mg', '0.4 mg'], frequencies: ['Every 4 hours as needed'] }] },
+  // Poisoning and alcohol withdrawal. Each acetylcysteine bag is one 'Once' dose in mg/kg with its start time and infusion time;
+  // maxWeightKg caps the dosing weight (110 kg), so one bag stays at or below 22 g.
+  { id: 'acetylcysteine', name: 'Acetylcysteine', products: [{ route: 'IV', form: 'Infusion', doses: ['1 g', '2 g', '5 g', '10 g'], frequencies: [], maxDoseMg: 22000, perKg: { doses: [100, 200], min: 50, max: 200, maxWeightKg: 110 } }] },
+  { id: 'charcoal', name: 'Activated charcoal', products: [{ route: 'Oral', form: 'Oral suspension', doses: ['25 g', '50 g'], frequencies: [], maxDoseMg: 50000 }] },
+  // As needed by the withdrawal score: the prescriber sets the minimum interval and the 24-hour maximum.
+  { id: 'diazepam', name: 'Diazepam', products: [
+    { route: 'Oral', form: 'Tablet', doses: ['5 mg', '10 mg', '20 mg'], frequencies: ['Every 6 hours', 'Every 4 hours as needed'], maxDailyMg: 120 },
+    { route: 'IV', form: 'Injection', doses: ['5 mg', '10 mg'], frequencies: ['Every 4 hours as needed', 'Once'], maxDailyMg: 120 },
+  ] },
+  { id: 'lorazepam', name: 'Lorazepam', products: [
+    { route: 'Oral', form: 'Tablet', doses: ['1 mg', '2 mg'], frequencies: ['Every 6 hours as needed'], maxDailyMg: 8 },
+    { route: 'IV', form: 'Injection', doses: ['1 mg', '2 mg'], frequencies: ['Every 6 hours as needed', 'Once'], maxDailyMg: 8 },
+  ] },
+  { id: 'thiamine', name: 'Thiamine', products: [
+    { route: 'IV', form: 'Injection', doses: ['100 mg', '200 mg', '500 mg'], frequencies: ['Three times daily'], maxDailyMg: 1500 },
+    { route: 'Oral', form: 'Tablet', doses: ['100 mg'], frequencies: ['Three times daily', 'Once daily'], maxDailyMg: 300 },
+  ] },
 ];
+// SIM17: the trauma regimen's second gram of tranexamic acid, 1 g in 100 mL as one bag over 8 hours (12.5 mL/h).
+formulary.find(drug => drug.id === 'tranexamic-acid').products.push({ route: 'IV infusion', form: 'Infusion', doses: ['1 g in 100 mL'], frequencies: ['Single administration'], infusion: fluid });
 // SIM13 4W: tablets that may be crushed and given via a nasogastric tube share the oral doses.
 for (const id of ['aspirin', 'ticagrelor', 'clopidogrel', 'atorvastatin', 'ramipril', 'apixaban']) {
   const drug = formulary.find(item => item.id === id), oral = drug.products.find(product => product.route === 'Oral');
@@ -720,6 +800,16 @@ for (const drug of formulary) for (const product of drug.products) {
 // What a prescriber may type besides the generic name: ATC code, active ingredients (English and Estonian), product names and classes.
 // Product names are examples of products on the Estonian market; a demo search aid, not a product register.
 const searchTerms = {
+  oseltamivir: ['J05AH02', 'oseltamiviir', 'Tamiflu', 'influenza', 'gripp', 'antiviral', 'viirusevastane'],
+  ropivacaine: ['N01BB09', 'ropivakaiin', 'Naropin', 'local anaesthetic', 'lokaalanesteetikum', 'nerve block', 'närviblokaad', 'epidural'],
+  lidocaine: ['N01BB02', 'lidokaiin', 'Lidocaine Grindeks', 'local anaesthetic', 'lokaalanesteetikum'],
+  naloxone: ['V03AB15', 'naloksoon', 'opioid reversal', 'opioidi antidoot'],
+  acetylcysteine: ['V03AB23', 'atsetüültsüsteiin', 'NAC', 'Acetylcysteine Sandoz', 'antidote', 'antidoot'],
+  charcoal: ['A07BA01', 'aktiivsüsi', 'activated carbon', 'Carbomix', 'poisoning', 'mürgistus'],
+  diazepam: ['N05BA01', 'diasepaam', 'Diazepeks', 'Diazepam Accord', 'benzodiazepine', 'bensodiasepiin', 'alcohol withdrawal', 'alkoholi võõrutus'],
+  lorazepam: ['N05BA06', 'lorasepaam', 'Temelor', 'benzodiazepine', 'bensodiasepiin', 'alcohol withdrawal', 'alkoholi võõrutus'],
+  thiamine: ['A11DA01', 'tiamiin', 'vitamin B1', 'B1-vitamiin', 'Thiamine Kabi', 'Wernicke'],
+  pcc: ['B02BD01', 'PCC', 'protrombiini kompleksi kontsentraat', 'Octaplex', 'Beriplex', 'anticoagulant reversal', 'antikoagulandi toime pööramine'],
   aspirin: ['B01AC06', 'aspiriin', 'atsetüülsalitsüülhape', 'acetylsalicylic acid', 'ASA', 'Aspirin Cardio', 'Cardiomagnyl', 'antiplatelet', 'antiagregant'],
   ticagrelor: ['B01AC24', 'tikagrelor', 'Brilique', 'P2Y12', 'antiplatelet', 'antiagregant'],
   clopidogrel: ['B01AC04', 'klopidogreel', 'Plavix', 'Zyllt', 'P2Y12', 'antiplatelet', 'antiagregant'],
@@ -805,6 +895,13 @@ const searchTerms = {
   oxytocin: ['H01BB02', 'oksütotsiin', 'Syntocinon', 'Oxytocin', 'uterotonic', 'uterotoonik', 'postpartum haemorrhage', 'sünnitusjärgne verejooks'],
   carbetocin: ['H01BB03', 'karbetotsiin', 'Duratocin', 'Pabal', 'uterotonic', 'uterotoonik'],
   'tranexamic-acid': ['B02AA02', 'traneksaamhape', 'Cyklokapron', 'Exacyl', 'antifibrinolytic', 'antifibrinolüütikum'],
+  ketamine: ['N01AX03', 'ketamiin', 'Ketalar', 'Ketamine Hameln', 'anaesthetic', 'anesteetikum', 'RSI', 'sedation', 'sedatsioon'],
+  rocuronium: ['M03AC09', 'rokuroonium', 'Esmeron', 'neuromuscular blocker', 'lihasrelaksant', 'RSI'],
+  fentanyl: ['N01AH01', 'fentanüül', 'Fentanyl-Hameln', 'Instanyl', 'opioid', 'intranasal', 'ninasisene'],
+  propofol: ['N01AX10', 'propofool', 'Diprivan', 'Propofol-Lipuro', 'sedation', 'sedatsioon', 'anaesthetic', 'anesteetikum'],
+  midazolam: ['N05CD08', 'midasolaam', 'Dormicum', 'benzodiazepine', 'bensodiasepiin', 'sedation', 'sedatsioon'],
+  'calcium-gluconate': ['A12AA03', 'kaltsiumglükonaat', 'calcium', 'kaltsium', 'hypocalcaemia', 'hüpokaltseemia'],
+  'fibrinogen-concentrate': ['B02BB01', 'fibrinogeen', 'fibrinogeeni kontsentraat', 'Fibryga', 'RiaSTAP', 'fibrinogen', 'massive transfusion', 'massiivne transfusioon'],
   'anti-d': ['J06BB01', 'anti-D', 'anti-D immunoglobuliin', 'Rhophylac', 'RhD immunoglobulin', 'Rh-negative', 'Rh-negatiivne'],
   'ferrous-sulfate': ['B03AA07', 'raudsulfaat', 'Tardyferon', 'Sorbifer', 'iron', 'raud'],
   'folic-acid': ['B03BB01', 'foolhape', 'Folic acid Auxilia', 'folate', 'folaat', 'pregnancy', 'rasedus'],
@@ -820,13 +917,14 @@ export function searchFormulary(query, drugs = formulary, names = drug => [drug.
   const words = fold(query).split(/\s+/).filter(Boolean);
   return drugs.map(drug => {
     // Strengths count too, so "ramipril 5 mg" or "ramipril 5mg" still finds the medicine.
-    const shown = names(drug), terms = searchTerms[drug.id] || [], extra = drug.products.flatMap(product => [product.form, product.route, ...(product.doses || []).flatMap(dose => [dose, dose.replace(/\s+/g, '')])]);
+    const shown = names(drug), terms = searchTerms[drug.id] || [], extra = drug.products.flatMap(product => [product.form, product.childForm || '', product.route, ...(product.doses || []).flatMap(dose => [dose, dose.replace(/\s+/g, '')])]);
     const all = [...shown, ...terms, ...extra].map(term => [term, fold(term), loose(term)]);
     if (!words.every(word => all.some(([, folded, loosened]) => folded.includes(word) || loosened.includes(loose(word))))) return null;
     const whole = words.join(' '), match = words.length ? terms.find(term => fold(term).includes(words[0])) : null;
     const rank = !words.length ? 0 : shown.some(name => fold(name).startsWith(whole)) ? 0 : all.some(([, folded]) => folded.startsWith(words[0])) ? 1 : 2;
-    return { drug, match: match && !shown.some(name => fold(name).includes(words[0])) ? match : null, rank };
-  }).filter(Boolean).toSorted((a, b) => a.rank - b.rank || a.drug.name.localeCompare(b.drug.name)).map(({ drug, match }) => ({ drug, match }));
+    // SIM17 6e: ties sort by the name shown (the last of `names`, e.g. the Estonian one), not the English name.
+    return { drug, match: match && !shown.some(name => fold(name).includes(words[0])) ? match : null, rank, label: shown.at(-1) };
+  }).filter(Boolean).toSorted((a, b) => a.rank - b.rank || a.label.localeCompare(b.label)).map(({ drug, match }) => ({ drug, match }));
 }
 // Concentrates are never prescribed alone, only added to an infusion bag. Limits are demo rules for a peripheral line.
 export const additives = [
@@ -869,17 +967,23 @@ export const medicinesBlockedBy = allergy => formulary.filter(drug => allergyMat
 export const acceptsMassDose = product => !product.fixedStrengths && product.doses.some(value => amountMg(value) !== null);
 function prescriptionDose(product, dose) {
   if (typeof dose !== 'string') return null;
-  const text = dose.trim().replace(/\s+/g, ' ');
+  // An Estonian thousands space (12 400 mg, also a no-break space) groups digits, it does not separate them.
+  const text = dose.trim().replace(/\s+/g, ' ').replace(/(\d) (?=\d{3}(?!\d))/g, '$1');
   const listed = [...product.doses, ...(product.legacyDoses || [])];
   if (listed.includes(text)) return text;
-  const match = text.match(/^(\d{1,9}(?:[.,]\d{1,6})?) ?(mg|g|micrograms?|[µμu]g|mcg|iu|ml)$/i);
+  // SIM16 2f: the Estonian unit RÜ (as the form shows it) is IU.
+  const match = text.match(/^(\d{1,9}(?:[.,]\d{1,6})?) ?(mg|g|micrograms?|[µμu]g|mcg|iu|rü|ml)$/i);
   if (!match) return null;
   const amount = Number(match[1].replace(',', '.'));
   if (!amount) return null;
-  const unit = { mg: 'mg', g: 'g', iu: 'IU', ml: 'mL' }[match[2].toLowerCase()] || 'mcg';
+  const unit = { mg: 'mg', g: 'g', iu: 'IU', rü: 'IU', ml: 'mL' }[match[2].toLowerCase()] || 'mcg';
   const normalized = `${amount} ${unit}`;
   if (listed.includes(normalized)) return normalized;
   if (unit === 'mL') return amount <= (product.maxVolumeMl ?? 0) ? normalized : null;
+  // An IU/kg product takes whole IU up to its single-dose limit (SIM16 prothrombin complex concentrate).
+  if (unit === 'IU') return product.maxUnits && Number.isInteger(amount) && amount <= product.maxUnits ? normalized : null;
+  // SIM17: a microgram product (fentanyl) takes micrograms up to its single-dose limit.
+  if (unit === 'mcg' && product.maxMcg) return amount <= product.maxMcg ? normalized : null;
   const mg = amountMg(normalized);
   if (mg === null) return null;
   const equivalent = listed.find(value => amountMg(value) === mg);
@@ -892,12 +996,17 @@ export const doseAllowed = (product, dose) => prescriptionDose(product, dose) !=
 // Oral and IV vancomycin are different treatments (gut vs systemic): for routeSpecific drugs the same medicine also means the same route.
 export const sameRoute = (a, b) => !formulary.find(drug => drug.id === (a.drugId || b.drugId))?.routeSpecific || a.route === b.route;
 export const isCurrentMedication = item => ['Active', 'Scheduled', 'Paused'].includes(item?.status);
-// SIM14 4O2: a one-time dose is Completed once given or skipped. Never recorded, it expires 24 hours after its planned (or moved)
+// A one-time dose completes when given or skipped, or at the projected end of a timed IV dose.
+// Never recorded, it expires 24 hours after its planned (or moved)
 // time, as nurses can be hours late; a late dose may still be recorded against it. Computed when the record is read, never stored.
 export function onceStatus(item, doseRecords, now = getDemoNow()) {
   if (item.frequency !== 'Once' || !(isCurrentMedication(item) || item.status === 'Expired')) return item.status;
   const own = doseRecords.filter(dose => dose.medicationId === item.id);
   if (own.some(dose => dose.action === 'skipped')) return 'Completed';
+  if (item.infuseOverMinutes && own.some(dose => {
+    const timing = timedDose(item, dose);
+    return timing && (timing.paused || Date.parse(timing.endTime) > Date.parse(now));
+  })) return item.status === 'Expired' ? 'Active' : item.status;
   // A first dose may still authorise repeats. Only a never-given order expires.
   if (own.some(dose => dose.action === 'given')) return item.repeat && own.filter(dose => dose.repeat).length < item.repeat.count ? item.status : 'Completed';
   const moved = own.find(dose => dose.action === 'rescheduled');
@@ -923,13 +1032,12 @@ export function homeListReview(record, encounter) {
   const current = record.medications.filter(med => isCurrentMedication(med) && !isInfusion(med) && med.frequency !== 'Once' && !/intraven/i.test(med.route));
   const taking = (record.homeMedications || []).filter(item => item.status === 'Taking');
   return [
-    ...taking.filter(home => !(Date.parse(home.confirmed?.at) >= since)).flatMap(home => {
+    ...taking.filter(home => home.hold || !(Date.parse(home.confirmed?.at) >= since)).flatMap(home => {
       const medication = current.find(med => same(home, med));
+      if (home.hold) return [{ kind: 'withheld', home, medication, ...(home.hold.keptAt ? { kept: true } : {}) }];
       // A hospital prescription paused now is a withheld medicine: restart it at home or stop it.
       if (medication?.status === 'Paused') return [{ kind: 'withheld', home, medication }];
       if (medication) return medication.dose !== home.dose || medication.frequency !== home.frequency || medication.route !== home.route ? [{ kind: 'change', home, medication }] : [];
-      // SIM12 1W5: a hold the doctor kept on admission is decided for the stay; discharge still asks to restart or stop it.
-      if (home.hold) return [{ kind: 'withheld', home, ...(home.hold.keptAt ? { kept: true } : {}) }];
       const stopped = hospitalStop(record, home);
       return [{ kind: stopped ? 'stopped' : 'unprescribed', home, medication: stopped }];
     }),
@@ -953,8 +1061,29 @@ export function pauseMedication(medication, input = {}) {
 // Entries are typed to the minute, so an administration counts from the minute the prescription started.
 const startMinute = medication => Math.floor(Date.parse(medication.start) / 60000) * 60000;
 const inHold = (medication, instant) => (medication.holds || []).some(hold => instant >= Date.parse(hold.from) && (!hold.until || instant < Date.parse(hold.until)));
+// Only the dosing limits cross from hospital orders to the home list, portal and prescription centre.
+export const prnLimits = item => Object.fromEntries(['minimumIntervalHours', 'maximumDailyMg', 'maximumDoses']
+  .filter(key => item[key] != null).map(key => [key, item[key]]));
 // Minimum hours between as-needed doses, from the most doses the frequency allows per day.
 export const prnIntervalHours = medication => /as needed/i.test(medication?.frequency || '') && dosesPerDay[medication.frequency] ? medication.minimumIntervalHours || 24 / dosesPerDay[medication.frequency] : null;
+// A naturally ended scheduled course can still have undocumented doses in this open visit.
+// Never reopen a stopped prescription or authorise a new dose after the end.
+export function endedCourse(record, medication) {
+  return medication.status === 'Completed' && Date.parse(medication.end) <= Date.parse(getDemoNow())
+    && !medication.stoppedBy && !medication.stoppedAt && !medication.stopReason
+    && medication.frequency !== 'Once' && !medication.infusion && !prnIntervalHours(medication)
+    && record.encounters?.some(item => item.id === medication.encounterId && item.status === 'Active');
+}
+export function checkDoseAdministration(record, medication, input) {
+  const given = Date.parse(input.time);
+  if (endedCourse(record, medication) && input.action === 'given' && input.elsewhere === undefined
+    && /^.+@\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(input.doseId) && given >= startMinute(medication) && given < Date.parse(medication.end)) {
+    if (!cleanText(input.reason)) throw new Error('A dose on an expired order needs a late entry reason.');
+    // Check the original interval, pauses and approvals without changing the saved order.
+    return checkAdministration({ ...medication, status: 'Active' }, input.time);
+  }
+  return checkAdministration(medication, input.time);
+}
 export function checkAdministration(medication, time, pastRun = false) {
   // A replaced prescription (a dose change) still takes the doses given before the change: late documentation. So does an expired one-time dose. A stop closes it.
   if ((!['Active', 'Scheduled', 'Replaced', 'Expired'].includes(medication.status) && !(pastRun && medication.status === 'Stopped')) || (medication.end && Date.parse(time) >= Date.parse(medication.end))) throw safetyError('prescription_closed', `Stopped by ${medication.stoppedBy || medication.holds?.at(-1)?.by || medication.author || 'prescriber'} at ${tallinnMinute(medication.end || medication.holds?.at(-1)?.from || medication.start).replace('T', ' ')}.`);
@@ -968,6 +1097,102 @@ export const tallinnMinute = instant => new Intl.DateTimeFormat('sv-SE', { timeZ
 const futureDose = now => new Error(`A dose cannot be recorded as given in the future. The EHR time is ${tallinnMinute(now).slice(11)}.`);
 const safetyError = (code, message) => Object.assign(new Error(message), { code });
 const amountMg = dose => { const match = String(dose).match(/^([\d.]+) (mg|g)$/); return match ? Number(match[1]) * (match[2] === 'g' ? 1000 : 1) : null; };
+// SIM17 2g: the controlled-drug register counts mg, so a microgram dose (fentanyl 45 mcg) is 0.045 mg there.
+export const doseMg = dose => { const match = String(dose).match(/^([\d.]+) mcg$/); return match ? Number(match[1]) / 1000 : amountMg(dose); };
+// A timed IV dose stays one administration. Only the running segments consume the
+// prescribed time. There is no projected end while waiting for a restart.
+export function timedDose(medication, dose) {
+  if (medication?.route !== 'IV' || (!medication.infuseOverMinutes && !dose?.endTime) || medication.infusion ||
+    dose?.action !== 'given' || !dose.time || dose.elsewhere || dose.source ||
+    dose.medicationId !== medication.id) return null;
+  const segments = [];
+  let from = dose.time, remaining = (medication.infuseOverMinutes || 0) * 60000;
+  for (const event of dose.interruptions || []) {
+    if (event.action === 'pause') {
+      segments.push({ from, to: event.time });
+      remaining -= Date.parse(event.time) - Date.parse(from);
+      from = null;
+    } else from = event.time;
+  }
+  const expected = from && !dose.endTime ? new Date(Date.parse(from) + remaining).toISOString() : null;
+  // A closed order limits projected running time, but is not a witnessed end.
+  const closed = ['Stopped', 'Replaced'].includes(medication.status) && medication.end &&
+    (!expected || Date.parse(medication.end) < Date.parse(expected));
+  const outcome = dose.endTime ? dose.finish?.action || 'complete' : closed ? 'closed' : null;
+  const endTime = dose.endTime || (closed ? medication.end : expected);
+  if (from && Date.parse(from) < Date.parse(endTime)) segments.push({ from, to: endTime });
+  return { segments, endTime, outcome, paused: !from && !outcome, remainingMs: remaining, remainingMinutes: Math.ceil(remaining / 60000) };
+}
+export const doseEnd = (medication, dose) => dose?.endTime || timedDose(medication, dose)?.endTime || null;
+
+// Compare the actual intervals, including a late entry before an already recorded dose.
+// A paused, current course reserves its unfinished dose until it is resumed or stopped.
+export function timedDoseConflict(record, medication, time, resuming = null, endTime = null) {
+  if (medication?.route !== 'IV' || (!medication.infuseOverMinutes && !endTime) || medication.infusion || !Number.isFinite(time)) return null;
+  const end = endTime ? Date.parse(endTime) : time + (resuming ? timedDose(medication, resuming)?.remainingMs : medication.infuseOverMinutes * 60000);
+  for (const dose of record.doseRecords || []) {
+    if (dose.action !== 'given' || dose.id === resuming?.id || Date.parse(dose.time) >= end) continue;
+    const other = record.medications.find(item => item.id === dose.medicationId);
+    if (!other || other.route !== 'IV' || (other.id !== medication.id && !sameMedicine(medication, other))) continue;
+    const running = timedDose(other, dose);
+    if (!running) continue;
+    if (running.segments.some(segment => Date.parse(segment.from) < end && Date.parse(segment.to) > time)
+      || (running.paused && isCurrentMedication(other) && Date.parse(dose.interruptions.at(-1).time) < end)) return running;
+  }
+  return null;
+}
+
+// A restart changes the projected finish, never the next prescription.
+export function nextTimedOverlap(record, medication, dose, time) {
+  const timing = timedDose(medication, dose);
+  if (!timing?.paused || !Number.isFinite(time)) return null;
+  const end = time + timing.remainingMs;
+  const next = doseSchedule(record, addDays(tallinnDate(time), -1), 4)
+    .filter(row => isCurrentMedication(row.medication) && row.medication.route === 'IV'
+      && row.medication.infuseOverMinutes && sameMedicine(medication, row.medication))
+    .flatMap(row => row.doses)
+    .filter(slot => slot.id !== dose.id && ['Planned', 'Rescheduled', 'Not recorded'].includes(slot.status)
+      && Date.parse(slot.effectiveAt) >= Date.parse(dose.time) && Date.parse(slot.effectiveAt) < end)
+    .toSorted((a, b) => Date.parse(a.effectiveAt) - Date.parse(b.effectiveAt))[0];
+  return next ? { next: next.effectiveAt, end: new Date(end).toISOString() } : null;
+}
+
+function checkTimedDose(record, medication, time, resuming, endTime) {
+  if (timedDoseConflict(record, medication, time, resuming, endTime)) {
+    throw safetyError('dose_overlap', 'Another IV dose of this medicine overlaps or is paused. Check the administration times with the prescriber.');
+  }
+}
+
+function updateTimedDose(record, medication, dose, input) {
+  const timing = timedDose(medication, dose);
+  const finishing = ['complete', 'stop'].includes(input.action);
+  if (finishing && (!timing || dose.endTime)) throw safetyError('dose_changed', 'This dose has changed. Reopen the administration to check it.');
+  if (!finishing && timing?.outcome === 'closed') throw safetyError('prescription_closed', 'This dose cannot be paused or resumed. Reopen the administration to check its status.');
+  if (!finishing && (!timing || dose.endTime || timing.paused !== (input.action === 'resume'))) throw safetyError('dose_changed', 'This dose cannot be paused or resumed. Reopen the administration to check its status.');
+  const reason = cleanText(input.reason);
+  if ((input.reason !== undefined && typeof input.reason !== 'string') || ((input.action !== 'complete' || reason) && !validText(reason))) throw new Error('Enter a reason of 1 to 200 characters.');
+  const at = parseInstant(input.time);
+  if (!Number.isFinite(at) || !validDate(input.time.slice(0, 10)) || !/^T(?:[01]\d|2[0-3]):\d\d(?::\d\d(?:\.\d{1,3})?)?(?:Z|[+-]\d\d:\d\d)$/.test(input.time.slice(10))) throw new Error('Choose a valid time.');
+  const now = Date.parse(getDemoNow());
+  if (at > now) throw futureDose(now);
+  if (at < now - 7 * 86400000 || (!reason && at < now - 12 * 3600000)) throw new Error('Record doses within 12 hours. An older entry is a late entry: give the reason, up to 7 days back.');
+  if (at <= Date.parse(dose.interruptions?.at(-1)?.time || dose.time)) throw new Error('Enter a time after the last entry for this dose.');
+  if (medication.status === 'Entered in error') throw safetyError('prescription_closed', 'This dose cannot be paused or resumed. Reopen the administration to check its status.');
+  if (finishing) {
+    const endTime = new Date(at).toISOString();
+    if (dose.interruptions?.at(-1)?.action !== 'pause') {
+      checkTimedDose(record, medication, Date.parse(dose.interruptions?.at(-1)?.time || dose.time), dose, endTime);
+    }
+    return { ...dose, endTime, finish: { action: input.action, time: endTime, reason } };
+  }
+  if (timing.paused) {
+    if (!['Active', 'Scheduled'].includes(medication.status) || inHold(medication, now) || (medication.end && now >= Date.parse(medication.end))) throw safetyError('prescription_closed', 'Resume a dose only on a current prescription that is not on hold.');
+    checkAdministration(medication, input.time);
+    checkTimedDose(record, medication, at, dose);
+  } else if (at >= Date.parse(timing.endTime)) throw new Error('The pause must be before the expected end of this dose.');
+  const event = { action: input.action, time: new Date(at).toISOString(), reason };
+  return { ...dose, interruptions: [...(dose.interruptions || []), event] };
+}
 // Most mg a prescription allows in 24 hours at its current dose; an as-needed order counts its maximum number of doses.
 function maximumScheduledMg(dose, count, firstDose) {
   const mg = amountMg(dose);
@@ -978,7 +1203,12 @@ function maximumScheduledMg(dose, count, firstDose) {
 export const prescribedDailyMg = item => maximumScheduledMg(item?.dose, item?.maximumDoses ?? dosesPerDay[item?.frequency] ?? 1, item?.firstDose);
 export const formatMg = mg => mg >= 1000 && Number.isInteger(mg) ? `${mg / 1000} g` : `${Number(mg.toFixed(6))} mg`;
 // A dose in mg/kg at a weight, to 0.1 mg: 50 mg/kg at 2.05 kg is 102.5 mg.
-export const perKgDose = (mgPerKg, weightKg) => formatMg(Math.round(mgPerKg * weightKg * 10) / 10);
+// SIM16: a product dosed in IU/kg (prothrombin complex concentrate) gives whole IU: 25 IU/kg at 62 kg is 1550 IU.
+export const perKgUnit = product => product?.perKg?.unit || 'mg';
+// The weight a mg/kg dose uses: the recorded weight, capped where the product sets a maximum (acetylcysteine at 110 kg).
+export const perKgWeight = (product, weightKg) => weightKg && Math.min(weightKg, product?.perKg?.maxWeightKg ?? Infinity);
+// SIM17: a dose in mcg/kg gives micrograms to 0.1 mcg: 1.5 mcg/kg at 30 kg is 45 mcg.
+export const perKgDose = (mgPerKg, weightKg, unit = 'mg') => unit === 'IU' ? `${Math.round(mgPerKg * weightKg)} IU` : unit === 'mcg' ? `${Math.round(mgPerKg * weightKg * 10) / 10} mcg` : formatMg(Math.round(mgPerKg * weightKg * 10) / 10);
 const cleanText = value => typeof value === 'string' ? value.trim() : '';
 const validText = value => value.length >= 1 && value.length <= 200 && !/[\u0000-\u001f\u007f]/.test(value);
 
@@ -993,26 +1223,42 @@ export function correctionDose(medication, glucose) {
 export const homeSources = ['Patient', 'Relative or carer', 'Pill box or packaging', 'GP prescription', 'Prescription centre', 'New prescription'];
 // Home-list details beyond dose and frequency: when it is taken (e.g. "morning", "after dialysis Mon/Wed/Fri"), the last day of a
 // course, and whether a care provider gives it (e.g. the dialysis unit) instead of the patient at home.
-export const homeDetailKeys = ['timing', 'from', 'until', 'givenElsewhere'];
+export const homeDetailKeys = ['timing', 'from', 'fromTime', 'until', 'givenElsewhere', 'lastTaken'];
 // A course whose last day has passed: still Taking until someone stops it, but shown as ended everywhere.
 export const homeCourseEnded = (item, now = getDemoNow()) => item?.status === 'Taking' && Boolean(item.until) && item.until < tallinnDate(now);
+export const homeStartText = (item, date) => date + (item.fromTime ? ' ' + item.fromTime : '');
+export const homePending = (item, now = getDemoNow()) => Boolean(item.from && item.status !== 'Stopped' &&
+  (item.fromTime ? Date.parse(tallinnTimeToISO(item.from + 'T' + item.fromTime)) > Date.parse(now) : item.from > tallinnDate(now)));
 export function homeDetails(input) {
   const timing = cleanText(input.timing), until = input.until ?? '', from = input.from ?? '';
-  const day = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z'));
+  const day = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value + 'T00:00:00Z')) && new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) === value;
   if (timing && !validText(timing)) throw new Error('Enter when the medicine is taken in up to 200 characters.');
   if (until !== '' && !day(until)) throw new Error('Choose a valid last day.');
   if (until && until < tallinnDate(getDemoNow())) throw new Error('The last day cannot be in the past.');
   // SIM12 0O25/0P6: a course on set days (e.g. days 1–3 after chemotherapy) has a first day as well as a last day.
   if (from !== '' && !day(from)) throw new Error('Choose a valid first day.');
+  const fromTime = input.fromTime === undefined ? '' : input.fromTime;
+  if (fromTime !== '') {
+    if (!from || typeof fromTime !== 'string' || !/^\d{2}:\d{2}$/.test(fromTime)) throw new Error('Choose a first day and a valid time.');
+    tallinnTimeToISO(from + 'T' + fromTime);
+  }
   if (from && until && from > until) throw new Error('The first day must not be after the last day.');
   if (![undefined, null, true, false].includes(input.givenElsewhere)) throw new Error('Choose whether a care provider gives the medicine.');
-  return { ...(timing ? { timing } : {}), ...(from ? { from } : {}), ...(until ? { until } : {}), ...(input.givenElsewhere ? { givenElsewhere: true } : {}) };
+  // SIM17: when the patient last took it (an anticoagulant before a procedure), as an instant not after now.
+  const lastTaken = input.lastTaken ?? '';
+  if (lastTaken !== '' && (typeof lastTaken !== 'string' || !/(?:Z|[+-]\d{2}:\d{2})$/.test(lastTaken) || !Number.isFinite(Date.parse(lastTaken)) || Date.parse(lastTaken) > Date.parse(getDemoNow()) + 60000)) throw new Error('Enter when the last dose was taken, not in the future.');
+  return { ...(timing ? { timing } : {}), ...(from ? { from } : {}), ...(fromTime ? { fromTime } : {}), ...(until ? { until } : {}), ...(input.givenElsewhere ? { givenElsewhere: true } : {}), ...(lastTaken ? { lastTaken } : {}) };
 }
+// A planned dose step (sertraline 25 mg until 21.03, then 50 mg) is two home rows whose periods do not overlap.
+export const homeSequential = (a, b) => Boolean((a.until && b.from && a.until < b.from) || (b.until && a.from && b.until < a.from));
 // Validates a new prescription, or a change when `replacing` is the current prescription. Errors with a `code` are safety stops.
 // With `home`, validates an entry of the home medication list instead: no administration times, start or infusion.
 // With `verbal`, a nurse records a doctor's verbal or telephone order, which may have started up to 24 hours ago.
-export function draftPrescription(input, record, { replacing, home = false, verbal = false } = {}) {
+// rounds: the department's medication round times (medication-chart.js roundTimes), the default when no times are given.
+export function draftPrescription(input, record, { replacing, home = false, verbal = false, rounds = null } = {}) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('Choose a medicine from the formulary.');
+  const startCondition = cleanText(input.startCondition);
+  if (input.startCondition !== undefined && (home || input.nonFormulary === true || input.frequency !== 'Once' || !startCondition || startCondition.length > 500 || /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/.test(startCondition))) throw new Error('Enter a condition of 1 to 500 characters for a one-time dose only.');
   if (input.nonFormulary === true) {
     const name = cleanText(input.name), dose = cleanText(input.dose), frequency = cleanText(input.frequency), route = cleanText(input.route);
     if (![name, dose, frequency, route].every(validText)) throw new Error('Enter the medicine name, dose, route and frequency.');
@@ -1032,8 +1278,16 @@ export function draftPrescription(input, record, { replacing, home = false, verb
   // Different doses on different weekdays (warfarin 3 mg Monday to Friday, 1.5 mg at the weekend) are prescriptions on separate weekdays.
   const otherDays = item => !home && Array.isArray(input.weekdays) && Array.isArray(item.weekdays) && !item.weekdays.some(day => input.weekdays.includes(day));
   // A one-time dose beside a regular prescription is a loading dose or a bolus before an infusion (pantoprazole 80 mg, then 8 mg/h).
-  const oneOff = item => !home && (item.frequency === 'Once' || input.frequency === 'Once');
-  if (current.some(item => item.id !== replacing?.id && item.name === drug.name && (!drug.routeSpecific || item.route === input.route) && !otherDays(item) && !oneOff(item))) throw safetyError('duplicate', home ? `${drug.name} is already on the home medication list.` : drug.routeSpecific ? `${drug.name} is already prescribed by the ${input.route} route. Choose another route, or change or stop the current prescription.` : `${drug.name} is already prescribed. Change or stop the current prescription instead.`);
+  // Single bags run one after another or side by side (bags of an acetylcysteine regimen, saline with potassium beside another bag).
+  const oneOff = item => !home && [item.frequency, input.frequency].some(frequency => frequency === 'Once' || frequency === 'Single administration');
+  // A symptom-triggered as-needed line beside a regular course (diazepam in alcohol withdrawal) needs its own 24-hour maximum.
+  const cappedPrn = item => {
+    if (home) return false;
+    if (/as needed/i.test(input.frequency)) return !/as needed/i.test(item.frequency) && ![undefined, null, ''].includes(input.maximumDailyMg);
+    // Changing the regular course keeps its existing capped rescue order. Starting a second course is still a duplicate.
+    return replacing && doseTimes[replacing.frequency]?.length && doseTimes[input.frequency]?.length && prnIntervalHours(item) && item.maximumDailyMg > 0;
+  };
+  if (current.some(item => item.id !== replacing?.id && item.name === drug.name && (!drug.routeSpecific || item.route === input.route) && !otherDays(item) && !oneOff(item) && !cappedPrn(item) && !(home && homeSequential(item, input)))) throw safetyError('duplicate', home ? `${drug.name} is already on the home medication list. To change the dose from a date, give the current row a last day and the new row a first day.` : drug.routeSpecific ? `${drug.name} is already prescribed by the ${input.route} route. Choose another route, or change or stop the current prescription. For a single dose, choose the frequency “Once”.` : `${drug.name} is already prescribed. Change or stop the current prescription instead. For a single dose, choose the frequency “Once”.`);
   const allergy = findAllergy(drug.id, record.patient);
   const override = cleanText(input.allergyOverride);
   if (allergy && !override) throw safetyError('allergy', `${drug.name} conflicts with the recorded allergy “${allergy}”. Prescribing requires an override reason.`);
@@ -1044,11 +1298,12 @@ export function draftPrescription(input, record, { replacing, home = false, verb
   let dosePerKg = null, dosingWeightKg = null;
   if (![undefined, null, ''].includes(input.dosePerKg)) {
     dosePerKg = input.dosePerKg;
-    if (home || typeof dosePerKg !== 'number' || !Number.isFinite(dosePerKg) || dosePerKg <= 0 || !acceptsMassDose(product)) throw new Error(`Enter a dose in mg/kg for ${drug.name}.`);
-    dosingWeightKg = record.patient.weightKg;
+    const unit = perKgUnit(product);
+    if (home || typeof dosePerKg !== 'number' || !Number.isFinite(dosePerKg) || dosePerKg <= 0 || !(unit === 'IU' || unit === 'mcg' || acceptsMassDose(product))) throw new Error(`Enter a dose in ${unit}/kg for ${drug.name}.`);
+    dosingWeightKg = perKgWeight(product, record.patient.weightKg);
     if (!dosingWeightKg) throw safetyError('weight', `Record a weight before prescribing ${drug.name}: its dose depends on body weight.`);
-    if (product.perKg && (dosePerKg < product.perKg.min || dosePerKg > product.perKg.max)) throw safetyError('dose', `${dosePerKg} mg/kg is outside the ${product.perKg.min}–${product.perKg.max} mg/kg range for one dose of ${drug.name}.`);
-    input = { ...input, dose: perKgDose(dosePerKg, dosingWeightKg) };
+    if (product.perKg && (dosePerKg < product.perKg.min || dosePerKg > product.perKg.max)) throw safetyError('dose', `${dosePerKg} ${unit}/kg is outside the ${product.perKg.min}–${product.perKg.max} ${unit}/kg range for one dose of ${drug.name}.`);
+    input = { ...input, dose: perKgDose(dosePerKg, dosingWeightKg, unit) };
   }
   const dose = prescriptionDose(product, input.dose);
   if (!dose) throw new Error(`Choose a listed dose for ${drug.name} ${product.route}.`);
@@ -1056,32 +1311,37 @@ export function draftPrescription(input, record, { replacing, home = false, verb
   if (!product.frequencies.includes(input.frequency)) throw new Error(`Choose a listed frequency for ${drug.name} ${product.route}.`);
   // An as-needed order may cap its doses in 24 hours (e.g. paracetamol 1 g, at most 3 doses); the daily amount follows from it.
   const prn = /as needed/i.test(input.frequency), maximumDoses = prn && ![undefined, null, ''].includes(input.maximumDoses) ? input.maximumDoses : null;
-  if (maximumDoses !== null && !(Number.isInteger(maximumDoses) && maximumDoses >= 1 && maximumDoses <= dosesPerDay[input.frequency])) throw new Error(`Enter a maximum of 1 to ${dosesPerDay[input.frequency]} doses in 24 hours.`);
+  // The prescriber's minimum interval, not the preset frequency, sets how many as-needed doses fit in 24 h.
+  const interval = input.minimumIntervalHours, perDay = prn && typeof interval === 'number' && interval >= 0.5 && interval <= 24 ? Math.floor(24 / interval) : dosesPerDay[input.frequency];
+  if (maximumDoses !== null && !(Number.isInteger(maximumDoses) && maximumDoses >= 1 && maximumDoses <= perDay)) throw new Error(`Enter a maximum of 1 to ${perDay} doses in 24 hours.`);
   // A one-time dose may be repeated if needed, e.g. morphine 2 mg IV, repeat once after 10 minutes if pain is above 6/10.
   let repeat = null;
   if (input.repeat !== undefined && input.repeat !== null) {
     const value = input.repeat;
     if (home || input.frequency !== 'Once' || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['count', 'afterMinutes', 'criterion'].includes(key))) throw new Error('A repeat rule applies to a one-time dose only.');
     const criterion = cleanText(value.criterion);
-    if (!Number.isInteger(value.count) || value.count < 1 || value.count > 3 || !Number.isInteger(value.afterMinutes) || value.afterMinutes < 5 || value.afterMinutes > 240 || !validText(criterion)) throw new Error('Enter 1 to 3 repeats, 5 to 240 minutes after the previous dose, and when to repeat.');
+    if (!Number.isInteger(value.count) || value.count < 1 || value.count > 9 || !Number.isInteger(value.afterMinutes) || value.afterMinutes < 5 || value.afterMinutes > 240 || !validText(criterion)) throw new Error('Enter 1 to 9 repeats, 5 to 240 minutes after the previous dose, and when to repeat.');
     repeat = { count: value.count, afterMinutes: value.afterMinutes, criterion };
   }
   const firstDose = input.firstDose == null ? null : prescriptionDose(product, input.firstDose);
   if (input.firstDose != null && (home || !doseTimes[input.frequency]?.length || !firstDose || !amountMg(firstDose) || !amountMg(dose))) throw new Error('Enter a valid first dose for a scheduled medicine in mg or g.');
   const nursingInstructions = cleanText(input.nursingInstructions);
-  if (input.nursingInstructions != null && (home || !validText(nursingInstructions))) throw new Error('Enter nursing instructions of 1 to 200 characters.');
-  const perDose = amountMg(dose), dailyMg = maximumScheduledMg(dose, (maximumDoses ?? dosesPerDay[input.frequency]) + (repeat?.count || 0), firstDose);
+  // SIM16 2c: instructions (e.g. a swallowing rule) may run to 500 characters over several lines; 200 cut them off mid-sentence.
+  if (input.nursingInstructions != null && (home || !nursingInstructions || nursingInstructions.length > 500 || /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f]/.test(nursingInstructions))) throw new Error('Enter nursing instructions of 1 to 500 characters.');
+  const perDose = amountMg(dose), scheduledMg = maximumScheduledMg(dose, (maximumDoses ?? perDay) + (repeat?.count || 0), firstDose);
+  const dailyMg = prn && scheduledMg !== null && typeof input.maximumDailyMg === 'number' && input.maximumDailyMg > 0 ? Math.min(scheduledMg, input.maximumDailyMg) : scheduledMg;
   let maxDailyMg = product.maxDailyMg ?? null;
   if (product.maxDailyMgPerKg) {
     if (!record.patient.weightKg) throw safetyError('weight', `Record a weight before prescribing ${drug.name}: its daily limit depends on body weight.`);
     if (!product.perKgBelowKg || record.patient.weightKg < product.perKgBelowKg) maxDailyMg = Math.min(maxDailyMg ?? Infinity, product.maxDailyMgPerKg * record.patient.weightKg);
   }
-  if (maxDailyMg !== null && dailyMg > maxDailyMg) throw safetyError('dose', `${input.dose} ${input.frequency.toLowerCase()} allows up to ${formatMg(dailyMg)} a day, above the ${formatMg(maxDailyMg)} limit${maxDailyMg < (product.maxDailyMg ?? Infinity) ? ` for ${record.patient.weightKg} kg` : ''}.`);
+  // An explicit as-needed maximum is checked against the limit below, with its own message.
+  if (maxDailyMg !== null && dailyMg > maxDailyMg && dailyMg !== input.maximumDailyMg) throw safetyError('dose', `${input.dose} ${input.frequency.toLowerCase()} allows up to ${formatMg(dailyMg)} a day, above the ${formatMg(maxDailyMg)} limit${maxDailyMg < (product.maxDailyMg ?? Infinity) ? ` for ${record.patient.weightKg} kg` : ''}.`);
   const pumped = Boolean(product.infusion) && infusionFrequencies.includes(input.frequency);
   if (home && pumped) throw new Error('Infusions are prescribed for a hospital stay only.');
   const infusion = pumped ? draftInfusion(input, product, record, drug) : null;
   if (!infusion && input.infusion !== undefined && input.infusion !== null) throw new Error('Infusion details apply only to infusions.');
-  let times = home ? null : administrationTimes(input.times, defaultDoseTimes(drug.id, product.route, input.frequency), input.frequency, drug.id);
+  let times = home ? null : administrationTimes(input.times, defaultDoseTimes(drug.id, product.route, input.frequency, rounds), input.frequency, drug.id);
   // The indication is optional; when given it is 1 to 200 characters.
   const indication = cleanText(input.indication);
   if (indication && !validText(indication)) throw new Error('Enter an indication of up to 200 characters.');
@@ -1158,11 +1418,17 @@ export function draftPrescription(input, record, { replacing, home = false, verb
   if (input.ownSupply !== undefined && typeof input.ownSupply !== 'boolean') throw new Error('Choose whether the patient keeps their own supply.');
   const ownSupply = !home && !product.route.startsWith('IV') && input.ownSupply === true;
   const minimumIntervalHours = input.minimumIntervalHours ?? (prn ? 24 / dosesPerDay[input.frequency] : null);
-  const maximumDailyMg = maximumDoses && perDose ? perDose * maximumDoses : input.maximumDailyMg ?? (prn && perDose ? Math.min(maxDailyMg || Infinity, perDose * dosesPerDay[input.frequency]) : null);
-  if (prn && (typeof minimumIntervalHours !== 'number' || !Number.isFinite(minimumIntervalHours) || !(minimumIntervalHours >= 0.5 && minimumIntervalHours <= 24) || (maximumDailyMg !== null && (typeof maximumDailyMg !== 'number' || !Number.isFinite(maximumDailyMg) || !(maximumDailyMg > 0) || maximumDailyMg > (maxDailyMg || Infinity))))) throw new Error('Enter a valid as-needed interval and daily maximum.');
+  // A dose-count limit must never overwrite a stricter amount entered by the prescriber.
+  const maximumDailyMg = input.maximumDailyMg ?? (prn && perDose ? Math.min(maxDailyMg || Infinity, perDose * (maximumDoses ?? perDay)) : null);
+  // SIM17 2h: say which field failed; minute-by-minute titration is a one-time dose with repeats.
+  if (prn && (typeof minimumIntervalHours !== 'number' || !Number.isFinite(minimumIntervalHours) || !(minimumIntervalHours >= 0.5 && minimumIntervalHours <= 24))) throw new Error('Enter an as-needed minimum interval of 0.5 to 24 hours. For doses minutes apart, prescribe once with repeats.');
+  if (prn && maximumDailyMg !== null && (typeof maximumDailyMg !== 'number' || !Number.isFinite(maximumDailyMg) || !(maximumDailyMg > 0) || maximumDailyMg > (maxDailyMg || Infinity))) throw new Error('Enter an as-needed daily maximum above 0 and within the daily limit of this medicine.');
   // An intermittent IV dose may run as a short infusion, e.g. magnesium sulfate 2 g over 20 minutes.
   const infuseOverMinutes = input.infuseOverMinutes ?? null;
   if (infuseOverMinutes !== null && (home || pumped || input.route !== 'IV' || !Number.isInteger(infuseOverMinutes) || infuseOverMinutes < 1 || infuseOverMinutes > 1440)) throw new Error('Enter an infusion time of 1 to 1440 minutes for an IV dose.');
+  // Its diluent and volume may be structured too (acetylcysteine in 1000 mL glucose 5%), both or neither.
+  const diluent = input.diluent ?? null, diluentMl = input.diluentMl ?? null;
+  if ((diluent !== null || diluentMl !== null) && (infuseOverMinutes === null || !diluents.includes(diluent) || !Number.isInteger(diluentMl) || diluentMl < 1 || diluentMl > 5000)) throw new Error('Choose a diluent and enter its volume of 1 to 5000 mL for an IV dose given over a set time.');
   // A number of doses sets the end just after the last one, e.g. two doses of an 8-hourly antibiotic.
   if (!home && ![undefined, null, ''].includes(input.doseCount)) {
     if (!Number.isInteger(input.doseCount) || input.doseCount < 1 || input.doseCount > 100 || !times?.length) throw new Error('Enter a number of doses from 1 to 100 for a scheduled frequency.');
@@ -1180,11 +1446,13 @@ export function draftPrescription(input, record, { replacing, home = false, verb
   }
   const supportOverride = cleanText(input.supportOverride), approvalReason = cleanText(input.approvalReason);
   if (supportOverride && !validText(supportOverride)) throw new Error('Enter an override reason of 1 to 200 characters.');
-  const draft = { ...(drug.id === 'enoxaparin' ? { dosingIntent: input.dosingIntent === 'treatment' ? 'treatment' : 'prophylaxis' } : {}), ...(prn ? { minimumIntervalHours, maximumDailyMg, ...(maximumDoses ? { maximumDoses } : {}), effectAfterMinutes: 60 } : {}), ...(infuseOverMinutes ? { infuseOverMinutes } : {}), ...(supportOverride ? { supportOverride } : {}), ...(approvalReason ? { approvalReason } : {}), drugId: drug.id, name: drug.name, form: product.form, dose: input.dose, ...(dosePerKg ? { dosePerKg, dosingWeightKg } : {}), route: input.route, frequency: input.frequency, times, ...(timesFromStart ? { timesFromStart } : {}), ...(weekdays ? { weekdays } : {}), ...(firstDoseNow ? { firstDoseNow } : {}), ...(holdParameter ? { holdParameter } : {}), ...(correctionScale ? { correctionScale } : {}), ...(spo2Target ? { spo2Target } : {}), ...(repeat ? { repeat } : {}), indication, patientId: record.patient.id, startAt, dailyMg, maxDailyMg, ...(endAt ? { endAt } : {}), ...(ownSupply ? { ownSupply } : {}), ...(infusion ? { infusion } : {}), ...(home ? { source: input.source, ...homeDetails(input) } : {}), ...(allergy ? { allergyOverride: { allergy, reason: override } } : {}) };
+  const draft = { ...(drug.id === 'enoxaparin' ? { dosingIntent: input.dosingIntent === 'treatment' ? 'treatment' : 'prophylaxis' } : {}), ...(prn ? { minimumIntervalHours, maximumDailyMg, ...(maximumDoses ? { maximumDoses } : {}), effectAfterMinutes: 60 } : {}), ...(infuseOverMinutes ? { infuseOverMinutes } : {}), ...(supportOverride ? { supportOverride } : {}), ...(approvalReason ? { approvalReason } : {}), drugId: drug.id, name: drug.name, form: product.childForm && record.patient.age < 12 ? product.childForm : product.form, dose: input.dose, ...(dosePerKg ? { dosePerKg, dosingWeightKg } : {}), route: input.route, frequency: input.frequency, times, ...(timesFromStart ? { timesFromStart } : {}), ...(weekdays ? { weekdays } : {}), ...(firstDoseNow ? { firstDoseNow } : {}), ...(holdParameter ? { holdParameter } : {}), ...(correctionScale ? { correctionScale } : {}), ...(spo2Target ? { spo2Target } : {}), ...(repeat ? { repeat } : {}), indication, patientId: record.patient.id, startAt, dailyMg, maxDailyMg, ...(endAt ? { endAt } : {}), ...(ownSupply ? { ownSupply } : {}), ...(infusion ? { infusion } : {}), ...(home ? { source: input.source, ...homeDetails(input) } : {}), ...(allergy ? { allergyOverride: { allergy, reason: override } } : {}) };
   if (firstDose && firstDose !== dose) draft.firstDose = firstDose;
+  if (diluent) Object.assign(draft, { diluent, diluentMl });
+  if (startCondition) draft.startCondition = startCondition;
   if (nursingInstructions) draft.nursingInstructions = nursingInstructions;
   if (infusion?.whenNeeded && !nursingInstructions) throw new Error('Write when to start the infusion in the instructions for the nurse.');
-  const same = ['route', 'dose', 'dosePerKg', 'firstDose', 'nursingInstructions', 'frequency', 'indication', 'source', 'infuseOverMinutes', 'maximumDoses', 'timesFromStart', 'spo2Target', ...(home ? homeDetailKeys : []), 'drugId'].every(key => draft[key] === replacing?.[key]) && JSON.stringify(repeat) === JSON.stringify(replacing?.repeat ?? null)
+  const same = ['route', 'dose', 'dosePerKg', 'firstDose', 'nursingInstructions', 'startCondition', 'frequency', 'indication', 'source', 'infuseOverMinutes', 'diluent', 'diluentMl', 'minimumIntervalHours', 'maximumDailyMg', 'maximumDoses', 'timesFromStart', 'spo2Target', ...(home ? homeDetailKeys : []), 'drugId'].every(key => draft[key] === replacing?.[key]) && JSON.stringify(repeat) === JSON.stringify(replacing?.repeat ?? null)
     && ['weekdays', 'holdParameter', 'correctionScale'].every(key => JSON.stringify(draft[key] ?? null) === JSON.stringify(replacing?.[key] ?? null)) && String(times) === String(home ? null : replacing && scheduledTimes(replacing)) && JSON.stringify(infusion) === JSON.stringify(replacing?.infusion ?? null)
     && (home || ((endAt ?? null) === (replacing?.end ? new Date(replacing.end).toISOString() : null) && ownSupply === Boolean(replacing?.ownSupply)));
   if (replacing && (!startAt || anchored) && same) throw new Error(home ? 'Change at least one detail of the medicine.' : 'Change at least one detail of the prescription.');
@@ -1194,6 +1462,9 @@ export function draftPrescription(input, record, { replacing, home = false, verb
 export const isInfusion = medication => infusionFrequencies.includes(medication?.frequency) && Boolean(medication.infusion);
 // One bag given once: it ends when the bag is empty and is never replaced.
 export const isSingleBag = medication => isInfusion(medication) && medication.frequency === 'Single administration';
+// SIM17 INF-START: an active infusion past its start that was never started; a paused or as-needed one is not due.
+export const infusionOverdue = (record, medication, now = Date.parse(getDemoNow())) => isInfusion(medication) && ['Active', 'Scheduled'].includes(medication.status) && !medication.infusion.whenNeeded
+  && Date.parse(medication.start) < now && !infusionState(record, medication).last;
 // Bag or syringe volume in mL: "1,000 mL" and "4 mg in 50 mL" both name it last.
 const volumeMl = dose => { const match = String(dose).match(/([\d,.]+) mL$/); return match ? Number(match[1].replace(/,/g, '')) : null; };
 const round1 = value => Math.round(value * 10) / 10;
@@ -1380,7 +1651,9 @@ export function importCandidates(record, source, target) {
     : record.medications.filter(item => item.encounterId === source && item.drugId && item.status !== 'Entered in error' && !(home && isInfusion(item)));
   return items.map(item => {
     const infusion = item.infusion && infusionInput(item.infusion);
-    const body = { ...(item.nonFormulary ? { nonFormulary: true, name: item.name } : {}), patientId: record.patient.id, drugId: item.drugId, route: item.route, dose: item.dose, frequency: item.frequency, indication: item.indication || '',...(home ? { source: 'New prescription' } : {}), ...(infusion ? { infusion } : {}) };
+    const body = { ...(item.nonFormulary ? { nonFormulary: true, name: item.name } : {}), patientId: record.patient.id, drugId: item.drugId, route: item.route, dose: item.dose, frequency: item.frequency, ...prnLimits(item), indication: item.indication || '',...(home ? { source: 'New prescription' } : {}), ...(infusion ? { infusion } : {}) };
+    if (item.startCondition) body.startCondition = item.startCondition;
+    if (!home && item.nursingInstructions) body.nursingInstructions = item.nursingInstructions;
     try { draftPrescription(body, record, { home }); return { id: item.id, item, body, error: null, code: null }; }
     catch (error) { return { id: item.id, item, body, error: error.message, code: error.code || null }; }
   });
@@ -1407,10 +1680,13 @@ export const doseTimes = {
 export const longIntervalHours = { 'Every 36 hours': 36, 'Every 48 hours': 48 };
 // Hours between doses that may be timed from the first dose; SIM14 1O2: once daily repeats 24 hours after a first dose at 11:40.
 export const intervalHours = frequency => frequency === 'Once daily' ? 24 : Number(frequency.match(/^(?:Every|Over) (\d+) hours$/)?.[1]) || 0;
-export const defaultDoseTimes = (drugId, route, frequency) => frequency === 'Once' || longIntervalHours[frequency] ? null : formulary.find(item => item.id === drugId)?.products.find(item => item.route === route)?.times?.[frequency] || doseTimes[frequency] || null;
+// SIM16 decision 3: `rounds` are the department's medication round times by frequency; a product's own times still come first.
+export const defaultDoseTimes = (drugId, route, frequency, rounds = null) => frequency === 'Once' || longIntervalHours[frequency] ? null : formulary.find(item => item.id === drugId)?.products.find(item => item.route === route)?.times?.[frequency] || rounds?.[frequency] || doseTimes[frequency] || null;
 export const scheduledTimes = medication => medication.frequency === 'Once' || longIntervalHours[medication.frequency] ? null : medication.times || doseTimes[medication.frequency] || null;
+// A course of a set number of doses ends a minute after its last dose: show that dose, not the minute after it.
+export const lastDoseAt = item => { const end = Date.parse(item?.end ?? item?.endAt), last = end - 60000; return Number.isFinite(end) && scheduledTimes(item)?.includes(tallinnMinute(last).slice(11)) ? new Date(last).toISOString() : null; };
 // Validates the administration times of a scheduled frequency: one per dose, HH:MM, and evenly spaced for "every/over N hours".
-function administrationTimes(value, defaults, frequency, drugId) {
+export function administrationTimes(value, defaults, frequency, drugId) {
   if (frequency === 'Once' || longIntervalHours[frequency]) {
     if (value !== undefined && value !== null && (!Array.isArray(value) || value.length)) throw new Error('A one-time dose uses the prescription start time.');
     return null;
@@ -1456,7 +1732,8 @@ export function plannedDoses(medication, fromDate, days, notBefore = null) {
 }
 function plannedSlots(medication, fromDate, days, notBefore) {
   if (medication.frequency === 'Once') {
-    if (medication.status === 'Entered in error' || !/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) return [];
+    // Changing a one-time order moves its only slot even if the new start is later.
+    if (['Replaced', 'Entered in error'].includes(medication.status) || !/^\d{4}-\d{2}-\d{2}$/.test(fromDate)) return [];
     const at = startMinute(medication), date = tallinnDate(at);
     if (date < fromDate || date >= addDays(fromDate, days) || (notBefore && at < Date.parse(notBefore)) || (medication.end && at >= Date.parse(medication.end))) return [];
     const slot = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Tallinn', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(at));
@@ -1479,7 +1756,10 @@ function plannedSlots(medication, fromDate, days, notBefore) {
   // A first dose at the start is followed by the regular times from half a dosing interval later: once daily started at 03:10
   // next gives 08:00 tomorrow, not 08:00 today.
   const first = medication.firstDoseNow ? startMinute(medication) : null;
-  const start = Math.max(first !== null ? first + 12 * 3600000 / (dosesPerDay[medication.frequency] || 1) : medication.timesFromStart ? startMinute(medication) : Date.parse(medication.start), notBefore ? Date.parse(notBefore) : -Infinity), end = medication.end ? Date.parse(medication.end) : Infinity;
+  // An immediate change may carry seconds from signing. Fixed round times and
+  // intervals must agree on the first minute of the replacement.
+  const anchor = medication.timesFromStart || medication.replaces ? startMinute(medication) : Date.parse(medication.start);
+  const start = Math.max(first !== null ? first + 12 * 3600000 / (dosesPerDay[medication.frequency] || 1) : anchor, notBefore ? Date.parse(notBefore) : -Infinity), end = medication.end ? Date.parse(medication.end) : Infinity;
   const weekdays = medication.weekdays || (medication.frequency === 'Once weekly' ? [weekdayOf(tallinnDate(medication.start))] : null);
   const doses = [];
   const firstDate = first !== null ? tallinnDate(first) : null;
@@ -1487,7 +1767,7 @@ function plannedSlots(medication, fromDate, days, notBefore) {
   // Compare calendar dates, since two Tallinn days can span 47 or 49 hours.
   let alternateFrom = null;
   if (medication.frequency === 'Every other day') {
-    const startLocal = tallinnMinute(Math.ceil(Date.parse(medication.start) / 60000) * 60000);
+    const startLocal = tallinnMinute(Math.ceil(anchor / 60000) * 60000);
     alternateFrom = firstDate || addDays(startLocal.slice(0, 10), startLocal.slice(11) > times[0] ? 1 : 0);
   }
   if (firstDate && firstDate >= fromDate && firstDate < addDays(fromDate, days) && !(notBefore && first < Date.parse(notBefore)) && first < end) doses.push({ id: `${medication.id}@${firstDate}T${tallinnMinute(first).slice(11)}`, medicationId: medication.id, date: firstDate, plannedAt: new Date(first).toISOString() });
@@ -1512,20 +1792,61 @@ function doseState(dose, saved, medication) {
     : Date.parse(effectiveAt) < Date.parse(getDemoNow()) ? 'Not recorded' : saved?.action === 'rescheduled' ? 'Rescheduled' : 'Planned';
   return { ...dose, record: saved || null, effectiveAt, status };
 }
+export const diluents = ['Glucose 5%', 'Sodium chloride 0.9%'];
 // A dose given up to this long before a planned time satisfies it (see earlyDoses).
 export const earlyDoseHours = 2;
-const sameMedicine = (a, b) => (a.drugId ? a.drugId === b.drugId : !b.drugId && a.name.toLowerCase() === b.name.toLowerCase()) && sameRoute(a, b);
+export const sameMedicine = (a, b) => (a.drugId ? a.drugId === b.drugId : !b.drugId && a.name.toLowerCase() === b.name.toLowerCase()) && sameRoute(a, b);
+// At an exact minute boundary the exclusive end can otherwise orphan a
+// decision already recorded against the old round (including an early dose).
+function signedSchedule(medication, saved) {
+  if (medication.status !== 'Replaced' || !medication.replacedBy || !medication.end || medication.frequency === 'Once') return medication;
+  const end = Date.parse(medication.end);
+  return end % 60000 === 0 && saved.has(`${medication.id}@${tallinnMinute(end)}`)
+    ? { ...medication, end: new Date(end + 1).toISOString() } : medication;
+}
+// Several edits may be signed in one dosing minute. Follow only the changes
+// at that boundary, in either direction, without assuming record order.
+function* roundChanges(byId, medication, direction, at) {
+  const seen = new Set([medication]);
+  for (let next = byId.get(medication[direction]); next && !seen.has(next); next = byId.get(next[direction])) {
+    if (next.frequency === 'Once') break;
+    if (direction === 'replaces' ? next.status !== 'Replaced' || Math.floor(Date.parse(next.end) / 60000) * 60000 !== at : startMinute(next) !== at) break;
+    seen.add(next);
+    yield next;
+  }
+}
 // Given doses that no planned time of their own prescription accounts for: a one-time dose of the medicine (e.g. a pre-operative
 // dose), or a dose recorded before the prescription was changed or stopped. Each satisfies the first open planned time of the same
 // medicine up to earlyDoseHours after it, so the regular dose is not shown as missed and given twice.
-function earlyDoses(record, saved, fromDate, to, notBefore) {
+function earlyDoses(record, saved, fromDate, to) {
+  if (!saved.size) return [];
   const medicines = new Map(record.medications.map(item => [item.id, item]));
-  return [...saved.values()].filter(item => {
-    const medication = medicines.get(item.medicationId), date = item.time && tallinnDate(item.time);
-    if (item.action !== 'given' || item.prn || item.repeat || !medication || date < addDays(fromDate, -1) || date > to) return false;
-    const slotDate = item.id.match(/@(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}$/)?.[1];
-    return medication.frequency === 'Once' || !slotDate || !plannedDoses(medication, slotDate, 1, notBefore).some(dose => dose.id === item.id);
-  }).map(item => ({ item, medication: medicines.get(item.medicationId), at: Date.parse(item.time) })).toSorted((a, b) => a.at - b.at);
+  const window = earlyDoseHours * 3600000;
+  let start = Date.parse(tallinnTimeToISO(fromDate + 'T00:00'));
+  let end = Date.parse(tallinnTimeToISO(to + 'T00:00'));
+  // Walk back over overlapping windows. A dose just before midnight may already
+  // have covered an earlier slot, even when only tomorrow is on screen.
+  const early = [];
+  while (start - window < end) {
+    const lower = start - window;
+    for (const item of saved.values()) {
+      if (item.action !== 'given' || item.prn || item.repeat) continue;
+      const medication = medicines.get(item.medicationId), at = Date.parse(item.time);
+      if (!medication || !(at >= lower && at < end)) continue;
+      const slotDate = item.id.match(/@(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}$/)?.[1];
+      if (medication.frequency !== 'Once' && slotDate && plannedSlots(signedSchedule(medication, saved), slotDate, 1).some(dose => dose.id === item.id)) continue;
+      early.push({ item, medication, at });
+      start = Math.min(start, at);
+    }
+    end = lower;
+  }
+  return early.sort((a, b) => a.at - b.at || a.item.id.localeCompare(b.item.id));
+}
+function sameStay(record, source, target) {
+  const { encounterId: from = 'current' } = source, { encounterId: to = 'current' } = target;
+  if (!from || !to) return source.id === target.id;
+  return from === to || record.emergency?.some(visit => !visit.transfer?.cancelledAt &&
+    ((visit.encounterId === from && visit.transfer?.admissionId === to) || (visit.encounterId === to && visit.transfer?.admissionId === from)));
 }
 // Every medication of a record with its doses (and their recorded state) in the date range.
 export function doseSchedule(record, fromDate, days) {
@@ -1533,22 +1854,117 @@ export function doseSchedule(record, fromDate, days) {
   // Inpatient doses start at admission; earlier home doses are not part of this administration record.
   // Doses are planned to the minute; an admission stamped 08:50:09 still includes a dose prescribed for 08:50 (wave 8).
   const notBefore = record.patient.location?.setting === 'Inpatient' && record.patient.admission ? new Date(Math.floor(Date.parse(record.patient.admission) / 60000) * 60000).toISOString() : null;
-  const to = addDays(fromDate, days), early = earlyDoses(record, saved, fromDate, to, notBefore), used = new Set();
-  const earlyFor = (dose, medication) => {
-    const at = Date.parse(dose.plannedAt), match = medication.frequency === 'Once' || inHold(medication, at) ? null
-      : early.find(entry => !used.has(entry.item.id) && sameMedicine(entry.medication, medication) && entry.at <= at && entry.at >= at - earlyDoseHours * 3600000);
-    if (match) used.add(match.item.id);
-    return match?.item;
+  const to = addDays(fromDate, days), early = earlyDoses(record, saved, fromDate, to);
+  const start = early.length ? tallinnDate(early[0].at) : fromDate;
+  const first = start < fromDate ? start : fromDate;
+  const span = days + (Date.parse(fromDate) - Date.parse(first)) / 86400000;
+  const slots = medication => {
+    // Admission changes the start of open work, not the history signed in Emergency.
+    // Keep scheduled administrations attached to their own slot (including first-dose
+    // amounts) so the same entry cannot also satisfy a later dose after transfer.
+    const planned = plannedDoses(signedSchedule(medication, saved), first, span).filter(dose => !notBefore ||
+      Date.parse(dose.plannedAt) >= Date.parse(notBefore) || ['given', 'skipped'].includes(saved.get(dose.id)?.action) ||
+      (saved.get(dose.id)?.action === 'rescheduled' && Date.parse(saved.get(dose.id).time) >= Date.parse(notBefore)));
+    // An order may close before the planned start of a dose already given early.
+    // Keep signed first doses without restoring a superseded open slot.
+    if (!planned.length && medication.frequency === 'Once' && ['Stopped', 'Replaced'].includes(medication.status)) {
+      return plannedDoses({ ...medication, status: 'Active', end: null }, first, span)
+        .filter(dose => ['given', 'skipped'].includes(saved.get(dose.id)?.action));
+    }
+    return planned;
   };
+  const planned = new Map(record.medications.map(medication => [medication, prnIntervalHours(medication) ? [] : slots(medication)]));
+  // A change signed seconds into a round can put the same minute on both
+  // prescriptions. Keep decisions on their own order, never credit the new
+  // strength as given. A move on a closed order is history, not a decision
+  // to give or skip the new strength or to move its administration time.
+  const byId = new Map(record.medications.map(item => [item.id, item]));
+  for (const medication of record.medications) {
+    if (!medication.replaces || medication.frequency === 'Once') continue;
+    const at = startMinute(medication);
+    const current = planned.get(medication).find(dose => Date.parse(dose.plannedAt) === at);
+    if (!current) continue;
+    for (const previous of roundChanges(byId, medication, 'replaces', at)) {
+      const old = planned.get(previous).find(dose => Date.parse(dose.plannedAt) === at);
+      if (!old) continue;
+      const decision = saved.get(old.id)?.action;
+      if (!decision) planned.set(previous, planned.get(previous).filter(dose => dose !== old));
+      if (!saved.has(current.id) && (decision === 'given' || (decision === 'skipped' && !medication.firstDoseNow))) {
+        planned.set(medication, planned.get(medication).filter(dose => dose !== current));
+      }
+    }
+  }
+  if (early.length) {
+    const open = record.medications.filter(medication => medication.frequency !== 'Once')
+      .flatMap(medication => planned.get(medication).filter(dose => !saved.has(dose.id) && !inHold(medication, Date.parse(dose.plannedAt)))
+        .map(dose => ({ dose, medication, at: Date.parse(dose.plannedAt) })))
+      .sort((a, b) => a.at - b.at || a.dose.id.localeCompare(b.dose.id));
+    for (const { item, medication, at } of early) {
+      const match = open.find(slot => slot.at >= at && slot.at <= at + earlyDoseHours * 3600000 && !saved.has(slot.dose.id)
+        && sameMedicine(medication, slot.medication) && sameStay(record, medication, slot.medication));
+      if (match) saved.set(match.dose.id, item);
+    }
+  }
   return record.medications.map(medication => ({ medication, doses: prnIntervalHours(medication)
     ? [...saved.values()].filter(item => item.prn && item.medicationId === medication.id && tallinnDate(item.time) >= fromDate && tallinnDate(item.time) < to)
       .map(item => ({ id: item.id, medicationId: medication.id, date: tallinnDate(item.time), plannedAt: null, effectiveAt: item.time, status: 'Given', record: item, prn: true }))
       .toSorted((a, b) => Date.parse(a.effectiveAt) - Date.parse(b.effectiveAt))
-    : [...plannedDoses(medication, fromDate, days, notBefore).map(dose => doseState(dose, saved.get(dose.id) || earlyFor(dose, medication), medication)),
+    : [...planned.get(medication).filter(dose => dose.date >= fromDate).map(dose => doseState(dose, saved.get(dose.id), medication)),
       // Repeats of a one-time dose, recorded when given.
       ...(medication.repeat ? [...saved.values()].filter(item => item.repeat && item.medicationId === medication.id && tallinnDate(item.time) >= fromDate && tallinnDate(item.time) < to)
         .map(item => ({ id: item.id, medicationId: medication.id, date: tallinnDate(item.time), plannedAt: null, effectiveAt: item.time, status: 'Given', record: item, repeat: true }))
         .toSorted((a, b) => Date.parse(a.effectiveAt) - Date.parse(b.effectiveAt)) : [])] }));
+}
+
+function nearbyDoseSchedule(record, medication, date, minimumHistoryDays = 0) {
+  const radius = medication.weekdays || medication.frequency === 'Once weekly' ? 7
+    : longIntervalHours[medication.frequency] || medication.frequency === 'Every other day' ? 2 : 1;
+  const medications = medication.replaces || medication.replacedBy ? record.medications : record.medications.filter(item => sameMedicine(item, medication));
+  const historyDays = Math.max(radius, minimumHistoryDays);
+  return doseSchedule({ ...record, medications }, addDays(date, -historyDays), historyDays + radius + 1);
+}
+
+function nearbyDoses(record, medication, date) {
+  return nearbyDoseSchedule(record, medication, date)
+    .find(row => row.medication.id === medication.id).doses.filter(item => item.plannedAt);
+}
+
+// The first round on a replacement can still be close to a dose given under
+// an earlier order. Follow explicit changes and use the signed round's time.
+function priorOrderDose(record, medication, rows, current) {
+  const byId = new Map(rows.map(row => [row.medication.id, row]));
+  const seen = new Set([medication.id]);
+  let latest = null;
+  for (let row = byId.get(medication.replaces); row && !seen.has(row.medication.id); row = byId.get(row.medication.replaces)) {
+    const previous = row.medication;
+    if (previous.status !== 'Replaced' || previous.frequency === 'Once' || !sameMedicine(previous, medication) || !sameStay(record, previous, medication)) break;
+    seen.add(previous.id);
+    for (const dose of row.doses) {
+      if (dose.status === 'Given' && dose.plannedAt && Date.parse(dose.plannedAt) < current
+        && (!latest || Date.parse(dose.plannedAt) > Date.parse(latest.plannedAt))) latest = dose;
+    }
+  }
+  return latest;
+}
+
+// A late administration can compress the interval on either side of the
+// selected dose. Show the real adjacent time without changing the order.
+export function shortenedInterval(record, medication, dose, at) {
+  if (!dose?.plannedAt || medication.frequency === 'Once' || !Number.isFinite(at)) return null;
+  const rows = nearbyDoseSchedule(record, medication, dose.date, medication.replaces ? 7 : 0);
+  const nearby = rows.find(row => row.medication.id === medication.id).doses.filter(item => item.plannedAt);
+  const index = nearby.findIndex(item => item.id === dose.id);
+  if (index < 0) return null;
+  const current = Date.parse(dose.plannedAt);
+  const previous = nearby[index - 1] || priorOrderDose(record, medication, rows, current), next = nearby[index + 1];
+  if (previous?.status === 'Given' && at - Date.parse(previous.record.time) < current - Date.parse(previous.plannedAt) - 1800000) {
+    return { previous: previous.record.time };
+  }
+  if (next && !['Skipped', 'Held'].includes(next.status)) {
+    const time = next.status === 'Given' ? next.record.time : next.effectiveAt;
+    if (Date.parse(time) - at < Date.parse(next.plannedAt) - current - 1800000) return { next: time, given: next.status === 'Given' };
+  }
+  return null;
 }
 
 // Doses past their time with no entry (given or skipped) in the last `days` days, oldest first. A stopped prescription's doses can no longer be recorded.
@@ -1560,7 +1976,7 @@ export const unrecordedDoses = (record, days = 2) => doseSchedule(record, addDay
 // give it now as the first dose of the changed prescription, so a dose held for a route problem is not lost.
 export function missedDose(record, medication, now = getDemoNow()) {
   if (!['Active', 'Scheduled'].includes(medication?.status) || !scheduledTimes(medication)) return null;
-  const last = doseSchedule({ ...record, medications: [medication] }, tallinnDate(now), 1)[0].doses.filter(dose => dose.plannedAt && Date.parse(dose.plannedAt) <= Date.parse(now)).at(-1);
+  const last = doseSchedule({ ...record, medications: record.medications.filter(item => sameMedicine(item, medication)) }, tallinnDate(now), 1).find(row => row.medication.id === medication.id).doses.filter(dose => dose.plannedAt && Date.parse(dose.plannedAt) <= Date.parse(now)).at(-1);
   return last && ['Not recorded', 'Skipped'].includes(last.status) ? last : null;
 }
 // Validates a change to one dose. Returns the record to store, or null when the dose returns to planned.
@@ -1568,15 +1984,47 @@ export function updateDose(record, input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('The dose update could not be read.');
   const medication = record.medications.find(item => item.id === input.medicationId);
   if (!medication) throw new Error('Choose a medication belonging to this patient.');
+  if (['pause', 'resume', 'complete', 'stop', 'planned'].includes(input.action)) {
+    const previous = record.doseRecords?.find(dose => dose.id === input.doseId && dose.medicationId === medication.id);
+    // Both an interruption and removal must refer to the entry the nurse opened.
+    // A timed dose recorded before versioning uses the empty token until its first update.
+    const checkVersion = input.action !== 'planned' || previous?.timingVersion || input.timingVersion !== undefined;
+    if (checkVersion && (!previous || input.timingVersion !== (previous.timingVersion || ''))) throw safetyError('dose_changed', 'This dose has changed. Reopen the administration to check it.');
+    if (input.action !== 'planned') return updateTimedDose(record, medication, previous, input);
+  }
+  const priorEntry = String(input.doseId || '').startsWith(`${medication.id}@prior@`);
+  if (priorEntry && input.action === 'planned') return updatePriorDose(record, medication, input);
+  if (medication.frequency === 'Once' && medication.status === 'Replaced') throw safetyError('dose_changed', 'This dose has changed. Reopen the administration to check it.');
   if (medication.status === 'Expired' && (input.action !== 'given' || !input.doseId || input.elsewhere !== undefined || !cleanText(input.reason))) throw new Error('A dose on an expired order needs a late entry reason.');
-  if (input.action === 'given') checkAdministration(medication, input.time);
-  if (input.elsewhere !== undefined || String(input.doseId || '').startsWith(`${medication.id}@prior@`)) return updatePriorDose(record, medication, input);
+  if (input.action === 'given') checkDoseAdministration(record, medication, input);
+  if (input.elsewhere !== undefined || priorEntry) return updatePriorDose(record, medication, input);
   if (prnIntervalHours(medication)) return updatePrnDose(record, medication, input);
   if (medication.repeat && (!input.doseId || String(input.doseId).startsWith(`${medication.id}@repeat@`))) return updateRepeatDose(record, medication, input);
   const slot = typeof input.doseId === 'string' && input.doseId.match(/^(.+)@(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}$/);
   if (!slot || slot[1] !== medication.id) throw new Error('Choose a planned dose of this medication.');
-  const nearby = doseSchedule(record, addDays(slot[2], -1), 3).find(row => row.medication.id === medication.id).doses.filter(item => item.plannedAt);
-  const index = nearby.findIndex(item => item.id === input.doseId), dose = nearby[index];
+  // An early round may precede the scheduled time, but the new strength
+  // cannot be documented while its predecessor was still in force.
+  if (input.action === 'given' && medication.replaces && medication.frequency !== 'Once' && Date.parse(input.time) < startMinute(medication)) {
+    throw new Error('The time is before the prescription starts.');
+  }
+  const nearby = nearbyDoses(record, medication, slot[2]);
+  const index = nearby.findIndex(item => item.id === input.doseId);
+  let dose = nearby[index];
+  if (medication.status === 'Replaced' && medication.replacedBy && medication.end && input.doseId === `${medication.id}@${tallinnMinute(medication.end)}` && input.action !== 'planned') {
+    // A nurse may still document an earlier administration. A minute-only
+    // timestamp in the change minute cannot establish that it came first.
+    const boundary = Math.floor(Date.parse(medication.end) / 60000) * 60000;
+    const byId = new Map(record.medications.map(item => [item.id, item]));
+    const successors = new Set([...roundChanges(byId, medication, 'replacedBy', boundary)].map(item => item.id));
+    const round = tallinnMinute(boundary);
+    if (input.action !== 'given' || !(Date.parse(input.time) < boundary) || record.doseRecords?.some(item => successors.has(item.medicationId) && item.id === `${item.medicationId}@${round}`)) {
+      throw safetyError('dose_changed', 'This dose has changed. Reopen the administration to check it.');
+    }
+    if (!dose) {
+      const historical = { ...medication, end: new Date(boundary + 1).toISOString() };
+      dose = nearbyDoses({ ...record, medications: record.medications.filter(item => !successors.has(item.id)).map(item => item === medication ? historical : item) }, historical, slot[2]).find(item => item.id === input.doseId);
+    }
+  }
   if (!dose) throw new Error('Choose a planned dose of this medication.');
   if (!doseActions.includes(input.action)) throw new Error('Choose given, skipped, rescheduled or planned.');
   const reason = cleanText(input.reason) || (input.reasonCode && input.reasonCode !== 'Other' ? input.reasonCode : '');
@@ -1604,8 +2052,12 @@ export function updateDose(record, input) {
   if (input.action === 'given') {
     if (time > now) throw futureDose(now);
     if (Math.abs(time - Date.parse(dose.effectiveAt)) > 12 * 3600000) throw new Error('The administration time must be within 12 hours of the planned time.');
+    // A much earlier dose would use up a later round and leave the day one dose short.
+    const from = Date.parse(dose.effectiveAt) - earlyDoseHours * 3600000;
+    if (time < from) throw new Error(`The ${tallinnMinute(dose.effectiveAt).slice(11)} dose can be recorded from ${tallinnMinute(from).slice(11)}. Record an earlier dose on an overdue time, or ask the prescriber for a one-time dose.`);
     // SIM14 4O2/1M11: as for infusions, a dose given more than 12 hours ago is a late entry with a reason, up to 7 days back.
     if (time < now - 12 * 3600000 && !(reason && time >= now - 7 * 86400000)) throw new Error('Record doses within 12 hours. An older entry is a late entry: give the reason, up to 7 days back.');
+    checkDoseLimits(record, medication, time, saved.prescribedDose, input.endTime);
   } else {
     const previous = nearby[index - 1], next = nearby[index + 1];
     if (time < now) throw new Error('A dose cannot be rescheduled into the past.');
@@ -1617,8 +2069,8 @@ export function updateDose(record, input) {
   return { ...saved, time: new Date(time).toISOString() };
 }
 
-// SIM12 1E1: a dose given before admission (referring hospital, ambulance) is recorded with where it was given, so as-needed
-// intervals and daily maximums count it and it covers the next planned dose (see earlyDoses). No ward stock or scan applies.
+// Outside administrations may have occurred during the same encounter. They count toward dose intervals and limits
+// and can cover a planned slot, so a conditional order must use the regular administration workflow.
 function updatePriorDose(record, medication, input) {
   const reason = cleanText(input.reason);
   if (input.action === 'planned') {
@@ -1626,11 +2078,12 @@ function updatePriorDose(record, medication, input) {
     if (!reason) throw new Error('Give a reason for removing a recorded administration.');
     return null;
   }
+  if (medication.startCondition) throw new Error('Use the administration chart to record a conditional dose.');
   const source = cleanText(input.elsewhere);
   if (input.action !== 'given' || !validText(source)) throw new Error('Name where the dose was given (1 to 200 characters).');
   const time = parseInstant(input.time), now = Date.parse(getDemoNow());
   if (!Number.isFinite(time)) throw new Error('Choose a valid time.');
-  if (time > now || time < now - 48 * 3600000) throw new Error('Record a dose given before admission within the last 48 hours.');
+  if (time > now || time < now - 48 * 3600000) throw new Error('Record a dose given elsewhere within the last 48 hours.');
   return { id: `${medication.id}@prior@${tallinnMinute(time)}`, medicationId: medication.id, patientId: record.patient.id, plannedAt: null, action: 'given', time: new Date(time).toISOString(), reason: reason || null, elsewhere: source, ...(prnIntervalHours(medication) ? { prn: true } : {}) };
 }
 // A repeat of a one-time dose: after the previous dose, no sooner than the rule's interval, up to its number of repeats.
@@ -1651,6 +2104,7 @@ function updateRepeatDose(record, medication, input) {
   if (given.filter(item => item.repeat).length >= count) throw new Error('All repeats allowed by the prescription are recorded.');
   if (time < Date.parse(last.time) + afterMinutes * 60000) throw new Error(`Repeat no sooner than ${afterMinutes} minutes after the previous dose.`);
   if (time < now - 12 * 3600000) throw new Error('Record a repeat dose within 12 hours of giving it.');
+  checkDoseLimits(record, medication, time, medication.dose, input.endTime);
   return { id: `${medication.id}@repeat@${tallinnMinute(time)}`, medicationId: medication.id, patientId: record.patient.id, plannedAt: null, action: 'given', time: new Date(time).toISOString(), reason: reason || null, repeat: true };
 }
 // Repeats still allowed for a one-time dose with a repeat rule, and from when the next may be given; null when none is left.
@@ -1662,32 +2116,63 @@ export function repeatDue(record, medication) {
 }
 
 function updatePrnDose(record, medication, input) {
-  const medicines = new Map(record.medications.map(item => [item.id, item]));
-  const given = (record.doseRecords || []).filter(item => item.action === 'given' && (medication.drugId ? medicines.get(item.medicationId)?.drugId === medication.drugId : medicines.get(item.medicationId)?.name === medication.name));
   const reason = cleanText(input.reason);
   if (reason && !validText(reason)) throw new Error('Enter a reason of 1 to 200 characters.');
   if (input.action === 'planned') {
-    if (!given.some(item => item.id === input.doseId)) throw new Error('Choose a recorded dose of this medication.');
+    if (!(record.doseRecords || []).some(item => item.id === input.doseId && item.medicationId === medication.id && item.action === 'given')) throw new Error('Choose a recorded dose of this medication.');
     if (!reason) throw new Error('Give a reason for removing a recorded administration.');
     return null;
   }
   if (input.action !== 'given') throw new Error('As-needed doses are recorded when given.');
-  const time = parseInstant(input.time), now = Date.parse(getDemoNow()), interval = prnIntervalHours(medication);
+  const time = parseInstant(input.time), now = Date.parse(getDemoNow());
   if (!Number.isFinite(time)) throw new Error('Choose a valid time.');
   if (time > now) throw futureDose(now);
   if (time < now - 12 * 3600000) throw new Error('Record as-needed doses within 12 hours of giving them.');
   if (time < startMinute(medication) || (medication.end && time >= Date.parse(medication.end))) throw new Error('The time is outside the prescription period.');
   if (inHold(medication, time)) throw new Error('This prescription is paused. Resume it before recording a dose.');
-  const close = given.find(item => Math.abs(Date.parse(item.time) - time) < interval * 3600000);
-  if (close) throw new Error(`Doses must be at least ${interval} hours apart; one was given at ${tallinnMinute(close.time).slice(11)}.`);
-  const recent = given.filter(item => Math.abs(Date.parse(item.time) - time) < 86400000);
-  const candidates = [...recent.map(item => ({ time: Date.parse(item.time), mg: amountMg(item.prescribedDose || medicines.get(item.medicationId)?.dose || '') || 0 })), { time, mg: amountMg(medication.dose) || 0 }];
-  const maximum = Math.max(...candidates.map(anchor => candidates.filter(item => item.time >= anchor.time && item.time < anchor.time + 86400000).reduce((sum, item) => sum + item.mg, 0)));
-  const maximumDailyMg = medication.maximumDailyMg ?? (amountMg(medication.dose) || 0) * dosesPerDay[medication.frequency];
-  if (maximumDailyMg && maximum > maximumDailyMg) throw new Error('The maximum as-needed dose in 24 hours would be exceeded.');
-  const count = Math.max(...candidates.map(anchor => candidates.filter(item => item.time >= anchor.time && item.time < anchor.time + 86400000).length));
-  if (medication.maximumDoses && count > medication.maximumDoses) throw new Error(`At most ${medication.maximumDoses} doses in 24 hours are prescribed.`);
+  checkDoseLimits(record, medication, time, medication.dose, input.endTime);
   return { id: `${medication.id}@prn@${tallinnMinute(time)}`, medicationId: medication.id, patientId: record.patient.id, plannedAt: null, action: 'given', time: new Date(time).toISOString(), reason: reason || null, prn: true };
+}
+
+// Check each rolling window changed by a late entry. A PRN must follow the preceding dose
+// by its prescribed interval. A later one-time dose or repeat has its own timing rule.
+function checkDoseLimits(record, medication, time, dose = medication.dose, endTime) {
+  checkTimedDose(record, medication, time, null, endTime);
+  const medicines = new Map(record.medications.filter(item => medication.drugId ? item.drugId === medication.drugId : item.name === medication.name).map(item => [item.id, item]));
+  const day = 86400000, interval = prnIntervalHours(medication);
+  const products = formulary.find(drug => drug.id === medication.drugId)?.products;
+  const commonLimit = products?.every(product => product.maxDailyMg === products[0].maxDailyMg) && products[0]?.maxDailyMg;
+  const doses = [{ time, medication, mg: amountMg(dose || '') || 0 }];
+  for (const item of record.doseRecords || []) {
+    const order = medicines.get(item.medicationId);
+    if (!order || item.action !== 'given') continue;
+    const at = Date.parse(item.time), gap = at - time;
+    if (Math.abs(gap) >= day) continue;
+    const spacing = (gap <= 0 && interval) || (gap >= 0 && !item.elsewhere && prnIntervalHours(order));
+    if (spacing && Math.abs(gap) < spacing * 3600000) throw new Error(`Doses must be at least ${spacing} hours apart; one was given at ${tallinnMinute(at).slice(11)}.`);
+    doses.push({ time: at, medication: order, mg: amountMg(item.prescribedDose || order.dose || '') || 0 });
+  }
+  for (const end of doses) {
+    if (end.time < time) continue;
+    const window = doses.filter(item => item.time <= end.time && item.time > end.time - day);
+    const total = window.reduce((sum, item) => sum + item.mg, 0);
+    // An earlier PRN dose still counts when a scheduled or one-time dose closes the window.
+    // Once that PRN course ends its rule no longer governs new doses, but its amount still counts.
+    for (const prn of new Set(window.map(item => item.medication))) {
+      if (!prnIntervalHours(prn) || (prn.end && Date.parse(prn.end) <= end.time)) continue;
+      const maximum = prn.maximumDailyMg ?? (amountMg(prn.dose) || 0) * dosesPerDay[prn.frequency];
+      if (maximum && total > maximum) throw new Error('The maximum as-needed dose in 24 hours would be exceeded.');
+      if (prn.maximumDoses && window.length > prn.maximumDoses) throw new Error(`At most ${prn.maximumDoses} doses in 24 hours are prescribed.`);
+    }
+    // A replacement cannot reset a route-specific limit. Combine different routes only when
+    // they share a ceiling. Preserve the existing scheduling rules within a single course.
+    const routeLimit = commonLimit || products?.find(product => product.route === medication.route)?.maxDailyMg;
+    const applicable = commonLimit ? window : window.filter(item => item.medication.route === medication.route);
+    if (routeLimit && applicable.some(item => item.medication.repeat || item.medication !== medication)
+      && applicable.reduce((sum, item) => sum + item.mg, 0) > routeLimit) {
+      throw new Error('The maximum dose of this medicine in 24 hours would be exceeded.');
+    }
+  }
 }
 
 // Nursing observations. min/max bound what can be entered; values outside `normal` are flagged.
@@ -1730,6 +2215,14 @@ export const heartRhythms = [['regular', 'Regular'], ['irregular', 'Irregular'],
 export const bpSources = [['cuff', 'Cuff'], ['arterial', 'Arterial line']];
 // SIM14 1M2: patellar reflexes and clonus (beats, 0 = none), for magnesium sulfate monitoring and pre-eclampsia.
 export const reflexGrades = [['absent', 'Absent'], ['reduced', 'Diminished'], ['normal', 'Normal'], ['brisk', 'Brisk']];
+// SIM16: neurological observations with the vital signs: GCS components (points, labels as in the GCS score) and pupils (size in mm, light reaction).
+export const gcsComponents = [
+  ['gcsEye', 'Eye opening', [[4, 'Spontaneous'], [3, 'To sound'], [2, 'To pressure'], [1, 'None']]],
+  ['gcsVerbal', 'Verbal response', [[5, 'Oriented'], [4, 'Confused'], [3, 'Words'], [2, 'Sounds'], [1, 'None']]],
+  ['gcsMotor', 'Motor response', [[6, 'Obeys commands'], [5, 'Localising'], [4, 'Normal flexion'], [3, 'Abnormal flexion'], [2, 'Extension'], [1, 'None']]],
+];
+export const pupilReactionCodes = [['brisk', 'Brisk reaction'], ['sluggish', 'Sluggish reaction'], ['fixed', 'No reaction (fixed)']];
+export const gcsTotal = values => values.gcsEye + values.gcsVerbal + values.gcsMotor;
 // Age at measurement, using calendar months for Bedside PEWS and days for the neonatal range.
 const ageDays = (patient, at = getDemoNow()) => patient?.dob ? (Date.parse(tallinnDate(at)) - Date.parse(patient.dob)) / 864e5 : Number.isFinite(patient?.age) ? patient.age * 365.25 : null;
 export function ageMonths(patient, at = getDemoNow()) {
@@ -1753,8 +2246,27 @@ export function ageVitalSigns(signs, patient, at = getDemoNow()) {
 export const vitalAbnormal = (id, value, patient) => { const range = (patient ? ageVitalSigns(vitalSigns, patient) : vitalSigns).find(sign => sign.id === id)?.normal; return Boolean(range) && (value < range[0] || value > range[1]); };
 // Values are stored as numbers; this text is for display, in the current language and its number format.
 // SIM13 1N3: a glucose, pain or weight entry on its own is not the latest set of vital signs: NEWS2 and the summary stay with the last real set.
-const adjunctObservations = ['capillaryGlucose', 'pain', 'weight', 'reflexes', 'clonusBeats'];
+export const neuroKeys = ['gcsEye', 'gcsVerbal', 'gcsMotor', 'pupilRight', 'pupilLeft', 'pupilReactionRight', 'pupilReactionLeft'];
+const adjunctObservations = ['capillaryGlucose', 'pain', 'weight', 'reflexes', 'clonusBeats', ...neuroKeys];
 export const hasVitalSigns = values => Object.keys(values || {}).some(key => !adjunctObservations.includes(key));
+
+// Use the encounter-scoped chart. A support change invalidates a previous bedside device and flow.
+export function observationPrefill(record, encounterId, at) {
+  const until = Date.parse(at);
+  const lastSet = (record.vitals || []).filter(item => item.status !== 'Entered in error'
+    && Date.parse(item.time) <= until && hasVitalSigns(item.values))
+    .toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
+  const values = lastSet?.values || {};
+  const defaults = { lastSet, bpSource: values.bpSource };
+  if (!values.oxygenDevice || values.oxygenDevice === 'none') return defaults;
+  const supportChanged = (record.specialties || []).some(item => {
+    if (item.kind !== 'respiratorySupport' || item.encounterId !== encounterId || item.status === 'Entered in error') return false;
+    const changed = Date.parse(item.values?.changedAt || item.createdAt);
+    return changed <= until && (changed >= Date.parse(lastSet.time) || item.status === 'Active');
+  });
+  if (supportChanged) return defaults;
+  return { ...defaults, oxygenDevice: values.oxygenDevice, oxygenFlow: values.oxygenFlow };
+}
 export const vitalSummary = values => {
   const number = value => new Intl.NumberFormat(localeTag(), { maximumFractionDigits: 3, useGrouping: false }).format(value);
   const say = (key, variables) => translate(getLanguage(), key, Object.fromEntries(Object.entries(variables).map(([name, value]) => [name, number(value)])));
@@ -1767,6 +2279,7 @@ export const vitalSummary = values => {
     values.pain !== undefined && say('Pain {value}/10', { value: values.pain }),
     values.weight !== undefined && say('Wt {value} kg', { value: values.weight }),
     values.capillaryGlucose !== undefined && say('CBG {value} mmol/L', { value: values.capillaryGlucose }),
+    values.gcsEye !== undefined && say('GCS {value}', { value: gcsTotal(values) }),
     values.rhythm && values.rhythm !== 'regular' && translate(getLanguage(), heartRhythms.find(([code]) => code === values.rhythm)?.[1] || values.rhythm),
     oxygenText(values),
   ].filter(Boolean).join(' · ');
@@ -1786,13 +2299,15 @@ export function oxygenText(values = {}) {
 export const consciousnessLevels = [['A', 'Alert'], ['C', 'New confusion'], ['V', 'Responds to voice'], ['P', 'Responds to pain'], ['U', 'Unresponsive']];
 const newsBand = (value, bands) => bands.find(([max]) => value <= max)[1];
 // NEWS2 (Royal College of Physicians, 2017) from a complete set; null when a parameter is missing.
-// shortcut: SpO₂ scale 1 only; add scale 2 when a chart can record a prescribed 88–92% target (hypercapnic respiratory failure).
+// SpO₂ scale 2 applies when a doctor set the patient's SpO₂ target to 88–92 % (hypercapnic respiratory failure; SIM13 observation targets).
+export const news2Scale2 = patient => patient?.observationTargets?.spo2?.[1] <= 92;
 export function news2(values = {}, patient = null, at) {
   if (patient && !newsApplies(patient, at)) return null;
   if (['respiratoryRate', 'spo2', 'systolic', 'heartRate', 'temperature'].some(key => typeof values[key] !== 'number') || typeof values.oxygen !== 'boolean' || !consciousnessLevels.some(([code]) => code === values.consciousness)) return null;
   const parts = {
     respiratoryRate: newsBand(values.respiratoryRate, [[8, 3], [11, 1], [20, 0], [24, 2], [Infinity, 3]]),
-    spo2: newsBand(values.spo2, [[91, 3], [93, 2], [95, 1], [Infinity, 0]]),
+    spo2: !news2Scale2(patient) ? newsBand(values.spo2, [[91, 3], [93, 2], [95, 1], [Infinity, 0]])
+      : values.spo2 <= 87 || !values.oxygen ? newsBand(values.spo2, [[83, 3], [85, 2], [87, 1], [Infinity, 0]]) : newsBand(values.spo2, [[92, 0], [94, 1], [96, 2], [Infinity, 3]]),
     oxygen: values.oxygen ? 2 : 0,
     systolic: newsBand(values.systolic, [[90, 3], [100, 2], [110, 1], [219, 0], [Infinity, 3]]),
     heartRate: newsBand(values.heartRate, [[40, 3], [50, 1], [90, 0], [110, 1], [130, 2], [Infinity, 3]]),
@@ -1908,7 +2423,7 @@ export function draftVitals(record, input, signs = vitalSigns) {
   if (!input || typeof input !== 'object' || Array.isArray(input) || !input.values || typeof input.values !== 'object' || Array.isArray(input.values)) throw new Error('The observations could not be read.');
   const time = parseInstant(input.time), now = Date.parse(getDemoNow());
   const child = !newsApplies(record.patient, Number.isFinite(time) ? input.time : getDemoNow());
-  if (Object.keys(input.values).some(key => !['oxygen', 'consciousness', 'oxygenDevice', 'oxygenFlow', 'rhythm', 'bpSource', 'reflexes', 'clonusBeats', 'respiratoryEffort', 'capillaryRefill', 'fio2'].includes(key) && !vitalSigns.some(sign => sign.id === key))) throw new Error('Record only the listed observations.');
+  if (Object.keys(input.values).some(key => !['oxygen', 'consciousness', 'oxygenDevice', 'oxygenFlow', 'rhythm', 'bpSource', 'reflexes', 'clonusBeats', 'respiratoryEffort', 'capillaryRefill', 'fio2', ...neuroKeys].includes(key) && !vitalSigns.some(sign => sign.id === key))) throw new Error('Record only the listed observations.');
   const values = {};
   if (input.values.oxygen !== undefined && input.values.oxygen !== null) {
     if (typeof input.values.oxygen !== 'boolean') throw new Error('Record air or supplemental oxygen.');
@@ -1956,6 +2471,21 @@ export function draftVitals(record, input, signs = vitalSigns) {
   if (clonus !== undefined && clonus !== null && clonus !== '') {
     if (!Number.isInteger(clonus) || clonus < 0 || clonus > 20) throw new Error('Clonus must be a whole number of beats from 0 to 20.');
     values.clonusBeats = clonus;
+  }
+  const given = key => ![undefined, null, ''].includes(input.values[key]);
+  const gcs = gcsComponents.filter(([key]) => given(key));
+  if (gcs.length && gcs.length < 3) throw new Error('Enter all three GCS components: eye, verbal and motor.');
+  for (const [key, , options] of gcs) {
+    if (!options.some(([points]) => points === input.values[key])) throw new Error('Choose each GCS component from the list.');
+    values[key] = input.values[key];
+  }
+  for (const key of ['pupilRight', 'pupilLeft'].filter(given)) {
+    if (!Number.isInteger(input.values[key]) || input.values[key] < 1 || input.values[key] > 8) throw new Error('Pupil size must be a whole number from 1 to 8 mm.');
+    values[key] = input.values[key];
+  }
+  for (const key of ['pupilReactionRight', 'pupilReactionLeft'].filter(given)) {
+    if (!pupilReactionCodes.some(([code]) => code === input.values[key])) throw new Error('Choose the pupil reaction from the list.');
+    values[key] = input.values[key];
   }
   // The default adult entry bounds exclude some of the highest scoring PEWS bands.
   // Preserve explicitly configured limits and the adult defaults for adults.
@@ -2161,13 +2691,16 @@ export function draftOrder(command, patientId = command?.patientId || patient.id
   if (requested.length > 60 || requested.some(id => typeof id !== 'string' || !Object.hasOwn(tests, id) || referenceOnlyLab(id))) throw new Error('Choose tests from the demo catalog.');
   const testIds = selectedTestIds(requested);
   if (testIds.length > 60) throw new Error('Choose tests from the demo catalog.');
-  if (testIds.length > 1 && testIds.some(id => tests[id].report) && !testIds.every(id => tests[id].group === 'immunology')) throw new Error('Order each culture, Gram stain or pathology specimen as a separate order: keep one of them in this order.');
+  if (testIds.length > 1 && testIds.some(id => tests[id].report) && !testIds.every(id => tests[id].group === 'immunology') && testIds.join() !== fluPcr.testIds.join()) throw new Error('Order each culture, Gram stain or pathology specimen as a separate order: keep one of them in this order.');
   // D2: a general culture names its specimen material; ID8/RK5: a blood culture order may take 2 to 4 sets drawn together.
   const material = command.material, sets = command.sets;
   const gas = isGasOrder(testIds);
-  if (material !== undefined && !(testIds.join() === 'culture' ? cultureMaterials : gas ? gasMaterials : []).includes(material)) throw new Error('Choose the specimen material of the culture from the list.');
+  if (gas && material !== undefined && !gasMaterials.includes(material)) throw new Error('Choose arterial, venous or capillary blood for the blood gas.');
+  if (!gas && material !== undefined && !(testIds.join() === 'culture' && cultureMaterials.includes(material))) throw new Error('Choose the specimen material of the culture from the list.');
   if (sets !== undefined && (testIds.join() !== 'bloodculture' || ![1, 2, 3, 4].includes(sets))) throw new Error('Choose 1 to 4 blood culture sets.');
   if (testIds.length > 1 && testIds.some(id => tests[id].poc)) throw new Error('Order a bedside test as a separate order.');
+  // SIM16: a blood gas measured on the ward analyser; the nurse records the panel at the bedside (lab-results.js draftPocResult).
+  if (command.pointOfCare !== undefined && (command.pointOfCare !== true || !gas)) throw new Error('Only a blood gas can be measured on the ward analyser.');
   const panel = panels.find(item => item.testIds.length === testIds.length && item.testIds.every(id => testIds.includes(id)));
   if (!orderablePatient(patientId)) throw new Error('Choose a known demo patient.');
   if (!['now', 'tomorrow', 'scheduled'].includes(command.timing)) throw new Error('Choose a collection time.');
@@ -2198,7 +2731,7 @@ export function draftOrder(command, patientId = command?.patientId || patient.id
   return {
     ...(surgicalSpecimen ? { surgicalSpecimen } : {}),
     ...(panel ? { panelId: panel.id } : {}), testIds, labRoute: labRouteFor(testIds[0]), label: orderLabel(testIds), tests: testLabels(testIds), specimen: gas && material ? `${material} · blood gas syringe` : material || specimenFor(testIds),
-    ...(material ? { material } : {}), ...(sets > 1 ? { sets, specimen: `${specimenFor(testIds)} · ${sets} sets` } : {}),
+    ...(material ? { material } : {}), ...(sets > 1 ? { sets, specimen: `${specimenFor(testIds)} · ${sets} sets` } : {}), ...(command.pointOfCare ? { pointOfCare: true } : {}),
     timing: command.timing, scheduledAt, indication: (command.indication || '').trim(),
     priority: allCito ? 'urgent' : command.priority, ...(urgentTestIds.length && !allCito ? { urgentTestIds } : {}), patientId, encounterId: 'current', status: 'draft', createdAt: getDemoNow(),
   };
@@ -2214,12 +2747,21 @@ export function splitOrderCommand(command) {
   const screens = ids.filter(id => tests[id].group === 'immunology');
   const alone = ids.filter(id => !screens.includes(id) && (tests[id].report || tests[id].poc));
   // SIM14 1O4: a test with its own specimen (e.g. a urine PCR beside blood tests) gets its own order and label.
-  const rest = Map.groupBy(ids.filter(id => !screens.includes(id) && !alone.includes(id)), id => tests[id].specimen || '').values();
-  const groups = [...rest, screens, ...alone.map(id => [id])].filter(group => group.length);
+  // A gas syringe needs its own material and label, whether it goes to the laboratory or the ward analyser.
+  const rest = Map.groupBy(ids.filter(id => !screens.includes(id) && !alone.includes(id)), id => isGasOrder([id]) ? 'gas' : tests[id].specimen || '').values();
+  const groups = [...rest, screens, ...Map.groupBy(alone, id => panelForAnalyte(id)?.id || id).values()].filter(group => group.length);
   if (groups.length < 2) return [command];
-  const { material, sets, urgentTestIds, ...base } = command;
+  const { material, gasMaterial, sets, urgentTestIds, pointOfCare, ...base } = command;
+  const hasCulture = ids.includes('culture'), hasGas = groups.some(isGasOrder);
+  // A combined gas and culture request has two independent specimen selectors. Never discard an invalid field while splitting.
+  if ((gasMaterial !== undefined && !(hasGas && hasCulture)) || (material !== undefined && !hasCulture && !hasGas)
+    || (sets !== undefined && !ids.includes('bloodculture')) || (pointOfCare !== undefined && !hasGas)
+    || (Array.isArray(urgentTestIds) && urgentTestIds.some(id => !ids.includes(id)))) return [command];
+  const gasSource = hasCulture ? gasMaterial : material;
   return groups.map(testIds => ({ ...base, testIds,
-    ...(material !== undefined && (testIds.join() === 'culture' || isGasOrder(testIds)) ? { material } : {}),
+    ...(material !== undefined && testIds.join() === 'culture' ? { material } : {}),
+    ...(gasSource !== undefined && isGasOrder(testIds) ? { material: gasSource } : {}),
+    ...(pointOfCare !== undefined && isGasOrder(testIds) ? { pointOfCare } : {}),
     ...(sets !== undefined && testIds.join() === 'bloodculture' ? { sets } : {}),
     ...(Array.isArray(urgentTestIds) ? { urgentTestIds: urgentTestIds.filter(id => testIds.includes(id)) } : urgentTestIds !== undefined ? { urgentTestIds } : {}) }));
 }

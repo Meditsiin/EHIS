@@ -51,27 +51,24 @@ export function patientListRows(records, { scope = 'mine', status = 'all', staff
       if (['Requested', 'Accepted'].includes(item.status) && isReferralRecipient(item, own)) current.add(item.patientId);
     }
   }
-  const teamPatients = new Set();
-  if (scope === 'team') {
-    const teams = new Set(context.teams.filter(team => team.memberIds.includes(staffId)).map(team => team.id));
-    for (const item of context.assignments) if (item.teamIds.some(id => teams.has(id))) teamPatients.add(item.patientId);
-  }
   const discharged = status === 'discharged' || status === 'unfinished';
   return records.flatMap(record => {
     const previous = (record.previousCareUserIds || []).includes(staffId);
-    const eligible = scope === 'all' || (scope === 'team' ? teamPatients.has(record.patient.id) : scope === 'ward' ? Boolean(wardId) && patientWardId(record.patient) === wardId : scope === 'previous' ? previous : current.has(record.patient.id) || discharged && previous);
+    const eligible = scope === 'all' || (scope === 'ward' ? Boolean(wardId) && patientWardId(record.patient) === wardId : scope === 'previous' ? previous : current.has(record.patient.id) || discharged && previous);
     if (!eligible) return [];
-    if (!discharged) return status !== 'current' || record.encounters.some(item => ['Active', 'Scheduled', 'Planned'].includes(item.status)) ? [{ record }] : [];
+    // SIM17: a chart opened only with a reason is a stub without encounters; a search lists it and opening asks for the reason.
+    if (!discharged) return status !== 'current' || record.restricted || record.encounters.some(item => ['Active', 'Scheduled', 'Planned'].includes(item.status)) ? [{ record }] : [];
     const preview = stayPreview(record, status);
     return preview ? [{ record, ...preview }] : [];
   }).sort((a, b) => discharged ? Date.parse(b.encounter.end) - Date.parse(a.encounter.end) : 0);
 }
 
-// The list a person starts on: their own patients, else their unit's, else their teams' — never an empty list when the unit has patients.
+// The list a person starts on: their own patients (their teams' included), else their unit's — never an empty list when the unit has patients.
 export function defaultPatientScope(records, user, context) {
-  if (user?.preferences?.patientScope) return user.preferences.patientScope;
+  // A default saved as the former My teams list opens My patients, which includes it.
+  if (user?.preferences?.patientScope) return user.preferences.patientScope === 'team' ? 'mine' : user.preferences.patientScope;
   const any = scope => patientListRows(records, { scope, status: 'current', staffId: user?.id, user, wardId: user?.wardId }, context).length > 0;
-  return ['mine', 'ward', 'team'].find(any) || 'mine';
+  return ['mine', 'ward'].find(any) || 'mine';
 }
 
 // Patients on a list that the person has not opened since they joined it. `seen` is what they had seen of the list

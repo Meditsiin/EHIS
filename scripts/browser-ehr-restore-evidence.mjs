@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { patientRecords } from '../ehr/model.js';
 import { withStaffPage } from './browser-ehr-partner-fixture.mjs';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 // Installed before application code. Retain only counters across any follow-up
 // reload the app performs. Animation callbacks cannot observe browser UI pixels.
@@ -77,7 +78,7 @@ await withStaffPage(async ({ page, url }) => {
       await page.locator(signedIn).waitFor();
     } else {
       await page.locator('.workarea-nav [data-care="patients"]').click();
-      await page.locator('#patient-scope').selectOption('all');
+      await clickChartControl(page.locator('[data-patient-scope="all"]'));
       await page.locator('[data-patient="DEMO-2048"]').first().click();
       await page.locator('.header-patient[data-patient-context="DEMO-2048"]').waitFor();
     }
@@ -130,7 +131,6 @@ await withStaffPage(async ({ page, url }) => {
 
     // The target documents are both away when another tab ends the session.
     await logout.goto(target);
-    if (!portal) await logout.locator('.user-menu').click();
     const ended = logout.waitForResponse('**/api/ehr/' + (portal ? 'portal/logout' : 'session/end'));
     await logout.locator('[data-action="sign-out"]:visible').first().click();
     assert.equal((await ended).status(), 200);

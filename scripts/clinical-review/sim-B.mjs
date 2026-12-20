@@ -707,7 +707,7 @@ if (browserTasks.length && !process.argv.includes('--no-browser')) {
     await page.locator('.signin-accounts [data-user="demo-andres"]').click();
     await page.locator('#signin-submit').click();
     await page.locator('.user-menu[data-action="profile"]').waitFor();
-    const openChart = async id => { await page.locator('.workarea-nav [data-care="patients"]').click(); await page.locator('#patient-scope').selectOption('all'); await page.locator(`[data-patient="${id}"]`).first().click(); };
+    const openChart = async id => { await page.locator('.workarea-nav [data-care="patients"]').click(); await clickChartControl(page.locator('[data-patient-scope="all"]')); await page.locator(`[data-patient="${id}"]`).first().click(); };
     const attempt = async (id, name, run) => { try { const [passed, evidence] = await run(); step(id, name, passed, evidence); } catch (error) { step(id, name, false, 'could not be driven: ' + error.message.split('\n')[0]); } };
 
     await openChart(maya);

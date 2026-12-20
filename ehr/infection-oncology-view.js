@@ -9,8 +9,9 @@ import { isAdmin } from './care-teams.js';
 import { getStaffItems } from './staff.js';
 import { workItemTestIds, releasedStatuses, microText, micInputs, resultOwner } from './lab-results.js';
 import * as io from './infection-oncology.js';
-import { addButton, richText, h, r, field, searchableSelect, footer, errorBox, showError, icon, value, input, panel, select, selectOptions } from './views.js';
+import { addButton, viewTabs, richText, h, r, field, searchableSelect, footer, errorBox, showError, icon, value, input, panel, select, selectOptions } from './views.js';
 import { patientPicker } from './patient-search.js';
+import { caseDetail } from './patient-case.js';
 import { bloodBankList } from './medication-view.js';
 import { encounterRows, activeEncounter } from './adt.js';
 import { calendarNavigation, handleCalendarNavigation, calendarDays } from './scheduling.js';
@@ -24,11 +25,14 @@ const rowsOf = (type, patientId) => data().rows.filter(row => row.type === type 
 const user = () => app.state.currentUser;
 const recordOf = id => app.records().find(item => item.patient.id === id);
 const nameOf = id => recordOf(id)?.patient.name || id;
-const view = () => (app.state.io ||= { infection: 'worklist', oncology: 'patient', lab: 'analytics', period: 90, patientId: null });
+const view = () => (app.state.io ||= { infection: 'worklist', oncology: 'patient', lab: 'worklist', period: 90, patientId: null });
 const isolates = () => io.isolatesFrom(data().cultures);
+// SIM16: alert organisms and positive PCR detections (influenza), which propose a register entry.
+const alertIsolates = () => io.isolatesFrom([...data().cultures, ...(data().detections || [])]);
+// A detection names its test (Influenza A/B RNA (PCR)); an isolate its organism.
+const organismText = item => item.testId ? r(tests[item.testId].label) : `<em>${r(labelOf(io.organisms, item.organismId))}</em>`;
 const labelOf = (list, id) => list.find(item => item.id === id || item.code === id)?.label || id;
 const plainList = list => list.map(item => [item, r(item)]);
-const segmented = (attr, tabs, current, label) => `<div class="segmented" aria-label="${h(t(label))}">${tabs.map(([id, text]) => `<button data-${attr}="${id}" aria-pressed="${current === id}">${h(t(text))}</button>`).join('')}</div>`;
 const table = (heads, body) => `<div class="table-scroll"><table><thead><tr>${heads.map(item => `<th>${h(t(item))}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
 const empty = text => `<p class="empty">${h(t(text))}</p>`;
 const day = value => value ? app.date(value.length === 10 ? value + 'T12:00:00Z' : value, { year: 'numeric' }) : '–';
@@ -45,7 +49,7 @@ const send = (path, body, message, reopen) => app.saveChange(path, body, message
 export function infectionBadge(patientId) {
   const active = io.activeInfections(patientId, data().rows);
   // An alert organism released in the last 30 days and not yet in the register still warns in the header.
-  const unregistered = [...new Set(isolates().filter(item => item.patientId === patientId && item.alerts.length && !inRegister(item) && Date.parse(item.time) > Date.parse(getDemoNow()) - 30 * 86400000).flatMap(item => item.alerts))];
+  const unregistered = [...new Set(alertIsolates().filter(item => item.patientId === patientId && item.alerts.length && !inRegister(item) && Date.parse(item.time) > Date.parse(getDemoNow()) - 30 * 86400000).flatMap(item => item.alerts))];
   if (!active.length) return unregistered.length ? `<button class="badge news-high io-badge" data-io-status="${h(patientId)}" title="${h(`${t('Alert organism, not in the register')}: ${unregistered.map(id => recordText(io.agentLabel(id))).join(', ')}`)}">${unregistered.map(id => r(io.agentShort(id))).join(', ')}</button>` : '';
   // Keep each precaution paired with its organism, including when multiple types are active.
   const detail = active.map(row => {
@@ -55,9 +59,17 @@ export function infectionBadge(patientId) {
   const label = h(`${t('Infection and carrier status')}: ${detail}${active.some(row => row.isolation !== 'None') ? ` · ${t('single room')}` : ''}`);
   return `<button class="badge news-high io-badge" data-io-status="${h(patientId)}" title="${label}" aria-label="${label}">${[...new Set(active.map(row => r(io.agentShort(row.agentId))))].join(', ')}</button>`;
 }
+// SIM16 4d2: isolation ends where the header shows it: the register entries, and the Patient details precautions of the open chart.
+const endButton = row => io.canRecordInfection(user()) && row.status === 'Active' && io.activeInfections(row.patientId, [row]).length ? `<button class="text-button" data-io-end="${h(row.id)}">${icon('edit')}${h(t('End or correct'))}: ${r(io.agentLabel(row.agentId))}</button>` : '';
+function precautions(patientId) {
+  const rows = caseDetail(recordOf(patientId).patient, 'isolation');
+  if (!rows.length) return '';
+  const edit = io.canRecordInfection(user()) && patientId === app.chartPatientId() ? ` <button type="button" class="text-button" data-edit-detail="isolation">${icon('edit')}${h(t('Change {field}', { field: t('Isolation precautions') }))}</button>` : '';
+  return `<p class="small">${h(t('Isolation precautions'))}: ${rows.map(row => [t(`${row.category} isolation`), row.reason].filter(Boolean).map(h).join(' · ')).join(', ')}${edit}</p>`;
+}
 function statusDialog(patientId) {
-  const own = rowsOf('infection', patientId), cultures = isolates().filter(item => item.patientId === patientId && item.alerts.length);
-  app.openDialog('Infection and carrier status', `${app.patientIdentity(recordOf(patientId).patient)}${own.length ? table(['Agent', 'Status', 'Isolation', 'From', 'Until', 'Recorded by'], own.map(row => `<tr><td>${r(io.agentLabel(row.agentId))}${entryDetails(row)}</td><td>${h(t(row.kind))}${row.status === 'Entered in error' ? ` <span class="badge neutral">${h(t('Entered in error'))}</span>` : ''}</td><td>${h(t(row.isolation))}</td><td>${app.stamp(row.from)}</td><td>${row.to ? app.stamp(row.to) : '–'}</td><td>${by(row)}</td></tr>`).join('')) : empty('No infection or carrier status recorded.')}${cultures.length ? `<h3>${h(t('Positive detections'))}</h3>${table(['Date', 'Material', 'Organism', 'Alert organism', ''], cultures.map(item => `<tr><td>${day(item.time)}</td><td>${r(item.material)}</td><td><em>${r(labelOf(io.organisms, item.organismId))}</em></td><td>${item.alerts.map(id => r(io.agentLabel(id))).join(', ')}</td><td>${registerLink(item.resultId)}</td></tr>`).join(''))}` : ''}<details><summary>${h(t('Hygiene book'))}</summary>${hygieneSections()}</details>`);
+  const own = rowsOf('infection', patientId), cultures = alertIsolates().filter(item => item.patientId === patientId && item.alerts.length);
+  app.openDialog('Infection and carrier status', `${app.patientIdentity(recordOf(patientId).patient)}${own.length ? table(['Agent', 'Status', 'Isolation', 'Start', 'Until', 'Recorded by'], own.map(row => `<tr><td>${r(io.agentLabel(row.agentId))}${entryDetails(row)}</td><td>${h(t(row.kind))}${row.status === 'Entered in error' ? ` <span class="badge neutral">${h(t('Entered in error'))}</span>` : ''}</td><td>${h(t(row.isolation))}</td><td>${app.stamp(row.from)}</td><td>${row.to ? app.stamp(row.to) : '–'}</td><td>${by(row)}</td></tr>`).join('')) + (own.some(endButton) ? `<p class="row wrap">${own.map(endButton).join('')}</p>` : '') : empty('No infection or carrier status recorded.')}${precautions(patientId)}${cultures.length ? `<h3>${h(t('Positive detections'))}</h3>${table(['Date', 'Material', 'Organism', 'Alert organism', ''], cultures.map(item => `<tr><td>${day(item.time)}</td><td>${r(item.material)}</td><td>${organismText(item)}</td><td>${item.alerts.map(id => r(io.agentLabel(id))).join(', ')}</td><td>${registerLink(item.resultId)}</td></tr>`).join(''))}` : ''}<details><summary>${h(t('Hygiene book'))}</summary>${hygieneSections()}</details>`);
 }
 export function preventionTasks() {
   if (!io.canRecordInfection(user())) return '';
@@ -82,16 +94,19 @@ export function microbiologyPanel(patientId) {
 export function infectionActions() {
   return io.canRecordInfection(user()) ? addButton('Add register entry', 'data-io-register=""') : '';
 }
+const segmented = (attr, tabs, current, label) => `<div class="segmented" aria-label="${h(t(label))}">${tabs.map(([id, text]) => `<button data-${attr}="${id}" aria-pressed="${current === id}">${h(t(text))}</button>`).join('')}</div>`;
+const infectionViews = [['worklist', 'Worklist', 'clipboard'], ['register', 'Infection register', 'microbe'], ['microbiology', 'Microbiology', 'lab'], ['statistics', 'Statistics', 'chart'], ['notifications', 'Notifiable diseases', 'send'], ['hygiene', 'Hygiene book', 'note']];
+export const infectionTabs = () => viewTabs('io-tab', infectionViews, view().infection, 'Infection control views');
 export function renderInfection() {
-  const settings = view(), tabs = [['worklist', 'Worklist'], ['register', 'Infection register'], ['microbiology', 'Microbiology'], ['statistics', 'Statistics'], ['notifications', 'Notifiable diseases'], ['hygiene', 'Hygiene book']];
+  const settings = view();
   const body = { worklist: infectionWorklist, register: register, microbiology: microbiologyByWard, statistics: statistics, notifications: notifications, hygiene: hygiene }[settings.infection]();
-  return `<div class="row wrap io-tabs">${segmented('io-tab', tabs, settings.infection, 'Infection control views')}</div>${body}`;
+  return body;
 }
 const inRegister = isolate => data().rows.some(row => io.registerCovers(row, isolate));
 // The open suspected or carrier entry a clinical alert isolate should change to infection.
 // SIM12 4I11: an alert-organism result links to the register: its entry, or "Add to register" prefilled from the culture.
 export const registerLink = resultId => {
-  const isolate = isolates().find(item => item.resultId === resultId && item.alerts.length);
+  const isolate = alertIsolates().find(item => item.resultId === resultId && item.alerts.length);
   if (!isolate) return '';
   if (inRegister(isolate)) return `<span class="badge teal">${h(t('In the infection register'))}</span>`;
   return io.canRecordInfection(user()) ? `<button class="secondary-button" data-io-register="${h([isolate.patientId, isolate.alerts[0], isolate.resultId, isolate.time].join('|'))}">${h(t(toUpgrade(isolate) ? 'Change carrier status to infection' : 'Add to register'))}</button>` : '';
@@ -104,7 +119,7 @@ const pendingNotifications = () => {
   return panel('Notifiable diagnoses awaiting notification', candidates.length ? candidates.map(item => `<p class="small">${patientButton(item.patientId)} · ${h(item.code)} <button class="text-button" data-io-notify="${h(item.patientId + '|' + item.code)}">${h(t('Notify a disease'))}</button></p>`).join('') : empty('No notifications pending.'));
 };
 function worklistRows() {
-  const alerts = isolates().filter(item => item.alerts.length && !inRegister(item));
+  const alerts = alertIsolates().filter(item => item.alerts.length && !inRegister(item));
   const candidates = io.haiCandidates(isolates(), app.records(), rowsOf('hai'));
   const courses = rowsOf('course'), bundles = rowsOf('bundle');
   const risky = app.records().map(record => ({ record, reasons: io.highRiskReasons(record, courses) })).filter(item => item.reasons.length && !bundles.some(row => row.patientId === item.record.patient.id && row.items.some(entry => !entry.doneAt)));
@@ -119,18 +134,14 @@ export function infectionWorklistPatients() {
 }
 function infectionWorklist() {
   const can = io.canRecordInfection(user()), { alerts, candidates, bundles, risky, isolation } = worklistRows();
-  return pendingNotifications() + panel('Positive detections without a register entry', alerts.length ? table(['Date', 'Patient', 'Ward', 'Material', 'Organism', 'Alert organism', ''], alerts.map(item => `<tr><td>${day(item.time)}</td><td>${patientButton(item.patientId)}</td><td>${r(item.ward)}</td><td>${r(item.material)}</td><td><em>${r(labelOf(io.organisms, item.organismId))}</em></td><td>${item.alerts.map(id => `<span class="badge news-high">${r(io.agentLabel(id))}</span>`).join(' ')}</td><td>${can ? `<button class="text-button" data-io-register="${h([item.patientId, item.alerts[0], item.resultId, item.time].join('|'))}">${h(t(toUpgrade(item) ? 'Change carrier status to infection' : 'Add to register'))}</button>` : ''}</td></tr>`).join('')) : empty('No new alert organisms.'))
+  return pendingNotifications() + panel('Positive detections without a register entry', alerts.length ? table(['Date', 'Patient', 'Ward', 'Material', 'Organism', 'Alert organism', ''], alerts.map(item => `<tr><td>${day(item.time)}</td><td>${patientButton(item.patientId)}</td><td>${r(item.ward)}</td><td>${r(item.material)}</td><td>${organismText(item)}</td><td>${item.alerts.map(id => `<span class="badge news-high">${r(io.agentLabel(id))}</span>`).join(' ')}</td><td>${can ? `<button class="text-button" data-io-register="${h([item.patientId, item.alerts[0], item.resultId, item.time].join('|'))}">${h(t(toUpgrade(item) ? 'Change carrier status to infection' : 'Add to register'))}</button>` : ''}</td></tr>`).join('')) : empty('No new alert organisms.'))
     + panel('Proposed hospital-acquired infections', `<p class="small muted">${h(t('A clinical culture taken 48 hours or more after admission proposes a case for assessment.'))}</p>${candidates.length ? table(['Date', 'Patient', 'Material', 'Organism', 'Hours after admission', 'Proposed type', ''], candidates.map(item => `<tr><td>${day(item.isolate.time)}</td><td>${patientButton(item.isolate.patientId)}</td><td>${r(item.isolate.material)}</td><td><em>${r(labelOf(io.organisms, item.isolate.organismId))}</em></td><td>${item.hours}</td><td>${h(t(item.type))}</td><td>${can ? `<button class="text-button" data-io-hai="${h(item.isolate.id)}">${h(t('Assess'))}</button>` : ''}</td></tr>`).join('')) : empty('No cases to assess.')}`, can ? `<button class="secondary-button" data-io-hai="">${h(t('Record a case'))}</button>` : '')
     + panel('High-risk patients', `${risky.length ? table(['Patient', 'Reason', ''], risky.map(item => `<tr><td>${patientButton(item.record.patient.id)}</td><td>${item.reasons.map(reason => h(t(reason))).join(', ')}</td><td>${can ? `<button class="text-button" data-io-bundle="${h(item.record.patient.id)}">${h(t('Start prevention bundle'))}</button>` : ''}</td></tr>`).join('')) : empty('No high-risk patients without a prevention bundle.')}${bundles.filter(row => row.items.some(item => !item.doneAt)).map(bundleBlock).join('')}`)
-    + panel('Patients in isolation', isolation.length ? table(['Patient', 'Admission', 'Agent', 'Status', 'Isolation', 'From', 'Planned end'], isolation.map(row => ({ row, stay: admission(row.patientId) })).toSorted((a, b) => !!b.stay - !!a.stay).map(({ row, stay }) => `<tr><td>${patientButton(row.patientId)}</td><td>${stay ? stay.text + (row.kind !== 'Infection' && screeningDue(row, stay.stay) ? `<p class="small"><span class="badge amber">${h(t('Admission screening swabs due'))}</span> ${h(t('Single room, {type} precautions', { type: t(row.isolation) }))}${row.sites ? ` · ${h(row.sites)}` : ''}</p>` : '') : `<span class="muted">${h(t('Not admitted'))}</span>`}</td><td>${r(io.agentLabel(row.agentId))}</td><td>${h(t(row.kind))}</td><td>${h(t(row.isolation))}</td><td>${app.stamp(row.from)}</td><td>${row.to ? app.stamp(row.to) : '–'}</td></tr>`).join('')) : empty('No patients in isolation.'));
-}
-// A known carrier admitted without a screening culture taken since the admission started.
-function screeningDue(row, stay) {
-  return !data().cultures.some(item => item.patientId === row.patientId && /screening/.test(item.micro.material) && Date.parse(item.time) >= Date.parse(stay.start));
+    + panel('Active infection register entries', isolation.length ? table(['Patient', 'Admission', 'Agent', 'Status', 'Isolation', 'Start', 'Planned end', ''], isolation.map(row => ({ row, stay: admission(row.patientId) })).toSorted((a, b) => !!b.stay - !!a.stay).map(({ row, stay }) => `<tr><td>${patientButton(row.patientId)}</td><td>${stay ? stay.text + (io.carrierScreeningDue(row, stay.stay, data().cultures) ? `<p class="small"><span class="badge amber">${h(t('Admission screening swabs due'))}</span> ${h(t('Arrange a single room and {type} precautions.', { type: t(row.isolation) }))}${row.sites ? ` · ${h(row.sites)}` : ''}</p>` : '') : `<span class="muted">${h(t('Not admitted'))}</span>`}</td><td>${r(io.agentLabel(row.agentId))}</td><td>${h(t(row.kind))}</td><td>${h(t(row.isolation))}</td><td>${app.stamp(row.from)}</td><td>${row.to ? app.stamp(row.to) : '–'}</td><td>${can && row.kind !== 'Exposed contact' ? `<button class="text-button" data-io-contacts="${h(row.id)}">${h(t('Room contacts'))}</button>` : ''}</td></tr>`).join('')) : empty('No active infection register entries.'));
 }
 function register() {
   const can = io.canRecordInfection(user()), list = rowsOf('infection').toSorted((a, b) => Date.parse(b.from) - Date.parse(a.from));
-  return panel('Infection and carrier register', list.length ? table(['Patient', 'Agent', 'Status', 'Isolation', 'From', 'Until', 'Recorded by', ''], list.map(row => `<tr><td>${patientButton(row.patientId)}</td><td>${r(io.agentLabel(row.agentId))}${entryDetails(row)}</td><td>${h(t(row.kind))}${row.status === 'Entered in error' ? ` <span class="badge neutral">${h(t('Entered in error'))}</span>` : ''}</td><td>${h(t(row.isolation))}</td><td>${app.stamp(row.from)}</td><td>${row.to ? app.stamp(row.to) : '–'}</td><td>${by(row)}</td><td>${can && row.status === 'Active' ? `<button class="text-button" data-io-end="${h(row.id)}">${icon('edit')}${h(t('End or correct'))}</button>` : ''}</td></tr>`).join('')) : empty('No entries yet.'));
+  return panel('Infection and carrier register', list.length ? table(['Patient', 'Agent', 'Status', 'Isolation', 'Start', 'Until', 'Recorded by', ''], list.map(row => `<tr><td>${patientButton(row.patientId)}</td><td>${r(io.agentLabel(row.agentId))}${entryDetails(row)}</td><td>${h(t(row.kind))}${row.status === 'Entered in error' ? ` <span class="badge neutral">${h(t('Entered in error'))}</span>` : ''}</td><td>${h(t(row.isolation))}</td><td>${app.stamp(row.from)}</td><td>${row.to ? app.stamp(row.to) : '–'}</td><td>${by(row)}</td><td>${io.canReviewRoomHistory(user()) && row.status === 'Active' && row.kind !== 'Exposed contact' ? `<button class="text-button" data-io-contacts="${h(row.id)}">${h(t('Room contacts'))}</button>` : ''}${can && row.status === 'Active' ? `<button class="text-button" data-io-end="${h(row.id)}">${icon('edit')}${h(t('End or correct'))}</button>` : ''}</td></tr>`).join('')) : empty('No entries yet.'));
 }
 function microbiologyByWard() {
   const list = isolates(), wards = [...new Set(list.map(item => item.ward))].sort();
@@ -155,13 +166,69 @@ function hygiene() {
   const edit = key => isAdmin(user()) ? `<button class="secondary-button" data-io-catalogue="${key}">${icon('edit')}${h(t('Edit catalogue'))}</button>` : '';
   return panel('Hygiene book', hygieneSections(), edit('hygiene')) + panel('Antimicrobial treatment guidelines', `<ul>${config().guidelines.map(item => `<li><a href="${h(item.url)}" target="_blank" rel="noopener noreferrer">${r(item.label)}</a></li>`).join('')}</ul>`, edit('guidelines'));
 }
-// Register entry: blank, or prefilled from a positive detection ("patientId|agentId|resultId|time").
+// Register entry: blank, or prefilled from a positive detection ("patientId|agentId|resultId|time"), or for a room contact
+// ("patientId|agentId||time|Exposed contact|note").
 function registerDialog(prefill) {
-  const [patientId = app.chartPatientId(), agentId = 'mrsa', resultId = '', time = getDemoNow()] = prefill ? prefill.split('|') : [];
-  const agent = io.agents.find(item => item.id === agentId), isolate = isolates().find(item => item.resultId === resultId && item.alerts.includes(agentId));
+  const [patientId = app.chartPatientId(), agentId = 'mrsa', resultId = '', time = getDemoNow(), status = '', note = ''] = prefill ? prefill.split('|') : [];
+  const agent = io.agents.find(item => item.id === agentId), isolate = alertIsolates().find(item => item.resultId === resultId && item.alerts.includes(agentId));
   // A clinical culture (blood, stool toxin…) is an infection; only a screening swab is carriage.
-  const kind = isolate && !/screening/.test(isolate.material) ? 'Infection' : 'Carrier', replaced = io.replacedEntry(data().rows, patientId, { agentId, kind });
-  app.openDialog('Infection or carrier status', `<form id="io-register-form" class="stack" data-result="${h(resultId)}">${patientPicker('io-patient', 'Patient', app.records(), patientId)}${replaced ? `<p class="feedback warning">${h(t('Saving closes the open {status} entry for this agent; isolation continues.', { status: t(replaced.kind) }))}</p>` : ''}<div class="field-grid">${field('Agent', searchableSelect('io-agent', 'Agent', io.agents.map(item => [item.id, r(item.label)]), agentId))}${field('Status', select('io-kind', 'Status', io.statusKinds.map(item => [item, h(t(item))]), kind))}${field('Isolation', select('io-isolation', 'Isolation', io.isolationTypes.map(item => [item, h(t(item))]), agent?.isolation))}</div><div class="field-grid">${app.timeField('io-from', 'From', Math.min(Date.parse(time), Date.parse(getDemoNow())))}<label class="field">${h(t('Planned end (optional)'))}<input id="io-to" type="date" aria-label="${h(t('Planned end (optional)'))}"/></label></div><div class="field-grid">${field('First detected (year, month or date)', input('io-first', 'First detected (year, month or date)', '', 'maxlength="10" placeholder="2025-03"'))}${field('Carriage sites', input('io-sites', 'Carriage sites', '', 'maxlength="120"'))}</div>${field('Note', input('io-note', 'Note', '', 'maxlength="300"'))}${errorBox()}</form>`, footer('io-register-form', 'Save'), 'Infection control');
+  const kind = status || (isolate && !/screening/.test(isolate.material) ? 'Infection' : 'Carrier'), replaced = io.replacedEntry(data().rows, patientId, { agentId, kind });
+  app.openDialog('Infection or carrier status', `<form id="io-register-form" class="stack" data-result="${h(resultId)}">${patientPicker('io-patient', 'Patient', app.records(), patientId)}${replaced ? `<p class="feedback warning">${h(t('Saving closes the open {status} entry for this agent; isolation continues.', { status: t(replaced.kind) }))}</p>` : ''}<div class="field-grid">${field('Agent', searchableSelect('io-agent', 'Agent', io.agents.map(item => [item.id, r(item.label)]), agentId))}${field('Status', select('io-kind', 'Status', io.statusKinds.map(item => [item, h(t(item))]), kind))}${field('Isolation', select('io-isolation', 'Isolation', io.isolationTypes.map(item => [item, h(t(item))]), agent?.isolation))}</div><div class="field-grid">${app.timeField('io-from', 'Start', Math.min(Date.parse(time), Date.parse(getDemoNow())))}<label class="field">${h(t('Planned end (optional)'))}<input id="io-to" type="date" aria-label="${h(t('Planned end (optional)'))}"/></label></div><div class="field-grid">${field('First detected (year, month or date)', input('io-first', 'First detected (year, month or date)', '', 'maxlength="10" placeholder="2025-03"'))}${field('Carriage sites', input('io-sites', 'Carriage sites', '', 'maxlength="120"'))}</div>${field('Note', input('io-note', 'Note', note, 'maxlength="300"'))}${errorBox()}</form>`, footer('io-register-form', 'Save'), 'Infection control');
+}
+function reviewRoomForm(row) {
+  if (!io.canReviewRoomHistory(user())) return '';
+  const until = row.to && Date.parse(row.to) < Date.parse(getDemoNow()) ? row.to : getDemoNow();
+  const from = Date.parse(row.from) < Date.parse(until) ? row.from : null;
+  return `<form id="io-room-history" class="stack" data-entry="${h(row.id)}" data-patient="${h(row.patientId)}">
+    <h3>${h(t('Room assignment history'))}</h3>
+    <div class="field-grid">${app.timeField('io-history-from', 'Start', from)}${app.timeField('io-history-to', 'Until', until)}</div>
+    <div><button class="secondary-button" type="submit">${h(t('Find overlapping stays'))}</button></div>
+    ${errorBox('io-room-error')}<div data-room-results aria-live="polite"></div></form>`;
+}
+
+async function reviewRoomAssignments(form) {
+  const button = form.querySelector('button[type="submit"]'), output = form.querySelector('[data-room-results]');
+  if (button.disabled) return;
+  const entry = data().rows.find(row => row.id === form.dataset.entry && row.patientId === form.dataset.patient);
+  if (!entry || !io.canReviewRoomHistory(user())) return;
+  const viewer = user().id;
+  const current = () => form.isConnected && app.dialog.open && viewer === user()?.id && io.canReviewRoomHistory(user());
+  button.disabled = true;
+  output.textContent = '';
+  form.querySelector('#io-room-error').hidden = true;
+  try {
+    const from = app.readInputTime('#io-history-from'), to = app.readInputTime('#io-history-to');
+    if (!from || !to || Date.parse(from) >= Date.parse(to)) throw Error('Choose a review period ending no later than now.');
+    const query = new URLSearchParams({ from, to });
+    const result = await app.api('infection/register/' + encodeURIComponent(entry.id) + '/room-history?' + query);
+    if (!current() || from !== app.readInputTime('#io-history-from') || to !== app.readInputTime('#io-history-to')) return;
+    output.innerHTML = roomHistoryRows(result);
+  } catch (error) {
+    if (current()) showError(error.message, 'io-room-error');
+  } finally { button.disabled = false; }
+}
+
+function roomHistoryRows({ segments, matches, incomplete, withheld }) {
+  const bed = row => [r(row.ward), h(row.bed)].join(' · ');
+  const span = row => app.stamp(row.from) + ' – ' + app.stamp(row.to);
+  const known = matches.filter(row => recordOf(row.patientId) && !recordOf(row.patientId).restricted);
+  const limited = withheld || known.length < matches.length;
+  const warning = message => `<p class="feedback warning">${h(t(message))}</p>`;
+  return `<p class="small muted">${h(t('Bed assignments include temporary absences. Verify actual contact separately.'))}</p>
+    ${segments.map(row => `<p class="small"><strong>${bed(row)}</strong> · ${span(row)}</p>`).join('')}
+    ${incomplete ? warning('Some room assignments could not be established.') : ''}
+    ${limited ? warning('Some matches are hidden by chart access restrictions.') : ''}
+    ${known.length ? table(['Patient', 'Bed', 'Overlapping period'], known.map(row =>
+      `<tr><td>${patientButton(row.patientId)}</td><td>${bed(row)}</td><td>${span(row)}</td></tr>`).join(''))
+      : !incomplete && !limited ? empty('No overlapping inpatient room assignments.') : ''}`;
+}
+
+function contactsDialog(entryId) {
+  const row = data().rows.find(item => item.id === entryId), index = recordOf(row.patientId).patient;
+  const prefill = patientId => [patientId, row.agentId, '', getDemoNow(), 'Exposed contact', t('Shared room')].join('|');
+  const contacts = io.roomContacts(row.patientId, app.records(), app.state.edBeds);
+  const status = id => io.activeInfections(id, data().rows).find(item => item.agentId === row.agentId);
+  app.openDialog('Room contacts', `${app.patientIdentity(index)}<p class="small">${r(io.agentLabel(row.agentId))} · ${h(t(row.isolation))}</p><h3>${h(t('Current roommates'))}</h3>${contacts.length ? table(['Patient', 'Location', ''], contacts.map(({ patient }) => `<tr><td>${patientButton(patient.id)}</td><td>${[patient.location.ward, patient.location.bed, patient.location.bay].filter(Boolean).map(r).join(' · ')}</td><td>${status(patient.id) ? `<span class="badge teal">${h(t(status(patient.id).kind))}</span>` : `<button class="text-button" data-io-register="${h(prefill(patient.id))}">${h(t('Register as exposed contact'))}</button>`}</td></tr>`).join('')) : empty('No other patient shares this room now.')}${reviewRoomForm(row)}`, addButton('Add contact', `data-io-register="${h(prefill(''))}"`), 'Infection control');
 }
 function endDialog(id) {
   const row = data().rows.find(item => item.id === id);
@@ -179,10 +246,11 @@ function notifyDialog(key = '') {
 }
 
 // ---- Oncology ----
+export const oncologyTabs = () => viewTabs('io-onc-tab', [['patient', 'Patient', 'ribbon'], ['boards', 'Tumour boards', 'people'], ['catalogues', 'Catalogues', 'list']], view().oncology, 'Oncology views');
 export function renderOncology() {
-  const settings = view(), tabs = [['patient', 'Patient'], ['boards', 'Tumour boards'], ['catalogues', 'Catalogues']];
+  const settings = view();
   const body = settings.oncology === 'boards' ? boardList() : settings.oncology === 'catalogues' ? catalogueList(['protocols', 'pathway']) : oncologyPatient();
-  return `<div class="row wrap io-tabs">${segmented('io-onc-tab', tabs, settings.oncology, 'Oncology views')}</div>${body}`;
+  return body;
 }
 function oncologyPatient() {
   const settings = view();
@@ -191,7 +259,7 @@ function oncologyPatient() {
   const patientId = (settings.patientId && settings.pickedWith === chart ? settings.patientId : null) || chart, can = io.canTreat(user()), nurse = io.canRecordInfection(user());
   const own = type => rowsOf(type, patientId), boardsOwn = own('board'), pathway = own('pathway')[0];
   const chooser = `<div class="row wrap io-tabs">${patientPicker('io-onc-patient', 'Patient', app.records(), patientId)}</div>`;
-  if (!patientId) return chooser + empty('Choose a patient to see oncology data.');
+  if (!patientId) return chooser + oncologyOverview();
   const button = (attr, label, more = '') => `<button class="secondary-button" data-${attr}="${h(patientId)}" ${more}>${h(t(label))}</button>`;
   if (recordOf(patientId)?.restricted) return chooser + app.patientIdentity(recordOf(patientId).patient) + `<p>${h(t('Open the chart with a reason to view oncology data.'))}</p><button class="secondary-button" data-patient="${h(patientId)}">${h(t('Open chart'))}</button>`;
   const staging = panel('Diagnosis and TNM staging', own('staging').length ? table(['Date', 'Diagnosis', 'TNM', 'Stage', 'Basis', 'Recorded by', ''], own('staging').map(row => `<tr><td>${day(row.date)}</td><td>${h(row.code)} · ${r(labelOf(io.oncologyCodes, row.code))}</td><td>${h(io.tnmText(row))} · ${h(row.edition)}</td><td>${h(stageText(row.stage))}</td><td>${h(t(row.basis))}</td><td>${by(row)}${row.version > 1 ? ` · ${h(t('Revision {number}', { number: row.version }))}` : ''}</td><td>${can ? `<button class="text-button" data-io-staging-edit="${h(row.id)}">${icon('edit')}${h(t('Correct'))}</button>` : ''}</td></tr>`).join('')) : empty('No staging recorded.'), can ? addButton('Add staging', `data-io-staging="${h(patientId)}"`) : '');
@@ -209,6 +277,15 @@ function oncologyPatient() {
   const calendarView = settings.treatmentCalendar, dates = new Set(calendarDays(calendarView.date, calendarView.range));
   const calendarPanel = panel('Treatment calendar', calendarNavigation({ prefix: 'oncology-calendar', date: calendarView.date, range: calendarView.range, ranges: [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['all', 'All']], dateId: 'io-calendar-day', today: tallinnDate(getDemoNow()) }) + calendarTable(calendarView.range === 'all' ? calendar : calendar.filter(entry => dates.has(entry.date))), calendar.length ? `<button class="secondary-button" data-io-print="${h(patientId)}">${h(t('Print for patient'))}</button>${nurse ? button('io-portal', 'Send to patient portal (Demo)') : ''}` : '');
   return chooser + app.patientIdentity(recordOf(patientId).patient) + staging + performance + boardsPanel + pathwayPanel + courses + responsePanel(patientId) + calendarPanel + messagesPanel(patientId);
+}
+// Without a chosen patient: every patient with oncology records, soonest treatment first. The server already drops rows of charts the user may not read.
+function oncologyOverview() {
+  const rows = data().rows, appointments = app.state.outpatient?.appointments || [];
+  const ids = [...new Set(rows.filter(row => ['staging', 'board', 'course', 'pathway'].includes(row.type)).map(row => row.patientId))];
+  const list = ids.map(id => ({ id, next: io.treatmentCalendar(rows, id, undefined, appointments)[0], staging: rowsOf('staging', id).at(-1), board: rowsOf('board', id).at(-1), pathway: rowsOf('pathway', id)[0] }))
+    .toSorted((a, b) => (a.next ? a.next.date + a.next.time : '~').localeCompare(b.next ? b.next.date + b.next.time : '~') || nameOf(a.id).localeCompare(nameOf(b.id)));
+  const step = pathway => { const open = pathway?.steps.find(item => item.status === 'Pending'); return !pathway ? '–' : open ? r(open.label) : h(t('Pathway complete')); };
+  return panel('Oncology patients', list.length ? table(['Patient', 'Diagnosis', 'Pathway', 'Tumour board', 'Next treatment'], list.map(({ id, next, staging, board, pathway }) => `<tr><td><button class="source-link" data-io-onc-open="${h(id)}">${h(nameOf(id))}</button></td><td>${staging ? `${h(staging.code)} · ${h(io.tnmText(staging))}${staging.stage ? ` · ${h(stageText(staging.stage))}` : ''}` : '–'}</td><td>${step(pathway)}</td><td>${board ? `<span class="badge ${board.decision ? 'teal' : 'amber'}">${h(t(board.decision ? 'Decision signed' : 'Awaiting decision'))}</span>` : '–'}</td><td>${next ? `${day(next.date)} · ${h(t(next.kind))}` : '–'}</td></tr>`).join('')) : empty('No patients with oncology records.'));
 }
 const calendarTable = entries => entries.length ? table(['Date', 'Time', 'Treatment', 'Details'], entries.map(item => `<tr><td>${day(item.date)}</td><td>${h(item.time)}</td><td>${h(t(item.kind))}</td><td>${r(item.label)}</td></tr>`).join('')) : empty('No planned treatment days.');
 function messagesPanel(patientId) {
@@ -269,8 +346,8 @@ export function workItemExtras(item) {
   const rows = [
     ['Ordered by', h(order?.placedBy || event?.requestingClinician || '–')], ['Ordering unit', r(wardLabel(order?.placerWardId) || '–')], ['Ordered at', order?.createdAt ? app.stamp(order.createdAt) : event?.time ? app.stamp(event.time) : '–'],
     ['Collected by', h(item.collectedBy || '–')], ['Collected at', item.collectedAt ? app.stamp(item.collectedAt) : '–'], ['Specimen received', item.receivedAt ? app.stamp(item.receivedAt) : '–'],
-    // L11/M5/LW4: who receives the result (the orderer, else the responsible clinician), so the laboratory knows whom to call.
-    ['Result goes to', h(resultOwner({ patientId: item.patientId, orderId: item.orderId }, { orders: app.state.orders, records: app.records() }) || '–')],
+    // Show the current clinical owner separately from the original orderer's notification.
+    ['Result goes to', h(resultOwner({ patientId: item.patientId, orderId: item.orderId }, { orders: app.state.orders, records: app.records(), careTransitions: app.state.careTransitions }) || '–')],
     ...(item.collectionSite ? [['Collection site', h(item.collectionSite)]] : []), ...(item.lateReason ? [['Late-entry reason', h(item.lateReason)]] : []),
   ];
   // SIM13 0L7: the laboratory sees the indication and handling flags (isolation, urgency), not the allergy list; the antibiogram flags allergy-relevant antibiotics itself.
@@ -285,48 +362,70 @@ export function workItemExtras(item) {
   if (testIds.some(id => ['histology', 'cytology'].includes(id))) html += pathologyCase(item);
   return html;
 }
+const pathologyPieces = (id, label) => input(id, label, '', 'type="number" min="1" max="20" step="1" required');
+const grossingRow = number => `<tr><th scope="row">A${number}</th><td>${pathologyPieces(`pat-pieces-${number}`, t('Tissue pieces in {block}', { block: `A${number}` }))}</td></tr>`;
+const pathologyLogEntry = entry => `${entry.blockId ? h(t('{block}: tissue pieces corrected from {before} to {after}', { block: entry.blockId, before: entry.fromPieces, after: entry.toPieces })) : h(t(entry.status))} · ${by(entry)}${entry.reason ? ` · ${h(entry.reason)}` : ''}`;
 function pathologyCase(item) {
   const work = data().rows.find(row => row.id === `PAT-${item.id}`), result = app.state.labResults.find(row => row.id === item.id), reported = releasedStatuses.includes(result?.status);
-  const stains = config().stains, status = work?.status;
+  const stains = config().stains, status = work?.status, editable = !reported && item.status !== 'Cancelled';
+  const action = name => `data-io-path="${name}" data-io-path-version="${work?.version || 0}"`;
   const blocks = work?.blocks.length ? table(['Block', 'Pieces', 'Stains (slides)'], work.blocks.map(block => `<tr><td>${h(block.id)}</td><td>${block.pieces}</td><td>${block.stains.map(entry => `${h(entry.code)} × ${entry.count}`).join(', ') || '–'}</td></tr>`).join('')) : '';
-  const log = work ? `<p class="small muted">${work.log.map(entry => `${h(t(entry.status))} · ${h(entry.by)} · ${app.stamp(entry.at)}`).join('<br>')}</p>` : '';
+  const log = work ? `<p class="small muted">${work.log.map(pathologyLogEntry).join('<br>')}</p>` : '';
   let actions = '';
-  if (!work && ['Specimen received', 'In progress'].includes(item.status)) actions = `<button class="secondary-button" data-io-path="accession">${h(t('Accession case'))}</button>`;
-  if (status === 'Accessioned') actions = `<div class="field-grid">${field('Blocks', input('pat-blocks', 'Blocks', 2, 'inputmode="numeric"'))}${field('Pieces per block', input('pat-pieces', 'Pieces per block', 1, 'inputmode="numeric"'))}</div><button class="secondary-button" data-io-path="gross">${h(t('Record grossing'))}</button>`;
-  if (['Grossed', 'Stained'].includes(status)) actions = `<div class="field-grid">${field('Stain', searchableSelect('pat-stain', 'Stain', stains.map(entry => [entry.code, `${h(entry.code)} · ${r(entry.label)}`]), stains[0]?.code))}${field('Slides', input('pat-count', 'Slides', 1, 'inputmode="numeric"'))}</div><div class="row wrap">${work.blocks.map(block => `<label class="check-row"><input type="checkbox" name="pat-block" value="${h(block.id)}" checked/>${h(block.id)}</label>`).join('')}</div><button class="text-button" data-io-path="stain">${icon('plus')}${h(t('Add stain'))}</button>`;
-  if (reported && ['Stained'].includes(status)) actions += `${field('Storage location', input('pat-storage', 'Storage location', '', 'maxlength="120"'))}<button class="secondary-button" data-io-path="archive">${h(t('Archive blocks and slides'))}</button>`;
-  return `<section class="stack"><div class="eyebrow">${h(t('Pathology case'))}${work ? ` · ${h(work.caseNumber)} · ${h(t(reported && status !== 'Archived' ? 'Reported' : status))}` : ''}</div>${blocks}${log}${actions}</section>`;
+  if (editable && !work && ['Specimen received', 'In progress'].includes(item.status)) actions = `<button class="secondary-button" ${action('accession')}>${h(t('Accession case'))}</button>`;
+  if (editable && !result?.report && status === 'Accessioned') actions = `<div id="pat-grossing">${table(['Block', 'Pieces'], grossingRow(1))}</div><div class="row wrap">${addButton('Add block', action('add-block'))}<button class="text-button" ${action('remove-block')} hidden>${h(t('Remove last block'))}</button><button class="secondary-button" ${action('gross')}>${h(t('Record grossing'))}</button></div>`;
+  if (editable && ['Grossed', 'Stained'].includes(status)) actions = `<div class="field-grid">${field('Stain', searchableSelect('pat-stain', 'Stain', stains.map(entry => [entry.code, `${h(entry.code)} · ${r(entry.label)}`]), stains[0]?.code))}${field('Slides', input('pat-count', 'Slides', 1, 'inputmode="numeric"'))}</div><div class="row wrap">${work.blocks.map(block => `<label class="check-row"><input type="checkbox" name="pat-block" value="${h(block.id)}" checked/>${h(block.id)}</label>`).join('')}</div><button class="text-button" ${action('stain')}>${icon('plus')}${h(t('Add stain'))}</button>`;
+  if (editable && !io.hasPathologyInterpretation(result) && ['Grossed', 'Stained'].includes(status)) actions += `<details><summary><span class="text-button">${icon('edit')}${h(t('Correct tissue-piece count'))}</span></summary><div class="field-grid">${field('Block', select('pat-correction-block', 'Block', work.blocks.map(block => [block.id, block.id]), work.blocks[0]?.id))}${field('Pieces', pathologyPieces('pat-correction-pieces', 'Pieces'))}${field('Correction reason', input('pat-correction-reason', 'Correction reason', '', 'maxlength="200" required'))}</div><button class="secondary-button" ${action('correct-pieces')}>${h(t('Save correction'))}</button></details>`;
+  if (reported && status === 'Stained') actions += `${field('Storage location', input('pat-storage', 'Storage location', '', 'maxlength="120"'))}<button class="secondary-button" ${action('archive')}>${h(t('Archive blocks and slides'))}</button>`;
+  return `<section class="stack"><div class="eyebrow">${h(t('Pathology case'))}${work ? ` · ${h(work.caseNumber)} · ${h(t(reported && status !== 'Archived' ? 'Reported' : status))}` : ''}</div>${blocks}${log}${actions}${errorBox('pathology-error')}</section>`;
 }
-function pathologyAction(action) {
-  const item = app.state.ioItem, work = data().rows.find(row => row.id === `PAT-${item.id}`), body = { patientId: item.patientId, action, expectedVersion: work?.version || 0 };
-  if (action === 'gross') { const count = Number(value('pat-blocks')), pieces = Number(value('pat-pieces')); body.blocks = Array.from({ length: Number.isInteger(count) && count > 0 && count <= 20 ? count : 0 }, (_, index) => ({ id: `A${index + 1}`, pieces, stains: [] })); if (!body.blocks.length) return showError('Enter one to twenty blocks.'); }
+function pathologyAction(action, version) {
+  const item = app.state.ioItem, work = data().rows.find(row => row.id === `PAT-${item.id}`), body = { patientId: item.patientId, action, expectedVersion: Number(version) };
+  if (action === 'add-block' || action === 'remove-block') {
+    const tableBody = app.dialog.querySelector('#pat-grossing tbody');
+    if (action === 'add-block' && tableBody.rows.length < 20) tableBody.insertAdjacentHTML('beforeend', grossingRow(tableBody.rows.length + 1));
+    if (action === 'remove-block' && tableBody.rows.length > 1) tableBody.deleteRow(-1);
+    app.dialog.querySelector('[data-io-path="add-block"]').hidden = tableBody.rows.length === 20;
+    app.dialog.querySelector('[data-io-path="remove-block"]').hidden = tableBody.rows.length === 1;
+    tableBody.lastElementChild.querySelector('input').focus();
+    return;
+  }
+  if (action === 'gross') body.blocks = [...app.dialog.querySelectorAll('#pat-grossing input')].map((field, index) => ({ id: `A${index + 1}`, pieces: Number(field.value) }));
+  if (action === 'correct-pieces') {
+    body.blockId = value('pat-correction-block');
+    body.pieces = Number(value('pat-correction-pieces'));
+    body.reason = value('pat-correction-reason');
+  }
   if (action === 'stain') {
     const code = value('pat-stain'), count = Number(value('pat-count')), chosen = [...app.dialog.querySelectorAll('[name="pat-block"]:checked')].map(box => box.value);
-    if (!chosen.length) return showError('Choose at least one block.');
+    if (!chosen.length) return showError('Choose at least one block.', 'pathology-error');
     body.blocks = work.blocks.map(block => !chosen.includes(block.id) ? block : { ...block, stains: block.stains.some(entry => entry.code === code) ? block.stains.map(entry => entry.code === code ? { ...entry, count: entry.count + count } : entry) : [...block.stains, { code, count }] });
   }
   if (action === 'archive') body.storage = value('pat-storage');
-  send(`pathology/${encodeURIComponent(item.id)}`, body, 'Pathology case updated.', () => app.showStaffItem(item.id, item.patientId));
+  return app.saveChange(`pathology/${encodeURIComponent(item.id)}`, body, 'Pathology case updated.', {
+    errorId: 'pathology-error',
+    afterSave: () => app.showStaffItem(item.id, item.patientId),
+  });
 }
 
 // ---- Laboratory workspace additions ----
 export function renderLabExtras() {
-  const settings = view(), tabs = [['analytics', 'Worksheet analytics'], ['blood', 'Blood bank'], ['archive', 'Pathology archive'], ['catalogues', 'Laboratory catalogues']];
+  const lead = io.canManageLabCatalogues(user()), settings = view(), tabs = [['worklist', 'Work items'], ['analytics', 'Worksheet analytics'], ['blood', 'Blood bank'], ['archive', 'Pathology archive'], ...(lead ? [['catalogues', 'Laboratory catalogues']] : [])];
   // SIM12 1L1: the blood bank crossmatches and issues units for the open blood product orders.
-  const body = settings.lab === 'blood' ? panel('Blood bank', bloodBankList()) : settings.lab === 'archive' ? archive() : settings.lab === 'catalogues' ? catalogueList(['referenceRanges', 'stains', 'qualityRules']) : analytics();
-  return `<div class="workspace-main"><div class="row wrap io-tabs">${segmented('io-lab-tab', tabs, settings.lab, 'Laboratory views')}</div>${body}</div>`;
+  const body = settings.lab === 'worklist' ? '' : settings.lab === 'blood' ? panel('Blood bank', bloodBankList()) : settings.lab === 'archive' ? archive() : settings.lab === 'catalogues' && lead ? catalogueList(['referenceRanges', 'stains', 'qualityRules']) : analytics(lead);
+  return { tabs: `<div class="row wrap io-tabs">${segmented('io-lab-tab', tabs, settings.lab, 'Laboratory views')}</div>`, body, selected: settings.lab };
 }
-function analytics() {
+function analytics(lead) {
   const items = getStaffItems({ role: 'laboratory', records: app.records(), orders: app.state.orders, staffUpdates: app.state.staffUpdates });
   const result = io.worksheetAnalytics(items, app.state.labResults);
   return panel('Workload by type of work', table(['Type of work', 'Work items', 'Tests', 'Open', 'Released', 'Cancelled'], Object.entries(result.byType).map(([type, row]) => `<tr><td>${h(t(type))}</td><td>${row.items}</td><td>${row.tests}</td><td>${row.open}</td><td>${row.released}</td><td>${row.cancelled}</td></tr>`).join('')))
-    + panel('Work performed by person (7 days)', Object.keys(result.byPerson).length ? table(['Person', 'Workflow steps', 'Results released'], Object.entries(result.byPerson).map(([name, row]) => `<tr><td>${h(name)}</td><td>${row.steps}</td><td>${row.released}</td></tr>`).join('')) : empty('No work recorded in this period.'))
+    + (!lead ? '' : panel('Work performed by person (7 days)', Object.keys(app.state.labWorkload || {}).length ? table(['Person', 'Workflow steps', 'Results released'], Object.entries(app.state.labWorkload).map(([name, row]) => `<tr><td>${h(name)}</td><td>${row.steps}</td><td>${row.released}</td></tr>`).join('')) : empty('No work recorded in this period.')))
     + panel('Results released per day', table(['Date', 'Released'], Object.entries(result.byDay).map(([date, count]) => `<tr><td>${day(date)}</td><td>${count}</td></tr>`).join('')));
 }
 function archive() {
   const cases = rowsOf('pathology'), signed = app.state.labResults.filter(row => row.report && releasedStatuses.includes(row.status));
   const list = [...new Set([...cases.map(row => row.itemId), ...signed.map(row => row.id)])].map(id => ({ work: cases.find(row => row.itemId === id), result: signed.find(row => row.id === id) }));
-  return panel('Pathology archive', `${list.length ? table(['Case', 'Patient', 'Specimen', 'Blocks and slides', 'Status log', 'Pathology report', 'Storage'], list.map(({ work, result }) => `<tr><td>${h(work?.caseNumber || '–')}</td><td>${h(nameOf(work?.patientId || result?.patientId))}</td><td>${r(work?.label || result?.label)}<p class="small muted">${r(work?.specimen || '')}${result?.report?.specimen ? ` · ${h(result.report.specimen)}` : ''}</p></td><td>${work ? h(t('{blocks} blocks · {slides} slides', { blocks: work.blocks.length, slides: io.slideCount(work) })) : '–'}</td><td class="small">${work ? work.log.map(entry => `${h(t(entry.status))} · ${h(entry.by)} · ${app.stamp(entry.at)}`).join('<br>') : '–'}</td><td class="small">${result ? `${h(t(result.status))} · ${h(result.releasedBy)} · ${app.stamp(result.releasedAt)}` : h(t('Not yet reported'))}</td><td>${h(work?.storage || '–')}</td></tr>`).join('')) : empty('No pathology cases yet.')}`);
+  return panel('Pathology archive', `${list.length ? table(['Case', 'Patient', 'Specimen', 'Blocks and slides', 'Status log', 'Pathology report', 'Storage'], list.map(({ work, result }) => `<tr><td>${h(work?.caseNumber || '–')}</td><td>${h(nameOf(work?.patientId || result?.patientId))}</td><td>${r(work?.label || result?.label)}<p class="small muted">${r(work?.specimen || '')}${result?.report?.specimen ? ` · ${h(result.report.specimen)}` : ''}</p></td><td>${work ? h(t('{blocks} blocks · {slides} slides', { blocks: work.blocks.length, slides: io.slideCount(work) })) : '–'}</td><td class="small">${work ? work.log.map(pathologyLogEntry).join('<br>') : '–'}</td><td class="small">${result ? `${h(t(result.status))} · ${h(result.releasedBy)} · ${app.stamp(result.releasedAt)}` : h(t('Not yet reported'))}</td><td>${h(work?.storage || '–')}</td></tr>`).join('')) : empty('No pathology cases yet.')}`);
 }
 
 // ---- Editable catalogues ----
@@ -401,6 +500,7 @@ function submit(form) {
           app.render();
         } });
       }
+      case 'io-room-history': return reviewRoomAssignments(form);
       case 'io-register-form': {
         const body = { patientId, agentId: value('io-agent'), kind: value('io-kind'), isolation: value('io-isolation'), from: app.readInputTime('#io-from'), ...(value('io-to') ? { to: localTime(value('io-to')) } : {}), ...(value('io-note') ? { note: value('io-note') } : {}), ...(value('io-sites') ? { sites: value('io-sites') } : {}), ...(value('io-first') ? { firstDetected: value('io-first') } : {}), ...(form.dataset.result ? { sourceResultId: form.dataset.result } : {}) };
         io.draftInfection(body);
@@ -461,15 +561,16 @@ function submit(form) {
 const navigateTreatmentCalendar = event => handleCalendarNavigation(event, 'oncology-calendar', ({ date, range }) => { Object.assign(view().treatmentCalendar, { date, range }); app.render(); });
 function click(event) {
   if (navigateTreatmentCalendar(event)) return;
-  const target = event.target.closest('[data-io-tab], [data-io-onc-tab], [data-io-lab-tab], [data-io-period], [data-io-status], [data-io-register], [data-io-end], [data-io-hai], [data-io-bundle], [data-io-notify], [data-io-catalogue], [data-io-add-row], [data-io-remove-row], [data-io-staging], [data-io-staging-edit], [data-io-performance], [data-io-board], [data-io-decision], [data-io-rt], [data-io-delivery], [data-io-course], [data-io-prescribe], [data-io-medications], [data-io-chemo], [data-io-response], [data-io-anthracycline], [data-io-cycle], [data-io-pathway], [data-io-step], [data-io-print], [data-io-print-now], [data-io-portal], [data-io-onc-open], [data-io-quality], [data-io-path]');
+  const target = event.target.closest('[data-io-tab], [data-io-onc-tab], [data-io-lab-tab], [data-io-period], [data-io-status], [data-io-contacts], [data-io-register], [data-io-end], [data-io-hai], [data-io-bundle], [data-io-notify], [data-io-catalogue], [data-io-add-row], [data-io-remove-row], [data-io-staging], [data-io-staging-edit], [data-io-performance], [data-io-board], [data-io-decision], [data-io-rt], [data-io-delivery], [data-io-course], [data-io-prescribe], [data-io-medications], [data-io-chemo], [data-io-response], [data-io-anthracycline], [data-io-cycle], [data-io-pathway], [data-io-step], [data-io-print], [data-io-print-now], [data-io-portal], [data-io-onc-open], [data-io-quality], [data-io-path]');
   if (!target) return;
   const { dataset } = target, settings = view();
   if (dataset.ioTab) { settings.infection = dataset.ioTab; return app.render(); }
   if (dataset.ioOncTab) { settings.oncology = dataset.ioOncTab; return app.render(); }
   if (dataset.ioLabTab) { settings.lab = dataset.ioLabTab; return app.render(); }
   if (dataset.ioPeriod) { settings.period = Number(dataset.ioPeriod); return app.render(); }
-  if (dataset.ioOncOpen) { settings.patientId = dataset.ioOncOpen; settings.oncology = 'patient'; return app.render(); }
+  if (dataset.ioOncOpen) { settings.patientId = dataset.ioOncOpen; settings.pickedWith = app.state.lastChartPatientId || null; settings.oncology = 'patient'; return app.render(); }
   if (dataset.ioStatus) return statusDialog(dataset.ioStatus);
+  if (dataset.ioContacts) return contactsDialog(dataset.ioContacts);
   if (dataset.ioRegister !== undefined) return registerDialog(dataset.ioRegister);
   if (dataset.ioEnd) return endDialog(dataset.ioEnd);
   if (dataset.ioHai !== undefined) return haiDialog(dataset.ioHai);
@@ -498,7 +599,7 @@ function click(event) {
   if (dataset.ioPrintNow !== undefined) { document.body.classList.add('printing-document'); return print(); }
   if (dataset.ioPortal) return app.saveChange('oncology/calendar', { patientId: dataset.ioPortal }, 'Calendar sent to the patient portal.');
   if (dataset.ioQuality) { const item = app.state.ioItem, row = data().rows.find(entry => entry.id === `QC-${item.id}`); return send(`lab-quality/${encodeURIComponent(item.id)}`, { patientId: item.patientId, action: dataset.ioQuality, ...(dataset.ioQuality === 'cancel' ? { expectedVersion: row.version } : {}) }, dataset.ioQuality === 'cancel' ? 'Order cancelled.' : 'Quality markers read.', () => app.showStaffItem(item.id, item.patientId)); }
-  if (dataset.ioPath) return pathologyAction(dataset.ioPath);
+  if (dataset.ioPath) return pathologyAction(dataset.ioPath, dataset.ioPathVersion);
 }
 export function installInfectionOncology(context) {
   app = context; installChemotherapy(context);
@@ -524,6 +625,10 @@ export function installInfectionOncology(context) {
       holder.hidden = !active;
       holder.querySelector('fieldset').disabled = !active;
     }
+  });
+  app.dialog.addEventListener('input', event => {
+    const form = event.target.closest('#io-room-history');
+    if (form) form.querySelector('[data-room-results]').textContent = '';
   });
   app.dialog.addEventListener('submit', event => {
     if (!/^io-/.test(event.target.id || '')) return;

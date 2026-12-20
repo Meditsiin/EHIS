@@ -38,6 +38,8 @@ const anatomy = [
   [/kõhu/, 'abdomen abdominal'], [/vaagna/, 'pelvis pelvic'], [/lülisamba/, 'spine'], [/puusa/, 'hip'],
   [/põlve/, 'knee'], [/õla/, 'shoulder'], [/randme/, 'wrist'], [/neeru/, 'kidney renal'], [/maksa/, 'liver'],
   [/jäseme/, 'extremity limb'], [/parema/, 'right'], [/vasaku/, 'left'], [/kontrastainega/, 'contrast'],
+  // SIM17: the trauma CT under the words clinicians search with.
+  [/(kogu keha|kehatüve) kompuutertomograafia/, 'whole body trauma polytrauma polütrauma traumaprotokoll'],
 ];
 // The anatomical segment of the TEHIK exam code is for browsing only.
 // Selecting an exam still submits the original study, including its exact site.

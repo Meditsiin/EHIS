@@ -18,6 +18,49 @@ const assign = (who,rows,userId,action='assign',reason) => who('/referrals/assig
 const accept = (who,row) => who('/referrals/' + row.id + '/accept','POST',{expectedVersion:row.version});
 const get = (data,row) => data.referrals.find(ref => ref.id === row.id);
 
+test('a psychiatric consultation keeps its access policy when saved as a general answer', async t => {
+  const app = await fixture();
+  t.after(() => app.close());
+  const ward = await app.as(), specialist = await app.as('demo-psychiatrist');
+  const assistant = await app.as('demo-hooldaja'), office = await app.as('demo-records');
+  const { patientId, encounterId } = request;
+  const question = 'Privateconsultrequest', body = 'Privateconsultreply', extra = 'Privateconsultaddendum';
+  const referral = ok(await ward('/referrals', 'POST', { ...request, targetId: 'psychiatry', question })).referrals.at(-1);
+  ok(await accept(specialist, referral));
+  const signed = ok(await specialist('/notes', 'POST', { patientId, encounterId, kind: 'consultation', referralId: referral.id, status: 'Signed', body }));
+  const answer = get(signed, referral).noteId;
+  const generic = 'Privategenericentry', ordinary = 'Ordinarywardentry', assessment = 'Privatepsychiatricadmission';
+  ok(await specialist('/notes', 'POST', { patientId, encounterId, kind: 'admission', status: 'Signed', body: assessment }));
+  for (const [author, text] of [[specialist, generic], [ward, ordinary]]) {
+    ok(await author('/notes', 'POST', { patientId, encounterId, kind: 'clinical', status: 'Signed', body: text }));
+  }
+  ok(await specialist('/notes/' + answer + '/addendum', 'POST', { body: extra }));
+  const copy = 'Privateconsultcopy';
+  ok(await ward('/notes', 'POST', { patientId, encounterId, kind: 'clinical', status: 'Signed', body: copy, copiedFrom: answer, copyReviewed: true }));
+  const receiving = ok(await ward('/workspace'));
+  const record = data => data.records.find(row => row.patient.id === patientId);
+  assert.ok(record(receiving).notes.some(note => note.id === answer && note.body === body));
+  assert.ok(record(receiving).notes.some(note => note.body === assessment && note.sourceServices?.includes('psychiatry')));
+  assert.ok(record(receiving).notes.some(note => note.body === generic && note.sourceServices?.includes('psychiatry')));
+  assert.ok(record(receiving).notes.some(note => note.addendumTo === answer && note.body === extra));
+  for (const [viewer, userId] of [[assistant, 'demo-hooldaja'], [office, 'demo-records']]) {
+    if (record(ok(await viewer('/workspace')))?.restricted) {
+      ok(await ward('/patients/' + patientId + '/access-grants', 'POST', { userId, durationHours: 1, reason: { kind: 'consultation' } }));
+    }
+    const workspace = ok(await viewer('/workspace'));
+    assert.ok(record(workspace) && !record(workspace).restricted, 'use a patient the viewer may open');
+    assert.equal(get(workspace, referral), undefined);
+    assert.ok(record(workspace).notes.some(note => note.body === ordinary));
+    assert.equal(record(workspace).notes.some(note => note.id === answer || note.addendumTo === answer), false);
+    for (const data of [workspace, ok(await viewer('/patients/' + patientId + '/history')),
+      ok(await viewer('/patients/' + patientId + '/notes?limit=25&order=event'))]) {
+      for (const item of [question, body, extra, copy, generic, assessment]) assert.equal(JSON.stringify(data).includes(item), false, item);
+    }
+    const search = await viewer('/search?q=' + body);
+    if (search.status !== 403) assert.equal(ok(search).total, 0);
+  }
+});
+
 test('the requesting ward wins, night duties span Tallinn midnight, dated appointments and cover expire', () => {
   const overnight = {...initialCoverage[3],id:'night',source:'ward:3a',from:'21:00',until:'07:00',days:[4],userId:senior};
   assert.ok(onDuty(overnight,'2026-12-03T23:30:00Z'));
@@ -46,6 +89,14 @@ test('ED uses the first line while the second line covers nights and weekends us
   assert.equal(route('2026-12-06T16:59').dutyId,'IM-WEEKEND');
   assert.equal(route('2026-12-06T17:00').dutyId,'IM-WARD-DUTY');
   assert.equal(route('2026-12-07T20:00').dutyId,'IM-CALL');
+});
+
+test('psychiatry consultations reach the consultant on weekday days and the on-call resident at night and at weekends', () => {
+  const route = (time, origin) => consultationRoute({ ...request, targetId: 'psychiatry', origin }, initialCoverage, staff, time);
+  const ed = { emergency: true, wardId: 'ed', unitId: 'emergency' }, ward = { wardId: 'psych', unitId: 'psychiatry' };
+  assert.deepEqual(route('2027-03-11T08:30:00+02:00', ed).recipientIds, ['demo-psychiatrist']);
+  assert.deepEqual([route('2027-03-14T01:50:00+02:00', ward).recipientIds, route('2027-03-14T01:50:00+02:00', ward).phones], [['demo-psych-resident'], ['4401']]);
+  assert.deepEqual(route('2027-03-13T11:00:00+02:00', ward).recipientIds, ['demo-psych-resident']);
 });
 
 test('parallel positions retain the claimed line, phone and substitute. Escalation avoids the owner', () => {
@@ -199,7 +250,7 @@ test('out of hours, the substitute of an off-duty team supervisor allocates the 
   assert.deepEqual(route([away]).allocatorIds,['demo-anu']);
 });
 
-test('SIM13 0S2/0S10: team members see their team\'s open requests and the accepted owner answers from the row', async () => {
+test('team members see their team\'s open requests and the accepted owner answers from the row', async () => {
   const { consultationPanel } = await import('../ehr/consultation-queue.js');
   const { referralHours } = await import('../ehr/referrals.js');
   const routing = {teamId:'IM-WARD',teamName:'IM – Inpatient',recipientIds:['demo-eleri'],allocatorIds:[],lines:[],phones:[],reason:''};
@@ -213,4 +264,19 @@ test('SIM13 0S2/0S10: team members see their team\'s open requests and the accep
   assert.doesNotMatch(panel('demo-mart'), /Team requests/, 'other teams do not see the request');
   assert.equal(referralHours('Urgent'), 2);
   assert.equal(referralHours('Urgent', {referralHoursUrgent:4}), 4);
+});
+
+test('an orthopaedic consultation reaches the orthopaedic surgeon, who gains access and accepts it; the general surgeon cannot', async () => {
+  const consult = { patientId:'DEMO-2048',encounterId:'current',targetType:'specialty',targetId:'orthopaedics',priority:'Urgent',question:'Fictional wrist fracture, please review.' };
+  assert.deepEqual(consultationRoute({...consult,origin:{emergency:true}},initialCoverage,staff,'2026-12-04T10:00:00+02:00').recipientIds, ['demo-ortho'], 'From the ED too');
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), ortho = await app.as('demo-ortho'), surgeon = await app.as('demo-mart');
+    assert.equal(ok(await ortho('/workspace?checkAccess=DEMO-2048')).restricted, true, 'No access before the consultation');
+    const sent = ok(await doctor('/referrals','POST',consult)).referrals.find(item => item.targetId === 'orthopaedics');
+    assert.deepEqual([sent.routing.intendedId, sent.routing.recipientIds], ['demo-ortho', ['demo-ortho']]);
+    assert.notEqual(ok(await ortho('/workspace?checkAccess=DEMO-2048')).restricted, true, 'No access reason needed');
+    assert.equal((await surgeon(`/referrals/${sent.id}/accept`,'POST',{expectedVersion:sent.version})).status, 403, 'Not a recipient');
+    assert.equal(ok(await ortho(`/referrals/${sent.id}/accept`,'POST',{expectedVersion:sent.version})).referrals.find(item => item.id === sent.id).status, 'Accepted');
+  } finally { await app.close(); }
 });

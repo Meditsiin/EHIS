@@ -3,16 +3,30 @@
 // Shared by the browser and the API. Device data comes from labelled demo generators, never from real devices.
 import { tariffLinks } from './catalogue-data.js';
 import { nationalOperations } from './demo-catalogues.js';
-import { getDemoNow, tallinnDate, tallinnTimeToISO, addDays, isCurrentMedication, tests as labTests, infusionState, isInfusion, formulary, findAllergy, orderTestIds } from './model.js';
+import { getDemoNow, tallinnDate, tallinnTimeToISO, addDays, isCurrentMedication, homeCourseEnded, sameMedicine, tests as labTests, infusionState, isInfusion, formulary, findAllergy, orderTestIds, emptyListText } from './model.js';
+import { realAllergies } from './patient-case.js';
 import { groupOf } from './medication-chart.js';
 import { holidayOn, weekdayOf, isBooked } from './outpatient.js';
 import { canAdmit } from './adt.js';
-import { canManageBeds } from './care-teams.js';
+import { headsDepartment, canManageBeds } from './care-teams.js';
+import { getWardBeds, wardIdOf, treatingId } from './wards.js';
+import { effectiveRows } from './bed-capacity.js';
 import { encounterDiagnoses } from './diagnoses.js';
 import { allows } from './permissions.js';
 import { findIcd10 } from './icd10.js';
 
 const fail = (status, message, details) => { throw Object.assign(new Error(message), { status, details }); };
+// The return ward is fixed by arrival. Recheck the same options on submission, including protected beds.
+export function recoveryBeds(from, record, user, { records, bedStatuses, capacity }) {
+  const wardId = wardIdOf(from), ward = capacity?.wards.find(item => item.wardId === wardId);
+  if (!ward) return [];
+  const rows = effectiveRows(ward.plan), department = treatingId(record) || ward.owner;
+  return getWardBeds(wardId, records, bedStatuses).filter(bed => {
+    if (bed.status !== 'Available' || bed.patient) return false;
+    const reservation = rows.find(row => row.protectedBeds.includes(bed.number));
+    return !reservation || reservation.departmentId === department || canManageBeds(user, ward.owner);
+  });
+}
 const clock = /^([01]\d|2[0-3]):[0-5]\d$/, datePattern = /^\d{4}-\d{2}-\d{2}$/;
 const minutesOf = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
 const overlapping = (a, b) => Date.parse(a.start) < Date.parse(b.end) && Date.parse(b.start) < Date.parse(a.end);
@@ -23,13 +37,17 @@ const optionalText = (value, label, maximum, multiline = false) => {
   return cleanText(value, maximum, multiline) ?? fail(400, `${label} can have at most ${maximum} characters.`);
 };
 const instant = (value, message) => { const at = typeof value === 'string' ? Date.parse(value) : NaN; if (!Number.isFinite(at)) fail(400, message); return new Date(at).toISOString(); };
+const procedureDuration = value => {
+  if (!Number.isInteger(value) || value < 10 || value > 720) fail(400, 'Enter a duration from 10 to 720 whole minutes.');
+  return value;
+};
 export const listOf = value => String(value || '').split(';').map(item => item.trim()).filter(Boolean);
 
 // ---- Roles ----
 export const canRequestSurgery = user => canAdmit(user);
 export const isAnaesthetist = user => canAdmit(user) && user.specialty === 'Anaesthesiology';
 // The operating room manager (head of surgery) and administrators configure catalogues and may confirm despite conflicts.
-export const canManageTheatres = user => canManageBeds(user, 'surgery');
+export const canManageTheatres = user => headsDepartment(user, 'surgery');
 // Timestamps, checklists, anaesthesia, recovery and ICU entries are shared by doctors, residents and nurses.
 export const canDocumentTheatre = user => allows(user, 'documentTheatre');
 // An interventional radiologist performs and documents procedures outside the operating centre (e.g. a tunnelled dialysis catheter).
@@ -104,6 +122,11 @@ export const seedConfig = {
     { id: 'pd-catheter-removal', label: 'Laparoscopic removal of peritoneal dialysis catheter', category: 'Operation', ncsp: 'JAL21', hif: '7115', minutes: 45, cleaning: 15 },
     { id: 'hd-catheter-tunnelled', label: 'Tunnelled haemodialysis catheter insertion', category: 'Outside operating centre', ncsp: 'PAP20', hif: '7116', minutes: 45, cleaning: 10 },
     { id: 'av-fistula', label: 'Arteriovenous fistula formation for haemodialysis', category: 'Operation', ncsp: 'PAH10', hif: '7117', minutes: 90, cleaning: 15 },
+    // SIM17: trauma surgery; the HIF codes are demo values.
+    { id: 'trauma-splenectomy', label: 'Laparotomy with splenectomy', category: 'Operation', ncsp: 'JMA10', hif: '7131', minutes: 120, cleaning: 30 },
+    { id: 'pelvic-exfix', label: 'External fixation of pelvic fracture', category: 'Operation', ncsp: 'NEJ29', hif: '7132', minutes: 60, cleaning: 20 },
+    // SIM17: a bedside chest drain (service order services-chest-drain); the discharge summary finds its NCSP code by label. HIF code is a demo value.
+    { id: 'chest-drain', label: 'Chest drain insertion', category: 'Outside operating centre', ncsp: 'GAA10', hif: '7133', minutes: 30, cleaning: 5 },
   ],
   materials: [
     { id: 'coronary-stent', label: 'Coronary stent', kind: 'Implant', barcode: '04012345000086', stock: 5, minimum: 5 },
@@ -117,6 +140,7 @@ export const seedConfig = {
     { id: 'hemi-stem', label: 'Cemented hip stem for bipolar hemiarthroplasty, size 3', kind: 'Implant', barcode: '04012345000093' },
     { id: 'bipolar-head', label: 'Bipolar femoral head 46 mm', kind: 'Implant', barcode: '04012345000109' },
     { id: 'bone-cement', label: 'Bone cement with gentamicin 40 g', kind: 'Material', barcode: '04012345000116' },
+    { id: 'pelvic-fixator', label: 'Pelvic external fixator frame', kind: 'Implant', barcode: '04012345000123' },
   ].map(item => item.kind === 'Implant' ? { ...item, mrStatus: 'Unknown', mrConditions: '' } : item),
   preparation: [
     { id: 'indication', label: 'Surgical indication confirmed', owner: 'Surgeon', required: 'Yes' },
@@ -233,6 +257,17 @@ export const urgencies = ['Immediate', 'Within 6 hours', 'Within 24 hours'];
 export const caesareanUrgencies = ['Category 1 (within 30 min)', 'Category 2 (within 75 min)', 'Category 3', 'Category 4 (elective)'];
 export const isCaesarean = service => service?.ncsp === 'MCA10';
 export const openStatuses = ['Requested', 'Approved', 'Scheduled'];
+export const closedAdmission = (op, record) => openStatuses.includes(op.status) && record?.encounters.find(item =>
+  item.id === op.encounterId && item.type === 'Inpatient' && item.status === 'Completed');
+// A booking may follow the patient. Operative documentation belongs to the original stay.
+export const bookingOnly = op => !op.events.some(event => event.key !== 'ready-ward')
+  && ![op.note, op.counts, op.procedureProtocol, op.postCare, op.anaesthesia.completedAt].some(Boolean)
+  && !Object.keys(op.checklists).length && ![op.surgeonNotes, op.specimens, op.materials, op.services, op.sterilisation,
+    op.anaesthesia.forms, op.anaesthesia.drugs, op.anaesthesia.samples, op.anaesthesia.critical].some(rows => rows?.length);
+// SIM17 (owner): a patient's open procedures outside the operating centre (a bedside chest drain) that a signed procedure note may complete.
+export const openProcedureCases = (operations, patientId) => operations.filter(op => op.patientId === patientId && op.category === 'Outside operating centre' && [...openStatuses, 'In progress'].includes(op.status));
+// SIM17 OR-1: an emergency is documented as it happens; its first entry confirms it into the plan (server update()).
+export const documentable = op => ['Scheduled', 'In progress', 'Completed'].includes(op.status) || op.priority === 'Emergency' && ['Requested', 'Approved'].includes(op.status);
 // Time-stamped key events, in the order they normally happen, with the phase each one starts.
 export const timestampEvents = [
   ['ready-ward', 'Patient ready in ward', 'ready'], ['in-room', 'Patient in operating room', 'anaesthesia'], ['anaesthesia-start', 'Anaesthesia start', 'anaesthesia'],
@@ -243,9 +278,22 @@ export const timestampEvents = [
 export const phaseLabels = { planned: 'Planned', ready: 'Ready in ward', anaesthesia: 'Anaesthesia', 'ready-surgery': 'Ready for surgery', surgery: 'Surgery in progress', closing: 'Surgery finished', recovery: 'In recovery', done: 'Finished', cancelled: 'Cancelled' };
 // Case actions that only add to or check the current case themselves, so a concurrent save by another team member does not refuse them.
 export const independentActions = ['event', 'event-correct', 'checklist', 'prepare', 'premedicate', 'drug', 'sample', 'import', 'critical', 'form', 'complete-anaesthesia', 'material', 'specimens', 'specimen-transfer', 'specimen-remove', 'specimen-correct', 'sterilise', 'post-care'];
+// SIM17: in a combined operation each further surgeon writes and signs an own note with own procedure codes, after the first note.
+export const surgeonNotes = op => (op.surgeonNotes || []).filter(note => note.signedAt);
+export const operationCodes = op => [...new Set([op.note?.primary || op.ncsp, ...(op.note?.secondary || []), ...surgeonNotes(op).flatMap(note => [note.primary, ...note.secondary])].filter(Boolean))];
+export const operationDescription = op => [op.note?.description, ...surgeonNotes(op).map(note => `${note.signedBy}: ${note.description}`)].filter(Boolean).join('\n\n');
 // What completing the operation still needs (checked again by the API).
 export const completionMissing = op => [!eventTime(op, 'out-room') && 'Patient out of operating room', !op.note?.signedAt && 'Signed operation note', countDiscrepancies(op.counts).length && !op.counts.explanation && 'Explanation of the count discrepancy'].filter(Boolean);
 export const eventTime = (op, key) => op.events?.find(item => item.key === key)?.time || null;
+// The recovery bed remains assigned during the return, just as a ward bed does for a first operation.
+export function returnCases(op, operations, time) {
+  return operations.filter(next => next.id !== op.id && next.patientId === op.patientId
+    && op.encounterId && next.encounterId === op.encounterId && next.category !== 'Outside operating centre'
+    && ['Requested', 'Approved', 'Scheduled', 'In progress'].includes(next.status)
+    && (next.priority === 'Emergency' || (next.start && tallinnDate(next.start) === tallinnDate(time)))
+    && !eventTime(next, 'out-room') && !eventTime(next, 'recovery-arrival')
+    && (!eventTime(next, 'in-room') || Date.parse(eventTime(next, 'in-room')) >= Date.parse(time)));
+}
 export function phaseOf(op) {
   if (op.status === 'Cancelled') return 'cancelled';
   const last = timestampEvents.filter(item => eventTime(op, item.id)).at(-1);
@@ -281,7 +329,8 @@ export function draftRequest(input, { record, config, people, now = getDemoNow()
   if (typeof input.isolation !== 'boolean') fail(400, 'State whether contact isolation is needed.');
   // An encounter diagnosis or any code of the ICD-10 catalogue (the surgical diagnosis may not be on the chart yet).
   if (input.diagnosisCode !== null && !encounterDiagnoses(record, input.encounterId).some(item => item.code === input.diagnosisCode) && !findIcd10(input.diagnosisCode, diagnosisCodes, tallinnDate(now))) fail(400, 'Choose a diagnosis from the ICD-10 catalogue.');
-  const { id: serviceId, label, category, ncsp, hif, minutes, cleaning } = service;
+  const { id: serviceId, label, category, ncsp, hif, cleaning } = service;
+  const minutes = input.minutes === undefined ? service.minutes : procedureDuration(input.minutes);
   return { patientId: record.patient.id, encounterId: input.encounterId, priority: input.priority, urgency: input.urgency, serviceId, label, category, ncsp, hif, minutes, cleaning, surgeonId: input.surgeonId, desiredDate: input.desiredDate, ...(input.desiredTime ? { desiredTime: input.desiredTime } : {}), indication, isolation: input.isolation, diagnosisCode: input.diagnosisCode, fields: checkFields(input.fields, config, 'Request'), ...(duplicates.length ? { duplicateReason } : {}) };
 }
 
@@ -298,7 +347,10 @@ export function draftPlan(input, { config, people, category = null }) {
   const nurseName = optionalText(input.nurseName, 'Operating room nurse name', 80);
   if (nurseId && nurseName) fail(400, 'Choose the operating room nurse from the list or type a name, not both.');
   if (!Array.isArray(input.equipmentIds) || input.equipmentIds.some(id => !config.equipment.some(item => item.id === id)) || new Set(input.equipmentIds).size !== input.equipmentIds.length) fail(400, 'Choose equipment from the list.');
-  return { theatreId: input.theatreId, start, surgeonId, anaesthetistId, nurseId, nurseName, equipmentIds: input.equipmentIds };
+  // SIM17: assisting surgeons (a second specialty in the same session), doctors other than the operating surgeon.
+  const assistantIds = input.assistantIds ?? [];
+  if (!Array.isArray(assistantIds) || assistantIds.length > 3 || new Set(assistantIds).size !== assistantIds.length || assistantIds.some(id => id === surgeonId || !canAdmit(people.find(person => person.id === id)))) fail(400, 'Choose up to three assisting surgeons, other than the operating surgeon.');
+  return { theatreId: input.theatreId, start, surgeonId, assistantIds, anaesthetistId, nurseId, nurseName, equipmentIds: input.equipmentIds, ...(input.minutes === undefined ? {} : { minutes: procedureDuration(input.minutes) }) };
 }
 
 // Resource conflicts of a planned operation: opening hours, room (with cleaning), team, equipment, the patient,
@@ -308,7 +360,8 @@ export function operationConflicts(op, { operations, outpatient = { appointments
   const found = [], add = (text, params = {}) => { if (!found.some(item => item.text === text && JSON.stringify(item.params) === JSON.stringify(params))) found.push({ text, params }); };
   const nameOf = nameIn(people), span = { start: op.start, end: endOf(op) }, room = { start: op.start, end: endOf(op, true) };
   const theatre = config.theatres.find(item => item.id === op.theatreId);
-  const roomName = theatre?.label || op.theatreId, team = ['surgeonId', 'anaesthetistId', 'nurseId'].map(key => op[key]).filter(Boolean);
+  const teamOf = item => [item.surgeonId, item.anaesthetistId, item.nurseId, ...(item.assistantIds || [])].filter(Boolean);
+  const roomName = theatre?.label || op.theatreId, team = teamOf(op);
   if (!theatre) add('The room is no longer in the room list.');
   else if (op.priority !== 'Emergency') {
     const date = tallinnDate(op.start), open = tallinnTimeToISO(`${date}T${theatre.from}`), close = tallinnTimeToISO(`${date}T${theatre.to}`);
@@ -318,7 +371,7 @@ export function operationConflicts(op, { operations, outpatient = { appointments
     const otherSpan = { start: other.start, end: endOf(other) };
     if (other.theatreId === op.theatreId && overlapping(room, { start: other.start, end: endOf(other, true) })) add('{room} is booked for another operation at this time, including cleaning.', { room: roomName });
     if (!overlapping(span, otherSpan)) continue;
-    for (const id of team.filter(id => [other.surgeonId, other.anaesthetistId, other.nurseId].includes(id))) add('{name} is planned for another operation at this time.', { name: nameOf(id) });
+    for (const id of team.filter(id => teamOf(other).includes(id))) add('{name} is planned for another operation at this time.', { name: nameOf(id) });
     for (const id of op.equipmentIds.filter(id => other.equipmentIds?.includes(id))) add('{equipment} is used in another operation at this time.', { equipment: config.equipment.find(item => item.id === id)?.label || id });
     if (other.patientId === op.patientId) add('The patient has another operation at this time.');
   }
@@ -355,7 +408,8 @@ export function checkConfirm(op, { user, override, operations, outpatient, confi
 // ---- Pre-anaesthesia assessment ----
 // E: emergency modifier (ASA IIIE).
 export const asaClasses = ['I', 'II', 'III', 'IV', 'V', 'IE', 'IIE', 'IIIE', 'IVE', 'VE'];
-export const mallampati = ['I', 'II', 'III', 'IV'];
+// SIM17 AN-3: an airway already secured (e.g. RSI in the ED) cannot be graded.
+export const mallampati = ['I', 'II', 'III', 'IV', 'Not assessable'];
 export const mouthOpenings = ['3 fingers or more', 'Less than 3 fingers'], neckMovements = ['Full', 'Reduced', 'Fixed'];
 // Optional structured pre-operative findings: airway, fasting, the last anticoagulant dose and the morning medicines.
 export const preopFields = ['mouthOpening', 'neckMovement', 'dentition', 'lastSolids', 'lastClear', 'anticoagulant', 'anticoagulantAt', 'morningMedicines'];
@@ -373,12 +427,12 @@ export function draftAssessment(input, { config, sign, now = getDemoNow() }) {
   };
   if (preop.anticoagulantAt && !preop.anticoagulant) fail(400, 'Name the anticoagulant of the last dose.');
   const result = { asa, airway, plannedForm, ...(plannedBlock ? { plannedBlock } : {}), risks: optionalText(input.risks, 'Risks', 600, true), recommendations: optionalText(input.recommendations, 'Recommendations', 600, true), fields: checkFields(input.fields, config, 'Assessment'), ...Object.fromEntries(Object.entries(preop).filter(([, value]) => value)) };
-  if (sign && (!asa || !airway || !plannedForm)) fail(400, 'Complete the ASA class, airway and planned anaesthesia before signing.');
+  if (sign && (!asa || !airway || !plannedForm)) fail(400, 'Complete the ASA class, Mallampati class and planned anaesthesia before signing.');
   return result;
 }
 const latestObservation = (record, testId) => (record?.observations || []).filter(item => item.testId === testId).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
 // Latest results with their time, so their age against the pre-operative criteria is visible.
-export const latestLabs = (record, ids = ['hb', 'potassium', 'creatinine', 'egfr', 'glucose', 'inr']) => ids.map(id => latestObservation(record, id)).filter(Boolean).map(item => ({ label: labTests[item.testId].shortLabel, value: item.value, unit: labTests[item.testId].unit, time: item.time }));
+export const latestLabs = (record, ids = ['hb', 'potassium', 'creatinine', 'egfr', 'glucose', 'inr']) => ids.map(id => latestObservation(record, id)).filter(Boolean).map(item => ({ label: labTests[item.testId].shortLabel, value: item.value, ...(item.decimals ? { decimals: item.decimals } : {}), unit: labTests[item.testId].unit, time: item.time }));
 // The last antimicrobial dose recorded as given, for the prophylaxis check before incision.
 // shortcut: dose records only; an antibiotic infusion documented only as an infusion start is not found.
 export function lastAntimicrobial(record) {
@@ -393,9 +447,18 @@ export const criticalHistory = (op, operations) => previousAnaesthesia(op, opera
 // What the assessment form shows prefilled from the request and the electronic record.
 export function assessmentPrefill(op, record, operations) {
   const patient = record.patient, vitals = (record.vitals || []).filter(item => item.status !== 'Entered in error').toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
+  const today = tallinnDate(getDemoNow());
+  const currentMedicines = record.medications.filter(item => isCurrentMedication(item) && (!item.encounterId || item.encounterId === op.encounterId));
+  const homeMedicines = (record.homeMedications || [])
+    .filter(item => item.status === 'Taking' && !homeCourseEnded(item) && (!item.from || item.from <= today))
+    .filter(item => item.hold || item.lastTaken || !currentMedicines.some(medicine => sameMedicine(item, medicine) && item.dose === medicine.dose))
+    .map(item => ({ id: item.id, name: item.name, dose: item.dose, route: item.route, source: item.source,
+      ...(item.lastTaken ? { lastTaken: item.lastTaken } : {}),
+      ...(item.hold ? { hold: { reason: item.hold.reason, at: item.hold.at, by: item.hold.by } } : {}) }));
   const critical = criticalHistory(op, operations);
+  const allergies = realAllergies(patient);
   const risks = [
-    ...patient.allergies.filter(item => item !== 'No known drug allergies').map(allergy => ({ text: 'Allergy: {allergy}', params: { allergy } })),
+    ...allergies.map(allergy => ({ text: 'Allergy: {allergy}', params: { allergy } })),
     ...(patient.age >= 70 ? [{ text: 'Age 70 or over', params: {} }] : []),
     ...(op.isolation ? [{ text: 'Contact isolation needed', params: {} }] : []),
     ...critical.map(event => ({ text: 'Earlier critical event: {event}', params: { event: event.label } })),
@@ -403,9 +466,10 @@ export function assessmentPrefill(op, record, operations) {
   return {
     operation: op.label, date: op.start || op.desiredDate, priority: op.priority,
     patient: { age: patient.age, sex: patient.sex, weightKg: patient.weightKg, bloodType: patient.bloodType },
-    allergies: patient.allergies, conditions: patient.conditions,
+    allergies: !allergies.length && patient.allergies?.includes(emptyListText.allergies) ? [emptyListText.allergies] : allergies, conditions: patient.conditions,
     diagnoses: encounterDiagnoses(record, op.encounterId).map(item => item.code),
-    medications: record.medications.filter(isCurrentMedication).map(item => `${item.name} ${item.dose}`),
+    medications: currentMedicines.map(item => `${item.name} ${item.dose}`),
+    homeMedicines,
     vitals: vitals ? vitals.values : null,
     labs: latestLabs(record),
     previous: previousAnaesthesia(op, operations).map(item => ({ id: item.id, label: item.label, date: item.start, form: item.anaesthesia.forms.at(-1)?.label || '' })),
@@ -455,13 +519,24 @@ export function deviceSamples(seed, from, to, parameterIds, device) {
   }
   return samples;
 }
-// Merges samples by phase and time; values already recorded (manual entries) are kept.
+// A manual observation takes precedence over a device value at the same instant.
+export const sampleSource = (sample, id) => sample.sources?.[id] || sample.source;
 export function mergeSamples(existing, added) {
-  const key = item => `${item.phase}|${item.time}`, byTime = new Map(existing.map(item => [key(item), { ...item, values: { ...item.values } }]));
+  const key = item => item.phase + '|' + item.time;
+  const byTime = new Map(existing.map(item => [key(item), item]));
   for (const sample of added) {
     const row = byTime.get(key(sample));
-    if (row) row.values = { ...sample.values, ...row.values };
-    else byTime.set(key(sample), sample);
+    if (!row) { byTime.set(key(sample), sample); continue; }
+    const values = { ...row.values }, sources = { ...row.sources }, authors = { ...row.authors };
+    let changed = false;
+    for (const [id, value] of Object.entries(sample.values)) {
+      if (Object.hasOwn(values, id) && sample.source !== 'manual') continue;
+      values[id] = value;
+      if (sample.source === row.source) delete sources[id]; else sources[id] = sample.source;
+      if (sample.authors?.[id]) authors[id] = sample.authors[id];
+      changed = true;
+    }
+    if (changed) byTime.set(key(sample), { ...row, values, sources, authors });
   }
   return [...byTime.values()].toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time));
 }
@@ -516,24 +591,28 @@ export function intervals(op) {
 export function servicesFor(op, trigger, config, at) {
   if (op.services?.some(item => item.trigger === trigger)) return op.services;
   const own = [];
+  const addProcedure = (ncsp, service) => {
+    const key = 'ncsp:' + ncsp;
+    const seed = seedConfig.services.find(item => item.id === service?.serviceId || item.id === service?.id);
+    const explicit = service?.hif && (!seed || seed.ncsp !== ncsp || seed.hif !== service.hif);
+    const mapped = !explicit && tariffLinks.get(key);
+    if (!service?.hif && !mapped) return;
+    const label = service?.label || nationalOperations.get('ncsp-' + ncsp)?.label || ncsp;
+    own.push({ code: service?.hif || mapped.slice(3), label, ...(ncsp ? { ncsp } : {}), ...(mapped ? { tariffKey: key } : {}) });
+  };
+  const local = code => config.services?.find(item => item.ncsp === code && item.hif);
   if (trigger === 'Operation completed') {
     // The operative note describes the procedure performed. A directly ordered tariff
     // or an explicit local HIF mapping retains its original operating-room code.
     const primary = op.note?.primary || op.ncsp;
-    const addProcedure = (ncsp, service) => {
-      const key = 'ncsp:' + ncsp;
-      const seed = seedConfig.services.find(item => item.id === service?.serviceId || item.id === service?.id);
-      const explicit = service?.hif && (!seed || seed.ncsp !== ncsp || seed.hif !== service.hif);
-      const mapped = !explicit && tariffLinks.get(key);
-      if (!service?.hif && !mapped) return;
-      const label = service?.label || nationalOperations.get('ncsp-' + ncsp)?.label || ncsp;
-      own.push({ code: service?.hif || mapped.slice(3), label, ...(ncsp ? { ncsp } : {}), ...(mapped ? { tariffKey: key } : {}) });
-    };
-    const local = code => config.services?.find(item => item.ncsp === code && item.hif);
     if (op.serviceId?.startsWith('tk-') || !primary || primary === op.ncsp) addProcedure(op.ncsp, op);
     else addProcedure(primary, local(primary));
     for (const code of new Set(op.note?.secondary || [])) if (code !== primary) addProcedure(code, local(code));
   }
+  // A further surgeon's signed note adds its own codes: at completion, or when signed after it ("Operation note signed · name").
+  const extra = surgeonNotes(op).filter(note => trigger === 'Operation completed' || trigger === 'Operation note signed · ' + note.signedBy);
+  const billed = new Set([...(op.services || []), ...own].map(item => item.ncsp));
+  for (const code of new Set(extra.flatMap(note => [note.primary, ...note.secondary]))) if (!billed.has(code)) addProcedure(code, local(code));
   const automatic = config.codes.filter(item => item.trigger === trigger).map(({ code, label }) => ({ code, label }));
   return [...(op.services || []), ...[...own, ...automatic].map(item => ({ ...item, trigger, at }))];
 }
@@ -670,9 +749,14 @@ export function monitorSets(record, now = getDemoNow()) {
   const recorded = (record.vitals || []).filter(item => item.status !== 'Entered in error').toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time));
   const base = { heartRate: 80, systolic: 120, diastolic: 70, respiratoryRate: 16, spo2: 96, temperature: 37, ...Object.fromEntries(Object.entries(recorded.at(-1)?.values || {}).filter(([, value]) => typeof value === 'number')) };
   const from = Math.max(Date.parse(now) - 12 * 3600000, recorded.length ? Date.parse(recorded.at(-1).time) + 3600000 : 0), sets = [];
+  // SIM17: oxygen under active respiratory support; ACVPU from the latest RASS (-1 to -3 voice, -4 pain, -5 unresponsive).
+  const support = (record.specialties || []).findLast(item => item.kind === 'respiratorySupport' && item.status === 'Active');
+  const rass = (record.scores || []).filter(item => item.scoreId === 'rass' && item.status !== 'Entered in error').toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at)).at(-1);
+  const level = rass ? rass.correction?.total ?? rass.total : 0;
+  const oxygen = Boolean(support && support.values?.mode !== 'Room air'), consciousness = level >= 0 ? 'A' : level >= -3 ? 'V' : level === -4 ? 'P' : 'U';
   for (let at = Math.ceil(from / 3600000) * 3600000; at <= Date.parse(now); at += 3600000) {
     const vary = (key, spread, decimals = 0) => Number((base[key] + spread * noise(`${record.patient.id}:${key}:${at}`)).toFixed(decimals));
-    sets.push({ time: new Date(at).toISOString(), values: { heartRate: vary('heartRate', 6), systolic: vary('systolic', 8), diastolic: vary('diastolic', 5), respiratoryRate: vary('respiratoryRate', 2), spo2: Math.min(100, vary('spo2', 1)), temperature: vary('temperature', 0.2, 1), oxygen: false, consciousness: 'A' } });
+    sets.push({ time: new Date(at).toISOString(), values: { heartRate: vary('heartRate', 6), systolic: vary('systolic', 8), diastolic: vary('diastolic', 5), respiratoryRate: vary('respiratoryRate', 2), spo2: Math.min(100, vary('spo2', 1)), temperature: vary('temperature', 0.2, 1), oxygen, consciousness } });
   }
   return sets;
 }
@@ -719,7 +803,7 @@ export function premedicationItems(set, input, { start, now = getDemoNow() }) {
 // gate: confirming without the item needs a reason; 'always': completing the operation too.
 export function readiness(op, { record, orders = [], labResults = [] } = {}) {
   const prep = op.preparation || {}, assessment = op.assessment || {}, anaesthesia = needsAnaesthetist(op);
-  const groupScreen = orders.filter(order => order.patientId === op.patientId && order.status !== 'cancelled' && orderTestIds(order).includes('groupscreen'));
+  const groupScreen = orders.filter(order => order.patientId === op.patientId && (!op.admissionChanges?.length || order.encounterId === op.encounterId) && order.status !== 'cancelled' && orderTestIds(order).includes('groupscreen'));
   const anticoagulated = (record?.medications || []).some(item => isCurrentMedication(item) && groupOf(item.drugId) === 'anticoagulant');
   // by: who actually recorded a done item (SIM14 2An6: not the owner role when someone else recorded it).
   return [

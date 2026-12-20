@@ -50,6 +50,8 @@ await withEhrBrowser(async ({ browser, url }) => {
       await sidebar(page);
     }
     await link.click();
+    // his own unit is the bedless Radiology unit, so choose Ward 4B to check its occupancy stays anonymous.
+    if (view === 'ward') await page.locator('#ward-filter').selectOption('4b');
   }
   function assertNoIdentities(html, label) {
     for (const name of names) assert.ok(!html.includes(name), `${label}: ward DOM must not name ${name}`);
@@ -74,7 +76,8 @@ await withEhrBrowser(async ({ browser, url }) => {
   for (const language of ['en', 'et']) {
     const { context, page, workspace } = await signedIn(language);
     const data = await workspace();
-    assert.equal(data.currentUser.wardAccess, false);
+    // his own unit is the bedless Radiology unit, which gives no 4B identities.
+    assert.deepEqual([data.currentUser.wardId, data.currentUser.wardAccess], ['radiology-unit', true]);
     const maya = data.records.find(record => record.patient.id === 'DEMO-2048');
     assert.equal(maya.restricted, undefined);
     assert.equal(maya.wardRestricted, true);

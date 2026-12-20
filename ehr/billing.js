@@ -4,10 +4,11 @@
 // itself is a local mock in server/ehr-billing.mjs; nothing leaves the machine.
 import { allows } from './permissions.js';
 import { tariffLinks } from './catalogue-data.js';
-import { labLoinc, orderCodes } from './lab-mappings.js';
+import { resultLoinc, orderCodes } from './lab-mappings.js';
+import { releasedStatuses } from './lab-results.js';
 import { billingService } from './demo-catalogues.js';
 import { getDemoNow, tallinnDate, addDays, tests, panels, orderTestIds } from './model.js';
-import { wardTimeline } from './wards.js';
+import { wardTimeline, hostDepartment } from './wards.js';
 import { ageOn } from './adt.js';
 import { insuranceAt } from './patient-case.js';
 import { studies } from './specialties.js';
@@ -40,6 +41,9 @@ export function billingCoverage(patient, encounter, config) {
   const policies = (patient.otherInsurance || []).filter(item => !item.validUntil || item.validUntil >= date);
   const insurer = config.payers?.find(payer => payer.type === 'Insurer' && payer.id !== 'payer-hif' &&
     policies.some(item => item.insurer.trim().toLowerCase() === payer.label.trim().toLowerCase()));
+  // SIM17: a valid EHIC bills the Health Insurance Fund with the card number as the document reference.
+  const ehic = status !== 'Insured' && policies.find(item => item.kind === 'EHIC');
+  if (ehic) return { status, payerId: 'payer-hif', funding: 'ehic', reference: ehic.policy };
   return { status, payerId: status === 'Insured' ? 'payer-hif' : insurer?.id || 'patient' };
 }
 
@@ -70,7 +74,7 @@ export function labBillingItems(order) {
   }
   // An eGFR calculated from this sample has no separate assay charge.
   if (ids.has('creatinine')) ids.delete('egfr');
-  for (const id of ids) items.push({ id, label: tests[id]?.label || id, key: 'lab:' + (labLoinc[id] || orderCodes[id] || tests[id]?.elhr || id) });
+  for (const id of ids) items.push({ id, label: tests[id]?.label || id, key: 'lab:' + (resultLoinc(id, order.material) || orderCodes[id] || tests[id]?.elhr || id) });
   return order.studyId ? items.map(({ id, label }) => ({ id, label })) : items;
 }
 
@@ -117,7 +121,8 @@ export function unlinkedOperations(op) {
   if (op.status !== 'Completed' || !op.completedAt) return [];
   const recorded = new Set((op.services || []).map(item => item.ncsp));
   const primary = op.note?.primary || op.ncsp;
-  const candidates = new Set(op.note?.secondary || []);
+  // A further surgeon's signed note (combined operation) brings its own codes.
+  const candidates = new Set([...(op.note?.secondary || []), ...(op.surgeonNotes || []).filter(note => note.signedAt).flatMap(note => [note.primary, ...note.secondary])]);
   if (!op.hif && primary) candidates.add(primary);
   return [...candidates].filter(code => !recorded.has(code) && tariffLinks.has('ncsp:' + code));
 }
@@ -155,7 +160,7 @@ export const billableVisit = encounter => billable(encounter) && encounter.type 
 
 // Every coded service of one encounter, generated from the record on the same triggers each time, plus manual entries.
 // Row ids are stable, so a coder's void or recode (a stored override) and an invoice can refer to them.
-export function serviceRows(record, encounterId, { config, orders = [], staffUpdates = [], operations = [], icu = [], oncology = [], stored = [], invoices = [], now = getDemoNow() }) {
+export function serviceRows(record, encounterId, { config, orders = [], labResults = [], staffUpdates = [], operations = [], icu = [], oncology = [], stored = [], invoices = [], now = getDemoNow() }) {
   const encounter = record.encounters.find(item => item.id === encounterId);
   if (!encounter) return [];
   const patientId = record.patient.id, rows = [];
@@ -171,20 +176,31 @@ export function serviceRows(record, encounterId, { config, orders = [], staffUpd
       let index = 0;
       for (let day = first; day <= (end < first && !encounter.providerTransferOut ? first : end); day = addDays(day, 1)) {
         while (timeline[index + 1]?.date <= day) index++;
-        const icuDay = timeline[index].ward?.split(' · ').includes('ICU');
+        const units = timeline[index].ward?.split(' · ') || [], icuDay = units.includes('ICU');
         const age = record.patient.dob ? ageOn(record.patient.dob, day) : record.patient.age;
-        add(`bed|${day}`, icuDay ? 'bedday:ICU' : 'bedday:ward', `${day}T10:00:00Z`, 'Bed day', { bedFee: covered && !icuDay && age >= 18 });
+        // The ward's department picks a department tariff (bedday:psychiatry); without one the general bed day applies.
+        // The patient bed-day fee applies on involuntary psychiatric days too (the Health Insurance Act exempts none).
+        const department = units.map(hostDepartment).find(Boolean)?.id || 'ward';
+        add(`bed|${day}`, icuDay ? 'bedday:ICU' : `bedday:${department}`, `${day}T10:00:00Z`, 'Bed day', { bedFee: covered && !icuDay && age >= 18 });
       }
     // A lab-only visit bills its tests, not a consultation.
     } else if (billableVisit(encounter)) { const remote = encounter.type === 'Outpatient' && (encounter.label === 'Virtual visit' || (record.specialties || []).some(item => item.kind === 'telemedicine' && item.encounterId === encounterId)); add('visit', remote ? 'visit:Virtual' : `visit:${encounter.type}`, encounter.start, remote ? 'Virtual visit (demo)' : `${encounter.type} visit`); }
-    for (const order of orders.filter(item => item.patientId === patientId && item.encounterId === encounterId && !/cancel/i.test(item.status || ''))) {
+    const labOrders = orders.filter(item => item.patientId === patientId && item.encounterId === encounterId);
+    const labOrderIds = new Set(labOrders.map(item => item.id));
+    const reports = new Map(labResults.filter(item => item.patientId === patientId && item.orderId && releasedStatuses.includes(item.status)).map(item => [item.orderId, item]));
+    for (const order of labOrders) {
+      const report = reports.get(order.id), cancelled = /cancel/i.test(order.status || '');
+      // Released values remain billable when cancelling the unfinished part of the order.
+      if (cancelled && !report) continue;
+      const values = report?.values || report?.qualitative;
+      const testIds = values ? orderTestIds(order).filter(id => Object.hasOwn(values, id) && values[id] !== 'Not done') : orderTestIds(order);
       const collectedAt = staffUpdates.find(item => item.id === `order:${patientId}:${order.id}` && item.role === 'laboratory')?.collectedAt;
-      for (const { id, label, key } of labBillingItems(order)) add(`lab|${order.id}|${id}`, `lab:${id}`, collectedAt || order.collectedAt || order.scheduledAt || order.createdAt, label, { tariffKey: key, ...(order.studyId ? { study: true, studyId: order.studyId, studySponsor: order.studySponsor, sponsorPayerId: order.sponsorPayerId } : {}), orderedBy: order.requestedBy || '', orderedRole: order.requesterRole || '', orderedUnit: order.requesterUnit || '' });
+      for (const { id, label, key } of labBillingItems({ ...order, testIds, material: report?.material ?? order.material })) add(`lab|${order.id}|${id}`, `lab:${id}`, report?.collectedAt || collectedAt || order.collectedAt || order.scheduledAt || order.createdAt, label, { tariffKey: key, ...(order.studyId ? { study: true, studyId: order.studyId, studySponsor: order.studySponsor, sponsorPayerId: order.sponsorPayerId } : {}), orderedBy: order.requestedBy || '', orderedRole: order.requesterRole || '', orderedUnit: order.requesterUnit || '' });
     }
     for (const event of record.events.filter(item => item.encounterId === encounterId)) {
-      if (event.type === 'laboratory') add(`ev|${event.id}`, 'lab:*', event.time, event.label);
+      if (event.type === 'laboratory' && !labOrderIds.has(event.orderId) && !/cancel/i.test(event.status || '')) add(`ev|${event.id}`, 'lab:*', event.time, event.label);
       if (event.type === 'imaging' && event.status === 'Done') add(`ev|${event.id}`, `imaging:${imagingKind(event)}`, event.performedAt || event.time, event.label, { tariffKey: eventTariffKey(event) });
-      if (event.type === 'procedure' && event.status === 'Done' && !event.operationId && !stored.some(row => row.serviceOrderId && row.serviceOrderId === event.serviceOrderId)) add(`ev|${event.id}`, 'procedure:*', event.doneAt || event.time, event.label, event.tariffId ? { tariffId: event.tariffId } : { tariffKey: eventTariffKey(event) });
+      if (event.type === 'procedure' && event.status === 'Done' && !event.operationId && !stored.some(row => row.serviceOrderId && row.serviceOrderId === event.serviceOrderId)) add(`ev|${event.id}`, event.serviceId ? 'procedure:' + event.serviceId : 'procedure:*', event.doneAt || event.time, event.label, event.tariffId ? { tariffId: event.tariffId } : { tariffKey: eventTariffKey(event) });
     }
     for (const op of operations.filter(item => item.patientId === patientId && item.encounterId === encounterId)) {
       (op.services || []).forEach((item, index) => add(`or|${op.id}|${index}`, `or:${item.code}`, item.at, item.label, { ...(item.code ? { fixedCodes: [item.code] } : {}), ...(item.tariffKey ? { tariffKey: item.tariffKey } : {}), ...(op.serviceId === 'tk-' + item.code ? { tariffId: op.serviceId } : {}) }));
@@ -239,7 +255,7 @@ export const blocking = (findings, level) => Object.entries(findings).filter(([,
 // Patient co-payment rows: a bed-day fee per calendar date (at most ten per stay) and a fee per outpatient visit.
 export function copayRows(rows, config) {
   const active = rows.filter(row => row.status === 'Active');
-  const beds = active.filter(row => row.kind === 'Bed day' && row.bedFee && row.source === 'bedday:ward' && row.serviceId !== 'bed-day-icu')
+  const beds = active.filter(row => row.kind === 'Bed day' && row.bedFee && row.source !== 'bedday:ICU' && row.serviceId !== 'bed-day-icu')
     .toSorted((a, b) => a.date.localeCompare(b.date)).slice(0, copayBedDayLimit);
   const visits = active.filter(row => row.kind === 'Visit' && row.source === 'visit:Outpatient');
   return [...beds.map(row => ({ row, source: 'copay:bedday', label: 'Bed-day fee' })), ...visits.map(row => ({ row, source: 'copay:visit', label: 'Visit fee' }))].map(({ row, source, label }) => {

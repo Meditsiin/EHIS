@@ -9,21 +9,26 @@ import { getDemoNow, tallinnDate, addDays, tests, labRouteFor, orderGroups, bloo
 import { getStaffItems, labDestination } from './staff.js';
 import { staffPicker, staffPickerValues } from './staff-search.js';
 import { staff, defaultNurse } from './care-teams.js';
-import { canAdmit, activeEncounter } from './adt.js';
+import { canAdmit, activeEncounter, pendingResultOwner } from './adt.js';
 import { isAnaesthetist, needsAnaesthetist } from './or-icu.js';
 import { barcodeSvg, readScan } from './barcode.js';
-import { showForms } from './forms.js';
+import { showForms, showNew as showNewForm } from './forms.js';
 import { plainText } from './rich-text.js';
 import {
   monitoringKind, monitoringHours, orderCatalogue, orderSection, orderBrowseGroup, searchCatalogue, orderCatalogues, patientOrders, orderKinds, orderKindLabels, canOrderServices, canOrderService, fillsService, approversOf,
-  closedServiceStatuses, functionalMeasurements, servicePriorities, formFields, listOf, fillTemplate, stayPlaceholders, bedCatalogueKeys, bookOf, studiesOf, imagingStudyOf, orderSetPlan, orderSetStudies, prerequisites, isEcg, ecgRhythms, isEcho, sedationLevels, isProcedure, isProcedureStudy,
+  closedServiceStatuses, functionalMeasurements, servicePriorities, formFields, listOf, fillTemplate, stayPlaceholders, latestInpatientStay, bedCatalogueKeys, bookOf, studiesOf, imagingStudyOf, orderSetPlan, orderSetStudies, prerequisites, isEcg, ecgRhythms, isEcho, sedationLevels, isProcedure, isProcedureStudy, joinsConsilium, canRecordMdtDecision,
 } from './orders.js';
 import { imagingModalities, imagingRegions, showImagingComposer, asksPregnancy, pregnancyStatuses, showImagingOrder } from './radiology.js';
-import { richText, h, r, icon, addButton, field, scanField, select, searchableSelect, cancel, footer, errorBox, showError, value, decimal, decimalInput, surgicalSpecimenText } from './views.js';
+import { richText, h, r, icon, addButton, menuItem, field, scanField, select, searchableSelect, cancel, footer, errorBox, showError, value, decimal, decimalInput, surgicalSpecimenText } from './views.js';
 import { studyTimeFields, readStudyTime, studyAnswerRows, prerequisiteFields, readPrerequisites, studySchedulingButton } from './study-scheduling.js';
 import { hospitals } from './wards.js';
-import { allows, fieldAccessLevel } from './permissions.js';
+import { allows, fieldAccessLevel, isNurse, isCareAssistant } from './permissions.js';
+import { canNurse, deviceType, demoDevice } from './nursing.js';
+import { canWrite as canWriteSpecialty } from './specialties.js';
+import { enabledScores } from './scores.js';
 import { orderLifecycle } from './order-context.js';
+import { releasedStatuses, resultOwner } from './lab-results.js';
+import { refersAllied, canRefer } from './referrals.js';
 
 let app = null;
 const state = () => app.state;
@@ -41,14 +46,17 @@ export function orderReuseNotice(source) {
   return `<div class="order-reuse-notice" data-order-reuse ${source.id ? `data-source-order-id="${h(source.id)}"` : ''}><p class="small"><strong>${h(t('Reused from'))}:</strong> ${h(source.label || source.id)}${source.id ? ` · ${h(source.id)}` : ''}${source.at ? ` · ${app.stamp(source.at)}` : ''}${source.by ? ` · ${h(source.by)}` : ''}</p><p class="small muted">${h(t('Review the selection, timing and indication for this patient. Previous safety answers are not reused.'))}</p><label class="check-row"><input type="checkbox" id="order-reuse-reviewed" required/>${h(t('I reviewed the reused order for this patient.'))}</label></div>`;
 }
 
-export function renderOrderLifecycle(kind, order, workItem = {}) {
+export function renderOrderLifecycle(kind, order, workItem = {}, { linkResult = false } = {}) {
   if (!app || !order) return '';
   const update = state().staffUpdates.find(item => item.id === workItem.id && item.patientId === order.patientId) || {};
   const result = kind === 'laboratory' ? state().labResults?.find(item => item.orderId === order.id && item.patientId === order.patientId) : state().imagingReports?.find(item => item.id === workItem.id);
   const status = patientOrders(order.patientId, orderData()).find(item => item.kind === kind && item.id === order.id)?.status || order.status;
   const patientRecord = app.records().find(item => item.patient.id === order.patientId), stay = patientRecord?.encounters.find(item => item.id === order.encounterId);
-  const lifecycle = orderLifecycle(kind, order, { workItem, update, result, status, acknowledgements: state().acknowledgements || [], notifications: state().outbox || [], inpatient: stay ? stay.type === 'Inpatient' && stay.status === 'Active' : Boolean(patientRecord && activeEncounter(patientRecord, 'Inpatient')) });
-  return `<section class="order-lifecycle" data-order-lifecycle><h3>${h(t('Recorded order lifecycle'))}</h3>${lifecycle.steps.length ? `<ol class="order-lifecycle-list">${lifecycle.steps.map(item => `<li><strong>${r(item.label)}</strong> · ${app.stamp(item.at)}${item.by ? ` · ${h(item.by)}` : ''}${item.reason ? `<p class="small">${r(item.reason)}</p>` : ''}</li>`).join('')}</ol>` : `<p class="small muted">${h(t('No recorded transition timestamps.'))}</p>`}${order.reusedFrom ? `<p class="small" data-order-reuse-source><strong>${h(t('Reused from'))}:</strong> ${r(order.reusedFrom.label)} \u00b7 ${h(order.reusedFrom.id)}${order.reusedFrom.at ? ' \u00b7 ' + app.stamp(order.reusedFrom.at) : ''}${order.reusedFrom.by ? ' \u00b7 ' + h(order.reusedFrom.by) : ''}</p>` : ''}${lifecycle.reason ? `<p><strong>${h(t('Reason'))}:</strong> ${r(lifecycle.reason)}</p>` : ''}<p class="small"><strong>${h(t('Next action'))}:</strong> ${h(t(lifecycle.nextAction))}${lifecycle.nextActor ? ` · ${h(t('Responsible'))}: ${r(lifecycle.nextActor)}` : ''}</p><h4>${h(t('Notification status'))}</h4>${lifecycle.notifications.length ? lifecycle.notifications.map(item => `<p class="small">${statusBadge(item.status)} ${r(item.channel)} · ${r(item.event)} · ${h(item.to)} · ${app.stamp(item.at)}</p>`).join('') : `<p class="small muted">${h(t(state().outbox === null ? 'Notification details are available to administrators.' : 'No notification is linked to this order.'))}</p>`}</section>`;
+  const reviewer = kind === 'laboratory' && result ? resultOwner(result, { orders: state().orders, records: app.records(), careTransitions: state().careTransitions }) : null;
+  const lifecycle = orderLifecycle(kind, order, { workItem, update, result, status, reviewer, acknowledgements: state().acknowledgements || [], notifications: state().outbox || [], inpatient: stay ? stay.type === 'Inpatient' && stay.status === 'Active' : Boolean(patientRecord && activeEncounter(patientRecord, 'Inpatient')) });
+  const openResult = linkResult && kind === 'laboratory' && releasedStatuses.includes(result?.status)
+    ? `<button class="secondary-button" data-text-result="${h(result.id)}">${h(t('Open result'))}</button>` : '';
+  return `<section class="order-lifecycle" data-order-lifecycle><h3>${h(t('Recorded order lifecycle'))}</h3>${lifecycle.steps.length ? `<ol class="order-lifecycle-list">${lifecycle.steps.map(item => `<li><strong>${r(item.label)}</strong> · ${app.stamp(item.at)}${item.by ? ` · ${h(item.by)}` : ''}${item.reason ? `<p class="small">${r(item.reason)}</p>` : ''}</li>`).join('')}</ol>` : `<p class="small muted">${h(t('No recorded transition timestamps.'))}</p>`}${order.reusedFrom ? `<p class="small" data-order-reuse-source><strong>${h(t('Reused from'))}:</strong> ${r(order.reusedFrom.label)} \u00b7 ${h(order.reusedFrom.id)}${order.reusedFrom.at ? ' \u00b7 ' + app.stamp(order.reusedFrom.at) : ''}${order.reusedFrom.by ? ' \u00b7 ' + h(order.reusedFrom.by) : ''}</p>` : ''}${lifecycle.reason ? `<p><strong>${h(t('Reason'))}:</strong> ${r(lifecycle.reason)}</p>` : ''}<p class="small"><strong>${h(t('Next action'))}:</strong> ${h(t(lifecycle.nextAction))}${lifecycle.nextActor ? ` · ${h(t('Responsible'))}: ${r(lifecycle.nextActor)}` : ''}</p>${openResult}${state().outbox === null ? '' : `<h4>${h(t('Notification status'))}</h4>${lifecycle.notifications.length ? lifecycle.notifications.map(item => `<p class="small">${statusBadge(item.status)} ${r(item.channel)} · ${r(item.event)} · ${h(item.to)} · ${app.stamp(item.at)}</p>`).join('') : `<p class="small muted">${h(t('No notification is linked to this order.'))}</p>`}`}</section>`;
 }
 
 export function applyOrders(target, data) {
@@ -56,9 +64,13 @@ export function applyOrders(target, data) {
 }
 
 // Chart Summary header: New order (the unified catalogue); the order list, forms and labels go in its More menu.
-export const orderControls = () => !app || state().role !== 'clinician' || !config() ? '' : canOrderServices(user()) ? addButton('New order', 'data-orders="new"') : canOrderService(user(), ecgService()) ? addButton('ECG', 'data-orders="ecg"') : '';
+export const orderControls = () => !app || state().role !== 'clinician' || !config() ? '' : canOrderServices(user()) ? addButton('New order', 'data-orders="new"')
+  : (canOrderService(user(), ecgService()) ? addButton('ECG', 'data-orders="ecg"') : '') + (canOrderService(user(), interpreterService()) ? addButton('Interpreter', 'data-orders="interpreter"') : '') + (refersAllied(user()) ? addButton('Consultation request', 'data-action="new-referral"') : '')
+  // A referrer without the order catalogue (the addiction counsellor) opens the referral form directly.
+  + (canRefer(user()) ? addButton('Referral', 'data-action="new-referral"') : '');
 // SIM13 1N15: a nurse starts an ECG herself; the order opens at once to record the tracing and mark it done.
 const ecgService = () => serviceChoices(config()).find(item => item.label === 'ECG');
+const interpreterService = () => serviceChoices(config()).find(item => item.id === 'services-interpreter');
 function startEcg() {
   const service = ecgService(), patientId = state().patientId;
   if (!service) return;
@@ -69,7 +81,14 @@ function startEcg() {
 }
 // Open orders placed on one encounter: cancelling an admission lists them and cancels them with it.
 export const openOrdersOf = (patientId, encounterId) => patientOrders(patientId, orderData()).filter(item => item.open && (encounterId === undefined || item.encounterId === encounterId));
-export const orderTools = () => app && state().role === 'clinician' && config() ? `<button class="secondary-button" data-orders="list">${h(t('Orders'))} <span class="badge neutral">${patientOrders(state().patientId, orderData()).filter(item => item.open).length}</span></button><button class="secondary-button" data-orders="forms">${h(t('Forms'))}</button><button class="secondary-button" data-orders="labels">${h(t('Wristband and labels'))}</button>` : '';
+// Use the same admission as the form's dates. Never suggest the latest stay on an older visit.
+export function employerCertificate() {
+  const stay = latestInpatientStay(record());
+  if (!stay || stay.id !== state().encounterId || record().patient.age < 18) return '';
+  const form = config().forms?.find(item => item.id === 'forms-employer-certificate');
+  return form ? menuItem(form.label, 'data-orders="employer"', { glyph: 'plus' }) : '';
+}
+export const orderTools = () => app && state().role === 'clinician' && config() ? `<button class="secondary-button" data-orders="list">${h(t('Orders'))} <span class="badge neutral">${patientOrders(state().patientId, orderData()).filter(item => item.open).length}</span></button><button class="secondary-button" data-orders="forms">${h(t('Forms'))}</button>${employerCertificate()}<button class="secondary-button" data-orders="labels">${h(t('Wristband and labels'))}</button>` : '';
 
 // ---- The patient's orders across every order type ----
 function showOrderList() {
@@ -104,9 +123,17 @@ export function showOrderDetail(kind, id) {
   const labOrder = kind === 'laboratory' && state().orders.find(order => order.id === id);
   const rows = [...(labOrder?.studyId ? [['Study', h(labOrder.studyId)], ['Study sponsor', h(labOrder.studySponsor)]] : []), ['Type', h(t(orderKindLabels[kind]))], ['Status', statusBadge(item.status)], ...(item.labRoute === 'external' ? [['Performing laboratory', h(labDestination(item))]] : []), ['Time', item.time ? app.stamp(item.time) : '–'], ['Ordered by', h(item.requester || '–')], ...(item.reason ? [['Cancellation reason', r(item.reason)]] : []), ...(item.repeatOf ? [['Repeat of', `<button class="text-button" data-order-detail="laboratory|${h(item.repeatOf)}">${h(item.repeatOf)}</button>`]] : []), ...(item.repeatedBy ? [['Repeated by', `<button class="text-button" data-order-detail="laboratory|${h(item.repeatedBy)}">${h(item.repeatedBy)}</button>`]] : []), ...(item.accession ? [['Accession number', h(item.accession)]] : [])];
   const specimen = labOrder?.surgicalSpecimen;
+  if (labOrder) rows.splice(1, 0, ['Order number', h(labOrder.id)]);
+  if (labOrder && state().role === 'clinician') {
+    const owner = pendingResultOwner(record(), id);
+    if (owner) rows.push(['Pending result', `<button type="button" class="text-button" data-care-transition="${h(owner.id)}">${h(owner.responsible)} · ${app.stamp(owner.dueAt)}</button>`]);
+    else if (item.open && ['doctor', 'resident'].includes(user()?.role) && record().encounters.length) {
+      rows.push(['Pending result', `<button type="button" class="text-button" data-care-transition-new="Pending result" data-flow-order="${h(id)}">${h(t('Follow up a pending result'))}</button>`]);
+    }
+  }
   if (specimen) rows.push(['Surgical specimens', surgicalSpecimenText(specimen)]);
   const laboratoryItem = kind === 'laboratory' ? getStaffItems({ role: 'laboratory', records: app.records(), orders: state().orders, staffUpdates: state().staffUpdates }).find(entry => entry.orderId === id && entry.patientId === state().patientId) : null;
-  app.openDialog(item.label, `${app.patientIdentity()}<dl class="source-details">${rows.map(([label, content]) => `<dt>${h(t(label))}</dt><dd>${content}</dd>`).join('')}</dl>${labOrder ? renderOrderLifecycle(kind, labOrder, laboratoryItem) : ''}${orderGuides(kind, id)}${commentThread(kind, id)}${labOrder ? addOnControls(labOrder, laboratoryItem) : ''}${errorBox()}`, `${kind === 'laboratory' ? `<button class="secondary-button" data-label-print="specimen|${h(id)}">${h(t('Print specimen label'))}</button>` : `<button class="secondary-button" data-label-print="order|${h(kind)}|${h(id)}">${h(t('Print order label'))}</button>`}${again}${native ? `<button class="secondary-button" ${native}>${h(t('Open'))}</button>` : ''}`, t(orderKindLabels[kind]));
+  app.openDialog(item.label, `${app.patientIdentity()}<dl class="source-details">${rows.map(([label, content]) => `<dt>${h(t(label))}</dt><dd>${content}</dd>`).join('')}</dl>${labOrder ? renderOrderLifecycle(kind, labOrder, laboratoryItem, { linkResult: true }) : ''}${orderGuides(kind, id)}${commentThread(kind, id)}${labOrder ? addOnControls(labOrder, laboratoryItem) : ''}${errorBox()}`, `${kind === 'laboratory' ? `<button class="secondary-button" data-label-print="specimen|${h(id)}">${h(t('Preview specimen label'))}</button>` : `<button class="secondary-button" data-label-print="order|${h(kind)}|${h(id)}">${h(t('Print order label'))}</button>`}${again}${native ? `<button class="secondary-button" ${native}>${h(t('Open'))}</button>` : ''}`, t(orderKindLabels[kind]));
 }
 export function commentThread(kind, id, patientId = state().patientId) {
   const comments = state().orderComments.find(entry => entry.patientId === patientId && entry.id === `${kind}:${id}`)?.comments || [];
@@ -146,7 +173,10 @@ function showRemoveGuide(id) {
 }
 
 // ---- New order ----
-const catalogue = () => orderCatalogue(config(), state().orIcu?.config?.services || []);
+// Each enabled score is also orderable by name (it opens the score form).
+const scoreEntries = () => enabledScores(state().patientCase?.scores).map(score => ({ id: `score:${score.id}`, type: 'score', specialty: 'Scores', group: 'Scores', label: score.label, code: score.short, open: { scoreId: score.id }, instructions: '', terms: [score.short, score.group] }));
+const catalogue = () => [...orderCatalogue(config(), state().orIcu?.config?.services || []), ...scoreEntries()]
+  .filter(entry => entry.open.specialtyKind ? canWriteSpecialty(entry.open.specialtyKind, user()) : entry.open.task ? !isCareAssistant(user()) : entry.id === 'nursing:diet' ? canWriteSpecialty('dietOrder', user()) : entry.id !== 'nursing:device-removal' || canNurse(user()) && !isCareAssistant(user()));
 const sections = {
   all: ['Quick access', 'list'],
   laboratory: ['Laboratory', 'lab'],
@@ -196,8 +226,9 @@ function browseOrders(section, entries, favourites) {
       + orderGroup('Interventional radiology', options(entries.filter(item => item.type === 'imaging' && item.procedure)))
       + orderGroup('Consultations', options(specialties), true);
   }
-  if (section === 'consultations') return orderGroup('Specialty', options(specialties), true)
-    + orderGroup('Other consultations', options(entries.filter(item => !specialtyRequest(item))));
+  // SIM16 4d1: the MDT meeting and the pharmacist review lead, ahead of the long specialty list.
+  if (section === 'consultations') return orderGroup('Other consultations', options(entries.filter(item => !specialtyRequest(item))))
+    + orderGroup('Specialty', options(specialties), true);
   return '';
 }
 
@@ -274,7 +305,7 @@ export function showNewOrder(labCommand = null) {
   });
   const protectLab = event => {
     if (!lab.dataset.changed) return;
-    const action = event.target.closest('[data-catalogue-item], [data-order-saved], [data-order-set], [data-order-again], [data-orders="settings"], [data-instructions-print]');
+    const action = event.target.closest('[data-catalogue-item], [data-pc-task-score], [data-order-saved], [data-order-set], [data-order-again], [data-orders="settings"], [data-instructions-print]');
     // SIM14 2O4: the blood products form inside the lab order returns to it after ordering.
     if (!action || action.dataset.catalogueItem?.startsWith('lab:') || action.matches('.lab-blood-order')) return;
     if (!window.confirm(t('Open another form? You can go back to your lab order before saving or closing.'))) {
@@ -417,7 +448,9 @@ function renderCatalogue(results, entries, previous, section, query) {
   const prior = section === 'previous' ? previous.filter(item => matches(item.label, orderKindLabels[item.kind])).map(item =>
     `<div class="catalogue-choice"><button data-order-again="${h(item.kind)}|${h(item.id)}"><span>${r(item.label)}<small>${item.time ? app.stamp(item.time) : ''} · ${h(item.requester || item.id)}</small></span>${statusBadge(item.status)}</button></div>`).join('') : '';
   const option = item => orderOption(item, all ? sectionName(orderSection(item)) : '');
-  const content = (query ? orderGroup('Favourites', favourites, true) + orderGroup(all ? 'All results' : sections[section][0], found.map(option).join(''))
+  const assessments = all && query.trim().length >= 2 ? app.assignableScores(query).map(score =>
+    `<div class="catalogue-choice"><button type="button" data-pc-task-new data-pc-task-score="${h(score.id)}"><span>${r(score.short)}<small>${r(score.label)}</small></span><small>${h(t('Assign assessment'))}</small></button></div>`).join('') : '';
+  const content = (query ? orderGroup('Favourites', favourites, true) + orderGroup(all ? 'All results' : sections[section][0], found.map(option).join('')) + orderGroup('Scores and scales', assessments)
     : browseOrders(section, found, favourites)) + orderGroup('Order sets', sets) + orderGroup('Previous orders', prior);
   // SIM13 4W2: a medicine, tube feed or oxygen found here opens its prescription directly.
   const drugs = all && query.length >= 3 && allows(user(), 'prescribe') ? searchFormulary(query, undefined, drug => [drug.name, recordText(drug.name)]).slice(0, 3) : [];
@@ -461,9 +494,24 @@ export function openCatalogueOrder(id) {
     if (entry.open.serviceId.startsWith('ncsp-')) app.dialog.querySelector('#or-service').add(new Option(entry.code + ' · ' + entry.label, entry.open.serviceId));
     return setValue('#or-service', entry.open.serviceId); }
   if (entry.type === 'consilium') return showConsiliumForm();
+  if (entry.type === 'pharmacist-review') return trigger({ 'data-mc': 'request-pharmacist-review' });
   if (entry.type === 'appointment') return trigger({ 'data-spc-dialysis-series': '' });
-  if (entry.type === 'blood') return trigger({ 'data-mc': 'blood-order' });
+  if (entry.type === 'blood') return trigger({ 'data-mc': entry.id === 'blood:mtp' ? 'mtp' : 'blood-order' });
+  if (entry.id === 'nursing:diet') return trigger({ 'data-spc-new': 'dietOrder' });
+  if (entry.open.specialtyKind) return trigger({ 'data-spc-new': entry.open.specialtyKind });
+  if (entry.open.task) return trigger({ 'data-pc-task-new': '', 'data-pc-task-patient': state().patientId });
+  if (entry.type === 'score') return trigger({ 'data-pc-score': entry.open.scoreId });
+  if (entry.id === 'nursing:device-removal') return showDeviceRemoval();
+  // The patient is named so a nursing view of another patient does not take the order.
+  if (entry.type === 'nursing') return trigger({ 'data-nu-problem': entry.open.diagnosisId, 'data-nu-patient': state().patientId });
   showServiceForm(entry.open.serviceId);
+}
+// SIM17 ORD-DEVRM: lists the chart patient's devices in place; "Plan removal" is handled by the nursing view.
+function showDeviceRemoval() {
+  const devices = (state().nursing?.entries || []).filter(item => item.patientId === state().patientId && item.kind === 'device' && !item.removedAt);
+  const planned = id => state().tasks?.some(task => task.status === 'open' && task.source?.deviceId === id);
+  const rows = devices.map(device => `<li class="row spread"><span><strong>${h(t(deviceType(device.typeId)?.label || device.typeId))}</strong> · ${h(demoDevice(device) ? recordText(device.site) : device.site)}</span>${planned(device.id) ? `<span class="badge neutral">${h(t('Planned'))}</span>` : `<button type="button" class="secondary-button" data-nu-plan-removal="${h(device.id)}">${h(t('Plan removal'))}</button>`}</li>`).join('');
+  app.openDialog('Remove a line, drain or catheter', `${app.patientIdentity()}${rows ? `<ul class="stack">${rows}</ul>` : `<p class="empty">${h(t('No devices in place.'))}</p>`}`, cancel('Close'), 'Nursing care');
 }
 function printInstructions(id) {
   const entry = catalogueEntry(id);
@@ -497,8 +545,8 @@ function syncServiceRepetition() {
   days.hidden = days.disabled = schedule !== 'weekdays';
 }
 function showServiceForm(serviceId, day) {
-  const current = record(), services = serviceChoices(config()).filter(item =>
-    sample || !config().nationalStudies || item.id.startsWith('tk-') || isProcedureStudy(item) || item.id === serviceId);
+  const current = record(), services = serviceChoices(config()).filter(item => canOrderService(user(), item) &&
+    (sample || !config().nationalStudies || item.id.startsWith('tk-') || isProcedureStudy(item) || item.id === serviceId));
   const service = services.find(item => item.id === serviceId) || services[0];
   app.openDialog('New service order', `<form id="service-form" class="stack">${app.patientIdentity()}<div class="field-grid">${field('Service', searchableSelect('service-id', 'Service', services.map(item => [item.id, `${r(item.label)} · ${r(item.specialty)}`]), service.id, config().nationalStudies ? 'data-reference="service"' : ''))}${encounterSelect('service-encounter', current)}${field('Priority', select('service-priority', 'Priority', servicePriorities.map(item => [item, r(item)]), 'Routine'))}</div><div id="service-scheduling"></div><div id="service-repetition" class="stack" hidden></div><div id="service-fields" class="field-grid"></div>${field('Note', `<textarea data-rich-text id="service-note" aria-label="${h(t('Note'))}" maxlength="1000" rows="2"></textarea>`)}<div id="service-instructions"></div>${errorBox()}</form>`, footer('service-form', 'Place order'), 'Service order');
   syncServiceForm(true, day);
@@ -588,13 +636,13 @@ function showSetForm(id) {
   const set = config().sets.find(item => item.id === id), current = record();
   // Same-day sets without a bed (acute sets such as Sepsis) start today and default to urgent.
   const acute = !set.dayOffset && !set.bedNights, imaging = orderSetPlan(set, config()).some(item => item.kind === 'imaging') && asksPregnancy(current.patient);
-  const extra = `${orderSetPlan(set, config()).some(item => item.kind === 'nursing') ? staffPicker('set-nurse', 'Nurse', people().filter(person => person.role === 'nurse'), (defaultNurse(people().filter(person => person.role === 'nurse'), record(), { teams: state().teams || [], assignments: state().assignments || [] }) || people().find(person => person.role === 'nurse'))?.id, { required: true }) : ''}${orderSetPlan(set, config()).some(item => item.kind === 'medication') ? field('Clinical override reason', '<input id="set-support" maxlength="300"/>') + field('Approval justification', '<input id="set-approval" maxlength="300"/>') + field('Allergy override reason', '<input id="set-allergy" maxlength="300"/>') : ''}<div class="field-grid">${field('Priority', select('set-priority', 'Priority', ['Routine', 'Urgent'].map(item => [item, h(t(item))]), acute ? 'Urgent' : 'Routine'))}${imaging ? field('Pregnancy status', select('set-pregnancy', 'Pregnancy status', [['', h(t('Choose'))], ...pregnancyStatuses.map(item => [item, h(t(item))])], '')) : ''}</div>`;
+  const extra = `${orderSetPlan(set, config()).some(item => item.kind === 'nursing') ? staffPicker('set-nurse', 'Nurse', people().filter(isNurse), (defaultNurse(people().filter(isNurse), record(), { teams: state().teams || [], assignments: state().assignments || [] }) || people().find(isNurse))?.id, { required: true }) : ''}${orderSetPlan(set, config()).some(item => item.kind === 'medication') ? field('Clinical override reason', '<input id="set-support" maxlength="300"/>') + field('Approval justification', '<input id="set-approval" maxlength="300"/>') + field('Allergy override reason', '<input id="set-allergy" maxlength="300"/>') : ''}<div class="field-grid">${field('Priority', select('set-priority', 'Priority', ['Routine', 'Urgent'].map(item => [item, h(t(item))]), acute ? 'Urgent' : 'Routine'))}${imaging ? field('Pregnancy status', select('set-pregnancy', 'Pregnancy status', [['', h(t('Choose'))], ...pregnancyStatuses.map(item => [item, h(t(item))])], '')) : ''}</div>`;
   app.openDialog(set.label, `<form id="set-form" class="stack" data-set="${h(set.id)}">${app.patientIdentity()}<p class="small muted">${h(t('Order set'))}: ${r(set.label)} · ${h(set.id)}</p><fieldset><legend>${h(t('Orders of the set'))}</legend><div class="choice-list">${listOf(set.items).map(item => `<label><input type="checkbox" name="set-item" value="${h(item)}" checked/> ${r(item)}</label>`).join('')}</div></fieldset><label class="field">${h(t('Reason for leaving orders out (deviation from the set)'))}<textarea id="set-deviation" aria-label="${h(t('Reason for leaving orders out (deviation from the set)'))}" rows="2" maxlength="500"></textarea></label><p class="small">${set.bedNights ? h(t('{nights} bed nights in {ward}', { nights: set.bedNights, ward: recordText(set.ward) })) : ''}</p><div class="field-grid">${field('Start date', `<input type="date" id="set-start" aria-label="${h(t('Start date'))}" value="${h(addDays(tallinnDate(getDemoNow()), acute ? 0 : 1))}" min="${tallinnDate(getDemoNow())}" required/>`)}${encounterSelect('set-encounter', current)}</div>${extra}${orderSetStudies(set, config()).filter(study => prerequisites(config(), study).length).map(study => `<fieldset data-set-study="${h(study.id)}"><legend>${r(study.label)}</legend><div class="field-grid">${prerequisiteFields(study, config(), {}, `set-${study.id}`, record())}</div></fieldset>`).join('')}<p class="small muted">${h(t('Every order of the set is created in one save; orders are planned {days} days after the start date and a bed is booked automatically when the set includes bed nights.', { days: set.dayOffset }))}</p>${errorBox()}</form>`, footer('set-form', 'Apply order set'), 'Order sets');
 }
 
 // ---- Consilium and tumour board ----
 function showConsiliumForm() {
-  const doctors = people().filter(canAdmit);
+  const doctors = people().filter(joinsConsilium);
   app.openDialog('Consilium or tumour board', `<form id="consilium-form" class="stack">${app.patientIdentity()}${staffPicker('consilium-participants', 'Participants', doctors, doctors.some(person => person.id === user()?.id) ? [user().id] : [], { multiple: true })}<div class="field-grid">${app.timeField('consilium-at', 'Time', Date.parse(getDemoNow()) + 86400000)}${field('Place', `<input id="consilium-place" aria-label="${h(t('Place'))}" maxlength="120" required value="${h(t('Meeting room 2 or video call'))}"/>`)}${encounterSelect('consilium-encounter', record())}</div>${field('Question', `<textarea data-rich-text id="consilium-question" aria-label="${h(t('Question'))}" maxlength="2000" rows="4" required></textarea>`)}${errorBox()}</form>`, footer('consilium-form', 'Send invitations'), 'Consilium');
 }
 function showConsilium(id) {
@@ -602,12 +650,21 @@ function showConsilium(id) {
   if (!item) return;
   state().patientId = item.patientId;
   const me = user(), mine = item.participants.find(entry => entry.id === me?.id), open = item.status === 'Invited';
-  const decisionForm = item.status === 'Completed' && item.requesterId === me?.id ? field('MDT treatment plan', `<textarea id="consilium-plan" rows="3" maxlength="2000">${h(item.decision?.plan || '')}</textarea>`) + prerequisiteFields({ kind: 'mdt', label: 'MDT decision', unit: '' }, config(), item.decision?.fields || {}, 'mdt') : '';
+  const decisionForm = canRecordMdtDecision(item, me, getDemoNow()) ? field('MDT treatment plan', `<textarea id="consilium-plan" rows="3" maxlength="2000">${h(item.decision?.plan || '')}</textarea>`) + prerequisiteFields({ kind: 'mdt', label: 'MDT decision', unit: '' }, config(), item.decision?.fields || {}, 'mdt') : '';
   const decision = item.decision ? `<h3>${h(t('MDT decision'))}</h3><p class="epi-text">${h(item.decision.plan)}</p><dl class="source-details">${Object.entries(item.decision.fields).map(([key, value]) => `<dt>${r(key)}</dt><dd>${h(value)}</dd>`).join('')}</dl><p>${h(item.decision.by)} · ${app.stamp(item.decision.at)}</p>` : '';
   app.openDialog('Consilium or tumour board', `${app.patientIdentity()}<dl class="source-details"><dt>${h(t('Status'))}</dt><dd>${statusBadge(item.status)}</dd><dt>${h(t('Time'))}</dt><dd>${app.stamp(item.at)} · ${h(item.place)}</dd><dt>${h(t('Convened by'))}</dt><dd>${h(item.requester)}</dd><dt>${h(t('Question'))}</dt><dd>${richText(item.question)}</dd>${item.participants.map(entry => `<dt>${h(nameOf(entry.id))}</dt><dd>${entry.answer ? `${richText(entry.answer)} <span class="small muted">· ${app.stamp(entry.answeredAt)}</span>` : `<span class="muted">${h(t('No answer yet'))}</span>`}</dd>`).join('')}</dl>${open && mine && !mine.answer ? field('Your answer', `<textarea data-rich-text id="consilium-answer" aria-label="${h(t('Your answer'))}" maxlength="2000" rows="3"></textarea>`) : ''}${decision}${decisionForm}${errorBox()}`,
     `${decisionForm ? `<button class="primary-button" data-consilium-action="decision" data-consilium-id="${h(item.id)}">${h(t('Save MDT decision'))}</button>` : ''}<button class="secondary-button" data-consilium-ics="${h(item.id)}">${h(t('Calendar invitation (.ics)'))}</button>${open && item.requesterId === me?.id ? `<button class="secondary-button" data-consilium-action="cancel" data-consilium-id="${h(item.id)}">${h(t('Cancel consilium'))}</button>` : ''}${open && mine && !mine.answer ? `<button class="primary-button" data-consilium-action="answer" data-consilium-id="${h(item.id)}">${h(t('Save answer'))}</button>` : ''}`, 'Consilium');
 }
 // An iCalendar invitation with every participant as an attendee, downloaded by the browser.
+// SIM16 4d: the patient's MDT meetings in the chart's discharge menu, where the team looked: invitees answer and the convener
+// records the decision there. Doctors convene a new one from the same menu.
+export function consiliumItems() {
+  if (!app || state().role !== 'clinician' || !config()) return '';
+  const me = user()?.id;
+  return (state().consilia || []).filter(item => item.patientId === state().patientId && item.status !== 'Cancelled').map(item => menuItem('MDT meeting (consilium)', `data-consilium-open="${h(item.id)}"`,
+    { state: `${app.stamp(item.at)} · ${item.status === 'Invited' && item.participants.some(entry => entry.id === me && !entry.answer) ? t('Your answer is needed') : recordText(item.status)}` })).join('')
+    + (canAdmit(user()) ? menuItem('MDT meeting (consilium)', 'data-catalogue-item="consilium"', { glyph: 'plus' }) : '');
+}
 export function consiliumIcs(item, patientName, names) {
   const stamp = value => new Date(value).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
   const escape = value => String(value).replace(/([\\;,])/g, '\\$1').replace(/\n/g, '\\n');
@@ -664,7 +721,7 @@ export function staffItemExtras(item) {
   if (item.role === 'radiology') return renderOrderLifecycle('imaging', state().imagingOrders.find(order => order.id === item.imagingOrderId), item) + (['Released', 'Cancelled'].includes(item.status) ? '' : reasonSelect('staff-reason'));
   if (!item.orderId) return '';
   const addOn = addOnControls(state().orders.find(order => order.id === item.orderId), item);
-  return `${renderOrderLifecycle('laboratory', state().orders.find(order => order.id === item.orderId), item)}${addOn}<dl class="source-details"><dt>${h(t('Ordered by'))}</dt><dd>${h(item.requester || '–')}${item.orderedAt ? ` · ${app.stamp(item.orderedAt)}` : ''}</dd>${item.statusBy ? `<dt>${h(t('Last status by'))}</dt><dd>${h(item.statusBy)} · ${app.stamp(item.statusAt)}</dd>` : ''}${item.reason ? `<dt>${h(t('Cancellation reason'))}</dt><dd>${h(item.reason)}</dd>` : ''}</dl><button class="secondary-button" data-label-print="specimen|${h(item.orderId)}|${h(item.patientId)}">${h(t('Print specimen label'))}</button>${['Released', 'Cancelled'].includes(item.status) ? '' : reasonSelect('staff-reason')}`;
+  return `${renderOrderLifecycle('laboratory', state().orders.find(order => order.id === item.orderId), item)}${addOn}<dl class="source-details"><dt>${h(t('Order number'))}</dt><dd>${h(item.orderId)}</dd><dt>${h(t('Ordered by'))}</dt><dd>${h(item.requester || '–')}${item.orderedAt ? ` · ${app.stamp(item.orderedAt)}` : ''}</dd>${item.statusBy ? `<dt>${h(t('Last status by'))}</dt><dd>${h(item.statusBy)} · ${app.stamp(item.statusAt)}</dd>` : ''}${item.reason ? `<dt>${h(t('Cancellation reason'))}</dt><dd>${h(item.reason)}</dd>` : ''}</dl><button class="secondary-button" data-label-print="specimen|${h(item.orderId)}|${h(item.patientId)}">${h(t('Preview specimen label'))}</button>${['Released', 'Cancelled'].includes(item.status) ? '' : reasonSelect('staff-reason')}`;
 }
 
 // ---- Barcode labels, wristbands and scanning ----
@@ -683,7 +740,7 @@ function showLabels() {
   app.openDialog('Wristband and labels', `<div class="print-only"><span>${h(patient.name)}</span><span>${app.stamp(getDemoNow())}</span></div><div class="eyebrow">${h(t('Wristband'))}</div>${wristbandHtml(patient)}<div class="eyebrow">${h(t('Patient labels'))}</div><div class="label-sheet">${Array.from({ length: 6 }, () => stickerHtml(patient)).join('')}</div>${awaiting.length ? `<div class="eyebrow">${h(t('Specimen labels'))}</div><div class="label-sheet">${awaiting.map(item => specimenSticker(patient, item.id)).join('')}</div>` : ''}<p class="small muted">${h(t('Code 128 barcodes. Fields shown on labels are set by administrators in Settings.'))}</p>`, `<button class="primary-button" data-print-dialog>${h(t('Print'))}</button>`, 'Labels');
 }
 function specimenSticker(patient, orderId) {
-  const order = state().orders.find(item => item.id === orderId);
+  const order = state().orders.find(item => item.id === orderId && item.patientId === patient.id);
   // An urgent order, or its cito tests, is printed in bold on the tube.
   const urgent = order?.priority === 'urgent' ? h(t('Urgent')) : order?.urgentTestIds?.length ? `${h(t('Urgent'))}: ${h(order.urgentTestIds.map(id => recordText(tests[id].shortLabel)).join(', '))}` : '';
   const external = order && (order.labRoute || labRouteFor(order.testIds?.[0] || '')) === 'external';
@@ -697,7 +754,8 @@ function printLabel(spec) {
   const patient = app.records().find(item => item.patient.id === patientId)?.patient;
   if (!patient) return;
   const body = type === 'specimen' ? specimenSticker(patient, rest[0]) : (() => { const item = patientOrders(patient.id, orderData()).find(entry => entry.kind === rest[0] && entry.id === rest[1]); return stickerHtml(patient, [r(item.label), item.time ? app.stamp(item.time) : ''], item.id); })();
-  app.openDialog(type === 'specimen' ? 'Specimen label' : 'Order label', `<div class="label-sheet">${body}</div>`, `<button class="primary-button" data-print-dialog>${h(t('Print'))}</button>`, 'Labels');
+  if (!body) return;
+  app.openDialog(type === 'specimen' ? 'Specimen label' : 'Order label', `<div class="label-sheet">${body}</div>`, `<button class="primary-button" data-print-dialog>${h(t('Print'))}</button>`, 'Labels', 'label-preview');
 }
 // Demo RFID tags: reader ids resolve to a wristband, a blood product unit and an implant.
 export const demoRfidTags = [
@@ -755,7 +813,7 @@ export function installOrders(context) {
     if (!target) return;
     const data = target.dataset;
     if (data.orderPrescribe) return app.showPrescription(data.orderPrescribe);
-    if (data.orders) return ({ list: showOrderList, new: () => showNewOrder(), ecg: startEcg, settings: showSettings, labels: showLabels, forms: showForms })[data.orders]?.();
+    if (data.orders) return ({ list: showOrderList, new: () => showNewOrder(), ecg: startEcg, interpreter: () => showServiceForm('services-interpreter'), settings: showSettings, labels: showLabels, forms: showForms, employer: () => showNewForm('forms-employer-certificate') })[data.orders]?.();
     if (data.orderSaved) { const saved = user()?.labFavorites?.find(item => item.id === data.orderSaved); if (saved) return app.showOrder({ testIds: saved.testIds, timing: 'now', priority: 'routine', reuse: { label: saved.name } }); return; }
     if (data.orderDetail) { if (data.orderPatient) state().patientId = data.orderPatient; const [kind, id] = data.orderDetail.split('|'); return showOrderDetail(kind, id); }
     if (data.orderAgain) {

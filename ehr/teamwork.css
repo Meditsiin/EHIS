@@ -1,0 +1,86 @@
+/* Teamwork uses the width of the workspace, including with a collapsed sidebar. */
+.teamwork.stack {container-type:inline-size;grid-template-columns:minmax(0,1fr);gap:16px}
+.tw-updates .icon {flex:none;width:1.125rem;height:1.125rem}
+.tw-layout,.tw-updates,.tw-pair {display:grid;grid-template-columns:minmax(0,1fr);align-items:start;gap:12px}
+.tw-content.stack {grid-template-columns:minmax(0,1fr)}
+.tw-updates:not(:has([data-reminder-panel]:not(:empty),.tw-notices)) {display:none}
+.tw-updates,.tw-pair {grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr))}
+@container (min-width:60rem) {
+  .tw-communication:has([data-reminder-panel]:not(:empty),.tw-notices) {
+    grid-template-columns:minmax(0,1fr) minmax(21rem,32%)
+  }
+  .tw-communication .tw-updates {grid-column:2;grid-row:1;grid-template-columns:minmax(0,1fr)}
+  .tw-communication .tw-content {grid-column:1;grid-row:1}
+}
+.tw-updates .panel-header,.tw-inbox .panel-header {border-bottom:1px solid var(--line)}
+.tw-updates h2 .icon {color:var(--accent)}
+.tw-notices [data-tw-more] {width:100%;padding:10px 16px}
+.tw-notices [aria-expanded=true] .icon {transform:rotate(180deg)}
+.tw-updates .work-task,.tw-inbox .work-task {flex-wrap:wrap;gap:8px 16px;padding:12px 16px;overflow-wrap:anywhere}
+.tw-updates .work-task-actions,.tw-inbox .work-task-actions {margin-left:auto;gap:8px}
+.tw-updates .text-button.row,.tw-inbox .text-button.row {gap:4px;min-height:32px}
+.tw-meta,.tw-meta.row {margin-top:4px;font-size:.8125rem;color:var(--secondary);gap:4px 12px;line-height:1.45}
+.tw-meta .icon,.teamwork .text-button .icon {width:1rem;height:1rem;flex:none}
+.tw-meta .icon {color:var(--positive)}
+.tw-message .grow {flex-basis:min(100%,20rem)}
+.tw-message.tw-unread {box-shadow:inset 3px 0 var(--accent);background:var(--hover)}
+.tw-message strong,.tw-message .source-link,.tw-patients .source-link {font-weight:650;white-space:normal;overflow-wrap:anywhere}
+.tw-message .epi-text {white-space:pre-wrap;margin:8px 0}
+.tw-updates .badge,.tw-content .badge {white-space:normal;overflow-wrap:anywhere}
+.teamwork .tw-empty {display:grid;justify-items:center;text-align:center;padding:clamp(28px,5cqi,64px) 16px;gap:16px}
+.tw-empty .empty-icon {width:56px;height:56px;margin:0;border-radius:50%}
+.tw-empty .empty-icon .icon {width:28px;height:28px}
+.tw-empty .record-action {border-color:var(--accent-border)}
+.tw-actions {display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:8px}
+.tw-handover {overflow-wrap:anywhere}
+.tw-handover>.panel-header {background:var(--surface-alt)}
+.tw-patients {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,28rem),1fr));gap:1px;background:var(--line);border-block:1px solid var(--line)}
+.tw-patients>section {background:var(--surface);padding:14px 16px}
+.tw-patients h3 {margin:0;font-size:1rem}
+.tw-patients .source-details {gap:5px 12px;margin:10px 0 0}
+.tw-task.row,.tw-order.row {margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:.875rem}
+.tw-filters.row {align-items:flex-end;gap:8px 16px}
+.tw-filters>* {max-width:100%}
+.tw-filters .check-row {background:var(--surface)}
+.tw-event {font-size:.875rem;overflow-wrap:anywhere}
+.tw-event+.tw-event {border-top:1px solid var(--line);padding-top:10px}
+.tw-calendar caption {text-align:left;color:var(--muted);font-size:.8125rem;padding-bottom:10px}
+.tw-calendar table {border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums}
+.tw-calendar :is(td,th) {min-width:1.9rem;text-align:center;padding:5px 2px;border-right:1px solid var(--line-soft);height:32px}
+.tw-calendar th,.tw-report th,.tw-stock th {font-weight:600;color:var(--secondary)}
+.tw-calendar th:first-child {position:sticky;left:0;z-index:1;background:var(--surface);text-align:left;padding-inline:8px;box-shadow:1px 0 var(--line)}
+.tw-calendar th span {display:block;font-weight:450;margin-bottom:3px}
+.tw-calendar .tw-weekend {background:var(--page)}
+.tw-calendar .tw-today {background:var(--accent-soft);color:var(--accent)}
+.tw-calendar th.tw-today {background:var(--accent);color:var(--on-accent)}
+.tw-calendar tbody tr:hover :is(td,th) {background:var(--hover)}
+.tw-calendar [data-tw-shift] {display:block;margin:auto;max-width:4rem;padding:3px 5px;background:var(--positive-soft);color:var(--positive);white-space:normal;border-radius:5px;font-size:.75rem}
+.tw-calendar [data-status="Draft"] {background:var(--accent-soft);color:var(--accent);outline:1px dashed var(--accent)}
+.tw-calendar small {display:block;color:var(--warning);min-width:6rem}
+.tw-report :is(th,td):not(:first-child) {text-align:right;font-variant-numeric:tabular-nums}
+.tw-stock .badge {line-height:1.4;overflow-wrap:normal}
+.tw-stock .tw-actions {justify-content:flex-start}
+@container (max-width:59rem) {
+  .tw-stock,.tw-report,.tw-stock tbody,.tw-report tbody {display:block}
+  :is(.tw-stock,.tw-report) thead {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  :is(.tw-stock,.tw-report) tbody tr {
+    display:grid;
+    grid-template-columns:repeat(3,minmax(0,1fr));
+    gap:10px;
+    padding-block:12px;
+    border-top:1px solid var(--line)
+  }
+  .tw-report tbody tr {grid-template-columns:repeat(2,minmax(0,1fr))}
+  :is(.tw-stock,.tw-report) td:not([data-label]) {grid-column:1 / -1}
+  :is(.tw-stock,.tw-report) tbody tr td {border:0;padding:0;text-align:left;overflow-wrap:anywhere}
+  :is(.tw-stock,.tw-report) td[data-label]::before {content:attr(data-label);display:block;font-size:.75rem;color:var(--muted);margin-bottom:4px}
+}
+@container (max-width:38rem) {
+  .tw-updates .panel-header,.tw-updates .work-task {padding:8px 12px}
+  .tw-updates .work-task {gap:4px 8px}
+  .tw-inbox .segmented {flex-wrap:wrap}
+  .tw-inbox .segmented button {white-space:normal;padding-inline:8px;flex-shrink:1;font-size:.8125rem}
+  .tw-filters>.field {width:100%}
+  .tw-patients .source-details {grid-template-columns:minmax(0,1fr);gap:2px}
+  .tw-patients dt:not(:first-child) {margin-top:6px}
+}

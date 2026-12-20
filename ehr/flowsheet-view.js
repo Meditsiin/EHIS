@@ -1,4 +1,5 @@
 // One source for the proportional overview, its selected values and the full table.
+import { doseEndLabel } from './medication-chart.js';
 import { installTableScroll } from './table-scroll.js';
 import { t, recordText } from './i18n.js';
 import { h, decimalText, icon } from './views.js';
@@ -78,7 +79,9 @@ function reading(item, point, html = false) {
 function detail(app, item, p) {
   if (p.sum) return [item.name, app.stamp(p.time) + '–' + app.time(p.until), valueText(item, p) + ' mL', p.partial && t('Partial hour')].filter(Boolean).join(' · ');
   if (p.run) return [item.name, rateLabel(item.med, p.run.rate), app.stamp(p.run.from), p.run.running ? t('Running') : app.stamp(p.run.to)].join(' · ');
-  if (p.dose !== undefined) return [app.stamp(p.time) + (p.endTime ? ' – ' + app.stamp(p.endTime) : ''), recordText(p.dose), t(p.status), p.elsewhere,
+  if (p.dose !== undefined) return [app.stamp(p.time) + (p.endTime && !p.segments ? ' – ' + app.stamp(p.endTime) : ''), recordText(p.dose), t(p.status), p.elsewhere,
+    ...(p.interruptions || []).map(event => t(event.action === 'pause' ? 'Paused' : 'Resumed') + ' ' + app.stamp(event.time)),
+    p.paused ? t('{minutes} min remaining', { minutes: p.remainingMinutes }) : p.segments && doseEndLabel(p, app.stamp(p.endTime)),
     p.status === 'Given' && p.plannedAt && Date.parse(p.plannedAt) !== Date.parse(p.time) && t('Planned {time}', { time: app.time(p.plannedAt) })].filter(Boolean).join(' · ');
   if (p.pending) return t('Sample taken {time}', { time: app.stamp(p.time) }) + ' · ' + t(p.pending);
   return [t('{parameter} at {time}: {value}', { parameter: item.name, time: app.stamp(p.time), value: valueText(item, p) }),
@@ -89,8 +92,9 @@ function cellValue(app, item, p) {
   const text = p.continuation ? '' : h(valueText(item, p)), label = h(detail(app, item, p));
   if (p.partial) return `<span class="fs-partial" title="${label}">${text}<small>${h(app.time(p.time))}–${h(app.time(p.until))}</small></span>`;
   if (p.dose !== undefined) {
-    const status = p.endTime ? `<span>${h(app.time(p.time))}–${h(app.time(p.endTime))}</span>` : p.status === 'Given' ? '' : `<span>${h(t(p.status))}</span>`;
-    const attr = `class="dose-chip ${statusClass[p.status]}" title="${label}"`;
+    const status = p.paused ? `<span>${h(t('Paused'))}</span>` : p.segments ? `<span>${h(doseEndLabel(p, app.time(p.endTime)))}</span>`
+      : p.endTime ? `<span>${h(app.time(p.time))}–${h(app.time(p.endTime))}</span>` : p.status === 'Given' ? '' : `<span>${h(t(p.status))}</span>`;
+    const attr = `class="dose-chip ${p.paused ? 'held' : statusClass[p.status]}" title="${label}"`;
     return p.doseId && !p.planned ? `<button type="button" ${attr} data-dose="${h(p.doseId)}" data-dose-med="${h(p.medicationId)}" aria-label="${h(item.name)} · ${label}">${text}${status}</button>`
       : `<span ${attr}>${text}${status}</span>`;
   }
@@ -326,7 +330,8 @@ function track(app, item, layout, selected) {
     }
     const point = Number.isFinite(p.value) ? ` data-nu-point="${iso(p.time)}"` : '';
     const dot = (cy, radius, cls) => `<circle cx="${pos}" cy="${cy}%" r="${radius}" class="flowsheet-dot ${cls}"${point}>${title}</circle>`;
-    if (p.endTime) return `<line class="fs-short-run" x1="${pos}" x2="${at(p.endTime)}" y1="50%" y2="50%">${title}</line>` + dot(50, 4, css);
+    if (p.segments || p.endTime) return (p.segments || [{ from: p.time, to: p.endTime }])
+      .map(segment => `<line class="fs-short-run" x1="${at(segment.from)}" x2="${at(segment.to)}" y1="50%" y2="50%">${title}</line>`).join('') + dot(50, 4, css);
     if (!Number.isFinite(p.value)) return dot(50, picked ? 6 : 4.5, p.warning ? 'flagged' : css);
     return dot(y(p.value), picked ? 4 : 2.8, item.flag(p, 'value') || p.warning ? 'flagged' : css) + (Number.isFinite(p.low) ? dot(y(p.low), picked ? 4 : 2.8, item.flag(p, 'low') ? 'low flagged' : 'low') : '');
   }).join('');
@@ -396,11 +401,12 @@ function latestValue(app, item) {
   const planned = next ? `<small class="fs-next">${h(med ? t('Planned {time}', { time: app.stamp(next.time) }) + ' · ' + valueText(item, next) : t('Planned collection') + ' · ' + app.stamp(next.time))}</small>` : '';
   if (!latest) return pending + planned;
   const time = latest.run && !latest.stop ? latest.run.from : latest.time;
-  const status = latest.status ? t(latest.status) : latest.run?.running && !latest.stop ? t('Running') : '';
+  const status = latest.paused ? t('Paused') : latest.status ? t(latest.status) : latest.run?.running && !latest.stop ? t('Running') : '';
   const alert = item.outside(latest) || latest.status === 'Not recorded';
   const value = reading(item, latest, true);
   const until = latest.endTime || latest.until;
-  const period = app.stamp(time) + (until ? '–' + (tallinnDate(until) === tallinnDate(time) ? app.time(until) : app.stamp(until)) : '');
+  const end = until && (tallinnDate(until) === tallinnDate(time) ? app.time(until) : app.stamp(until));
+  const period = app.stamp(time) + (end ? latest.segments ? ' · ' + doseEndLabel(latest, end) : '–' + end : '');
   const attr = latest.run ? `data-infusion="${h(latest.run.medicationId)}"` : latest.vitalsId ? `data-vitals-id="${h(latest.vitalsId)}"` : latest.doseId ? `data-dose="${h(latest.doseId)}" data-dose-med="${h(latest.medicationId)}"` : '';
   const title = h(detail(app, item, latest));
   const main = attr ? `<button type="button" class="source-link" ${attr} title="${title}">${value}</button>` : `<strong title="${title}">${value}</strong>`;

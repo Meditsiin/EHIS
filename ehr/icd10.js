@@ -11,6 +11,8 @@ export const demoIcd10 = [
   entry('A15.0', 'Tuberculosis of lung', 'Kopsutuberkuloos'),
   entry('A39.0', 'Meningococcal meningitis', 'Meningokokkmeningiit'),
   entry('B16.9', 'Acute hepatitis B', 'äge B-viirushepatiit'),
+  // SIM16: the geriatric scenario's diagnoses, so the sample catalogue finds them too.
+  entry('J10.0', 'Influenza with pneumonia, virus identified', 'Gripp koos pneumooniaga, gripiviirus tuvastatud'),
   entry('J10.1', 'Influenza with other respiratory manifestations, virus identified', 'Gripp muude hingamiselundite nähtudega, viirus tuvastatud'),
   // Infections
   entry('A09', 'Gastroenteritis and colitis of infectious origin, unspecified', 'Nakkusliku päritoluga gastroenteriit ja koliit, täpsustamata'),
@@ -49,6 +51,7 @@ export const demoIcd10 = [
   entry('E87.6', 'Hypokalaemia', 'Hüpokaleemia'),
   entry('E16.2', 'Hypoglycaemia, unspecified', 'Hüpoglükeemia, täpsustamata'),
   // Mental and nervous system
+  entry('F03', 'Unspecified dementia', 'Täpsustamata dementsus'),
   entry('F05.8', 'Other delirium (incl. postoperative delirium)', 'Muu deliirium (sh operatsioonijärgne deliirium)'),
   entry('F05.9', 'Delirium, unspecified', 'Deliirium, täpsustamata'),
   entry('F10.2', 'Alcohol dependence syndrome', 'Alkoholisõltuvus'),
@@ -104,6 +107,7 @@ export const demoIcd10 = [
   entry('K85.9', 'Acute pancreatitis, unspecified', 'Äge pankreatiit, täpsustamata'),
   entry('K92.2', 'Gastrointestinal haemorrhage, unspecified', 'Seedetrakti verejooks, täpsustamata'),
   // Skin, musculoskeletal, kidney and urinary
+  entry('L89', 'Decubitus ulcer and pressure area', 'Lamatis- e survehaavand'),
   entry('L89.1', 'Pressure ulcer, stage 2', 'Lamatis, II staadium'),
   entry('M16.9', 'Coxarthrosis, unspecified', 'Koksartroos, täpsustamata'),
   entry('M17.9', 'Gonarthrosis, unspecified', 'Gonartroos, täpsustamata'),
@@ -121,6 +125,7 @@ export const demoIcd10 = [
   entry('R10.1', 'Pain localised to upper abdomen', 'Ülakõhuvalu'),
   entry('R10.4', 'Other and unspecified abdominal pain', 'Muu ja täpsustamata kõhuvalu'),
   entry('R11', 'Nausea and vomiting', 'Iiveldus ja oksendamine'),
+  entry('R13', 'Dysphagia', 'Düsfaagia e neelamisraskus'),
   entry('R17', 'Unspecified jaundice', 'Täpsustamata ikterus'),
   entry('R33', 'Retention of urine', 'Kusepeetus'),
   entry('R42', 'Dizziness and giddiness', 'Peapööritus ja uimasus'),
@@ -131,7 +136,14 @@ export const demoIcd10 = [
   entry('R74.0', 'Elevation of levels of liver transaminase and lactic acid dehydrogenase', 'Maksa transaminaaside ja laktaatdehüdrogenaasi aktiivsuse tõus'),
   // Injuries and complications
   entry('S06.0', 'Concussion', 'Ajupõrutus'),
+  entry('S06.5', 'Traumatic subdural haemorrhage', 'Subduraalne traumaatiline hemorraagia (hematoom)'),
+  // SIM17: the polytrauma scenario's injuries, so the sample catalogue finds them too.
+  entry('S22.4', 'Multiple fractures of ribs', 'Roiete hulgimurd'),
+  entry('S27.0', 'Traumatic pneumothorax', 'Traumaatiline pneumotooraks [õhkrind]'),
+  entry('S32.8', 'Fracture of other and unspecified parts of lumbar spine and pelvis', 'Lülisamba nimmeosa ja vaagna muude ja täpsustamata osade murd'),
+  entry('S36.0', 'Injury of spleen', 'Põrnavigastus'),
   entry('S52.5', 'Fracture of lower end of radius', 'Kodarluu alaosa murd'),
+  entry('S52.6', 'Fracture of lower end of both ulna and radius', 'Küünar- ja kodarluu distaalsete otsade murd'),
   entry('S72.0', 'Fracture of neck of femur', 'Reieluukaela murd'),
   entry('T78.4', 'Allergy, unspecified', 'Allergia, täpsustamata'),
   entry('T81.4', 'Infection following a procedure', 'Protseduurijärgne infektsioon'),
@@ -248,6 +260,11 @@ export const icd10Synonyms = {
   A41: ['sepsis', 'blood poisoning', 'veremürgitus'],
   K35: ['appendicitis', 'pimesoolepõletik'],
   K80: ['gallstones', 'sapikivid', 'sapikivitõbi'],
+  // SIM17: injuries by their ward names; whole phrases, so a note mentioning the spleen or a pneumothorax alone suggests nothing.
+  S22: ['rib fracture', 'rib fractures', 'broken ribs', 'ribimurd', 'roidemurd', 'ribide murd'],
+  S27: ['traumatic pneumothorax', 'traumaatiline pneumotoraks', 'haemopneumothorax', 'hemopneumotooraks'],
+  S32: ['pelvic fracture', 'broken pelvis', 'vaagnamurd', 'vaagnaluumurd'],
+  S36: ['ruptured spleen', 'splenic injury', 'splenic rupture', 'põrnarebend'],
 };
 // Match whole words and omit simple preceding negations in either interface language.
 export function notePhrase(text, terms) {

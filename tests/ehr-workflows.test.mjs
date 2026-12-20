@@ -6,6 +6,7 @@ import { readWorkflows, workflowManual } from '../server/ehr-workflows.mjs';
 import { chatGuide, handbookTopics, selectedProcedures } from '../server/ehr-chat-guide.mjs';
 import { workflowSettings } from '../server/ehr-chat-reference.mjs';
 import { defaultOrderConfig } from '../ehr/orders.js';
+import { chatActions, chatProposal } from '../ehr/chat-actions.js';
 
 const articles = readWorkflows();
 const handbook = workflowManual(articles);
@@ -72,6 +73,165 @@ test('common questions retrieve the specific task first across roles and languag
   assert.equal(ask('How do I add a new entry?').workflows[0].labels['Uus kanne'], 'New entry');
 });
 
+test('merge instructions distinguish a marked duplicate from identifying a temporary case and retain the topic', () => {
+  for (const question of ['How do I merge patients?', 'Walk me through merging two records', 'Kuidas kaks patsienti kokku liita?', 'Kuidas ühendada topeltkirjeid?',
+    'How do I mark this patient as a duplicate?', 'What do I do with two charts for the same person?']) {
+    const help = ask(question);
+    assert.equal(help.workflow, true, question);
+    const article = help.workflows[0];
+    assert.match(article.heading, /topeltkirjete/);
+    assert.match(article.steps, /Topeltkirje aktiivne visiit/);
+    assert.equal(article.labels['Ühenda kirjega {name}'], 'Merge into {name}');
+    assert.equal(article.labels['Topelt kirjest'], 'Duplicate of');
+    assert.equal(article.labels['Võimalikud topeltkirjed'], 'Possible duplicates');
+  }
+  const temporary = ask('How do I merge a temporary patient with an existing record?').workflows[0];
+  assert.match(temporary.steps, /Säiliva isiku aktiivne/);
+  assert.equal(temporary.labels['Lisa ravijuht'], 'Add case');
+  assert.match(ask('How can I identify an unknown patient?').workflows[0].heading, /Tundmatu patsiendi/);
+  assert.match(ask('How do I get to the dialysis screen?').workflows[0].heading, /dialüüs/i);
+  assert.match(ask('How do I register an unknown patient?').workflows[0].heading, /registreerimine/);
+  assert.equal(ask('Does this patient have duplicate medications?').workflow, false);
+  assert.match(ask('How do I move a booking?').workflows[0].steps, /kalendr/i);
+  const history = ['How do I merge duplicate patients?', 'Who can do it?'].map(question => ({ question }));
+  const followUp = chatGuide({ role: 'nurse' }, 'en', 'What if it has an active visit?', history, 'chart', () => ({}));
+  assert.match(followUp.workflows[0].heading, /topeltkirjete/);
+  assert.match(ask('What if it has an active visit?', 'How do I merge a temporary patient with an existing record?').workflows[0].heading, /Tundmatu patsiendi/);
+  assert.equal(ask('What changed in the lab results?', history[0].question).workflow, false);
+});
+
+test('sharing a caseload covers team membership, patient assignment and time limits across turns', () => {
+  const history = [];
+  for (const question of [
+    'Soovin anda ligipääsu oma patsientidele ka residendile. Kuidas seda teha?',
+    'Kõigile patsientidele, kuna resident ei näe kõiki osakondi',
+    'Aga kas ma saan seda teha kaheks nädalaks?',
+  ]) {
+    const help = chatGuide({ role: 'doctor' }, 'et', question, history, 'patients', () => ({}));
+    assert.ok(help.workflow, question);
+    const [team, temporary] = help.workflows;
+    for (const step of ['Ravimeeskonnad', 'Liikmed', 'Salvesta meeskond', 'Muuda ravimeeskonda', 'Salvesta ravimeeskond', 'Minu patsiendid', 'Liikmesus ei aegu'])
+      assert.ok(team.steps.includes(step), step);
+    assert.match(temporary.steps, /168 tundi/);
+    assert.equal(help.ui.careAccess.canManageTeams, true);
+    assert.equal(help.ui.careAccess.canGrantTemporaryAccess, true);
+    history.push({ question });
+  }
+  for (const question of [
+    'How do I give a resident access to all my patients across wards for two weeks?',
+    'Kas ravimeeskonna liikmele saab määrata lõppaja?',
+    'Kuidas määran patsiendi teisele ravimeeskonnale?',
+    'How do I add a patient to a care team without changing the team’s members?',
+  ]) {
+    const help = ask(question, '', 'nurse');
+    assert.match(help.workflows[0].heading, /Ravimeeskonnad/, question);
+    assert.deepEqual(help.ui.careAccess.teamEditor, ['Patient list', 'Care teams', 'Edit', 'Members', 'Save team']);
+    assert.equal(help.ui.careAccess.canGrantTemporaryAccess, false);
+  }
+  const single = ask('How can I give temporary access to one chart without adding someone to a care team?', '', 'resident');
+  assert.match(single.workflows[0].heading, /ajutine ligipääs/);
+  assert.equal(single.ui.careAccess.canManageTeams, false);
+  for (const question of ['Only one patient for a day', 'Ainult ühele patsiendile homme']) {
+    assert.match(ask(question, history[0].question).workflows[0].heading, /ajutine ligipääs/);
+  }
+  assert.match(ask('Kas see aegub?', history[0].question).workflows[0].steps, /Liikmesus ei aegu/);
+  assert.equal(ask('Kas see viitab sepsisele?', history[0].question).workflow, false);
+  assert.equal(ask('Who is on the care team?', history[0].question).workflow, false);
+});
+
+test('complex questions find the relevant workflow before incidental matches', () => {
+  for (const [question, heading, role] of [
+    ['Kuidas näeb resident minu patsiente?', /Ravimeeskonnad/],
+    ['Kuidas anda residendile ligipääs ühele patsiendile?', /ajutine ligipääs/],
+    ['Kuidas anda patsiente üle öövalvesse?', /arstliku valve üleandmine/],
+    ['Kas resident saab ise kande allkirjastada?', /Uus kanne/],
+    ['How can I cancel a booking?', /Ambulatoorse aja broneerimine/],
+    ['How can I reschedule an urgent CT scan without a slot?', /Röntgeni,/],
+    ['How do I give a patient access to their own records?', /Portaali sisselogimine/],
+    ['Kuidas muuta patsiendi voodikohta?', /Voodikoha vahetamine/],
+    ['Kuidas saada patsiendi haigusloost PDF?', /Haigusloo väljavõte/],
+    ['Can I move a note to another chart?', /Vale patsiendi kanne/],
+    ['Patsient on juba välja kirjutatud, aga histoloogia vastus on veel tulemata. Kuidas määran vastutaja ja kuidas ta vastuse kätte saab?', /Vastutaja määramine/],
+    ['The patient is going home with biopsy results still pending. Who gets notified and where do I assign responsibility?', /Vastutaja määramine/],
+    ['Ma tegin kande vale patsiendi haiguslukku. Kuidas saan selle õige patsiendi juurde tõsta?', /Vale patsiendi kanne/],
+    ['I signed a note on the wrong chart. How do I move it and preserve the audit trail?', /Vale patsiendi kanne/],
+    ['How do I arrange a telephone follow-up without a time and blood tests before it?', /Telefonikontakt/],
+    ['Soovin määrata homseks korduvad analüüsid ja jälgida vastuseid. Kuidas seda teha?', /Korduvad analüüsid/],
+    ['How can I move an outpatient visit to an inpatient stay without losing the same case?', /Ambulatoorse visiidi või/],
+    ['Kuidas muuta ambulatoorne visiit haiglaraviks samas ravijuhus?', /Ambulatoorse visiidi või/],
+    ['How do I hand over my patients to the night doctor and when does their access end?', /arstliku valve üleandmine/],
+    ['An imaging order is urgent but there are no free slots. How do I book it?', /Röntgeni,/],
+    ['How do I change a patient’s bed without starting a new hospital stay?', /Voodikoha vahetamine/],
+    ['Kuidas patsient sama haiglaravi jooksul teise voodisse üle viia?', /Voodikoha vahetamine/],
+    ['How do I correct a signed discharge summary and send it again?', /Allkirjastatud epikriisi/],
+    ['Kuidas parandan allkirjastatud epikriisi ja saadan selle uuesti?', /Allkirjastatud epikriisi/],
+    ['How do I mark a sample as haemolysed and request a redraw?', /Hemolüüs/],
+    ['Mu patsient vajab taastusravi. Kuidas küsida logopeedi konsultatsiooni õena?', /Konsultatsiooni tellimine/, 'nurse'],
+    ['How do I configure a form that only shows some fields conditionally and test it before publishing?', /Uus struktureeritud vorm/],
+    ['How do I undo a discharge recorded in error?', /Vale hospitaliseerimine/],
+    ['How do I prescribe this medicine?', /Ravimi määramine/],
+    ['How can a nurse record a patient\'s departure after the doctor has signed the discharge summary?', /Tegelik väljakirjutamine/, 'nurse'],
+    ['I can\'t find a free slot for a colonoscopy. How do I put the patient on the waiting list?', /endoskoopia/],
+    ['How do I register a patient who has no Estonian ID code but has a foreign passport?', /Uue patsiendi/],
+    ['I need to cancel a lab order that has already been collected. Is that possible?', /Analüüsitellimuse tühistamine/],
+    ['How do I declare a ward outbreak and isolate roommates after a positive influenza test?', /Gripp/],
+    ['Patsiendil on vaja dialüüsi kolm korda nädalas. Kuidas saan teha korduvbroneeringu?', /Korduva dialüüsi/],
+    ['How do I set up recurring dialysis appointments twice a week?', /Korduva dialüüsi/],
+    ['How do I transfer a patient to a different hospital and keep the case linked?', /Teine haigla/],
+    ['How do I export this encounter for a patient and record who received it?', /Haigusloo väljavõte/],
+    ['How do I limit access to a sensitive psychiatric note so only a specific colleague can read it?', /Psühhiaatriline/],
+    ['Can a resident sign a note independently? If not, who signs it?', /Uus kanne/],
+    ['How do I create a lab order for an outpatient without an open visit?', /Vastuvõtueelne/],
+    ['I need to give a colleague access to a patient\'s chart until the end of tomorrow. What do I click?', /ajutine ligipääs/],
+  ]) {
+    const help = ask(question, '', role);
+    assert.ok(help.workflow, question);
+    assert.match(help.workflows[0]?.heading || '', heading, question);
+  }
+});
+
+test('shortcuts and prefilled drafts are restricted to the workspace, rights and validated fields', () => {
+  const doctor = { role: 'doctor', admin: true };
+  const open = (user, value, options, extra = []) => chatProposal(chatActions(user, options),
+    { action: 'open', values: [{ field: 'target', value }, ...extra] });
+  assert.ok(open(doctor, 'admin:duplicates', { attached: false }));
+  assert.ok(open(doctor, 'page:patients', { attached: false }));
+  for (const target of ['care-teams', 'new-team', 'temporary-access', 'care-assignment']) {
+    assert.ok(open(doctor, target));
+    assert.equal(open({ ...doctor, permissions: [] }, target), null);
+    assert.equal(open(doctor, target, {}, [{ field: 'memberIds', value: 'someone' }]), null);
+    assert.equal(Boolean(open(doctor, target, { attached: false })), ['care-teams', 'new-team'].includes(target));
+  }
+  assert.equal(open({ role: 'resident' }, 'new-team'), null);
+  assert.equal(open({ role: 'nurse' }, 'temporary-access'), null);
+  assert.ok(open(doctor, 'tab:specialties'));
+  assert.ok(open(doctor, 'specialty:dialysis'));
+  assert.equal(open({ role: 'physiotherapist' }, 'specialty:psychiatry'), null);
+  assert.ok(open(doctor, 'score:childpugh', { scores: {} }));
+  assert.equal(open(doctor, 'score:childpugh', { scores: { disabled: ['childpugh'] } }), null);
+  assert.equal(open(doctor, 'tab:specialties', { attached: false }), null);
+  assert.equal(open(doctor, 'duplicate', {}, [{ field: 'targetId', value: 'DEMO-2048' }]), null);
+  assert.equal(open({ role: 'nurse' }, 'admin:duplicates'), null);
+  const adminGuide = chatGuide(doctor, 'en', 'What can I do here?', [], 'admin duplicates', () => ({}));
+  assert.equal(adminGuide.ui.workspace.currentPage, 'Possible duplicates');
+  assert.ok(adminGuide.ui.workspace.administrationTabs.includes('Possible duplicates'));
+  assert.deepEqual(ask('What can I do here?', '', 'nurse').ui.workspace.administrationTabs, []);
+  assert.equal(open({ role: 'doctor', permissions: [] }, 'duplicate'), null);
+  assert.equal(open({ role: 'radiologist' }, 'tab:nursing-care'), null);
+  assert.equal(open({ role: 'laboratory' }, 'labs', { workspace: 'laboratory' }), null);
+  assert.ok(open({ role: 'laboratory' }, 'page:worklist', { workspace: 'laboratory' }));
+  const propose = (user, action, fields) => chatProposal(chatActions(user, { orderConfig: defaultOrderConfig, hospitalId: 'central' }),
+    { action, values: Object.entries(fields).map(([field, value]) => ({ field, value })) });
+  assert.ok(propose(doctor, 'order-imaging', { study: 'imaging-xr', 'img-region': 'chest' }));
+  assert.equal(propose(doctor, 'order-imaging', { study: 'unknown' }), null);
+  assert.equal(propose({ role: 'nurse' }, 'order-imaging', { study: 'imaging-xr' }), null);
+  assert.equal(propose({ role: 'nurse' }, 'refer', { 'referral-target': 'specialty:cardiology' }), null);
+  assert.ok(propose({ role: 'nurse' }, 'refer', { 'referral-target': 'specialty:speech-therapy' }));
+  assert.equal(propose(doctor, 'task', { 'pc-task-label': 'x'.repeat(121) }), null);
+  assert.deepEqual(propose(doctor, 'task', { 'pc-task-label': 'Follow up', 'pc-task-patient': 'x', 'pc-task-time': 'soon' }).values,
+    [{ field: 'pc-task-label', value: 'Follow up' }]);
+});
+
 test('imaging instructions distinguish the study, region and prescribing right from lab access', () => {
   for (const question of ['Näita, kust tellida kopsupilti', 'Kuidas tellin rindkere röntgenit?', 'Kus tellida rindkere RTG?',
     'How do I order a chest X-ray?', 'Show me where to order a CXR', 'Where do I order an X-ray of the chest?']) {
@@ -127,6 +287,7 @@ test('death documentation includes handoff, distinguishes encounter paths and re
 
 test('clinical questions and requests to act keep the ordinary chart and action path', () => {
   for (const question of ['How did the patient die?', 'Millesse suri patsient?', 'How do I treat delirium?',
+    'How do I interpret the rising creatinine?', 'Which blood tests should I order next?', 'How do I tell if a patient has sepsis?', 'Does this patient need isolation?',
     'How do I interpret the latest lab results?', 'Telli transport', 'Open a new patient']) {
     const result = ask(question, 'How do I order labs?');
     assert.equal(result.workflow, false, question);
@@ -155,6 +316,18 @@ test('workspace help follows the role, selected workspace, overridden rights and
   assert.equal(et.ui.workspace.currentPage, 'Analüüsid');
   assert.deepEqual(et.ui.workspace.conditionalPageActions, ['Uus analüüsitellimus']);
   assert.equal(ask('Why is the patient short of breath?').ui.workspace, undefined);
+});
+
+test('chat guide tells nurses they can send allied ward consultations only', () => {
+  const nurse = chatGuide({ role: 'nurse', baseRoles: ['nurse'], roles: ['nurse'] }, 'en', 'How do I refer to speech therapy?', [], 'chart', () => ({}));
+  assert.equal(nurse.ui.canSendReferral, true);
+  assert.equal(nurse.ui.referralTargets.length, 7);
+  assert.ok(nurse.ui.referralTargets.every(item => item.endsWith('Ward consultation')));
+  const doctor = chatGuide({ role: 'doctor' }, 'en', 'How do I refer?', [], 'chart', () => ({}));
+  assert.equal(doctor.ui.canSendReferral, true);
+  assert.equal(doctor.ui.referralTargets, undefined);
+  const student = chatGuide({ role: 'nurse', supervised: true }, 'en', 'How do I refer?', [], 'chart', () => ({}));
+  assert.equal(student.ui.canSendReferral, false);
 });
 
 test('forms expose approved definitions only and distinguish published, note and specialty paths', () => {

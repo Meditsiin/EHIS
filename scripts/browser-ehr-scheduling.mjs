@@ -58,8 +58,7 @@ await withEhrBrowser(async ({ browser, url }) => {
       assert.equal(await page.locator('#op-id').inputValue(), 'Cardiology', 'Explicit filters remain selected during the same login');
       await page.locator('[data-schedule-mode="studies"]').click();
       const signInAs = async userId => {
-        await page.locator('.user-menu').click();
-        await page.locator('[data-action="sign-out"]').click();
+        await page.locator('.header-actions [data-action="sign-out"]').click();
         await page.locator('.signin-accounts').waitFor();
         await page.locator(`.signin-accounts [data-user="${userId}"]`).click();
         await page.locator('#signin-submit').click();
@@ -194,8 +193,8 @@ await withEhrBrowser(async ({ browser, url }) => {
     await period('outpatient', 'month');
     const dateBeforeReport = await navigation('outpatient').getAttribute('data-scheduling-date');
     assert.deepEqual(await navigation('outpatient').locator('[data-scheduling-view]').evaluateAll(buttons => buttons.map(button => button.dataset.schedulingView)), ['day', 'week', 'month']);
-    assert.ok(await page.locator('.schedule-modes').evaluate(el => el.scrollWidth <= el.clientWidth), 'Schedule modes fit on screen');
-    const header = async () => page.locator('.schedule-heading h1, .schedule-modes').evaluateAll(elements => elements.map(el => {
+    assert.ok(await page.locator('.view-tabs').evaluate(el => el.scrollWidth <= el.clientWidth), 'Schedule modes fit on screen');
+    const header = async () => page.locator('.topbar .page-title, .view-tabs').evaluateAll(elements => elements.map(el => {
       const { x, y } = el.getBoundingClientRect();
       return [el.textContent, x, y];
     }));
@@ -327,7 +326,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     assert.equal((await page.request.get(url + '/api/ehr/patients/' + noraId + '/history')).status(), 403, 'Clinical history still requires chart access');
     assert.equal(await page.locator('[data-op-event="APT-NORA"] [data-patient]').count(), 0);
     await workarea('patients');
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('#patient-status').selectOption('all');
     await page.locator('#patient-search').fill(noraId);
     await page.locator('tr [data-patient="DEMO-2062"]').first().click();
@@ -425,7 +424,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await close();
 
     await workarea('patients');
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator(`[data-patient="${patientId}"]`).first().click();
     await page.locator('.care-nav [data-care="chart"]').click();
     const loadHistory = page.locator('[data-action="load-history"]');

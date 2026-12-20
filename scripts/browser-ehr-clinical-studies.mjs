@@ -49,7 +49,7 @@ try {
   }
   async function chart(page) {
     await workarea(page, 'patients');
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator(`[data-patient="${maya}"]`).first().click();
   }
   const care = (page, id) => page.locator(`.care-nav [data-care="${id}"]`).click();

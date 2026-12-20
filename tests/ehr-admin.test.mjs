@@ -41,9 +41,12 @@ async function fixture() {
 
 test('older field catalogues gain EF without replacing custom fields or restoring deliberate later removals', () => {
   const custom = { ...seedAdminConfig.fields[0], label: 'Custom smoking field' }, ef = seedAdminConfig.fields.find(item => item.id === 'fld-ef');
-  assert.deepEqual(migrateCatalogue('fields', [custom], 2), [custom, ef]);
-  assert.deepEqual(migrateCatalogue('fields', [custom, { ...ef, label: 'Custom EF' }], 2).map(item => item.label), [custom.label, 'Custom EF']);
-  assert.deepEqual(migrateCatalogue('fields', [custom], 3), [custom]);
+  // version 10 adds the children's safeguarding check the same way.
+  const safeguarding = seedAdminConfig.fields.find(item => item.id === 'fld-safeguarding');
+  assert.deepEqual(migrateCatalogue('fields', [custom], 2), [custom, ef, safeguarding]);
+  assert.deepEqual(migrateCatalogue('fields', [custom, { ...ef, label: 'Custom EF' }], 2).map(item => item.label), [custom.label, 'Custom EF', safeguarding.label]);
+  assert.deepEqual(migrateCatalogue('fields', [custom], 3), [custom, safeguarding]);
+  assert.deepEqual(migrateCatalogue('fields', [custom], 10), [custom]);
 });
 
 test('catalogue rules: validation, references, code history by date and CSV import', () => {
@@ -309,14 +312,41 @@ test('administrators version catalogues; forms, incidents and migration through 
     assert.equal((await jamie('/incidents', 'POST', { ...incident, relatedId: 'medication:leo-med' })).status, 400, 'Only the patient\'s own medicines and orders');
     const named = (await jamie('/incidents', 'POST', { ...incident, unit: 'Corridor', relatedId: 'medication:med-ondansetron' })).data.admin.incidents.find(item => item.related);
     assert.deepEqual([named.unit, named.related.id], ['Corridor', 'medication:med-ondansetron']);
+    const correctionPath = `/incidents/${reported.id}/correct-time`;
+    const correction = { expectedVersion: 1, time: '2026-12-04T07:26:00.000Z', reason: 'Verified against the bedside clock.' };
+    const other = await app.as('demo-piret');
+    assert.equal((await other(correctionPath, 'POST', correction)).status, 404);
+    const radiologist = await app.as('demo-indrek');
+    const restrictedChart = (await radiologist('/workspace')).data.records.find(record => record.restricted);
+    assert.ok(restrictedChart, 'The fixture includes a chart the radiologist cannot read');
+    assert.equal((await radiologist('/incidents', 'POST', { ...incident, patientId: restrictedChart.patient.id, encounterId: null })).status, 403);
+    assert.equal((await jamie(correctionPath, 'POST', { ...correction, reason: '  ' })).status, 400);
+    assert.equal((await jamie(correctionPath, 'POST', { ...correction, time: '2026-12-04T07:26:00' })).status, 400);
+    assert.equal((await jamie(correctionPath, 'POST', { ...correction, time: incident.time })).status, 400);
+    assert.equal((await jamie(correctionPath, 'POST', { ...correction, harm: 'No harm' })).status, 400);
+    response = await jamie(correctionPath, 'POST', correction);
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+    const amended = response.data.admin.incidents.find(item => item.id === reported.id);
+    assert.deepEqual([amended.time, amended.version, amended.status, amended.description], [correction.time, 2, 'Reported', incident.description]);
+    const [{ at: correctedAt, ...logEntry }] = amended.log;
+    assert.ok(Date.parse(correctedAt) >= Date.parse(reported.reportedAt));
+    assert.deepEqual(logEntry, {
+      action: 'correct-time', by: reported.reportedBy, byId: reported.reportedById,
+      previousTime: incident.time, correctedTime: correction.time, note: correction.reason,
+    });
+    assert.equal((await jamie(correctionPath, 'POST', correction)).status, 409);
     assert.equal((await jamie(`/incidents/${reported.id}/review`, 'POST', { expectedVersion: 1 })).status, 403);
-    assert.equal((await alex(`/incidents/${reported.id}/close`, 'POST', { expectedVersion: 1, note: 'x' })).status, 409);
-    await alex(`/incidents/${reported.id}/review`, 'POST', { expectedVersion: 1, note: 'Bed rails reviewed.' });
-    assert.equal((await alex(`/incidents/${reported.id}/send`, 'POST', { expectedVersion: 2 })).status, 409, 'close first');
-    await alex(`/incidents/${reported.id}/close`, 'POST', { expectedVersion: 2, note: 'Night-time check rounds added.' });
-    response = await alex(`/incidents/${reported.id}/send`, 'POST', { expectedVersion: 3 });
+    assert.equal((await alex(`/incidents/${reported.id}/close`, 'POST', { expectedVersion: 2, note: 'x' })).status, 409);
+    assert.equal((await alex(`/incidents/${reported.id}/review`, 'POST', { expectedVersion: 2, note: 'Bed rails reviewed.' })).status, 200);
+    const secondCorrection = { ...correction, expectedVersion: 3, time: '2026-12-04T07:25:00.000Z' };
+    assert.equal((await jamie(correctionPath, 'POST', secondCorrection)).status, 409);
+    assert.equal((await alex(correctionPath, 'POST', secondCorrection)).status, 200);
+    assert.equal((await alex(`/incidents/${reported.id}/send`, 'POST', { expectedVersion: 4 })).status, 409, 'close first');
+    assert.equal((await alex(`/incidents/${reported.id}/close`, 'POST', { expectedVersion: 4, note: 'Night-time check rounds added.' })).status, 200);
+    assert.equal((await alex(correctionPath, 'POST', { ...secondCorrection, expectedVersion: 5 })).status, 409);
+    response = await alex(`/incidents/${reported.id}/send`, 'POST', { expectedVersion: 5 });
     assert.match(response.data.admin.incidents[0].registry.messageId, /^PSR-DEMO-\d{6}$/);
-    assert.equal((await (await app.as('demo-piret'))('/workspace')).data.admin.incidents.length, 0);
+    assert.equal((await other('/workspace')).data.admin.incidents.length, 0);
 
     // Reset removes form values and incidents but keeps the configuration.
     response = await alex('/reset', 'POST', { reason: 'Test reset' });
@@ -391,6 +421,10 @@ test('the ward list follows the organisation structure; wards stay in department
   const unlevelled = units.map(({ level, ...unit }) => unit);
   assert.deepEqual(migrateCatalogue('orgUnits', unlevelled, 4).filter(unit => unit.level).map(unit => [unit.id, unit.level]), [['central', 'Regional hospital'], ['lakeside', 'General hospital']]);
   assert.ok(migrateCatalogue('orgUnits', unlevelled, 5).every(unit => unit.level === ''));
+  // A structure saved before the psychiatric department gains it with its ward and clinic.
+  const psychiatric = ['psychiatry', 'psych', 'clinic-psychiatry'], beforePsychiatry = units.filter(unit => !psychiatric.includes(unit.id));
+  assert.deepEqual(migrateCatalogue('orgUnits', beforePsychiatry, 10).slice(beforePsychiatry.length).map(unit => unit.id), psychiatric);
+  assert.equal(migrateCatalogue('orgUnits', beforePsychiatry, 11).length, beforePsychiatry.length);
 });
 
 test('administrators add wards in the organisation structure; wards and departments in use stay', async () => {

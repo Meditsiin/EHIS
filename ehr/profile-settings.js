@@ -6,7 +6,7 @@ export function profileFields(user) {
   const areas = navigationFor(user, 'clinician').map(area => area.id);
   const fields = {};
   if (areas.includes('patients')) {
-    fields.patientScope = ['Patient list scope', [['', 'Automatic'], ['mine', 'My patients'], ['team', 'My teams'], ['ward', 'My unit'], ['all', 'All patients']]];
+    fields.patientScope = ['Patient list scope', [['', 'Automatic'], ['mine', 'My patients'], ['ward', 'My unit'], ['all', 'All patients']]];
     fields.chartTab = ['Open charts on', [['chart', 'Summary'], ['documentation', 'Documentation'], ['medications', 'Medications'], ['lab', 'Lab results']]];
   }
   if (areas.includes('tasks') || workingRoleFor(user) === 'physiotherapist') {

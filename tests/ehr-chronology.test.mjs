@@ -45,11 +45,11 @@ test('chronology filters preserve encounter boundaries and chronological directi
   assert.equal(filterChronology(rows, { encounterId: 'missing' }).length, 0);
 });
 
-test('a completed imaging order and its final report remain separate chronological sources', () => {
-  const record = { patient: { id: 'P1' }, encounters: [], imaging: [{ id: 'R1', encounterId: 'stay', status: 'Final', time: at(4), title: 'Ultrasound' }] };
+test('a completed imaging order and its final report show as one entry filed under results', () => {
+  const record = { patient: { id: 'P1' }, encounters: [], imaging: [{ id: 'R1', encounterId: 'stay', status: 'Final', time: at(4), title: 'Ultrasound' }, { id: 'R2', encounterId: 'stay', status: 'Final', time: at(5), title: 'Outside CT' }] };
   const rows = chronologyEvents(record, [{ id: 'ORDER', type: 'imaging', imagingOrderId: 'I1', reportId: 'R1', encounterId: 'stay', time: at(1), status: 'Done' }]);
-  assert.deepEqual(filterChronology(rows, { category: 'orders' }).map(row => row.id), ['ORDER']);
-  assert.deepEqual(filterChronology(rows, { category: 'results' }).map(row => row.id), ['imaging-report-R1']);
+  assert.deepEqual(filterChronology(rows, { category: 'orders' }).map(row => row.id), []);
+  assert.deepEqual(filterChronology(rows, { category: 'results' }).map(row => row.id), ['imaging-report-R2', 'ORDER'], 'A report without an order keeps its own entry');
 });
 
 test('clinician revision details show original and saved text, actor, time and rationale safely', () => {

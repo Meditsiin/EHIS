@@ -4,11 +4,14 @@ import { foldSearch } from './search.js';
 import { t, getLanguage, recordText } from './i18n.js';
 import { installReports, renderReports } from './reports.js';
 import { showsReports } from './navigation.js';
-import { footer, richText, h, errorBox } from './views.js';
+import { footer, richText, h, errorBox, viewTabs, actionMenu } from './views.js';
 import { plainText } from './rich-text.js';
 import { privacyRequestTypes } from './interop.js';
 import { renderExchange, incidentDialog } from './hospital-incidents.js';
 import { timingResult } from './load-report.js';
+import { allows } from './permissions.js';
+import { staffPicker, staffPickerValues } from './staff-search.js';
+import { canTeamwork } from './teamwork.js';
 
 let app;
 const opsModules = ['reports', 'help', 'system'];
@@ -194,18 +197,20 @@ const alertText = alert => t({
   errors: '{count} server errors in {minutes} minutes', slow: 'Slow request: {route} took {ms} ms', backupFailed: 'Backup failed: {error}',
   backupOverdue: 'No backup for {hours} hours', databaseCheck: 'Database check failed: {result}', restored: 'Database restored from {name} (safety backup {safety})',
 }[alert.kind] || alert.kind, alert.params);
-const tabs = [['status', 'Status'], ['exchange', 'Hospital exchange'], ['database', 'Database'], ['backups', 'Backups'], ['retention', 'Archiving and retention'], ['alerts', 'Alerts'], ['performance', 'Performance']];
+const docIcons = { manual: 'help', workflows: 'clipboard', technical: 'settings', features: 'star', database: 'server', changelog: 'clock' };
+const tabs = [['status', 'Status', 'monitor'], ['exchange', 'Hospital exchange', 'send'], ['database', 'Database', 'server'], ['backups', 'Backups', 'refresh'], ['retention', 'Archiving and retention', 'clock'], ['alerts', 'Alerts', 'warning'], ['performance', 'Performance', 'chart']];
 function renderSystem() {
   if (!app.state.currentUser?.admin) return app.heading('System', '') + `<p class="empty">${h(t('Only administrators can use the system tools.'))}</p>`;
-  const controls = `<div class="segmented admin-tabs" aria-label="${h(t('System'))}">${tabs.map(([id, label]) => `<button data-ops-tab="${id}" aria-pressed="${system.tab === id}">${h(t(label))}</button>`).join('')}</div><button class="secondary-button" data-ops-action="refresh">${h(t('Refresh'))}</button>`;
+  const sections = viewTabs('ops-tab', tabs, system.tab, 'System');
+  const controls = `<button class="secondary-button" data-ops-action="refresh">${h(t('Refresh'))}</button>`;
   const error = system.error ? `<p class="dialog-error" role="alert">${h(t(system.error))}</p>` : '';
   const result = system.result && typeof system.result === 'string' ? `<p class="ops-result" role="status">${h(t(system.result))}</p>` : '';
-  if (!system.data) return app.heading('System', 'Monitoring and maintenance of this installation.', controls) + error + `<p class="empty">${h(t(system.loading ? 'Loading…' : 'No data.'))}</p>`;
+  if (!system.data) return app.heading('System', '', controls, sections) + error + `<p class="empty">${h(t(system.loading ? 'Loading…' : 'No data.'))}</p>`;
   const body = system.tab === 'exchange'
     ? (system.error && !system.exchange ? '' : renderExchange(system.exchange, app.state.environment === 'demo', { table, tiles, panel }))
     : { status: statusTab, database: databaseTab, backups: backupsTab, retention: retentionTab, alerts: alertsTab, performance: performanceTab }[system.tab]();
   const locked = app.state.environment === 'demo' ? `<p class="feedback">${h(t('Demo environment: organisation settings, staff access and system tools are read only.'))}</p>` : '';
-  return app.heading('System', 'Monitoring and maintenance of this installation.', controls) + locked + error + result + body;
+  return app.heading('System', '', controls, sections) + locked + error + result + body;
 }
 const panel = (title, body, description = '') => `<section class="panel"><div class="panel-header"><div><h2>${h(t(title))}</h2>${description ? `<p>${h(t(description))}</p>` : ''}</div></div>${body}</section>`;
 const tiles = items => `<div class="ops-tiles">${items.map(([label, value, tone = '']) => `<div class="ops-tile ${tone}"><span>${h(t(label))}</span><strong>${h(value)}</strong></div>`).join('')}</div>`;
@@ -251,36 +256,55 @@ function backupsTab() {
   const rows = data.backups.map(item => `<tr><td><code translate="no">${h(item.name)}</code></td><td>${when(item.createdAt)}</td><td>${h(t(item.reason.startsWith('Before restoring') ? 'Before a restore' : item.reason))}</td><td>${h(item.createdBy === 'System' ? t('System') : item.createdBy)}</td><td>${bytes(item.sizeBytes)}</td><td class="row wrap">${button('verify', 'Verify', item.name)}${button('restore', 'Restore', item.name)}</td></tr>`);
   const verify = system.result?.checks ? `<p class="ops-result" role="status">${h(t(system.result.ok ? 'Backup {name} verified: checksum, integrity and row counts match.' : 'Backup {name} failed verification.', { name: system.result.name }))}</p>` : '';
   const config = data.config;
-  const form = `<form id="ops-config-form" data-part="backup" class="panel-body row wrap">${field('ops-backup-hours', 'Back up every (hours, 0 = off)', config.backupIntervalHours, 'type="number" min="0" max="168" step="1" required')}${field('ops-backup-days', 'Keep backups (days)', config.backupKeepDays, 'type="number" min="1" max="3650" step="1" required')}<button class="primary-button" type="submit" ${system.loading ? 'disabled' : ''}>${h(t('Save'))}</button></form>`;
+  const form = `<form id="ops-config-form" data-part="backup" class="panel-body row wrap align-end">${field('ops-backup-hours', 'Back up every (hours, 0 = off)', config.backupIntervalHours, 'type="number" min="0" max="168" step="1" required')}${field('ops-backup-days', 'Keep backups (days)', config.backupKeepDays, 'type="number" min="1" max="3650" step="1" required')}<button class="primary-button" type="submit" ${system.loading ? 'disabled' : ''}>${h(t('Save'))}</button></form>`;
   return panel('Backups', `<div class="panel-body row wrap">${button('backup', running ? 'Backup running…' : 'Create backup now', '', running, 'primary-button')}<span class="small muted">${h(t('Folder: {folder}', { folder: data.database.backupDirectory || '—' }))}</span></div>${verify}${table(['Backup', 'Created', 'Reason', 'By', 'Size', ''], rows, 'No backups yet.')}`, 'Online copies made while the system is in use. Each is checked for integrity and described by a checksum and row counts.')
     + panel('Schedule', form, 'An hourly backup keeps at most one hour of data at risk. The newest backup is never removed.');
 }
 const reviewActions = { hold: 'Place hold', release: 'Release hold', erase: 'Erase encounter', completed: 'Mark completed', declined: 'Decline request' };
+// The privacy officer (readLogs, no system tools) reviews portal privacy requests above the audit log: patient id and type only.
+let privacyQueue = null;
+const requestText = item => h(t(privacyRequestTypes[item.kind])) + (item.details ? `<div class="small muted">${h(item.details)}</div>` : '');
+export function privacyReviewPanel() {
+  const user = app.state.currentUser;
+  if (user?.admin || !allows(user, 'readLogs')) return '';
+  if (!privacyQueue) {
+    privacyQueue = { privacyRequests: [], loading: true };
+    app.api('privacy-reviews').then(data => { privacyQueue = data; app.render(); }).catch(error => { privacyQueue = { privacyRequests: [] }; app.feedback(error.message, true); });
+  }
+  const rows = privacyQueue.privacyRequests.map((item, index) => `<tr><td>${h(item.patientId)}</td><td>${requestText(item)}</td><td>${when(item.requested)}</td>
+    <td class="row wrap"><button class="text-button" data-action="audit-patient-access" data-audit-patient="${h(item.patientId)}">${h(t('Chart access'))}</button>${button('completed', reviewActions.completed, String(index))}${button('declined', reviewActions.declined, String(index))}</td></tr>`);
+  return panel('Privacy requests', privacyQueue.loading ? `<p class="empty">${h(t('Loading…'))}</p>` : table(['Patient', 'Request type', 'Time', ''], rows, 'No open requests.'), 'Record the decision after handling the request. This does not change or transmit a chart.');
+}
 function reviewDialog(action, index) {
   const privacy = ['completed', 'declined'].includes(action);
-  const row = (privacy ? system.data.privacyRequests : system.data.retentionReview)[index];
+  const row = (privacy ? (app.state.currentUser?.admin ? system.data : privacyQueue).privacyRequests : system.data.retentionReview)[index];
   if (!row) return;
   const target = row.patientId + '/' + row.encounterId;
   const prompt = action === 'erase' ? `<p>${h(t('This permanently removes the encounter, its directly linked clinical rows and its archive. Sealed logs and historical backups remain.'))}</p>
     <label class="field">${h(t('Type {target} to confirm', { target }))}<input name="confirm" required autocomplete="off"/></label>` : '';
   const what = privacy ? t(privacyRequestTypes[row.kind]) : row.encounterId;
-  app.openDialog(reviewActions[action], `<form id="ops-review-form" class="note-form"><p>${h(row.patientId)} · ${h(what)}</p>
+  app.openDialog(reviewActions[action], `<form id="ops-review-form" class="note-form"><p>${h(row.patientId)} · ${h(what)}</p>${privacy && row.details ? `<p class="small muted">${h(row.details)}</p>` : ''}
     <label class="field">${h(t('Review reference'))}<input name="reference" maxlength="80" required autocomplete="off"/></label>
+    ${privacy ? `<label class="field">${h(t('Summary for the patient (optional)'))}<textarea name="outcome" rows="3" maxlength="500" placeholder="${h(t('Shown to the patient in the portal. The reference stays internal.'))}"></textarea></label>
+      ${staffPicker('ops-review-notify', 'Notify a colleague (optional)', app.state.demoUsers.filter(person => canTeamwork(person) && person.id !== app.state.currentUser?.id), '')}` : ''}
     ${prompt}<div class="dialog-error" role="alert" hidden></div></form>`, footer('ops-review-form', reviewActions[action]), 'System');
   app.dialog.querySelector('#ops-review-form').review = { action, row, privacy };
 }
 async function submitReview(form) {
   const { action, row, privacy } = form.review;
   const reference = form.elements.reference.value.trim();
-  const body = privacy ? { id: row.id, decision: action, reference }
+  const body = privacy ? { id: row.id, decision: action, reference, outcome: form.elements.outcome.value.trim(), notifyId: staffPickerValues(form, 'ops-review-notify')[0] || '' }
     : { action, reference, patientId: row.patientId, encounterId: row.encounterId, ended: row.ended, confirm: form.elements.confirm?.value };
   try {
-    system.data = await app.api(privacy ? 'ops/privacy-requests' : 'ops/retention', body);
-    system.result = null;
+    if (privacy && !app.state.currentUser?.admin) privacyQueue = await app.api('privacy-reviews', body);
+    else {
+      system.data = await app.api(privacy ? 'ops/privacy-requests' : 'ops/retention', body);
+      system.result = null;
+    }
     app.closeDialog(true);
     if (action === 'erase') app.applyWorkspace(await app.api('workspace'));
     app.render();
-    app.feedback(system.data.result.pendingFiles ? 'Archive removal pending. Maintenance will retry.' : 'Review recorded.');
+    app.feedback(system.data?.result?.pendingFiles ? 'Archive removal pending. Maintenance will retry.' : 'Review recorded.');
   } catch (error) {
     const box = form.querySelector('[role="alert"]');
     box.textContent = t(error.message);
@@ -296,7 +320,7 @@ function retentionTab() {
   const list = table(['Patient', 'Encounter', 'Archived', 'Rule'], archived.map(item => `<tr><td>${h(app.patientName(item.patientId))}</td><td translate="no">${h(item.encounterId)}</td><td>${when(item.archivedAt)}</td><td>${h(item.icd10Prefix || t('Any code'))} · ${h(t('{months} months', { months: item.monthsAfterClosure }))}</td></tr>`), 'No archived encounters.');
   const reviews = (system.data.retentionReview || []).map((item, index) => `<tr><td>${h(item.patientId)}</td><td>${h(item.encounterId)}</td><td>${when(item.ended)}</td>
     <td>${item.state === 'hold' ? button('release', reviewActions.release, String(index)) : button('hold', reviewActions.hold, String(index)) + button('erase', reviewActions.erase, String(index))}</td></tr>`);
-  const requests = (system.data.privacyRequests || []).map((item, index) => `<tr><td>${h(item.patientId)}</td><td>${h(t(privacyRequestTypes[item.kind]))}</td><td>${when(item.requested)}</td>
+  const requests = (system.data.privacyRequests || []).map((item, index) => `<tr><td>${h(item.patientId)}</td><td>${requestText(item)}</td><td>${when(item.requested)}</td>
     <td>${button('completed', reviewActions.completed, String(index))}${button('declined', reviewActions.declined, String(index))}</td></tr>`);
   return panel('Retention periods', form, 'Maintenance flags eligible cases for review. Only an explicit decision can erase an encounter.')
     + panel('Privacy requests', table(['Patient', 'Request type', 'Time', ''], requests, 'No open requests.'), 'Record the decision after handling the request. This does not change or transmit a chart.')
@@ -428,13 +452,15 @@ export function helpArticle(id, markdown) {
 }
 function renderHelp() {
   const docs = help.documents || [];
-  const list = `<nav class="ops-doc-list" aria-label="${h(t('Documents'))}">${docs.map(item => `<button class="ops-doc-link" data-ops-doc="${h(item.id)}" aria-pressed="${help.selected === item.id && !help.query}"><strong>${h(t(item.title))}</strong><small>${h(item.language === 'et' ? 'Eesti' : 'English')}</small></button>`).join('')}</nav>`;
+  const tabs = docs.length ? viewTabs('ops-doc', docs.map(item => [item.id, item.title, docIcons[item.id] || 'note']), help.query ? '' : help.selected, 'Documents') : '';
   const hits = searchHits();
   const content = help.error ? `<p class="dialog-error" role="alert">${h(t(help.error))}</p>`
     : hits ? `<section class="panel"><div class="panel-header"><h2>${h(t('{count} sections found', { count: hits.length }))}</h2></div><ul class="ops-list">${hits.slice(0, 40).map(hit => `<li><button class="text-button" data-ops-hit="${h(hit.item.id)}#${h(slug(hit.section.heading))}" lang="${h(hit.item.language)}">${h(hit.section.heading || t(hit.item.title))}</button><span class="small muted">${h(t(hit.item.title))}</span><p class="small ops-snippet" lang="${h(hit.item.language)}">${h(hit.snippet)}</p></li>`).join('')}</ul></section>`
     : help.texts[help.selected] ? `<article class="panel ops-doc" lang="${h(docs.find(item => item.id === help.selected)?.language || 'en')}">${helpArticle(help.selected, help.texts[help.selected])}</article>` : `<p class="empty">${h(t('Loading…'))}</p>`;
-  const controls = `<label class="field ops-help-search"><span class="sr-only">${h(t('Search the documentation'))}</span><input id="ops-help-search" type="search" maxlength="100" value="${h(help.query)}" placeholder="${h(t('Search the documentation'))}"/></label><button class="secondary-button" data-reference-browser>${h(t('Reference data'))}</button><button class="secondary-button" data-ops-downtime>${h(t('Download downtime snapshot'))}</button><button class="secondary-button" data-ops-action="print-doc">${h(t('Print or save as PDF'))}</button>`;
-  return app.heading('Help', '', controls) + `<div class="ops-help">${list}<div>${content}</div></div>`;
+  const search = `<label class="field ops-help-search"><span class="sr-only">${h(t('Search the documentation'))}</span><input id="ops-help-search" type="search" maxlength="100" value="${h(help.query)}" placeholder="${h(t('Search the documentation'))}"/></label>`;
+  // Printing is the common action; reference data and the downtime snapshot are occasional.
+  const controls = `<button class="secondary-button" data-ops-action="print-doc" title="${h(t('Print or save as PDF'))}">${h(t('Print'))}</button>${actionMenu(`<button type="button" data-reference-browser>${h(t('Reference data'))}</button><button type="button" data-ops-downtime>${h(t('Download downtime snapshot'))}</button>`, 'secondary-button')}`;
+  return app.heading('Help', '', controls, tabs) + `<div class="stack ops-help">${search}${content}</div>`;
 }
 
 // --- Banner: environment (outside production) and the maintenance notice ---
@@ -478,7 +504,8 @@ export const encounterBadge = encounter => encounter.archived ? `<span class="op
 
 // --- Case export: chosen sections of one encounter (or all), optionally anonymised, as a printout or a JSON file ---
 const exportSections = [['patient', 'Patient details'], ['diagnoses', 'Diagnoses'], ['notes', 'Documentation'], ['medications', 'Medications'], ['results', 'Lab results'], ['events', 'Events and orders'], ['imaging', 'Imaging']];
-export const exportAction = () => app.state.role === 'clinician' && app.record() ? `<button class="secondary-button" data-ops-export>${h(t('Export case'))}</button>` : '';
+// SIM16 decision 10: exporting a case (or all encounters) needs the whole-record export right.
+export const exportAction = () => app.state.role === 'clinician' && app.record() && allows(app.state.currentUser, 'exportRecord') ? `<button class="secondary-button" data-ops-export>${h(t('Export case'))}</button>` : '';
 function exportDialog() {
   const record = app.record(), encounters = record.encounters;
   const selected = app.state.encounterId && app.state.encounterId !== 'all' ? app.state.encounterId : 'all';
@@ -534,7 +561,10 @@ async function runExport(form) {
       publicState.exportTemplates = [...(publicState.exportTemplates || []).filter(item => item.name !== templateName), template];
     } catch (error) { notice.textContent = t(error.message); notice.hidden = false; return; }
   }
-  const extract = await caseExtract(app.record(), options);
+  // The server checks exportRecord and logs the disclosure before handing over the whole record.
+  let record;
+  try { ({ record } = await app.api(`patients/${encodeURIComponent(app.record().patient.id)}/extract`)); } catch (error) { notice.textContent = t(error.message); notice.hidden = false; return; }
+  const extract = await caseExtract(record, options);
   const name = `case-${extract.patientId}-${options.encounterId}`;
   if (form.querySelector('[name="ops-export-format"]:checked').value === 'json') download(`${name}.json`, JSON.stringify(extract, null, 2), 'application/json');
   else printExtract(extract);

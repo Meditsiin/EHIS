@@ -3,11 +3,10 @@ import { footer, richText, dictationButton, decimal, decimalInput, errorBox } fr
 import { consultationOrigin, consultationRoute } from './consultation-coverage.js';
 import { allocationActions, consultationRole, routingText, supervisorNeedsAccess } from './consultation-queue.js';
 import { staff } from './care-teams.js';
-import { allows } from './permissions.js';
+import { allows, referralAnswerKinds, isNurse } from './permissions.js';
 import { reminderButton } from './reminder-view.js';
 import { activeEncounter, getDemoNow } from './model.js';
 import { staffPicker, staffPickerValues } from './staff-search.js';
-
 export const referralPriorities = ['Routine', 'Same day', 'Urgent'];
 const dueHours = { Routine: 72, 'Same day': 8, Urgent: 2 };
 const openStatuses = ['Requested', 'Accepted'];
@@ -17,11 +16,17 @@ export const referralSpecialties = [
   { id: 'cardiology', label: 'Cardiology', memberIds: ['demo-eleri', 'demo-peeter'] },
   { id: 'gastroenterology', label: 'Gastroenterology', memberIds: ['demo-siim'] },
   { id: 'physiotherapy', label: 'Physiotherapy', memberIds: ['demo-katrin'] },
+  // SIM16: allied health rotas; each therapist answers with their own discipline's note.
+  { id: 'speech-therapy', label: 'Speech and language therapy', memberIds: ['demo-slt'] },
+  { id: 'occupational-therapy', label: 'Occupational therapy', memberIds: ['demo-ot'] },
+  { id: 'dietetics', label: 'Dietetics', memberIds: ['demo-dietitian'] },
+  { id: 'social-work', label: 'Social work', memberIds: ['demo-social'] },
   { id: 'clinical-nutrition', label: 'Clinical nutrition', memberIds: ['demo-siim'] },
-  { id: 'orthopaedics', label: 'Orthopaedics and traumatology', memberIds: ['demo-mart'] },
+  { id: 'orthopaedics', label: 'Orthopaedics and traumatology', memberIds: ['demo-mart', 'demo-ortho'] },
   { id: 'general-surgery', label: 'General surgery', memberIds: ['demo-mart'] },
+  { id: 'oncology', label: 'Oncology', memberIds: ['demo-sirje'] },
   { id: 'anaesthesiology', label: 'Anaesthesiology', memberIds: ['demo-liis'] },
-  { id: 'intensive-care', label: 'Intensive care', memberIds: ['demo-liis'] },
+  { id: 'intensive-care', label: 'Intensive care', memberIds: ['demo-liis', 'demo-intensivist'] },
   { id: 'infectious-diseases', label: 'Infectious diseases', memberIds: ['demo-siim'] },
   { id: 'nephrology', label: 'Nephrology', memberIds: ['demo-mihkel'] },
   { id: 'vascular-surgery', label: 'Vascular surgery', memberIds: ['demo-mart'] },
@@ -30,14 +35,24 @@ export const referralSpecialties = [
   // SIM14: the obstetrician and the neonatologist.
   { id: 'obstetrics', label: 'Obstetrics', memberIds: ['demo-helenorg'] },
   { id: 'neonatology', label: 'Neonatology', memberIds: ['demo-marko'] },
+  // SIM17: the paediatrician.
+  { id: 'paediatrics', label: 'Paediatrics', memberIds: ['demo-paed'] },
+  // Psychiatry, with the clinical psychologist and the addiction counsellor answering with their own notes.
+  { id: 'psychiatry', label: 'Psychiatry', memberIds: ['demo-psychiatrist'] },
+  { id: 'psychology', label: 'Clinical psychology', memberIds: ['demo-psychologist'] },
+  { id: 'addiction-counselling', label: 'Addiction counselling', memberIds: ['demo-addiction'] },
 ];
 export const referralTargetTypes = ['specialty', 'colleague', 'outpatient', 'external'];
 // Risk factors an outpatient (waiting list) referral can carry with its procedure.
 export const referralRiskFactors = ['Anticoagulant or antiplatelet treatment', 'Previous gastrointestinal bleeding', 'Diabetes', 'Heart or lung disease', 'Kidney failure', 'Allergy to sedation or contrast', 'Pregnancy'];
 // r5: fictional institutions outside the hospital; requests to them go through a demo exchange, answered by hand.
-export const externalInstitutions = [{ id: 'lakeside', label: 'Uku General Hospital' }, { id: 'north-coast', label: 'Ilmarine General Hospital' }, { id: 'harbour-rehab', label: 'Koit General Hospital' }];
+export const externalInstitutions = [{ id: 'lakeside', label: 'Uku General Hospital' }, { id: 'north-coast', label: 'Ilmarine General Hospital' }, { id: 'harbour-rehab', label: 'Koit General Hospital' }, { id: 'addiction-service', label: 'Outpatient addiction service (demo)' }, { id: 'liver-unit', label: 'University Liver Unit (demo)' }];
 
 export const canRefer = user => allows(user, 'refer');
+// SIM16 1a: a registered nurse asks allied health directly (the speech therapist after a failed swallow screen), as a ward consultation only.
+export const alliedReferralIds = ['physiotherapy', 'speech-therapy', 'occupational-therapy', 'dietetics', 'social-work', 'psychology', 'addiction-counselling'];
+export const refersAllied = user => !canRefer(user) && isNurse(user) && !user?.supervised;
+export const canReferTo = (user, targetType, targetId) => canRefer(user) || refersAllied(user) && targetType === 'specialty' && alliedReferralIds.includes(targetId);
 export const referralColleagues = user => staff.filter(person => ['doctor', 'resident', 'physiotherapist'].includes(person.role) && person.id !== user?.id);
 // Organisation settings (settings.js) can change how soon each priority is due.
 const dueSettings = { Routine: 'referralHoursRoutine', 'Same day': 'referralHoursSameDay', Urgent: 'referralHoursUrgent' };
@@ -122,17 +137,25 @@ function readReferralTarget(ctx, id) {
   if (!person) { ctx.dialog.querySelector('#' + id + '-colleague-search').reportValidity(); return null; }
   return ['colleague', person];
 }
+// A consult requested from an emergency visit defaults to Urgent; other visits to Routine.
+export const visitPriority = (record, encounterId) => record.encounters.find(item => item.id === encounterId)?.type === 'Emergency' ? 'Urgent' : 'Routine';
 function showReferralForm(ctx) {
   const { state, h, t, r } = ctx, record = ctx.record();
-  if (state.role !== 'clinician' || !canRefer(state.currentUser)) return;
+  const alliedOnly = refersAllied(state.currentUser);
+  if (state.role !== 'clinician' || !canRefer(state.currentUser) && !alliedOnly) return;
   const encounterId = record.encounters.some(item => item.id === state.encounterId) ? state.encounterId : (activeEncounter(record) || record.encounters[0]).id;
   const group = (label, items) => `<optgroup label="${h(t(label))}">${items.map(([value, text]) => `<option value="${h(value)}">${text}</option>`).join('')}</optgroup>`;
-  const targets = group('Ward consultation', referralSpecialties.map(item => [`specialty:${item.id}`, `${r(item.label)} · ${h(t('Ward consultation'))}`])) + `<option value="colleague">${h(t('Named colleague'))}</option>` + group('Outpatient clinic', referralSpecialties.map(item => [`outpatient:${item.id}`, `${r(item.label)} · ${h(t('Outpatient clinic'))}`])) + group('External institution (demo)', externalInstitutions.map(item => [`external:${item.id}`, r(item.label)]));
-  ctx.openDialog('New referral', `<form id="referral-form" class="note-form">${ctx.patientIdentity()}<div class="field-grid"><label class="field">${h(t('Send to'))}<span class="select-wrap"><select data-searchable id="referral-target" aria-label="${h(t('Send to'))}">${targets}</select></span></label>${staffPicker('referral-target-colleague', 'Named colleague', referralColleagues(state.currentUser), null, { required: true })}<label class="field">${h(t('Named consultant (optional)'))}<span class="select-wrap"><select id="referral-consultant" aria-label="${h(t('Named consultant (optional)'))}"></select></span></label><label class="field">${h(t('Priority'))}<span class="select-wrap"><select id="referral-priority" aria-label="${h(t('Priority'))}">${referralPriorities.map(item => `<option value="${h(item)}">${r(item)} · ${h(t('within {hours} h', { hours: referralHours(item, state.settings) }))}</option>`).join('')}</select></span></label></div><div id="referral-routing" class="small"></div><div id="referral-duplicate"></div><label class="field">${h(t('Encounter'))}<span class="select-wrap"><select data-searchable id="referral-encounter" aria-label="${h(t('Encounter'))}">${record.encounters.map(item => `<option value="${h(item.id)}" ${item.id === encounterId ? 'selected' : ''}>${r(item.label)}</option>`).join('')}</select></span></label><label class="field">${h(t('Question'))}<textarea data-rich-text id="referral-question" aria-label="${h(t('Question'))}" maxlength="2000" rows="5" required></textarea></label>${dictationButton('referral-question')}<fieldset class="field"><legend>${h(t('Waiting list (outpatient clinic only)'))}</legend><label class="field">${h(t('Procedure'))}<input id="referral-procedure" aria-label="${h(t('Procedure'))}" maxlength="120" autocomplete="off"/></label><div class="choice-list">${referralRiskFactors.map(item => `<label><input type="checkbox" name="referral-risk" value="${h(item)}"/><span>${r(item)}</span></label>`).join('')}</div></fieldset>${consultationFieldInputs(ctx)}${errorBox('referral-error')}</form>`, footer('referral-form', 'Send referral'), 'Referral');
+  const targets = group('Ward consultation', referralSpecialties.filter(item => !alliedOnly || alliedReferralIds.includes(item.id)).map(item => [`specialty:${item.id}`, `${r(item.label)} · ${h(t('Ward consultation'))}`])) + (alliedOnly ? '' : `<option value="colleague">${h(t('Named colleague'))}</option>` + group('Outpatient clinic', referralSpecialties.map(item => [`outpatient:${item.id}`, `${r(item.label)} · ${h(t('Outpatient clinic'))}`])) + group('External institution (demo)', externalInstitutions.map(item => [`external:${item.id}`, r(item.label)])));
+  ctx.openDialog('New referral', `<form id="referral-form" class="note-form">${ctx.patientIdentity()}<div class="field-grid"><label class="field">${h(t('Send to'))}<span class="select-wrap"><select data-searchable id="referral-target" aria-label="${h(t('Send to'))}">${targets}</select></span></label>${staffPicker('referral-target-colleague', 'Named colleague', referralColleagues(state.currentUser), null, { required: true })}<label class="field">${h(t('Named consultant (optional)'))}<span class="select-wrap"><select id="referral-consultant" aria-label="${h(t('Named consultant (optional)'))}"></select></span></label><label class="field">${h(t('Priority'))}<span class="select-wrap"><select id="referral-priority" aria-label="${h(t('Priority'))}">${referralPriorities.map(item => `<option value="${h(item)}"${item === visitPriority(record, encounterId) ? ' selected' : ''}>${r(item)} · ${h(t('within {hours} h', { hours: referralHours(item, state.settings) }))}</option>`).join('')}</select></span></label></div><div id="referral-routing" class="small"></div><div id="referral-duplicate"></div><label class="field">${h(t('Encounter'))}<span class="select-wrap"><select data-searchable id="referral-encounter" aria-label="${h(t('Encounter'))}">${record.encounters.map(item => `<option value="${h(item.id)}" ${item.id === encounterId ? 'selected' : ''}>${r(item.label)}</option>`).join('')}</select></span></label><label class="field">${h(t('Question'))}<textarea data-rich-text id="referral-question" aria-label="${h(t('Question'))}" maxlength="2000" rows="5" required></textarea></label>${dictationButton('referral-question')}<fieldset id="referral-waiting-list" class="field"><legend>${h(t('Waiting list (outpatient clinic only)'))}</legend><label class="field">${h(t('Procedure'))}<input id="referral-procedure" aria-label="${h(t('Procedure'))}" maxlength="120" autocomplete="off"/></label><div class="choice-list">${referralRiskFactors.map(item => `<label><input type="checkbox" name="referral-risk" value="${h(item)}"/><span>${r(item)}</span></label>`).join('')}</div></fieldset>${consultationFieldInputs(ctx)}${errorBox('referral-error')}</form>`, footer('referral-form', 'Send referral'), 'Referral');
   installReferralTarget(ctx, 'referral-target');
   const target = ctx.dialog.querySelector('#referral-target'), sync = () => syncReferralForm(ctx);
   target.addEventListener('change', sync);
-  ctx.dialog.querySelector('#referral-encounter').addEventListener('change', sync);
+  ctx.dialog.querySelector('#referral-encounter').addEventListener('change', event => {
+    const priority = ctx.dialog.querySelector('#referral-priority');
+    if (!priority.dataset.picked) priority.value = visitPriority(record, event.target.value);
+    sync();
+  });
+  ctx.dialog.querySelector('#referral-priority').addEventListener('change', event => { event.target.dataset.picked = 'true'; });
   ctx.dialog.querySelector('[data-staff-value="referral-target-colleague"]')?.addEventListener('change', sync);
   sync();
   ctx.dialog.querySelector('#referral-question').focus();
@@ -143,6 +166,7 @@ function syncReferralForm(ctx) {
   const origin = consultationOrigin(ctx.record(),ctx.dialog.querySelector('#referral-encounter').value,state.currentUser);
   const route = consultationRoute({targetType:type,targetId:id,origin},[...(state.teamwork?.coverage || []), ...(state.teamwork?.absences || [])],state.demoUsers);
   ctx.dialog.querySelector('#referral-routing').innerHTML = route ? routingText(route,state) : '';
+  ctx.dialog.querySelector('#referral-waiting-list').hidden = type !== 'outpatient';
   const select = ctx.dialog.querySelector('#referral-consultant'), members = route ? [] : serviceConsultants(type, id);
   if (select.dataset.target !== `${type}:${id}`) {
     select.dataset.target = `${type}:${id}`;
@@ -185,8 +209,8 @@ function showReferral(id, ctx) {
   const forward = canForwardReferral(referral, user) && open ? `<details class="referral-forward"><summary>${h(t('Forward to another filler'))}</summary><label class="field">${h(t('Send to'))}<span class="select-wrap"><select data-searchable id="referral-forward-target" aria-label="${h(t('Send to'))}">${referralSpecialties.map(item => `<option value="specialty:${h(item.id)}">${r(item.label)}</option>`).join('')}<option value="colleague">${h(t('Named colleague'))}</option></select></span></label>${staffPicker('referral-forward-target-colleague', 'Named colleague', referralColleagues(user), null, { required: true })}<label class="field">${h(t('Note'))}<input id="referral-forward-note" aria-label="${h(t('Note'))}" maxlength="500"/></label><button class="secondary-button" data-referral-action="forward" data-referral-id="${h(referral.id)}">${h(t('Forward'))}</button></details>` : '';
   const external = requester && open && referral.targetType === 'external' ? `<label class="field">${h(t('Answer from the external institution'))}<textarea data-rich-text id="referral-external-answer" aria-label="${h(t('Answer from the external institution'))}" maxlength="2000" rows="3"></textarea></label><button class="secondary-button" data-referral-action="external-answer" data-referral-id="${h(referral.id)}">${h(t('Record external answer (demo)'))}</button>` : '';
   // SIM13 0S13: a consultation note already signed without the request is linked as its answer instead of writing it again.
-  const linkable = recipient && open && !pending && (!referral.routing || referral.status === 'Accepted') ? record.notes.filter(item => item.status === 'Signed' && item.authorId === user?.id && ['consultation', 'physiotherapy'].includes(item.kind) && !state.referrals.some(other => other.noteId === item.id)) : [];
-  const link = linkable.length ? `<details class="referral-forward"><summary>${h(t('Link a signed note as the answer'))}</summary><label class="field">${h(t('Note'))}<span class="select-wrap"><select id="referral-link-note" aria-label="${h(t('Note'))}">${linkable.toReversed().map(item => `<option value="${h(item.id)}">${stamp(item.time)} · ${h(String(item.body || '').replace(/<[^>]*>/g, ' ').trim().slice(0, 60))}</option>`).join('')}</select></span></label><button class="secondary-button" data-referral-action="link-note" data-referral-id="${h(referral.id)}">${h(t('Link as answer'))}</button></details>` : '';
+  const linkable = recipient && open && !pending && (!referral.routing || referral.status === 'Accepted') ? record.notes.filter(item => item.status === 'Signed' && item.authorId === user?.id && referralAnswerKinds.includes(item.kind) && !state.referrals.some(other => other.noteId === item.id)) : [];
+  const link = linkable.length ? `<details class="referral-forward" open><summary>${h(t('Link a signed note as the answer'))}</summary><label class="field">${h(t('Note'))}<span class="select-wrap"><select id="referral-link-note" aria-label="${h(t('Note'))}">${linkable.toReversed().map(item => `<option value="${h(item.id)}">${stamp(item.time)} · ${h(String(item.body || '').replace(/<[^>]*>/g, ' ').trim().slice(0, 60))}</option>`).join('')}</select></span></label><button class="secondary-button" data-referral-action="link-note" data-referral-id="${h(referral.id)}">${h(t('Link as answer'))}</button></details>` : '';
   const reason = open && (recipient || requester) ? `<label class="field">${h(t(recipient ? 'Reason for declining' : 'Cancellation reason (optional)'))}<textarea id="referral-reason" aria-label="${h(t('Reason'))}" maxlength="500" rows="2"></textarea></label>` : '';
   const actions = [
     consultation(referral) ? reminderButton(user, referral.patientId) : '',
@@ -229,7 +253,9 @@ function answerReferral(id, ctx) {
   if (!referral) return;
   state.patientId = referral.patientId;
   const draft = pendingAnswer(referral, ctx.record().notes);
-  ctx.showNoteComposer('consultation', draft?.status === 'Draft' && draft.authorId === state.currentUser?.id ? draft : null, referral);
+  // SIM17 REF-TEXT: answering from an open note composer keeps the text already typed there.
+  const typed = ctx.dialog.open && ctx.dialog.querySelector('#note-form #note-body')?.value || null;
+  ctx.showNoteComposer('consultation', draft?.status === 'Draft' && draft.authorId === state.currentUser?.id ? draft : null, referral, typed);
   const kind = ctx.dialog.querySelector('#note-kind');
   if (!kind) return;
   kind.disabled = true;

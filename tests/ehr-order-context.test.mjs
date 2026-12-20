@@ -27,11 +27,13 @@ test('service history and result release retain real authors and timestamps', ()
 test('only an acknowledgement of the current result version completes its review stage', () => {
   const order = { id: 'L1', patientId: 'P1', status: 'Released' }, result = { id: 'result1', version: 2, releasedAt: '2026-12-04T08:00:00Z' };
   const old = { patientId: 'P1', sourceType: 'lab', sourceId: result.id, sourceVersion: 1, at: '2026-12-04T09:00:00Z', userName: 'Doctor A' };
-  const before = orderLifecycle('laboratory', order, { result, acknowledgements: [old] });
+  const before = orderLifecycle('laboratory', order, { result, reviewer: 'Follow-up doctor', acknowledgements: [old] });
+  assert.equal(before.nextActor, 'Follow-up doctor');
+  assert.equal(orderLifecycle('laboratory', order, { result, reviewer: 'Follow-up doctor', status: 'Amended' }).nextActor, 'Follow-up doctor');
   assert.equal(before.steps.some(item => item.label === 'Reviewed'), false);
   assert.equal(before.nextAction, 'Review results');
   const current = { ...old, sourceVersion: 2 };
-  const after = orderLifecycle('laboratory', order, { result, acknowledgements: [old, current] });
+  const after = orderLifecycle('laboratory', order, { result, reviewer: 'Follow-up doctor', acknowledgements: [old, current] });
   assert.deepEqual(after.steps.at(-1), { label: 'Reviewed', at: current.at, by: current.userName, reason: null });
   assert.equal(after.nextActor, null);
   assert.equal(after.nextAction, 'No further action recorded');

@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { demoPassword } from '../server/ehr-security.mjs';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = await createTestSite(path.join(tmpdir(), 'ehr-flowsheet-'));
@@ -72,7 +73,7 @@ try {
     await page.goto(url + '/'); await page.locator('.user-menu').waitFor();
     if (await page.locator('[data-action="open-sidebar"]').isVisible()) await page.locator('[data-action="open-sidebar"]').click();
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all'); await page.locator(`[data-patient="${patientId}"]`).first().click();
+    await clickChartControl(page.locator('[data-patient-scope="all"]')); await page.locator(`[data-patient="${patientId}"]`).first().click();
     if (width === 1440) {
       await page.locator('.care-nav [data-care="icu"]').waitFor();
       for (const desktopWidth of [1440, 1280]) {
@@ -517,7 +518,7 @@ try {
   assert.equal(settings.status(), 200, await settings.text());
   const page = await configured.newPage(); page.setDefaultTimeout(10000); page.on('pageerror', error => errors.push(error.message));
   await page.goto(url + '/'); await page.locator('.user-menu').waitFor();
-  await page.locator('.workarea-nav [data-care="patients"]').click(); await page.locator('#patient-scope').selectOption('all'); await page.locator(`[data-patient="${patientId}"]`).first().click();
+  await page.locator('.workarea-nav [data-care="patients"]').click(); await clickChartControl(page.locator('[data-patient-scope="all"]')); await page.locator(`[data-patient="${patientId}"]`).first().click();
   await page.locator('.care-nav [data-care="flowsheet"]').click();
   await page.locator('[data-nu-mode="table"]').click();
   await page.locator('[data-nu-compact]').uncheck();
@@ -543,7 +544,7 @@ try {
   assert.match(await dose.getAttribute('title'), /08:20.*Planned 08:00/, 'The chip sits at the time given and names the planned time');
   assert.equal(await page.locator(`thead th[data-nu-time="2026-12-05T06:20:00.000Z"]`).count(), 1, 'The administration time has its own column');
   await dose.click(); await page.locator('#dose-form').waitFor(); await page.keyboard.press('Escape');
-  await page.locator('.workarea-nav [data-care="patients"]').click(); await page.locator('#patient-scope').selectOption('all'); await page.locator(`[data-patient="${infusionPatient}"]`).first().click();
+  await page.locator('.workarea-nav [data-care="patients"]').click(); await clickChartControl(page.locator('[data-patient-scope="all"]')); await page.locator(`[data-patient="${infusionPatient}"]`).first().click();
   await page.locator('.care-nav [data-care="flowsheet"]').click();
   const running = page.locator('tr[data-nu-med="leo-fluids"] td.flowsheet-running.live');
   await running.first().waitFor();
@@ -590,7 +591,7 @@ try {
   await sparse.request.post(url + '/api/ehr/session', { data: { userId: 'demo-andres', password: demoPassword } });
   const chart = await sparse.newPage(); chart.setDefaultTimeout(10000);
   await chart.goto(url + '/'); await chart.locator('.workarea-nav [data-care="patients"]').click();
-  await chart.locator('#patient-scope').selectOption('all'); await chart.locator(`[data-patient="${patientId}"]`).first().click();
+  await clickChartControl(chart.locator('[data-patient-scope="all"]')); await chart.locator(`[data-patient="${patientId}"]`).first().click();
   await chart.locator('.care-nav [data-care="flowsheet"]').click();
   const meds = chart.locator('.fs-lane[data-nu-row="medications"]');
   await meds.first().waitFor();

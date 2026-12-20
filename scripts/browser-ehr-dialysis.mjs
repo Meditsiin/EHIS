@@ -52,7 +52,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     };
     const dialysis = async () => {
       await workarea('patients');
-      await page.locator('#patient-scope').selectOption('all');
+      await clickChartControl(page.locator('[data-patient-scope="all"]'));
       await page.locator(`[data-patient="${patientId}"]:visible`).first().click();
       await page.locator('.care-nav [data-care="specialties"]').click();
       await page.locator('[data-spc-hub="dialysis"]').click();

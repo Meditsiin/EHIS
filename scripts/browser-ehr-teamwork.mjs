@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
-import { findPatient, clickChartControl, selectSchedulingTime, schedulingTimeValues, selectStaff } from './browser-ehr-controls.mjs';
+import { findPatient, clickChartControl, selectSchedulingTime, schedulingTimeValues, selectStaff, openAdminView } from './browser-ehr-controls.mjs';
 import { translate } from '../ehr/i18n.js';
 const language = process.env.EHR_UI_LANGUAGE || 'en', tr = key => translate(language, key);
 const rx = key => new RegExp(tr(key).replace(/[.*+?^${}()|[\]\\]/g, value => '\\' + value));
@@ -93,7 +93,7 @@ try {
     await doctor.locator('.user-menu').click(); await doctor.locator('#profile-language').selectOption(language); await close(doctor);
   });
   await check([140], 'Doctor persists extra patient list columns across reload', async()=>{
-    await workarea(doctor,'patients'); await doctor.locator('#patient-scope').selectOption('all');
+    await workarea(doctor,'patients'); await clickChartControl(doctor.locator('[data-patient-scope="all"]'));
     const openColumns = async()=>{
       const before=await doctor.locator('.patient-list-toolbar').boundingBox();
       await doctor.locator('.patient-column-settings > button').click(); await doctor.locator('#patient-column-menu:popover-open').waitFor();
@@ -111,7 +111,19 @@ try {
   });
   await check([142], 'Patient message stays addressed and sender sees read receipt', async()=>{
     await team(doctor); await doctor.locator('[data-tw-message-new]').click(); await doctor.locator('#tw-patient').selectOption(maya); await selectStaff(doctor, 'tw-recipient', 'demo-jaana'); await doctor.locator('#tw-text').fill('Please check the morning potassium result.'); await submit(doctor,'tw-message-form');
-    const row=(await workspace(doctor)).teamwork.messages.at(-1); await nurse.reload(); await team(nurse); await nurse.locator(`[data-tw-message-read="${row.id}"]`).click(); await nurse.locator(`[data-tw-message-read="${row.id}"]`).waitFor({state:'hidden'}); await doctor.reload(); await team(doctor); assert.match(await doctor.locator('#workspace').innerText(),language==='et'?/Lugenud Jaana/:/Read by.*Jaana/);
+    const row = (await workspace(doctor)).teamwork.messages.at(-1);
+    await doctor.locator('[data-tw-filter="sent"]').click();
+    assert.match(await doctor.locator('.tw-inbox').innerText(), /morning potassium result/);
+    await doctor.locator('[data-tw-filter="unread"]').click();
+    assert.doesNotMatch(await doctor.locator('.tw-inbox').innerText(), /morning potassium result/);
+    await nurse.reload(); await team(nurse);
+    await nurse.locator('[data-tw-filter="unread"]').click();
+    const read = nurse.locator(`[data-tw-message-read="${row.id}"]`);
+    await read.click(); await read.waitFor({state:'hidden'});
+    assert.doesNotMatch(await nurse.locator('.tw-inbox').innerText(), /morning potassium result/);
+    await nurse.locator('[data-tw-filter="all"]').click();
+    assert.match(await nurse.locator('.tw-inbox').innerText(), /morning potassium result/);
+    await doctor.reload(); await team(doctor); assert.match(await doctor.locator('#workspace').innerText(),language==='et'?/Lugenud Jaana/:/Read by.*Jaana/);
   });
   await check([140,144], 'ISBAR duty packet covers two patients and transfers open work on acceptance', async()=>{
     const row=await task(doctor,'demo-andres','Duty handover potassium review'); await team(doctor,'handovers'); await doctor.locator('[data-tw-handover-new]').click(); await selectStaff(doctor, 'tw-recipient', 'demo-eleri'); await doctor.locator('#tw-handover-select').selectOption([maya,'DEMO-2051']); await doctor.locator('[data-tw-handover-prepare]').click();
@@ -146,7 +158,7 @@ try {
   async function catalogue(page,id,query) { await page.locator('[data-orders="new"]').first().click(); await page.locator('#catalogue-search').fill(query); await page.locator(`[data-catalogue-item="${id}"]`).click(); }
   async function billing(page) { await close(page); await care(page,'chart'); await clickChartControl(page.locator('[data-bil-open]').first()); }
   async function exchange(page,type,values={}) { await close(page); await care(page,'exchange'); await page.locator(`[data-ix-exchange="${type}"]`).click(); for(const [id,value]of Object.entries(values)) await page.locator('#ix-in-'+id).selectOption(value); await page.locator('button[form="ix-exchange-form"]').click(); await page.locator('#ix-exchange-form').waitFor({state:'hidden'}); await page.locator('dialog .source-details').waitFor(); }
-  async function admin(page,tab) { await close(page); const target=page.locator('[data-action="administration"]'); if(!await target.isVisible())await page.locator('[data-action="open-sidebar"]').click(); await target.click(); await page.locator(`[data-admin-view="${tab}"]`).click(); }
+  async function admin(page,tab) { await close(page); const target=page.locator('[data-action="administration"]'); if(!await target.isVisible())await page.locator('[data-action="open-sidebar"]').click(); await target.click(); await openAdminView(page, tab); }
   await check([148], 'Patient portal sends home BP and message; clinician reads them in chart', async()=>{
     await chart(doctor); await care(doctor,'exchange'); await doctor.locator('[data-ix-questionnaire]').click(); await doctor.locator('#ix-questionnaire').selectOption('wellbeing'); await submit(doctor,'ix-questionnaire-form');
     const context = await browser.newContext();

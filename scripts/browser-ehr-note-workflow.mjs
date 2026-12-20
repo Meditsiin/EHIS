@@ -19,7 +19,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   }
   async function chart(page) {
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2048"]').first().click();
     if (await page.locator('#access-form').count()) {
       await page.locator('[name="access-reason"][value="treatment"]').check();

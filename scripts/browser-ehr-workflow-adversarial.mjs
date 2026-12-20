@@ -52,7 +52,7 @@ try {
     await page.locator(`.workarea-nav [data-care="${id}"]`).click();
   }
   async function chart() {
-    await work('patients'); await page.locator('#patient-scope').selectOption('all'); await page.locator('[data-patient="DEMO-2048"]').first().click();
+    await work('patients'); await clickChartControl(page.locator('[data-patient-scope="all"]')); await page.locator('[data-patient="DEMO-2048"]').first().click();
   }
   async function inspect(name) {
     const dialog = page.locator('#detail-dialog');

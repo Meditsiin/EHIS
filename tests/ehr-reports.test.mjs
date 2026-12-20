@@ -186,7 +186,7 @@ test('saved reports: doctors and administrators author them, shared ones are vis
     assert.equal((await doctor('/reports/saved', 'POST', { name: 'Visits by month', shared: true, spec: spec() })).status, 200);
     assert.equal((await doctor('/reports/saved', 'POST', { name: 'Private', shared: false, spec: spec({ dataset: 'notes' }) })).status, 200);
     assert.equal((await doctor('/reports/saved', 'POST', { name: 'visits by month', shared: false, spec: spec() })).status, 409);
-    // SIM12: a ward nurse's menu has no Reports, so the API refuses her saved reports too; another head sees the shared one.
+    // a ward nurse's menu has no Reports, so the API refuses her saved reports too; another head sees the shared one.
     assert.equal((await nurse('/reports/saved')).status, 403);
     const head = await app.as('demo-mart'), seen = (await head('/reports/saved')).data.reports;
     assert.deepEqual(seen.map(item => [item.name, item.canDelete]), [['Visits by month', false]]);
@@ -199,7 +199,7 @@ test('saved reports: doctors and administrators author them, shared ones are vis
 test('cross-patient free-text search is limited to department heads and administrators and is audited', async () => {
   const app = await fixture();
   try {
-    // SIM12: residents and ward doctors no longer have Reports in their menu, so the API refuses them as well.
+    // residents and ward doctors no longer have Reports in their menu, so the API refuses them as well.
     assert.equal((await (await app.as('demo-rasmus'))('/search?q=sudamepuudulikkus')).status, 403);
     assert.equal((await (await app.as('demo-eleri'))('/reports/run', 'POST', { spec: spec() })).status, 403);
     const nurse = await app.as('demo-jaana'), head = await app.as('demo-siim'), admin = await app.as();

@@ -3,6 +3,7 @@ import { getDemoNow, tallinnDate } from './model.js';
 import { isAdmin, canPrescribe } from './care-teams.js';
 import { register } from './medication-chart.js';
 import { departments } from './wards.js';
+import { isRadiographer } from './permissions.js';
 // ---- Department medicine stock ----
 // The department whose stock an inpatient's doses come from (by ward).
 export const unitOfRecord = record => departments.find(unit => unit.wards.some(ward => ward.label === record?.patient.location?.ward))?.id || null;
@@ -26,7 +27,8 @@ export const escalationActive = (row, now = getDemoNow()) => Boolean(row.escalat
   (row.kind === 'message' ? row.urgent && !row.readAt : row.priority === 'High' && row.status === 'open'));
 export const escalatedTo = (row, user, now) => Boolean(user?.id && row.escalation?.userId === user.id && canPrescribe(user) && escalationActive(row, now));
 
-export const canTeamwork = user => ['doctor', 'resident', 'nurse', 'physiotherapist', 'pharmacist', 'radiologist'].includes(user?.role);
+// SIM16 (owner decision 8): the radiographer works from the imaging worklist, without Teamwork (Töökorraldus).
+export const canTeamwork = user => ['doctor', 'resident', 'nurse', 'physiotherapist', 'pharmacist', 'radiologist'].includes(user?.role) && !isRadiographer(user);
 export const managesRoster = (user, unitId) => isAdmin(user) || user?.headOf === unitId;
 export const overlap = (left, right) => Date.parse(left.start) < Date.parse(right.end) && Date.parse(right.start) < Date.parse(left.end);
 export const hoursOf = row => Math.round((Date.parse(row.end) - Date.parse(row.start)) / 360000) / 10;

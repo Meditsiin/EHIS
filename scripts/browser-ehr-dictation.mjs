@@ -86,7 +86,7 @@ try {
     await page.goto(url + '/');
     await page.locator('.user-menu').waitFor();
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2048"]').first().click();
     if (await page.locator('#access-form').count()) {
       await page.locator('[name="access-reason"][value="treatment"]').check();

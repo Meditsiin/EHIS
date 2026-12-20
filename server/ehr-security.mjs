@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { chained, sealedLogs, logSigner, checkpointSql, checkpointWriter } from './ehr-log-heads.mjs';
 import { createSocket } from 'node:dgram';
 import { hostname } from 'node:os';
-import { builtInRoles, permissionDefinitions, resolveAccess, accessLevels, patientFieldDefinitions, documentAccessDefinitions } from '../ehr/permissions.js';
+import { builtInRoles, savedBuiltInRole, rightsVersion, permissionDefinitions, resolveAccess, accessLevels, patientFieldDefinitions, documentAccessDefinitions } from '../ehr/permissions.js';
 import { studies } from '../ehr/specialties.js';
 import { chatModels, chatEfforts } from '../ehr/settings.js';
 
@@ -267,7 +267,7 @@ export function createSecurity(db, { seal, keyPath, settings, syslog = process.e
   const readRoles = db.input('role_definitions', 'SELECT data FROM role_definitions ORDER BY rowid');
   const saveRoleRow = db.prepare('INSERT INTO role_definitions (id,data) VALUES (?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data');
   function roles(saved = readRoles.all().map(row => JSON.parse(row.data))) {
-    return [...builtInRoles.map(role => ({ ...role, ...saved.find(item => item.id === role.id), builtIn: true })), ...saved.filter(item => !builtInRoles.some(role => role.id === item.id))];
+    return [...builtInRoles.map(role => savedBuiltInRole(role, saved.find(item => item.id === role.id))), ...saved.filter(item => !builtInRoles.some(role => role.id === item.id))];
   }
   function saveRole(id, body, fail) {
     if (!/^[a-z][a-z0-9-]{1,30}$/.test(id)) fail(400, 'A role code has 2 to 31 lowercase letters, digits or hyphens.');
@@ -275,7 +275,7 @@ export function createSecurity(db, { seal, keyPath, settings, syslog = process.e
     const label = typeof body.label === 'string' ? body.label.trim() : '';
     if (!label || label.length > 60 || /[\u0000-\u001f]/.test(label)) fail(400, 'Give the role a name of 1 to 60 characters.');
     if (roles().some(role => role.id !== id && role.label.toLocaleLowerCase() === label.toLocaleLowerCase())) fail(400, 'Another role already has this name.');
-    if (body.basedOn !== null && !builtInRoles.some(role => role.basedOn && role.id === body.basedOn)) fail(400, 'Choose the clinical role this role works as, or none.');
+    if (body.basedOn !== null && !builtInRoles.some(role => role.basedOn === body.basedOn && role.id === body.basedOn)) fail(400, 'Choose a work area from the list.');
     if (before?.builtIn && body.basedOn !== before.basedOn) fail(400, 'A seeded role keeps its work area.');
     if (!Array.isArray(body.permissions) || body.permissions.some(key => !Object.hasOwn(permissionDefinitions, key)) || new Set(body.permissions).size !== body.permissions.length) fail(400, 'Choose rights from the list.');
     const adGroup = typeof body.adGroup === 'string' ? body.adGroup.trim() : '';
@@ -296,7 +296,7 @@ export function createSecurity(db, { seal, keyPath, settings, syslog = process.e
     const after = { id, label, basedOn: body.basedOn, permissions: body.permissions, adGroup, idleMinutes: body.idleMinutes, studyIds, fieldAccess, documentAccess, chatModels: models, chatEffort: effort };
     const defaults = { fieldAccess: {}, documentAccess: {}, chatModels: ['default'], chatEffort: 'medium' };
     if (before && Object.keys(after).every(field => JSON.stringify(before[field] ?? defaults[field] ?? null) === JSON.stringify(after[field]))) fail(400, 'No changes to save.');
-    saveRoleRow.run(id, JSON.stringify(after));
+    saveRoleRow.run(id, JSON.stringify({ ...after, rightsVersion }));
     const { builtIn, ...previous } = before || {};
     return { before: before ? previous : null, after };
   }

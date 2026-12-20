@@ -84,7 +84,7 @@ test('shared wards grant home and treating doctors access without exposing neigh
       assert.doesNotMatch(html, /Leo Anders|DEMO-2051/);
     }
     const data = await ok(unassigned, '/workspace');
-    assert.equal(data.currentUser.wardId, '4b');
+    assert.equal(data.currentUser.wardId, null);
     assert.equal(data.currentUser.wardAssigned, false);
     assert.ok(!inFlow(data));
     assert.ok(!visible(data, overflow) && chart(data, overflow).restricted);

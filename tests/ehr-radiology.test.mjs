@@ -4,6 +4,10 @@ import assert from 'node:assert/strict';
 import { sample } from '../ehr/catalogue-data.js';
 import { draftImagingOrder, draftImagingReport, imagingAppropriateness, imagingWarnings, radiationHistory, interfaceMessages, seededImagingOrders, bindRadiology, filterImaging, imagingControls, imagingOrdersPanel } from '../ehr/radiology.js';
 import { isAcknowledged } from '../ehr/lab-results.js';
+import { allows, builtInRoles, resolveAccess } from '../ehr/permissions.js';
+import { navigationFor, workspacesFor } from '../ehr/navigation.js';
+import { needsAccessReason, openImagingWork } from '../ehr/access-log.js';
+import { clinicalWorkItems } from '../ehr/clinical-worklist.js';
 import { patientRecords, demoNow, addDays, tallinnDate, tallinnTimeToISO } from '../ehr/model.js';
 import { studiesOf, bookOf, freeTimes, patientOrders } from '../ehr/orders.js';
 import { getStaffItems } from '../ehr/staff.js';
@@ -11,6 +15,7 @@ import { createRadiology } from '../server/ehr-radiology.mjs';
 
 const maya = 'DEMO-2048', nora = 'DEMO-2062';
 const later = '2026-12-04T12:00:00+02:00';
+const minutesAgo = minutes => new Date(Date.parse(demoNow) - minutes * 60000).toISOString();
 
 test('deferred imaging links the order without adding an empty final report to summary evidence', () => {
   const stub = { id: 'old', patientId: maya, sourceEventId: 'scan', status: 'Released', report: {}, deferred: true };
@@ -102,9 +107,9 @@ test('study-aware imaging orders wait without a time, retain prerequisite answer
     const currentWorkId = `event:${maya}:imaging-${waiting.id}`;
     assert.equal((await jordan('/staff', 'POST', { id: currentWorkId, patientId: maya, role: 'radiology', status: 'In progress' }, 'radiology')).status, 200);
     assert.equal((await jordan(`/imaging-orders/${waiting.id}/schedule`, 'POST', { expectedVersion: 2, scheduledAt: null }, 'radiology')).status, 409, 'Started examinations cannot move');
-    assert.equal((await alex(`/imaging-orders/${scheduled.id}/cancel`, 'POST', { expectedVersion: 3 })).status, 200, 'A waiting examination can be cancelled');
+    assert.equal((await alex(`/imaging-orders/${scheduled.id}/cancel`, 'POST', { expectedVersion: 3, reason: 'Duplicate order' })).status, 200, 'A waiting examination can be cancelled');
     assert.equal((await jordan('/staff', 'POST', { id: currentWorkId, patientId: maya, role: 'radiology', status: 'Performed' }, 'radiology')).status, 200);
-    response = await jordan(`/imaging-reports/${encodeURIComponent(currentWorkId)}/sign`, 'POST', { patientId: maya, expectedVersion: 0, report: { findings: 'Procedure completed.', impression: 'See procedure report.' }, measurements: [], critical: false }, 'radiology');
+    response = await jordan(`/imaging-reports/${encodeURIComponent(currentWorkId)}/sign`, 'POST', { patientId: maya, expectedVersion: 0, report: { technique: 'Standard protocol.', findings: 'Procedure completed.', impression: 'See procedure report.' }, measurements: [], critical: false }, 'radiology');
     assert.equal(response.status, 200);
     assert.ok(!response.data.studyBusy.some(item => item.id === waiting.id), 'A completed examination releases capacity');
     const config = response.data.orderConfig;
@@ -153,19 +158,19 @@ test('orders at another hospital keep their destination and safety checks withou
     assert.equal((await radiologist(`/imaging-orders/${order.id}/schedule`, 'POST', { expectedVersion: 1, scheduledAt: null }, 'radiology')).status, 409);
     assert.equal((await radiologist(`/imaging-orders/${order.id}/add-study`, 'POST', { studyId: 'imaging-us', region: 'chest' }, 'radiology')).status, 409);
     assert.equal((await radiologist('/staff', 'POST', { id: workId, patientId: maya, role: 'radiology', status: 'In progress' }, 'radiology')).status, 404);
-    assert.equal((await radiologist(`/imaging-reports/${encodeURIComponent(workId)}/sign`, 'POST', { patientId: maya, expectedVersion: 0, report: { findings: 'Normal.', impression: 'Normal.' } }, 'radiology')).status, 404);
+    assert.equal((await radiologist(`/imaging-reports/${encodeURIComponent(workId)}/sign`, 'POST', { patientId: maya, expectedVersion: 0, report: { technique: 'Standard protocol.', findings: 'Normal.', impression: 'Normal.' } }, 'radiology')).status, 404);
 
     response = await doctor(`/imaging-orders/${order.id}/priority`, 'POST', { expectedVersion: 1, priority: 'Urgent' });
     assert.equal(response.status, 200);
     assert.equal(response.data.imagingOrders.find(item => item.id === order.id).priority, 'Urgent');
-    assert.equal((await doctor(`/imaging-orders/${order.id}/cancel`, 'POST', { expectedVersion: 1 })).status, 409, 'External orders retain version checks');
-    response = await doctor(`/imaging-orders/${order.id}/cancel`, 'POST', { expectedVersion: 2 });
+    assert.equal((await doctor(`/imaging-orders/${order.id}/cancel`, 'POST', { expectedVersion: 1, reason: 'Duplicate order' })).status, 409, 'External orders retain version checks');
+    response = await doctor(`/imaging-orders/${order.id}/cancel`, 'POST', { expectedVersion: 2, reason: 'Duplicate order' });
     assert.equal(response.status, 200);
     assert.equal(response.data.imagingOrders.find(item => item.id === order.id).status, 'cancelled');
     const cancelled = response.data.imagingOrders.find(item => item.id === order.id);
     assert.deepEqual(patientOrders(maya, response.data).filter(item => item.id === order.id).map(item => [item.status, item.open]), [['Cancelled', false]], 'Cancelled external orders leave the open list');
     assert.match(interfaceMessages(cancelled, null, response.data.records.find(record => record.patient.id === maya).patient)[0].text, /ORC\|CA\|/);
-    assert.equal((await doctor(`/imaging-orders/${order.id}/cancel`, 'POST', { expectedVersion: 3 })).status, 409);
+    assert.equal((await doctor(`/imaging-orders/${order.id}/cancel`, 'POST', { expectedVersion: 3, reason: 'Duplicate order' })).status, 409);
 
     response = await doctor('/imaging-orders', 'POST', { ...body, scheduledAt: '2026-12-05T18:17:00+02:00' });
     assert.equal(response.status, 200, 'A known external appointment does not need a local opening');
@@ -298,10 +303,10 @@ test('imaging order checks, safety warnings and report validation are shared rul
   assert.deepEqual(radiationHistory(mayaRecord, [angio]).rows.map(row => row.doseMsv), [5, 0.02, 0.1], 'The fluoroscopy dose of a procedure joins the history');
 
   // Reports: findings and impression to sign; lengths entered in cm are stored in mm.
-  const report = { report: { findings: 'Dilated duct.', impression: 'Choledocholithiasis?' }, measurements: [{ id: 'cbd', value: 0.9, unit: 'cm' }] };
+  const report = { report: { technique: 'Standard protocol.', findings: 'Dilated duct.', impression: 'Choledocholithiasis?' }, measurements: [{ id: 'cbd', value: 0.9, unit: 'cm' }] };
   assert.deepEqual(draftImagingReport(report, true, 'abdomen').measurements, { cbd: 9 });
   assert.deepEqual(draftImagingReport(report, true, 'abdomen').entered, { cbd: '0.9 cm' });
-  assert.throws(() => draftImagingReport({ report: { findings: 'x' } }, true), /impression/);
+  assert.throws(() => draftImagingReport({ report: { technique: 'Standard protocol.', findings: 'x' } }, true), /impression/);
   assert.throws(() => draftImagingReport({ ...report, measurements: [{ id: 'cbd', value: 9, unit: 'in' }] }), /valid number and unit/);
   assert.throws(() => draftImagingReport(report, false, 'chest'), /valid measurements/, 'Measurements belong to the examined region');
 
@@ -320,7 +325,7 @@ test('X-ray projection count reaches the billed encounter and the issued invoice
     assert.equal(order.status, 200);
     const id = 'event:' + maya + ':imaging-' + order.data.imagingOrders.at(-1).id;
     const route = '/imaging-reports/' + encodeURIComponent(id) + '/sign';
-    const report = { patientId: maya, expectedVersion: 0, report: { findings: 'Clear.', impression: 'Normal.' } };
+    const report = { patientId: maya, expectedVersion: 0, report: { technique: 'Standard protocol.', findings: 'Clear.', impression: 'Normal.' } };
     for (const status of ['In progress', 'Performed']) assert.equal((await rad('/staff', 'POST', { id, patientId: maya, role: 'radiology', status }, 'radiology')).status, 200);
     for (const acquisitionCount of [-2, 1.5, '2']) assert.equal((await rad(route, 'POST', { ...report, acquisitionCount }, 'radiology')).status, 400);
     assert.equal((await rad(route, 'POST', { ...report, acquisitionCount: 2 }, 'radiology')).status, 200);
@@ -369,14 +374,14 @@ test('radiology cycle: order, filler worklist, statuses, report signing, acknowl
 
     // Statuses move forward; Released only by signing; reports only by radiologists once performed.
     assert.equal((await status(jordan, 'Released')).status, 409);
-    const draft = { patientId: maya, report: { findings: 'Common bile duct dilated with a distal filling defect.', impression: 'Choledocholithiasis.' }, measurements: [{ id: 'cbd', value: 0.9, unit: 'cm' }], critical: true, expectedVersion: 0 };
+    const draft = { patientId: maya, report: { technique: 'Standard protocol.', findings: 'Common bile duct dilated with a distal filling defect.', impression: 'Choledocholithiasis.' }, measurements: [{ id: 'cbd', value: 0.9, unit: 'cm' }], critical: true, expectedVersion: 0 };
     assert.equal((await jordan(`${route}/save`, 'POST', draft, 'radiology')).status, 409, 'No report before the examination is performed');
     assert.equal((await status(jordan, 'In progress')).status, 200);
     assert.equal((await status(jordan, 'Scheduled')).status, 409, 'Statuses do not move backwards');
     assert.equal((await status(jordan, 'Performed')).status, 200);
     assert.equal((await alex(`${route}/save`, 'POST', draft)).status, 403);
     assert.equal((await alex(`${route}/save`, 'POST', draft, 'radiology')).status, 403, 'A clinician cannot borrow the radiology workspace');
-    assert.equal((await alex(`/imaging-orders/${order.id}/cancel`, 'POST', { expectedVersion: 1 })).status, 409, 'A performed examination cannot be cancelled');
+    assert.equal((await alex(`/imaging-orders/${order.id}/cancel`, 'POST', { expectedVersion: 1, reason: 'Duplicate order' })).status, 409, 'A performed examination cannot be cancelled');
     response = await jordan(`${route}/save`, 'POST', draft, 'radiology');
     assert.equal(response.status, 200);
     assert.equal(response.data.imagingReports[0].status, 'Entered');
@@ -384,7 +389,7 @@ test('radiology cycle: order, filler worklist, statuses, report signing, acknowl
     let clinician = (await alex('/workspace')).data;
     assert.deepEqual(clinician.imagingReports, [], 'Drafts stay within radiology');
     assert.equal(clinician.records.find(record => record.patient.id === maya).imaging.some(item => item.resultId === id), false);
-    assert.equal((await jordan(`${route}/sign`, 'POST', { ...draft, report: { findings: 'Only findings.' }, expectedVersion: 1 }, 'radiology')).status, 400, 'Signing needs an impression');
+    assert.equal((await jordan(`${route}/sign`, 'POST', { ...draft, report: { technique: 'Standard protocol.', findings: 'Only findings.' }, expectedVersion: 1 }, 'radiology')).status, 400, 'Signing needs an impression');
     assert.equal((await jordan(`${route}/sign`, 'POST', draft, 'radiology')).status, 409, 'Stale versions are refused');
     response = await jordan(`${route}/sign`, 'POST', { ...draft, expectedVersion: 1 }, 'radiology');
     assert.equal(response.status, 200);
@@ -439,11 +444,11 @@ test('radiology cycle: order, filler worklist, statuses, report signing, acknowl
     // Cancellation by the clinician while scheduled; a second cancellation is refused.
     response = await alex('/imaging-orders', 'POST', { ...body, modality: 'us', contrast: false, priority: 'Routine' });
     const second = response.data.imagingOrders.find(item => item.id === 'IMG-000002');
-    assert.equal((await alex(`/imaging-orders/${second.id}/cancel`, 'POST', { expectedVersion: 2 })).status, 409, 'Version checked');
-    response = await alex(`/imaging-orders/${second.id}/cancel`, 'POST', { expectedVersion: 1 });
+    assert.equal((await alex(`/imaging-orders/${second.id}/cancel`, 'POST', { expectedVersion: 2, reason: 'Duplicate order' })).status, 409, 'Version checked');
+    response = await alex(`/imaging-orders/${second.id}/cancel`, 'POST', { expectedVersion: 1, reason: 'Duplicate order' });
     assert.equal(response.status, 200);
     assert.equal(response.data.records.find(record => record.patient.id === maya).events.find(item => item.imagingOrderId === second.id).status, 'Cancelled');
-    assert.equal((await alex(`/imaging-orders/${second.id}/cancel`, 'POST', { expectedVersion: 2 })).status, 409);
+    assert.equal((await alex(`/imaging-orders/${second.id}/cancel`, 'POST', { expectedVersion: 2, reason: 'Duplicate order' })).status, 409);
 
     // Reset removes orders and reports; the seeded external order (Nora's, read after a logged reason) remains.
     await alex(`/patients/${nora}/access`, 'POST', { reason: { kind: 'treatment' } });
@@ -458,12 +463,12 @@ test('seeded radiology events can be reported, and nuclear medicine orders carry
     const alex = await app.as('demo-andres'), jordan = await app.as('demo-indrek');
     const id = `event:${maya}:event-chest-order`, route = `/imaging-reports/${encodeURIComponent(id)}`;
     for (const value of ['In progress', 'Performed']) assert.equal((await jordan('/staff', 'POST', { id, patientId: maya, role: 'radiology', status: value }, 'radiology')).status, 200);
-    const response = await jordan(`${route}/sign`, 'POST', { patientId: maya, report: { findings: 'Clear lungs.', impression: 'Normal chest radiograph.' }, measurements: [{ id: 'ctr', value: 0.46, unit: '' }], expectedVersion: 0 }, 'radiology');
+    const response = await jordan(`${route}/sign`, 'POST', { patientId: maya, report: { technique: 'Standard protocol.', findings: 'Clear lungs.', impression: 'Normal chest radiograph.' }, measurements: [{ id: 'ctr', value: 0.46, unit: '' }], expectedVersion: 0 }, 'radiology');
     assert.equal(response.status, 200);
     const entry = (await alex('/workspace')).data.records.find(record => record.patient.id === maya).imaging.find(item => item.resultId === id);
     assert.deepEqual([entry.modality, entry.requester, entry.accession, entry.measurements.ctr], ['Radiograph', 'Andres Mägi', 'RIS-000001', 0.46]);
     const seeded = `event:${maya}:event-ultrasound`;
-    assert.equal((await jordan(`/imaging-reports/${encodeURIComponent(seeded)}/save`, 'POST', { patientId: maya, report: { findings: 'x' }, expectedVersion: 0 }, 'radiology')).status, 409, 'Seeded final reports stay read-only');
+    assert.equal((await jordan(`/imaging-reports/${encodeURIComponent(seeded)}/save`, 'POST', { patientId: maya, report: { technique: 'Standard protocol.', findings: 'x' }, expectedVersion: 0 }, 'radiology')).status, 409, 'Seeded final reports stay read-only');
 
     assert.equal((await alex('/imaging-orders', 'POST', { patientId: nora, encounterId: 'current', modality: 'nm', exam: 'thyroid', contrast: false, priority: 'Routine', question: 'Thyroid nodule, hot or cold?', scheduledAt: later, pregnancy: 'Not pregnant' })).status, 403, 'Nora is outside Alex’s care relationship');
     await alex(`/patients/${nora}/access`, 'POST', { reason: { kind: 'treatment' } });
@@ -516,4 +521,141 @@ test('demo indication support is explicit about its matched rule and unsupported
   assert.equal(imagingAppropriateness({ modality: 'mr', region: 'chest', question: 'Pneumonia' }).rating, 'Usually not appropriate');
   assert.equal(imagingAppropriateness({ modality: 'ct', region: 'head', question: 'Headache' }).rating, 'No demo rule for this indication');
   assert.equal(imagingAppropriateness({ modality: 'ct', region: 'extremity', contrast: true, question: 'Vahelduv lonkamine, perifeerne arterite haigus?' }).rating, 'Usually appropriate');
+});
+
+test('a radiographer performs imaging but writes no reports and reads only charts with open imaging work', () => {
+  const person = roles => ({ id: 'x', roles, ...resolveAccess(roles, builtInRoles) });
+  const radiographer = person(['radiographer']), radiologist = person(['radiologist']);
+  assert.equal(allows(radiographer, 'reportImaging'), false);
+  assert.equal(allows(radiologist, 'reportImaging'), true);
+  assert.ok(workspacesFor(radiographer).some(item => item.id === 'radiology'));
+  assert.deepEqual(navigationFor(radiographer, 'clinician'), [], 'no patient lists');
+  assert.equal(radiographer.permissions.includes('breakGlass'), false, 'no reason opens another chart');
+  const hoursAgo = hours => new Date(Date.parse(later) - hours * 3600000).toISOString();
+  const record = { patient: { id: 'P1', name: 'Test Patient' }, events: [{ id: 'imaging-1', type: 'imaging', label: 'Chest radiograph', time: later, status: 'Ordered' }], imaging: [], observations: [] };
+  const update = (status, at) => ({ staffUpdates: [{ id: 'event:P1:imaging-1', patientId: 'P1', role: 'radiology', status, by: 'Toivo Rebane', at }] });
+  assert.equal(openImagingWork(record, {}, later), true, 'scheduled');
+  assert.equal(openImagingWork(record, update('Performed', hoursAgo(23)), later), true, 'performed in the last 24 hours');
+  assert.equal(openImagingWork(record, update('Performed', hoursAgo(25)), later), false);
+  assert.equal(openImagingWork(record, update('Cancelled', hoursAgo(1)), later), false);
+  const context = { teams: [{ id: 'T', memberIds: ['x'] }], assignments: [{ patientId: 'P1', teamIds: ['T'], staffIds: ['x'] }] };
+  assert.equal(needsAccessReason(radiographer, { ...record, events: [] }, context), true, 'a care team does not open a chart for a radiographer');
+  const renal = { patient: { id: 'P1', allergies: [], conditions: [] }, medications: [], imaging: [], observations: [{ testId: 'egfr', value: 36, time: demoNow }] };
+  assert.ok(imagingWarnings({ modality: 'ct', region: 'cap', contrast: true }, renal, [], []).some(item => item.level === 'warn' && /below 45/.test(item.text)), 'contrast with an eGFR below 45');
+});
+
+test('radiographer and radiologist: technical fields, a phoned critical finding to a named colleague and escalation on signing', async () => {
+  const app = await fixture();
+  try {
+    const andres = await app.as('demo-andres'), indrek = await app.as('demo-indrek'), toivo = await app.as('demo-radiographer');
+    let response = await andres('/imaging-orders', 'POST', { patientId: maya, encounterId: 'current', modality: 'ct', region: 'head', contrast: true, priority: 'Urgent', question: 'Sudden weakness. Stroke?', scheduledAt: null });
+    assert.equal(response.status, 200, response.data.error);
+    const order = response.data.imagingOrders.at(-1), id = `event:${maya}:imaging-${order.id}`, route = `/imaging-reports/${encodeURIComponent(id)}`;
+    const save = (caller, body, action = 'save') => caller(`${route}/${action}`, 'POST', { patientId: maya, ...body }, 'radiology');
+    const status = value => toivo('/staff', 'POST', { id, patientId: maya, role: 'radiology', status: value }, 'radiology');
+    const contrastUse = { volumeMl: 80, lot: 'LOT-7', reaction: 'None' };
+    assert.equal((await save(toivo, { report: { technique: 'CT head with contrast.' }, contrastUse, expectedVersion: 0 })).status, 409, 'not before the examination starts');
+    for (const value of ['In progress', 'Performed']) assert.equal((await status(value)).status, 200);
+
+    // The radiographer records the technique and contrast; findings, flags and signing belong to radiologists.
+    for (const body of [{ report: { technique: 'x', findings: 'Normal.' } }, { report: { technique: 'x' }, critical: false }]) assert.equal((await save(toivo, { ...body, expectedVersion: 0 })).status, 403, JSON.stringify(body));
+    assert.equal((await save(toivo, { report: { technique: 'x', findings: 'a', impression: 'b' }, expectedVersion: 0 }, 'sign')).status, 403);
+    assert.equal((await save(andres, { report: { technique: 'x' }, expectedVersion: 0 })).status, 403, 'a ward doctor writes no imaging report');
+    assert.equal((await save(toivo, { report: { technique: 'x' }, contrastUse: { ...contrastUse, volumeMl: 0 }, expectedVersion: 0 })).status, 400);
+    response = await save(toivo, { report: { technique: 'CT head with contrast.' }, contrastUse, expectedVersion: 0 });
+    assert.equal(response.status, 200, response.data.error);
+
+    const draft = { report: { technique: 'CT head with contrast.', findings: 'Hypodensity in the left MCA territory.', impression: 'Acute left MCA infarct.' }, measurements: [], critical: true, contrastUse };
+    response = await save(indrek, { ...draft, expectedVersion: 1 });
+    assert.equal(response.status, 200, response.data.error);
+    const entered = response.data.imagingReports.find(item => item.id === id);
+    assert.equal(entered.performedBy, 'Toivo Rebane');
+    assert.deepEqual((await toivo('/workspace', 'GET', undefined, 'radiology')).data.imagingReports.find(item => item.id === id).report, { technique: 'CT head with contrast.' }, 'the radiographer never sees the findings');
+
+    // The phoned finding goes to a named colleague as an urgent message; the ward sees the impression, not the draft.
+    const call = { recipientId: 'demo-andres', at: entered.enteredAt, readBack: true };
+    assert.equal((await toivo(`${route}/phone`, 'POST', call, 'radiology')).status, 403);
+    assert.equal((await indrek(`${route}/phone`, 'POST', { ...call, recipientId: 'demo-indrek' }, 'radiology')).status, 400, 'not oneself');
+    assert.equal((await indrek(`${route}/phone`, 'POST', { ...call, at: '2027-01-01T00:00:00Z' }, 'radiology')).status, 400, 'not in the future');
+    response = await indrek(`${route}/phone`, 'POST', call, 'radiology');
+    assert.equal(response.status, 200, response.data.error);
+    assert.deepEqual((({ recipient, recipientId, impression }) => [recipient, recipientId, impression])(response.data.imagingReports.find(item => item.id === id).phoneCalls[0]), ['Andres Mägi', 'demo-andres', 'Acute left MCA infarct.']);
+    const data = (await andres('/workspace')).data;
+    const message = clinicalWorkItems({ records: data.records, state: data, user: data.currentUser, now: data.now }).find(item => item.kind === 'message' && item.patientId === maya);
+    assert.ok(message?.critical && /Acute left MCA infarct/.test(message.label), JSON.stringify(message));
+    const ward = data.imagingReports.find(item => item.id === id);
+    assert.deepEqual([ward.status, ward.phoneCalls[0].impression, ward.report], ['Entered', 'Acute left MCA infarct.', undefined]);
+
+    // Signing keeps the call and escalates to the duty doctor after 30 minutes; the report is then closed to the radiographer.
+    response = await save(indrek, { ...draft, expectedVersion: 2 }, 'sign');
+    assert.equal(response.status, 200, response.data.error);
+    const signed = response.data.imagingReports.find(item => item.id === id);
+    assert.equal(signed.phoneCalls.length, 1);
+    assert.notEqual(signed.escalation.userId, 'demo-andres', 'not back to the requester');
+    assert.equal(Date.parse(signed.escalation.dueAt) - Date.parse(signed.releasedAt), 30 * 60000);
+    assert.equal((await save(toivo, { report: { technique: 'x' }, expectedVersion: signed.version })).status, 409);
+    const history = (await andres(`/patients/${maya}/history`)).data.history.map(item => item.action);
+    assert.ok(history.includes('imaging.phone-notified') && history.includes('teamwork.message-sent'));
+
+    // An amendment needs the technique; a non-critical amendment ends the escalation.
+    const amend = report => save(indrek, { report, measurements: [], critical: false, reason: 'Not critical after review', expectedVersion: signed.version }, 'amend');
+    const refused = await amend({ ...draft.report, technique: '  ' });
+    assert.deepEqual([refused.status, refused.data.error], [400, 'Enter the technique before amending.']);
+    assert.equal((await amend(draft.report)).status, 200);
+    assert.equal((await andres('/workspace')).data.imagingReports.find(item => item.id === id).escalation, undefined);
+  } finally { await app.close(); }
+});
+
+test('radiology staff have no patient lists; open imaging work opens a chart and an urgent performed study notifies the radiologist', async () => {
+  const app = await fixture();
+  try {
+    const andres = await app.as('demo-andres'), indrek = await app.as('demo-indrek'), toivo = await app.as('demo-radiographer');
+    for (const route of ['/patients', '/wards/4b/patients']) {
+      assert.equal((await toivo(route)).status, 403, `radiographer ${route}`);
+      assert.equal((await indrek(route)).status, 403, `radiologist ${route}`);
+    }
+    const patientId = 'DEMO-2051', chart = `/patients/${patientId}/chart`;
+    assert.equal((await toivo(chart)).status, 403);
+    assert.equal((await toivo(`/patients/${patientId}/access`, 'POST', { reason: 'treatment' })).status, 403);
+
+    const response = await andres('/imaging-orders', 'POST', { patientId, encounterId: 'current', modality: 'xr', region: 'chest', contrast: false, priority: 'Urgent', question: 'Fall at night, chest pain?', scheduledAt: later });
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+    const urgent = `event:${patientId}:imaging-${response.data.imagingOrders.at(-1).id}`;
+    assert.equal((await toivo(chart)).status, 200, 'open imaging work');
+    const step = status => toivo('/staff', 'POST', { id: urgent, patientId, role: 'radiology', status }, 'radiology');
+    const notices = async (caller, role = 'radiology') => (await caller('/workspace', 'GET', undefined, role)).data.teamwork.notices.filter(row => row.label === 'Urgent study performed');
+    assert.equal((await step('In progress')).status, 200);
+    assert.deepEqual(await notices(indrek), []);
+    assert.equal((await step('Performed')).status, 200);
+    const [notice, ...more] = await notices(indrek);
+    assert.deepEqual([notice?.sourceId, more.length, (await notices(toivo)).length], [urgent, 0, 0]);
+    assert.equal((await andres(`/teamwork/notices/${notice.id}/read`, 'POST', {})).status, 403, 'only the recipient');
+    assert.equal((await indrek(`/teamwork/notices/${notice.id}/read`, 'POST', {}, 'radiology')).status, 200);
+
+    const clock = (await andres('/clock')).data;
+    assert.equal((await andres('/admin/clock', 'PUT', { mode: 'fixed', now: '2026-12-05T14:30', expectedVersion: clock.version ?? 0 })).status, 200);
+    assert.equal((await toivo(chart)).status, 403, 'performed more than 24 hours ago');
+    assert.equal((await indrek(chart)).status, 200, 'the radiologist keeps the imaging-work relationship');
+  } finally { await app.close(); }
+});
+
+test('a report keeps the typed examination times, refuses contrast on a plain study, and a ward doctor acknowledges its critical finding', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), radiologist = await app.as('demo-indrek'), ward = await app.as('demo-siim'), ed = await app.as('demo-mari');
+    const created = await doctor('/imaging-orders', 'POST', { patientId: maya, encounterId: 'current', modality: 'xr', region: 'pelvis', contrast: false, priority: 'Urgent', question: 'Fall. Fracture?', scheduledAt: null });
+    assert.equal(created.status, 200, created.data.error);
+    const xr = `event:${maya}:imaging-${created.data.imagingOrders.at(-1).id}`;
+    assert.equal((await radiologist('/staff', 'POST', { id: xr, patientId: maya, role: 'radiology', status: 'In progress', at: minutesAgo(30) }, 'radiology')).status, 200);
+    const sign = (id, body) => radiologist(`/imaging-reports/${encodeURIComponent(id)}/sign`, 'POST', { patientId: maya, report: { technique: 'Standard protocol.', findings: 'Displaced left femoral neck fracture.', impression: 'Left femoral neck fracture.' }, expectedVersion: 0, ...body }, 'radiology');
+    assert.equal((await sign(xr, { contrastUse: { volumeMl: 80, lot: '', reaction: 'None' } })).status, 400, 'no contrast on a plain study');
+    assert.equal((await sign(xr, { critical: true, performedAt: minutesAgo(-5) })).status, 400, 'not in the future');
+    const response = await sign(xr, { critical: true, performedAt: minutesAgo(20) });
+    assert.equal(response.status, 200, response.data.error);
+    const report = response.data.imagingReports.find(item => item.id === xr);
+    assert.equal(report.time, minutesAgo(20), 'the actual acquisition time');
+    assert.deepEqual(response.data.staffUpdates.find(item => item.id === xr).history.map(item => [item.status, item.status === 'Released' ? undefined : item.at]), [['In progress', minutesAgo(30)], ['Performed', minutesAgo(20)], ['Released', undefined]]);
+    assert.equal((await ed('/acknowledgements', 'POST', { sourceType: 'imaging', sourceId: xr })).status, 403);
+    assert.equal((await ward('/acknowledgements', 'POST', { sourceType: 'imaging', sourceId: xr, expectedVersion: report.version })).status, 200, 'a doctor of the patient\'s ward');
+  } finally { await app.close(); }
 });

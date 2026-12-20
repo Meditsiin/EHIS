@@ -1,6 +1,7 @@
 import { translate, recordText } from './i18n.js';
 import { documentationType } from './documents.js';
 import { mayCompileNote } from './note-access.js';
+import { plainText } from './rich-text.js';
 
 export const background = ['Past medical history', 'Family history', 'Social history'];
 export const previousHeading = 'Medications and allergies';
@@ -148,9 +149,10 @@ export function nursingAssessments(record, entries) {
   const histories = (record.notes || []).flatMap(note => {
     if (note.kind !== 'nursing-history' || note.addendumTo || !mayCompileNote(note) || (note.status && note.status !== 'Signed')) return [];
     const values = readAnamnesis(note.body, note.kind);
-    if (!values) return [];
-    const { answers, details } = nursingFields(values);
-    return [{ time: note.eventTime || note.time, by: note.author, noteId: note.id, answers, details }];
+    const source = { time: note.eventTime || note.time, by: note.author, noteId: note.id };
+    // A signed free-text history still counts as the assessment; show its text without inferred answers.
+    if (!values) return [{ ...source, answers: {}, details: {}, note: plainText(historyBody(note)) }];
+    return [{ ...source, ...nursingFields(values) }];
   });
   return [...legacy, ...histories].toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).reverse();
 }

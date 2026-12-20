@@ -5,7 +5,8 @@ import { elhr } from './catalogue-data.js';
 import { labLoinc, orderCodes } from './lab-mappings.js';
 export { labLoinc };
 const rows = new Map(elhr.rows.map(row => [row[0], row]));
-export const labTerms = id => rows.get(labLoinc[id] || orderCodes[id])?.filter(Boolean) || [];
+export const labCodeTerms = code => rows.get(code)?.filter(Boolean) || [];
+export const labTerms = id => labCodeTerms(labLoinc[id] || orderCodes[id]);
 
 // UCUM is case sensitive. Preserve the hospital's value and human-readable unit.
 const ucum = {

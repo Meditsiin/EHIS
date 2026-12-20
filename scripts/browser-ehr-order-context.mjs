@@ -51,7 +51,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   }
   async function chart() {
     await navigate(page, '.workarea-nav [data-care="patients"]');
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('#patient-search').fill('Maya Bennett');
     await page.locator('[data-patient="DEMO-2048"]').first().click();
     if (await page.locator('#access-form').count()) { await page.locator('[name="access-reason"][value="treatment"]').check(); await page.locator('button[form="access-form"]').click(); await page.locator('#access-form').waitFor({ state: 'hidden' }); }
@@ -136,6 +136,33 @@ await withEhrBrowser(async ({ browser, url }) => {
   await lab.page.locator(`[data-staff-item="${workId}"]`).click();
   assert.ok((await lab.page.locator('[data-order-lifecycle]').innerText()).includes('Sample unsuitable (haemolysed)'));
   await snapshot(lab.page, 'cancelled-lab-executor');
+  await close(lab.page);
+  const renalData = await doctor.call('orders', { patientId: original.patientId, panelId: 'renal', timing: 'scheduled', scheduledAt: '2026-12-04T15:00:00+02:00', priority: 'routine' });
+  const renal = renalData.orders.at(-1), renalWork = `order:${renal.patientId}:${renal.id}`;
+  await doctor.call('staff', { id: renalWork, patientId: renal.patientId, role: 'laboratory', status: 'Collected' });
+  await lab.call('staff', { id: renalWork, patientId: renal.patientId, role: 'laboratory', status: 'Specimen received' });
+  await lab.page.reload();
+  await lab.page.locator(`[data-staff-item="${renalWork}"]`).click();
+  await lab.page.locator('[data-result-test="sodium"]').fill('138');
+  await lab.page.locator('[data-result-disposition="potassium"]').selectOption('pending');
+  await lab.page.locator('[data-result-disposition="urea"]').selectOption('notDone');
+  await lab.page.locator('[data-lab-result="release"]').click();
+  await lab.page.locator('.lab-result-detail .badge').filter({ hasText: 'Partially released' }).waitFor();
+  await close(lab.page);
+  for (const width of [768, 390]) {
+    await lab.page.setViewportSize({ width, height: 900 });
+    await lab.page.evaluate(() => localStorage.setItem('ehis.language', 'et'));
+    await lab.page.reload();
+    await lab.page.locator(`[data-staff-item="${renalWork}"]`).click();
+    await lab.page.locator('.lab-result-detail .badge').filter({ hasText: 'Osaliselt kinnitatud' }).waitFor();
+    assert.equal(await lab.page.locator('[data-result-disposition="potassium"]').inputValue(), 'pending');
+    await close(lab.page);
+  }
+  await lab.page.locator(`[data-staff-item="${renalWork}"]`).click();
+  await lab.page.locator('[data-result-test="potassium"]').fill('4,2');
+  await lab.page.locator('[data-lab-result="amend"]').click();
+  await lab.page.locator('.lab-result-detail').getByText('Kinnitatud', { exact: true }).waitFor();
+  assert.equal((await workspace()).staffUpdates.find(item => item.id === renalWork).status, 'Released');
 
   const key = `imaging|${xray.id}`, detail = page.locator('.imaging-order-detail');
   const note = 'Additional comparison requested <demo> & review.';
@@ -199,7 +226,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   assert.ok((await nurse.page.locator('[data-order-lifecycle]').innerText()).includes('Patient not available'));
   await snapshot(nurse.page, 'declined-service-executor');
   await navigate(nurse.page, '.workarea-nav [data-care="patients"]');
-  await nurse.page.locator('#patient-scope').selectOption('all');
+  await clickChartControl(nurse.page.locator('[data-patient-scope="all"]'));
   await nurse.page.locator('[data-patient="DEMO-2048"]').first().click();
   await nurse.page.locator('.care-nav [data-care="imaging"]').click();
   await nurse.page.locator(`[data-img-order="${xray.id}"]`).click();

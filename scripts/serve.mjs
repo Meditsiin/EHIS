@@ -85,6 +85,11 @@ const server = createServer(async (req, res) => {
       res.writeHead(308, { ...plain, Location: '/portal/' + url.search }).end();
       return;
     }
+    // Short link to the emergency department board (EMO), for a sign or an NFC tag: ehis.ee/emo.
+    if (/^\/emo\/?$/i.test(url.pathname)) {
+      res.writeHead(302, { ...plain, Location: '/#ward=ed' }).end();
+      return;
+    }
     const filename = await publicFile(root, decodeURIComponent(url.pathname));
     if (!filename || ehr.isDatabaseFile(filename)) { res.writeHead(403, plain).end('Forbidden'); return; }
     const file = await stat(filename);

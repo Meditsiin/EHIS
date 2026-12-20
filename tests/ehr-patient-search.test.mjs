@@ -72,7 +72,7 @@ test('bounded choices retain a selected patient beyond the first page without se
   assert.ok(unknown.includes('value="unknown" selected'));
 });
 
-test('an exact name match comes before partial matches (SIM12 0N2)', () => {
+test('an exact name match comes before partial matches', () => {
   const partial = { patient: { id: 'P-3', name: 'Helgi Laurits', dob: '1950-01-01', personalCode: '45001010003' }, encounters: [] };
   const exact = { patient: { id: 'P-4', name: 'Helgi Laur', dob: '1958-03-03', personalCode: '45803030004' }, encounters: [] };
   assert.deepEqual(matchingPatients([partial, exact], 'helgi laur').map(record => record.patient.id), ['P-4', 'P-3']);

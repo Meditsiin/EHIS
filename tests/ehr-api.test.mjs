@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 import { PostgresDatabase } from '../server/ehr-postgres.mjs';
 import { createEhrApi } from '../server/ehr-api.mjs';
 import { documentationTypes } from '../ehr/documents.js';
+import { therapyNoteKinds } from '../ehr/permissions.js';
 import { staff } from '../ehr/care-teams.js';
 import { expandDirectory } from '../ehr/access-log.js';
 import { defaultSettings } from '../ehr/settings.js';
@@ -26,7 +27,7 @@ function workspaceContent({ workspaceTag, session: { serverNow, expiresAt, ...se
   return { ...workspace, session };
 }
 
-// SIM12 1E8: the server, not only the composer, refuses a new note of another role's documentation type.
+// the server, not only the composer, refuses a new note of another role's documentation type.
 test('each role writes only its own documentation types, enforced by the API', async () => {
   const app = await fixture();
   try {
@@ -352,8 +353,8 @@ test('all documentation types share persistent ownership, revisions and encounte
     const saved = [];
     const otherAuthor = app.client();
     await otherAuthor('/session', 'POST', { userId: 'demo-siim', password: demoPassword });
-    // Physiotherapy notes are written by physiotherapists only (server-side per-role types).
-    for (const type of documentationTypes.filter(type => type.id !== 'physiotherapy')) {
+    // Therapy notes (physiotherapy allied health) are written by their own roles only (server-side per-role types).
+    for (const type of documentationTypes.filter(type => !Object.values(therapyNoteKinds).includes(type.id))) {
       const body = `${type.label}: fictional assessment.`;
       const response = await app.request('/notes', 'POST', { ...noteBody, kind: type.id, body });
       assert.equal(response.status, 200, type.id);
@@ -449,7 +450,7 @@ test('demo sessions fix note authorship and restrict revisions to the author', a
   try {
     const initial = await app.request('/session', 'POST', { userId: 'demo-andres', password: demoPassword });
     const { roles, baseRoles, permissions, grants, revokes, idleMinutes, roleIdle, studyIds, fieldAccess, documentAccess, ...account } = initial.data.currentUser;
-    assert.deepEqual(account, { id: 'demo-andres', name: 'Andres Mägi', role: 'doctor', hospitalId: 'central', wardId: '4b', avatar: null, hasPassword: false, admin: true, headOf: null, wardAccess: true, wardAssigned: false, edBedManager: false });
+    assert.deepEqual(account, { id: 'demo-andres', name: 'Andres Mägi', role: 'doctor', hospitalId: 'central', wardId: '4b', avatar: null, hasPassword: false, admin: true, headOf: null, wardAccess: true, wardAssigned: true, edBedManager: false });
     assert.deepEqual([roles, baseRoles, grants, revokes, idleMinutes, roleIdle], [['doctor'], ['doctor'], [], [], null, null], 'Roles and rights are resolved on the server');
     assert.ok(Object.values(fieldAccess).every(level => level === 'write') && Object.values(documentAccess).every(level => level === 'write'));
     assert.ok(permissions.includes('prescribe') && !permissions.includes('readLogs'));
@@ -531,8 +532,8 @@ test('a legacy specialist profile ward does not become an assigned ward permissi
     const request = app.client();
     const signedIn = await request('/session', 'POST', { userId: 'demo-indrek', password: demoPassword });
     assert.equal(signedIn.status, 200);
-    assert.equal(signedIn.data.currentUser.wardId, '4b');
-    assert.equal(signedIn.data.currentUser.wardAccess, false);
+    // the assigned Radiology unit wins over the legacy profile ward, which grants nothing on 4B.
+    assert.equal(signedIn.data.currentUser.wardId, 'radiology-unit');
     assert.ok(signedIn.data.wardRecords.every(record => record.patient.name === 'Occupied'));
   } finally { await app.close(); }
 });
@@ -547,7 +548,7 @@ test('profiles save hospital, photo and a password checked on sign-in, while sta
     const saved = await app.request('/profile', 'PUT', { ...profile, newPassword: 'correct horse' });
     assert.equal(saved.status, 200);
     const { roles, baseRoles, permissions, grants, revokes, idleMinutes, roleIdle, studyIds, fieldAccess, documentAccess, ...account } = saved.data.currentUser;
-    assert.deepEqual(account, { id: 'demo-andres', name: 'Andres Mägi', role: 'doctor', admin: true, headOf: null, wardId: '4b', ...profile, hasPassword: true, wardAccess: true, wardAssigned: false, edBedManager: false });
+    assert.deepEqual(account, { id: 'demo-andres', name: 'Andres Mägi', role: 'doctor', admin: true, headOf: null, wardId: '4b', ...profile, hasPassword: true, wardAccess: true, wardAssigned: true, edBedManager: false });
     assert.ok(!JSON.stringify(saved.data).includes('passwordHash'), 'The password hash never leaves the server');
     assert.equal(saved.data.demoUsers.find(user => user.id === 'demo-andres').role, 'doctor');
     assert.equal((await app.request('/profile', 'PUT', { ...profile, newPassword: 'another secret', currentPassword: 'wrong guess' })).status, 403);
@@ -723,6 +724,33 @@ test('blood type and weight are validated; weight changes new prescribing but no
   } finally { await app.close(); }
 });
 
+test('correction restores the original bed only while the matching cleaning decision is current', async t => {
+  const app = await fixture();
+  t.after(() => app.close());
+  const move = () => app.request(`/patients/${maya}/details/location`, 'PUT', {
+    value: { setting: 'Inpatient', ward: 'Ward 4A', bed: '22' },
+  });
+  const revision = async () => (await app.request(`/patients/${maya}/history`)).data.history.find(row => row.action === 'location.updated');
+  const correct = id => app.request(`/revisions/${id}/revert`, 'POST', {});
+  assert.equal((await move()).status, 200);
+  const first = await revision();
+  assert.equal(first.canRevert, true);
+  const restored = await correct(first.id);
+  assert.equal(restored.status, 200, restored.data.error);
+  assert.equal(restored.data.records.find(row => row.patient.id === maya).patient.location.bed, '12');
+  assert.notEqual(restored.data.bedStatuses['4b-12'], 'Cleaning');
+  assert.equal((await move()).status, 200);
+  const second = await revision();
+  for (const status of ['Available', 'Cleaning']) {
+    assert.equal((await app.request('/beds/4b-12', 'PUT', { status })).status, 200);
+  }
+  assert.equal((await revision()).canRevert, false);
+  assert.equal((await correct(second.id)).status, 409);
+  const current = (await app.request('/workspace')).data;
+  assert.equal(current.bedStatuses['4b-12'], 'Cleaning');
+  assert.equal(current.records.find(row => row.patient.id === maya).patient.location.bed, '22');
+});
+
 test('location changes move patients to free beds or rooms, never across settings, and reverse safely', async () => {
   const app = await fixture();
   try {
@@ -741,12 +769,15 @@ test('location changes move patients to free beds or rooms, never across setting
     assert.deepEqual(locationOf(moved.data, maya), inpatient('Ward 4A', '22'));
     const { getWardBeds } = await import('../ehr/wards.js');
     assert.equal(getWardBeds('4a', moved.data.records).find(bed => bed.label === 'Bed 22').patient.id, maya, 'The ward map shows the move');
-    assert.equal(getWardBeds('4b', moved.data.records).find(bed => bed.label === 'Bed 12').status, 'Available', 'The old bed is free again');
+    assert.equal(getWardBeds('4b', moved.data.records, moved.data.bedStatuses).find(bed => bed.label === 'Bed 12').status, 'Cleaning');
+    assert.equal((await move(leo, inpatient('Ward 4B', '12'))).status, 409, 'Wait for cleaning before reusing a bed');
+    assert.equal((await app.request('/beds/4b-12', 'PUT', { status: 'Available' })).status, 200);
     const leoMoved = await move(leo, inpatient('Ward 4B', '12'));
     assert.equal(leoMoved.status, 200, 'Another patient can take the freed bed');
     const mayaRevision = (await app.request(`/patients/${maya}/history`)).data.history.find(item => item.action === 'location.updated');
     assert.equal(mayaRevision.canRevert, false, 'Moving back is blocked while the old bed is occupied');
     assert.equal((await app.request(`/revisions/${mayaRevision.id}/revert`, 'POST', {})).status, 409);
+    assert.equal((await app.request('/beds/4b-14', 'PUT', { status: 'Available' })).status, 200);
     const leoRevision = (await app.request(`/patients/${leo}/history`)).data.history[0];
     assert.equal((await app.request(`/revisions/${leoRevision.id}/revert`, 'POST', {})).status, 200);
     const back = await app.request(`/revisions/${mayaRevision.id}/revert`, 'POST', {});
@@ -760,6 +791,25 @@ test('location changes move patients to free beds or rooms, never across setting
     await move(maya, inpatient('Ward 3A', '1'));
     const reset = await app.request('/reset', 'POST', { reason: 'Test reset' });
     assert.deepEqual([locationOf(reset.data, maya), locationOf(reset.data, nora).room], [inpatient('Ward 4B', '12'), 'Consultation 2'], 'Reset restores the source locations');
+  } finally { await app.close(); }
+});
+
+test('no organisation default leaves unassigned accounts without a ward and preserves assigned wards', async () => {
+  const app = await fixture();
+  try {
+    const admin = app.request, resident = app.client();
+    await resident('/session', 'POST', { userId: 'demo-rasmus', password: demoPassword });
+    const wards = async () => {
+      const { data } = await admin('/workspace');
+      return [data.settings.defaultWardId, (await resident('/workspace')).data.currentUser.wardId, data.demoUsers.find(user => user.id === 'demo-assistant').wardId];
+    };
+    const set = value => admin('/admin/settings/defaultWardId', 'PUT', { value });
+    assert.deepEqual(await wards(), ['', null, '4b']);
+    assert.equal((await set('3a')).status, 200);
+    assert.deepEqual(await wards(), ['3a', '3a', '4b']);
+    assert.equal((await set('')).status, 200);
+    assert.deepEqual(await wards(), ['', null, '4b']);
+    for (const invalid of [null, [], false, 'unknown']) assert.equal((await set(invalid)).status, 400);
   } finally { await app.close(); }
 });
 
@@ -817,8 +867,9 @@ test('administrators change organisation settings, staff access and passwords; d
 
     const audit = async query => (await app.request('/admin/audit' + query)).data;
     const administrative = await audit('?types=settings,user,bed');
-    assert.deepEqual(administrative.entries.map(entry => entry.action), ['bed.updated', 'bed.updated', 'bed.updated', 'user.accessUpdated', ...Array(4).fill('settings.updated')], 'Refused changes are not logged');
-    assert.deepEqual([administrative.entries[0].userName, administrative.entries[0].before, administrative.entries[0].after], ['Andres Mägi', { status: 'Available' }, { status: 'Closed' }]);
+    assert.deepEqual(administrative.entries.map(entry => entry.action), [...Array(4).fill('bed.updated'), 'user.accessUpdated', ...Array(4).fill('settings.updated')], 'Refused changes are not logged');
+    assert.deepEqual([administrative.entries[0].entityId, administrative.entries[0].after], ['4b-12', { status: 'Cleaning' }]);
+    assert.deepEqual([administrative.entries[1].userName, administrative.entries[1].before, administrative.entries[1].after], ['Andres Mägi', { status: 'Available' }, { status: 'Closed' }]);
     assert.deepEqual(administrative.entries.at(-1).after, { defaultLanguage: 'et' }, 'Each setting change is its own entry');
     assert.deepEqual((await audit(`?patient=${maya}`)).entries.map(entry => entry.action), ['location.updated']);
     const piret = app.client();
@@ -830,8 +881,8 @@ test('administrators change organisation settings, staff access and passwords; d
     for (const query of ['?before=-1', '?before=x', '?types=bed;drop']) assert.equal((await app.request('/admin/audit' + query)).status, 400, query);
     for (let index = 0; index < 50; index++) await bed(app.request, '4b-13', index % 2 ? 'Cleaning' : 'Available');
     const first = await audit('?types=bed'), second = await audit(`?types=bed&before=${first.next}`);
-    assert.deepEqual([first.entries.length, second.entries.length, second.next], [50, 3, null], 'Older entries load page by page');
-    assert.equal(new Set([...first.entries, ...second.entries].map(entry => entry.id)).size, 53);
+    assert.deepEqual([first.entries.length, second.entries.length, second.next], [50, 4, null], 'Older entries load page by page');
+    assert.equal(new Set([...first.entries, ...second.entries].map(entry => entry.id)).size, 54);
 
     assert.equal((await app.request('/admin/users/demo-jaana/clear-password', 'POST', {})).status, 409, 'No password to clear');
     assert.equal((await jamie('/profile', 'PUT', { hospitalId: 'central', avatar: null, newPassword: 'forgotten soon' })).status, 200);
@@ -884,7 +935,7 @@ test('department heads and administrators rename and move beds on the ward plan'
     assert.equal((await app.request('/patients/DEMO-2051/details/location', 'PUT', { value: { setting: 'Inpatient', ward: 'Ward 4B', bed: 'ISO-1' } })).status, 200, 'The renamed bed takes a patient');
     assert.equal((await place(sam, '4b-ISO-1', { number: '39-1', x: 40, y: 50 })).status, 409, 'Now occupied, it keeps its name');
     assert.equal((await app.request('/patients/DEMO-2051/details/location', 'PUT', { value: { setting: 'Inpatient', ward: 'Ward 4B', bed: '17-2' } })).status, 200, 'Patients move to beds in shared rooms');
-    assert.deepEqual((await app.request('/admin/audit?types=bed')).data.entries.map(entry => [entry.action, entry.entityId]), [['bed.placed', '4b-ISO-1'], ['bed.updated', '4b-39-1'], ['bed.placed', '4b-39-1'], ['bed.placed', '4b-12']]);
+    assert.deepEqual((await app.request('/admin/audit?types=bed')).data.entries.map(entry => [entry.action, entry.entityId]), [['bed.updated', '4b-ISO-1'], ['bed.updated', '4b-14'], ['bed.placed', '4b-ISO-1'], ['bed.updated', '4b-39-1'], ['bed.placed', '4b-39-1'], ['bed.placed', '4b-12']]);
 
     const reset = await app.request('/reset', 'POST', { reason: 'Test reset' });
     assert.deepEqual(reset.data.wardLayouts, {}, 'Reset demo restores the sample plans');

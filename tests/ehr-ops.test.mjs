@@ -22,6 +22,9 @@ async function fixture(directory) {
   const databasePath = path.join(directory, 'ehr');
   const api = createEhrApi({ databasePath });
   const server = http.createServer(async (req, res) => { if (!await api.handle(req, res)) res.writeHead(404).end(); });
+  // Creating another hospital or restoring the demo can block this test process.
+  // Match the server's idle limit so the next request can reuse the connection.
+  server.keepAliveTimeout = 65000;
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const origin = `http://127.0.0.1:${server.address().port}`;
@@ -188,7 +191,12 @@ test('administrators see and end sessions, run and pause jobs, and check the dat
     assert.equal((await admin('/ops/database/check', 'POST', {})).data.result, 'ok');
     assert.equal((await admin('/ops/database/checkpoint', 'POST', {})).data.result, 'Log checkpoint complete.');
     assert.equal((await admin('/ops/database/vacuum', 'POST', {})).data.result, 'Database vacuumed.');
-    assert.ok((await admin('/ops/status')).data.database.tables.some(table => table.name === 'notes'));
+    // Status blocks every other request, so it must not stat or scan each table (that took 20 s or more on a busy host).
+    for (let call = 0; call < 2; call++) {
+      const begin = performance.now(), { database } = (await admin('/ops/status')).data;
+      assert.ok(performance.now() - begin < 2000, `Status took ${Math.round(performance.now() - begin)} ms`);
+      assert.ok(database.tables.some(table => table.name === 'notes') && database.files[0].sizeBytes > 0);
+    }
   } finally { await app.close(); }
 });
 
@@ -253,9 +261,12 @@ test('configuration export and import carry settings without patient data', asyn
     invalid.tables.app_settings[0].data = JSON.stringify({ aiProvider: 'codex', aiModel: 'claude-haiku-5-5' });
     assert.equal((await admin('/ops/configuration', 'POST', invalid)).status, 400);
     assert.equal((await admin('/workspace')).data.settings.sessionDays, 5);
+    // An export from before Nursing shifts still carries the retired day-time total.
+    exported.tables.app_settings[0].data = JSON.stringify({ ...JSON.parse(exported.tables.app_settings[0].data), fluidBalanceDayShift: '08:00' });
     const imported = await admin('/ops/configuration', 'POST', exported);
     assert.equal(imported.status, 200, JSON.stringify(imported.data));
     assert.equal((await admin('/workspace')).data.settings.sessionDays, 3);
+    assert.ok(!('fluidBalanceDayShift' in JSON.parse((await admin('/ops/configuration')).data.tables.app_settings[0].data)), 'the retired setting is not stored');
   } finally { await app.close(); }
 });
 

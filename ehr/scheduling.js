@@ -1,7 +1,7 @@
 import { t, localeTag } from './i18n.js';
 import { addDays, getDemoNow, tallinnDate } from './model.js';
 import { parseDateInput } from './date-input.js';
-import { h, field, input, inputValue } from './views.js';
+import { h, input, inputValue } from './views.js';
 
 if (globalThis.document?.head && !document.querySelector('[data-scheduling-styles]')) {
   const styles = document.createElement('link');
@@ -41,7 +41,7 @@ export function calendarNavigation({ prefix, date, range = 'day', ranges = [['da
   const attributes = `type="date" ${min ? `min="${h(min)}"` : ''} ${max ? `max="${h(max)}"` : ''} ${availableDates ? `data-available-dates="${h(JSON.stringify(availableDates))}"` : ''} required`;
   return `<div class="scheduling-navigation" data-scheduling-prefix="${h(prefix)}" data-scheduling-date="${h(date)}" data-scheduling-range="${h(range)}" data-scheduling-today-date="${h(today)}" data-scheduling-min="${h(min)}" data-scheduling-max="${h(max)}">
     ${ranges.length ? `<div class="segmented" role="group" aria-label="${h(t('Calendar range'))}">${ranges.map(([id, label]) => `<button type="button" data-scheduling-view="${h(id)}" aria-pressed="${id === range}">${h(t(label))}</button>`).join('')}</div>` : ''}
-    ${range === 'all' ? '' : `<div class="scheduling-date-navigation">${button(-1, range, labels[0], '‹')}${field('Date', input(dateId, 'Date', date, attributes))}${button(1, range, labels[1], '›')}<button type="button" class="secondary-button" data-scheduling-today>${h(t('Today'))}</button></div>
+    ${range === 'all' ? '' : `<div class="scheduling-date-navigation">${button(-1, range, labels[0], '‹')}<label class="field"><span class="sr-only">${h(t('Date'))}</span>${input(dateId, 'Date', date, attributes)}</label>${button(1, range, labels[1], '›')}<button type="button" class="secondary-button" data-scheduling-today>${h(t('Today'))}</button></div>
     ${range === 'month' ? '' : `<div class="scheduling-month-navigation">${button(-1, 'month', 'Previous month', `− ${h(t('Month'))}`)}${button(1, 'month', 'Next month', `+&nbsp;${h(t('Month'))}`)}</div>`}`}
   </div>`;
 }

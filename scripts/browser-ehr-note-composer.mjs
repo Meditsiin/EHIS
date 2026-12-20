@@ -1,6 +1,7 @@
 import { withEhrBrowser } from './browser-ehr-fixture.mjs';
 import assert from 'node:assert/strict';
 import { demoPassword } from '../server/ehr-security.mjs';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 await withEhrBrowser(async ({ browser, url }) => {
   const errors = [];
@@ -14,7 +15,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.goto(url + '/');
     const chart = async () => {
       await page.locator('.workarea-nav [data-care="patients"]').click();
-      await page.locator('#patient-scope').selectOption('all');
+      await clickChartControl(page.locator('[data-patient-scope="all"]'));
       await page.locator('[data-patient="DEMO-2048"]').first().click();
     };
     await chart();

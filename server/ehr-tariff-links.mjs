@@ -4,7 +4,7 @@ import { privateCatalogue } from './ehr-private-catalogues.mjs';
 
 const procedures = {
   'services-seed-1': '6361', 'services-seed-3': '7709', 'services-spirography': '6301',
-  'services-gastroscopy': '7551', 'services-colonoscopy': '7558',
+  'services-gastroscopy': '7551', 'services-colonoscopy': '7558', 'services-chest-drain': '7745',
 };
 
 // Additional explicit pairs where the Estonian service descriptions differ.
@@ -18,6 +18,8 @@ const operations = {
   '0J2218': 'JAD11 JAD97',
   '0N2139': 'NFB12 NFB19 NFB40', '0N2140': 'NFB20',
   '1M2106': 'MCA00 MCA10 MCA20', '70904': 'CJE00',
+  // SIM17: splenectomy and pelvic external fixation from the trauma templates.
+  '0J2112': 'JMA10', '0N2132': 'NEJ29',
 };
 
 const ultrasound = {
@@ -89,6 +91,8 @@ export function buildTariffLinks({ tariffs, exams, ncsp, elhr }, labCodesByTarif
     '58410-2': '66201', 'ELHR-2124': '66201', '57021-8': '66202',
     '14749-6': '66101', '4548-4': '66118', '33910-1': '66111',
     '1743-4': '66106', '30239-8': '66106', '61151-7': '66100', lactate: '66108',
+    // In-house poisoning and pregnancy tests: paracetamol and salicylate, ethanol, serum hCG (hormone immunoassay).
+    '3298-7': '66144', '4024-6': '66144', '5643-2': '66142', '19080-1': '66706',
   })) lab(code, fee);
   // A local order without enough acquisition details is not a national tariff.
   for (const key of ['imaging:review', 'procedure:services-seed-2', 'procedure:services-echo', 'procedure:services-enmg']) links.set(key, null);
@@ -130,5 +134,7 @@ export function buildTariffLinks({ tariffs, exams, ncsp, elhr }, labCodesByTarif
     if (code.length !== 5 || code.startsWith('Z')) continue;
     link('ncsp:' + code, explicit.get(code) || exact.get(name.trim().toLowerCase()), 'OPERATSIOONID');
   }
+  // A chest drain (NCSP GAA10) is a procedure tariff, not an operation.
+  link('ncsp:GAA10', '7745', 'UURINGUD JA PROTSEDUURID');
   return links;
 }

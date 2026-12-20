@@ -1,11 +1,11 @@
-// Discharge and follow-up fixes from the hip-fracture simulation: discharge medicines from the home medication list,
+// Discharge and follow-up for a hip-fracture stay: discharge medicines from the home medication list,
 // the ED visit's rows in the summary, open-item checks, departure details, ending prescriptions and follow-up items.
 import { fixture } from './ehr-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { caseItems, draftSections, epicrisisCandidates, documentSections, defaultSelection, dischargeStopReason, medicationRows, medicationLine, medicationTable } from '../ehr/discharge.js';
 import { dischargeOpenItems } from '../ehr/adt.js';
-import { patientRecords, getDemoNow, homeListReview } from '../ehr/model.js';
+import { patientRecords, getDemoNow, homeListReview, isCurrentMedication } from '../ehr/model.js';
 // The summary's medicines as the viewer lists them.
 const medicineText = record => medicationRows(record, 'current', 'epicrisis').map(medicationLine).join('\n');
 
@@ -92,6 +92,16 @@ test('the discharge check lists open items: critical results first, tasks, pendi
   const items = dischargeOpenItems(record, state);
   assert.deepEqual(items.map(item => item.text.split(':')[0]), ['Critical result not acknowledged', 'Critical result not acknowledged', 'Result not acknowledged', 'Open task', 'Booked after discharge']);
   assert.equal(items.at(-1).info, true, 'Future appointments are informational');
+  state.orders.push({ id: 'ORD-H', patientId: maya, label: 'Histology', status: 'ordered', tests: ['Histology'], testIds: ['histology'], scheduledAt: record.encounters[0].start });
+  const pending = () => dischargeOpenItems(record, state).find(item => item.order === 'laboratory|ORD-H').text;
+  const owner = { kind: 'Pending result', orderId: 'ORD-H', patientId: maya, responsible: 'Mart Kask', status: 'Active', dueAt: later };
+  record.careTransitions = [{ ...owner, status: 'Completed' }, { ...owner, patientId: 'DEMO-2051' }, { ...owner, orderId: 'OTHER' }];
+  assert.match(pending(), /orderer/, 'Only an active assignment for this patient and order counts');
+  record.careTransitions.push(owner);
+  assert.equal(pending(), `Pending result: Histology · Mart Kask · ${later}`);
+  // Two unacknowledged reports of the same test: the newest comes first.
+  state.labResults.push({ id: 'R5', patientId: maya, status: 'Released', version: 1, label: 'ALT', releasedAt: '2026-11-08T08:00:00Z', values: {} }, { id: 'R6', patientId: maya, status: 'Released', version: 1, label: 'ALT', releasedAt: '2026-11-10T08:00:00Z', values: {} });
+  assert.deepEqual(dischargeOpenItems(record, state).filter(item => item.acknowledge && !item.critical).map(item => item.acknowledge), ['lab|R6', 'lab|R5', 'lab|R1']);
 });
 
 test('discharge to inpatient rehabilitation records the receiving unit and departure, ends prescriptions and the planned discharge', async () => {
@@ -129,7 +139,7 @@ test('a follow-up instruction joins the summary recommendations; a resident sign
     assert.equal(record.careTransitions.find(item => item.kind === 'Follow-up').status, 'Active');
     const sections = draftSections(caseItems(record, 'current'));
     assert.match(sections.recommendations, /Clip removal 19 Dec at the receiving unit/);
-    // SIM12 5N7: a nurse records the departure only after a doctor has signed the discharge summary.
+    // a nurse records the departure only after a doctor has signed the discharge summary.
     const nurse = await app.as('demo-jaana'), depart = body => nurse(`/patients/${maya}/encounters/current/discharge`, 'POST', { destination: 'Nursing care', confirmWarnings: true, stopMedications: true, ...body });
     assert.equal((await depart({})).status, 403, 'no signed summary yet');
     for (const [key] of documentSections.epicrisis) sections[key] ||= 'Reviewed.';
@@ -162,4 +172,52 @@ test('the summary starts from current data: one main diagnosis plus the problem 
   assert.match(sections.condition, /Treatment limitations: DNR/);
   assert.match(sections.recommendations, /Outpatient visit · Internal medicine · Mihkel Teder: \d/);
   assert.doesNotMatch(sections.recommendations, /X:/);
+});
+
+test('a high-priority request is completed with its outcome; discharge ends only the ticked prescriptions and leaves the request open', async () => {
+  const app = await fixture();
+  try {
+    const ok = response => { assert.equal(response.status, 200, JSON.stringify(response.data).slice(0, 300)); return response.data; };
+    const nurse = await app.as('demo-jaana'), doctor = await app.as('demo-andres');
+    const dueAt = new Date(Date.parse(getDemoNow()) - 3600000).toISOString();
+    let data = ok(await nurse('/tasks', 'POST', { patientId: maya, assignedTo: 'demo-andres', label: 'Glucose 2.4 mmol/L at 06:00, needs assessment', body: 'Fictional test alert', priority: 'High', dueAt }));
+    const high = data.tasks.at(-1), taskOf = id => data.tasks.find(row => row.id === id);
+    assert.equal((await doctor(`/tasks/${high.id}/complete`, 'POST', { expectedVersion: 1, outcome: '  ' })).status, 400);
+    assert.equal((await doctor('/tasks/complete', 'POST', { items: [{ id: high.id, expectedVersion: 1 }] })).status, 400, 'Batch completion needs the outcome too');
+    assert.equal((await nurse(`/tasks/${high.id}/complete`, 'POST', { expectedVersion: 1, outcome: 'Seen' })).status, 403, 'Only the assignee completes it');
+    data = ok(await doctor(`/tasks/${high.id}/complete`, 'POST', { expectedVersion: 1, outcome: 'Glucose infusion increased.' }));
+    assert.deepEqual([taskOf(high.id).status, taskOf(high.id).outcome], ['done', 'Glucose infusion increased.']);
+    data = ok(await doctor(`/tasks/${high.id}/reopen`, 'POST', { expectedVersion: 2 }));
+    assert.equal(taskOf(high.id).outcome, undefined, 'A reopened task has no outcome');
+    data = ok(await doctor('/tasks', 'POST', { patientId: maya, assignedTo: 'demo-jaana', label: 'Old infusion check', dueAt, priority: 'Normal' }));
+    const routine = data.tasks.at(-1), medicines = recordOf(data).medications.filter(isCurrentMedication);
+    assert.ok(medicines.length > 1);
+    const discharge = body => doctor(`/patients/${maya}/encounters/current/discharge`, 'POST', { destination: 'Home', confirmWarnings: true, ...body });
+    assert.equal((await discharge({ stopMedications: 'all' })).status, 400);
+    data = ok(await discharge({ stopMedications: [medicines[0].id], closeTasks: true }));
+    const meds = recordOf(data).medications;
+    assert.equal(meds.find(item => item.id === medicines[0].id).status, 'Stopped');
+    assert.ok(medicines.slice(1).every(med => isCurrentMedication(meds.find(item => item.id === med.id))), 'Unticked prescriptions stay');
+    assert.equal(taskOf(routine.id).status, 'Cancelled');
+    assert.equal(taskOf(high.id).status, 'open', 'Closing all leaves the high-priority request to its owner');
+  } finally { await app.close(); }
+});
+
+test('home medicines: a confirmed one is not "changed" but a change with a reason is; only a prescriber adds one, at a listed frequency', async () => {
+  const stay = { id: 'S1', type: 'Inpatient', status: 'Active', start: '2027-02-08T10:00:00Z', label: 'Hospital admission' };
+  const record = { encounters: [stay], medications: [], homeMedications: [{ id: 'H1', name: 'Bisoprolol', dose: '5 mg', route: 'Oral', frequency: 'Once daily', status: 'Taking', source: 'Patient', recordedAt: '2026-01-01T10:00:00Z', updatedAt: '2027-02-10T09:00:00Z', confirmed: { at: '2027-02-10T09:00:00Z' } }] };
+  assert.equal(medicationRows(record, 'S1', 'epicrisis')[0].change, undefined);
+  record.homeMedications[0].changeReason = 'Heart rate 50';
+  assert.deepEqual((({ change, reason }) => [change, reason])(medicationRows(record, 'S1', 'epicrisis')[0]), ['changed', 'Heart rate 50']);
+  record.homeMedications[0].updatedAt = '2026-12-01T09:00:00Z';
+  assert.equal(medicationRows(record, 'S1', 'epicrisis')[0].change, undefined, 'A change before the stay is not this stay’s change');
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana');
+    const add = (who, frequency) => who('/home-medications', 'POST', { patientId: 'DEMO-2051', drugId: 'ibuprofen', route: 'Oral', dose: '400 mg', frequency, source: 'New prescription' });
+    assert.equal((await add(nurse, 'Every 8 hours as needed')).status, 403, 'Only a prescriber adds a new prescription');
+    assert.equal((await add(doctor, 'Every 2 hours')).status, 400);
+    const response = await add(doctor, 'Every 8 hours as needed');
+    assert.equal(response.status, 200, response.data.error);
+  } finally { await app.close(); }
 });

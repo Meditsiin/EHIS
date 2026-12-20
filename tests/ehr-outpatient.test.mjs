@@ -76,6 +76,30 @@ test('date-targeted booking exposes every slot beyond the old suggestion limit a
   assert.equal(dayPlan(blocked, '2027-01-09', 'clinic', template.clinic).blocks.length, 1, 'Multi-day blocks remain visible on closed weekend dates');
 });
 
+test('an oncology referral can be booked only in its matching clinic', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), registrar = await app.as('demo-registrar');
+    const request = { patientId: maya, encounterId: 'current', targetType: 'outpatient', targetId: 'oncology', priority: 'Routine', question: 'Review the amended pathology report.' };
+    assert.equal((await registrar('/referrals', 'POST', request)).status, 403);
+    const response = await doctor('/referrals', 'POST', request);
+    assert.equal(response.status, 200, JSON.stringify(response.data.error));
+    const [referral] = openReferrals(response.data.referrals, { specialtyId: 'oncology', patientId: maya });
+    const desk = async id => (await registrar('/workspace?patient=' + id)).data;
+    const listed = (await desk(maya)).referrals.find(row => row.id === referral.id);
+    assert.deepEqual(Object.keys(listed).sort(), ['createdAt', 'id', 'patientId', 'priority', 'requester', 'status', 'targetId', 'targetType']);
+    assert.equal(listed.targetId, 'oncology');
+    assert.equal((await desk(nora)).referrals.some(row => row.id === referral.id), false);
+    const details = { referralId: referral.id, confirmWarnings: true };
+    assert.equal((await registrar('/appointments', 'POST', visit('TPL-ELENA-IM', '2027-05-17T09:00', details))).status, 400);
+    const saved = await registrar('/appointments', 'POST', visit('TPL-SIRJE-ONC', '2027-05-17T09:00', details));
+    assert.equal(saved.status, 200, JSON.stringify(saved.data.error));
+    const booking = (await doctor('/workspace?patient=' + maya)).data.outpatient.appointments.find(item => item.referralId === referral.id);
+    assert.deepEqual([booking.patientId, booking.clinic, booking.userId], [maya, 'Oncology', 'demo-sirje']);
+    assert.equal((await desk(maya)).referrals.some(row => row.id === referral.id), false);
+  } finally { await app.close(); }
+});
+
 test('appointment administration uses booking rights without granting clinical chart access', async () => {
   const app = await fixture();
   try {
@@ -133,7 +157,7 @@ test('booking refuses double bookings, closed time and broken rules, and asks to
     assert.equal(response.status, 200, 'Nurses book');
     const booked = newest(response.data);
     assert.deepEqual([booked.id, booked.status, booked.userId, booked.room, booked.end], ['APT-000001', 'Booked', 'demo-siim', 'Consultation 1', at('2026-12-04T11:30')]);
-    // SIM13 5C5: patient instructions are optional, checked and kept with the booking.
+    // patient instructions are optional, checked and kept with the booking.
     assert.equal((await jamie('/appointments', 'POST', visit('TPL-SAM-IM', '2026-12-14T09:00', { patientId: leo, instructions: 'x'.repeat(501) }))).status, 400);
     response = await jamie('/appointments', 'POST', visit('TPL-SAM-IM', '2026-12-14T09:00', { patientId: leo, visitType: 'Virtual visit', instructions: 'Bring your home blood pressure readings.' }));
     assert.equal(newest(response.data).instructions, 'Bring your home blood pressure readings.');

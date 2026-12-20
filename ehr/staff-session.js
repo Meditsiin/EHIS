@@ -52,6 +52,8 @@ export function staffSession({ state, api, flushChatDraft, clearNoteDrafts, clos
     if (again) retry.focus();
   }
   function reset(signedOut = true) {
+    // Keep only the settings destination across an access refresh in this same session.
+    const resumeSettings = !signedOut && state.module === 'admin' && root.querySelector('[data-admin-view="settings"][aria-pressed="true"]');
     ending = true;
     clearTimeout(timer);
     cover();
@@ -64,7 +66,7 @@ export function staffSession({ state, api, flushChatDraft, clearNoteDrafts, clos
     root.replaceChildren();
     dialog.replaceChildren();
     document.getElementById('announcer').textContent = '';
-    history.replaceState(signedOut ? { staffSignedOut: true } : null, '', location.pathname);
+    history.replaceState(signedOut ? { staffSignedOut: true } : resumeSettings ? { settingsSession: sessionId } : null, '', location.pathname);
   }
   // Start with a new JS realm so cached forms, results and patient selections cannot
   // be reused by the next account. Never replay a request with the new identity.

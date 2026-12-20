@@ -96,6 +96,12 @@ export function setLanguage(value) {
   if (globalThis.document) document.documentElement.lang = language;
   return language;
 }
+// SIM17: renders a document in its own language (an English summary from the Estonian interface); synchronous only.
+export function inLanguage(code, render) {
+  const saved = language;
+  language = normalizeLanguage(code || language);
+  try { return render(); } finally { language = saved; }
+}
 
 export function translate(selected, key, variables = {}) {
   const text = String(key ?? '');

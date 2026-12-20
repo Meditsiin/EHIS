@@ -28,7 +28,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   await editor.locator('.user-menu').waitFor();
   if (!await patients.isVisible()) await editor.locator('[data-action="open-sidebar"]').click();
   await patients.click();
-  await editor.locator('#patient-scope').selectOption('all');
+  await clickChartControl(editor.locator('[data-patient-scope="all"]'));
   await editor.locator('[data-patient="' + id + '"]').first().click();
   await editor.locator('.care-nav [data-care="chart"]').click();
   await clickChartControl(editor.locator('[data-epi-open="' + doc.id + '"]').first());

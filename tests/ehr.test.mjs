@@ -42,7 +42,7 @@ test('EHR commands select visual views and ranges', () => {
 });
 
 test('documentation types use stable record values and retain readable legacy classifications', () => {
-  assert.deepEqual(documentationTypes.map(type => type.id), ['clinical', 'nursing', 'physiotherapy', 'consultation', 'medical-history', 'nursing-history', 'care-plan', 'admission', 'outpatient', 'emergency', 'procedure', 'day-care', 'patient-instructions', 'medication-review']);
+  assert.deepEqual(documentationTypes.map(type => type.id), ['clinical', 'nursing', 'physiotherapy', 'consultation', 'telephone-advice', 'medical-history', 'nursing-history', 'care-plan', 'admission', 'outpatient', 'emergency', 'trauma', 'fast', 'procedure', 'day-care', 'patient-instructions', 'medication-review', 'capacity', 'psychiatry', 'speech-therapy', 'occupational-therapy', 'dietetics', 'social-work', 'psychology', 'addiction-counselling']);
   assert.equal(documentationType().id, 'clinical', 'Legacy source notes use the medical classification');
   for (const type of documentationTypes) assert.equal(documentationType(type.id), type);
   assert.deepEqual(documentationType('future-type'), { id: 'future-type', label: 'Other documentation', title: 'Note' });
@@ -50,6 +50,11 @@ test('documentation types use stable record values and retain readable legacy cl
 
 test('documentation defaults follow the account role without extending account permissions', () => {
   assert.equal(defaultDocumentationType('nurse'), 'nursing');
+  for (const role of ['doctor', 'resident']) {
+    assert.equal(defaultDocumentationType(role, false, 'Psychiatry'), 'psychiatry');
+    assert.equal(defaultDocumentationType(role, false, 'Internal medicine'), 'clinical');
+  }
+  assert.equal(defaultDocumentationType('nurse', false, 'Psychiatry'), 'nursing');
   assert.equal(defaultDocumentationType('physiotherapist'), 'physiotherapy');
   for (const role of ['doctor', 'resident', 'student', 'unknown', '__proto__', undefined, null]) {
     assert.equal(defaultDocumentationType(role), 'clinical', String(role));
@@ -140,7 +145,7 @@ test('EHR sample data consistently references known tests and includes compariso
   }
   assert.ok(imaging.some(report => report.encounterId === 'current'));
   assert.ok(imaging.some(report => report.encounterId === 'previous'));
-  assert.equal(patientRecords.length, 49);
+  assert.equal(patientRecords.length, 50, 'Raivo Kangur (DEMO-2070) has an existing record');
   assert.ok(patientRecords.some(record => record.patient.location.setting === 'Outpatient'));
   assert.ok(schedule.every(visit => patientRecords.some(record => record.patient.id === visit.patientId)));
   for (const record of patientRecords) {
@@ -254,7 +259,7 @@ test('EHR prescriptions validate route products, safety stops, overrides, start 
   const ivVanc = { ...current, id: 'med-vanc-iv', drugId: 'vancomycin', name: 'Vancomycin', route: 'IV', dose: '1.5 g' }, withVanc = { ...maya, medications: [...maya.medications, ivVanc] };
   assert.equal(draftPrescription({ drugId: 'vancomycin', route: 'Oral', dose: '125 mg', frequency: 'Every 6 hours', indication: 'C. difficile' }, withVanc).route, 'Oral');
   assert.throws(() => draftPrescription({ drugId: 'vancomycin', route: 'IV', dose: '1 g', frequency: 'Once daily', indication: 'MRSA' }, withVanc), code('duplicate'));
-  // SIM12 1D: a one-time bolus beside the regular prescription of the same medicine is not a duplicate.
+  // a one-time bolus beside the regular prescription of the same medicine is not a duplicate.
   const bolus = { ...current, id: 'med-ppi-bolus', drugId: 'pantoprazole', name: 'Pantoprazole', route: 'IV', dose: '80 mg', frequency: 'Once' };
   assert.equal(draftPrescription({ drugId: 'pantoprazole', route: 'IV', dose: '40 mg', frequency: 'Twice daily', indication: 'Ulcer bleeding' }, { ...maya, medications: [...maya.medications, bolus] }).frequency, 'Twice daily');
   // The home oral course is not matched to the IV order: no "changed"/"stopped in hospital" from the other route.
@@ -285,7 +290,7 @@ test('EHR prescriptions validate route products, safety stops, overrides, start 
   assert.throws(() => draftPrescription({ ...paracetamol, startAt: 'tomorrow' }, maya), /valid start/);
 
   assert.deepEqual(parseCommand('prescribe paracetamol'), { type: 'prescribe', drugId: 'paracetamol' });
-  assert.deepEqual(parseCommand('Report incident'), { type: 'incident' }, 'SIM12 2N11');
+  assert.deepEqual(parseCommand('Report incident'), { type: 'incident' });
   assert.deepEqual(parseCommand('prescribe something'), { type: 'prescribe' });
   assert.equal(parseCommand("don't prescribe paracetamol").type, 'clarify');
 });

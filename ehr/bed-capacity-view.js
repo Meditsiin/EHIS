@@ -2,7 +2,7 @@ import { h, r, icon, field, inputValue, footer, errorBox, addButton, searchableS
 import { t, recordText } from './i18n.js';
 import { canManageBeds } from './care-teams.js';
 import { refreshSearchSelect, upgradeSearchSelects } from './search-select.js';
-import { wardById } from './wards.js';
+import { wardById, locatedIn } from './wards.js';
 import { today } from './model.js';
 import { effectiveRows, hostDepartment, treatingId, planned, used, usedKey } from './bed-capacity.js';
 
@@ -20,14 +20,21 @@ export function serviceDescription(record) {
   return departmentId ? recordText(unit(departmentId)) : '';
 }
 
-// Transfers keep the current service. New admissions follow the ward until the clinician selects a department.
+// SIM17 owner decision: a step-down from intensive care follows the receiving ward's department; other transfers keep theirs.
+// shortcut: the seeded ICU and NICU ward ids only; mark wards as intensive in the organisation structure if admins add more.
+const intensiveWard = label => ['icu', 'nicu'].some(id => hostDepartment(label)?.wards.some(ward => ward.id === id && locatedIn(label, ward)));
+export const stepDownDepartment = (from, to) => intensiveWard(from) && !intensiveWard(to) ? hostDepartment(to)?.id || null : null;
+// A doctor moving the patient to a ward of another department defaults to that department (editable). Nurses keep the step-down rule.
+export const receivingDepartment = (from, to) => stepDownDepartment(from, to) || (hostDepartment(from)?.id !== hostDepartment(to)?.id ? hostDepartment(to)?.id || null : null);
+// Transfers keep the current service unless they step down (the default stays editable). New admissions follow the ward
+// until the clinician selects a department.
 export function serviceField(ward, current = null, editable = true, reservedDepartment = null) {
   if (!app || !census()) return '';
-  const id = current ? treatingId(current) : reservedDepartment || hostDepartment(ward)?.id;
+  const previous = current ? treatingId(current) : '', id = reservedDepartment || previous || hostDepartment(ward)?.id;
   const control = editable ? searchableSelect('treating-unit', 'Treating department', options(), id, 'required') :
     `<strong>${r(unit(id))}</strong><input type="hidden" id="treating-unit" value="${h(id)}"/>`;
   queueMicrotask(placementNote);
-  return `<div class="bed-service" data-previous-unit="${h(current ? id : '')}">${field('Treating department', control)}<div class="small" data-placement-note role="status"></div></div>`;
+  return `<div class="bed-service" data-previous-unit="${h(previous)}">${field('Treating department', control)}<div class="small" data-placement-note role="status"></div></div>`;
 }
 function placementNote() {
   const form = app.dialog.querySelector('.bed-service')?.closest('form');
@@ -161,6 +168,12 @@ export function installCapacity(context) {
     if (event.target.matches('#adt-ward,#ed-ward') && service && !service.dataset.picked && !service.closest('.bed-service').dataset.previousUnit) {
       service.value = hostDepartment(event.target.value)?.id || '';
       refreshSearchSelect(service);
+    }
+    const transfer = event.target.id === 'adt-ward' && service && !service.dataset.picked && event.target.closest('#adt-transfer-form');
+    if (transfer) {
+      service.value = (service.type === 'hidden' ? stepDownDepartment : receivingDepartment)(transfer.dataset.previousWard, event.target.value) || service.closest('.bed-service').dataset.previousUnit;
+      if (service.type === 'hidden') service.previousElementSibling.innerHTML = r(unit(service.value));
+      else refreshSearchSelect(service);
     }
     if (event.target.matches('#adt-ward,#adt-bed,#ed-ward,#ed-bed,#treating-unit,#bed-from')) placementNote();
     if (event.target.matches('#allocation-form [name=automatic]')) {

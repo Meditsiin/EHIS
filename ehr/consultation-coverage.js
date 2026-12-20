@@ -6,6 +6,8 @@ import { allows, documentAccessLevel } from './permissions.js';
 export const coverageKinds = ['consultTeam', 'rotation', 'consultDuty', 'cover', 'leadership', 'consultSlot'];
 const medicine = { unitId: 'medicine', specialtyId: 'internal-medicine', version: 1 };
 const baseline = { ...medicine, kind: 'consultDuty', start: '2020-01-01T00:00:00Z', end: null, days: [0,1,2,3,4,5,6], from: '', until: '' };
+const psychiatry = { specialtyId: 'psychiatry', unitId: 'psychiatry', version: 1 };
+const psychiatryDuty = { ...baseline, ...psychiatry, teamId: 'PSY-CONSULT', source: 'all' };
 export const initialCoverage = [
   { ...medicine, kind: 'consultTeam', id: 'IM-ED', name: 'IM – Emergency', wardId: '4b', memberIds: ['demo-siim','demo-eleri'], supervisorId: 'demo-siim' },
   { ...medicine, kind: 'consultTeam', id: 'IM-WARD', name: 'IM – Inpatient', wardId: '4b', memberIds: ['demo-siim','demo-eleri'], supervisorId: 'demo-siim' },
@@ -14,12 +16,12 @@ export const initialCoverage = [
   { ...baseline, id: 'IM-CALL', teamId: 'IM-WARD', source: 'wardCall', userId: 'demo-siim', title: 'Internal medicine on call (II)', phone: '4102', from: '20:00', until: '08:00' },
   { ...baseline, id: 'IM-WEEKEND', teamId: 'IM-WARD', source: 'wardCall', userId: 'demo-siim', title: 'Internal medicine on call (II)', phone: '4102', days: [6,0], from: '09:00', until: '17:00' },
   ...['general-surgery','orthopaedics'].flatMap((specialtyId, index) => {
-    const teamId = index ? 'ORTHO-ED' : 'SURG-ED';
+    const teamId = index ? 'ORTHO-ED' : 'SURG-ED', lead = index ? 'demo-ortho' : 'demo-mart';
     const team = { specialtyId, unitId:'surgery', wardId:'3a', version:1, id:teamId, kind:'consultTeam',
-      name:index ? 'Orthopaedics and traumatology' : 'General surgery', memberIds:['demo-mart'], supervisorId:'demo-mart' };
+      name:index ? 'Orthopaedics and traumatology' : 'General surgery', memberIds:[lead], supervisorId:lead };
     return [team, ...['I','II'].map((number,i) => ({...baseline, unitId:'surgery', specialtyId, teamId, id:teamId + '-' + number,
       source:'all', title:(index ? 'Orthopaedic surgeon' : 'Surgeon') + ' (' + number + ')', phone:String(4201 + index * 10 + i),
-      userId:i ? null : 'demo-mart', vacant:!!i }))];
+      userId:i ? null : lead, vacant:!!i }))];
   }),
   // SIM14: obstetric and neonatal consultation teams; every member receives the requests.
   ...[['obstetrics','delivery','OBS-CONSULT','Obstetrics consultation','demo-helenorg','Obstetrician on call','4301'],
@@ -28,6 +30,11 @@ export const initialCoverage = [
     return [{ specialtyId, unitId, wardId, version:1, id:teamId, kind:'consultTeam', name, memberIds:[userId], supervisorId:userId },
       { ...baseline, unitId, specialtyId, teamId, id:teamId + '-DUTY', source:'all', userId:null, title, phone }];
   }),
+  // Psychiatry: the consultant on weekdays 08:00-16:00, the resident on call at night and all day at weekends.
+  { ...psychiatry, id:'PSY-CONSULT', kind:'consultTeam', wardId:'psych', name:'Psychiatry consultation', memberIds:['demo-psychiatrist','demo-psych-resident'], supervisorId:'demo-psychiatrist' },
+  { ...psychiatryDuty, id:'PSY-DAY', userId:'demo-psychiatrist', title:'Psychiatrist', days:[1,2,3,4,5], from:'08:00', until:'16:00' },
+  { ...psychiatryDuty, id:'PSY-CALL', userId:'demo-psych-resident', title:'Psychiatrist on call', phone:'4401', from:'16:00', until:'08:00' },
+  { ...psychiatryDuty, id:'PSY-WEEKEND', userId:'demo-psych-resident', title:'Psychiatrist on call', phone:'4401', days:[6,0], from:'08:00', until:'16:00' },
 ];
 export const activeAt = (row, now) => Date.parse(row.start) <= Date.parse(now) && (!row.end || Date.parse(now) < Date.parse(row.end));
 export const eligibleCoordinator = person => !!person && !person.disabled && !person.supervised && ['doctor','nurse'].includes(person.role) && allows(person, 'manageCare');

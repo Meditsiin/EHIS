@@ -6,7 +6,8 @@ const context = { teams: seedTeams, assignments: seedAssignments };
 const ids = people => people.map(person => person.id);
 
 test('a patient care team combines team members and individually assigned staff', () => {
-  assert.deepEqual(ids(careTeamFor('DEMO-2048', context)), ['demo-andres', 'demo-jaana', 'demo-rasmus', 'demo-kai', 'demo-katrin']);
+  assert.deepEqual(ids(careTeamFor('DEMO-2048', context)), ['demo-andres', 'demo-jaana', 'demo-rasmus', 'demo-kai', 'demo-katrin', 'demo-nightnurse']);
+  assert.ok(patientIdsOf('demo-nightnurse', context).includes('DEMO-2048'), 'The ward night nurse is on the ward nursing team');
   assert.deepEqual(ids(careTeamFor('DEMO-2062', context)), ['demo-eleri']);
   assert.deepEqual(careTeamFor('DEMO-UNKNOWN', context), []);
   assert.deepEqual(patientIdsOf('demo-andres', context), ['DEMO-2048', 'DEMO-2051']);
@@ -17,8 +18,8 @@ test('a patient care team combines team members and individually assigned staff'
 test('changing a team changes it for every patient on that team', () => {
   const teams = mergeTeams([{ id: 'TEAM-MED-A', name: 'Medicine team A', memberIds: ['demo-siim'] }]);
   const changed = { teams, assignments: seedAssignments };
-  assert.deepEqual(ids(careTeamFor('DEMO-2048', changed)), ['demo-siim', 'demo-jaana', 'demo-katrin']);
-  assert.deepEqual(ids(careTeamFor('DEMO-2051', changed)), ['demo-siim', 'demo-jaana']);
+  assert.deepEqual(ids(careTeamFor('DEMO-2048', changed)), ['demo-siim', 'demo-jaana', 'demo-katrin', 'demo-nightnurse']);
+  assert.deepEqual(ids(careTeamFor('DEMO-2051', changed)), ['demo-siim', 'demo-jaana', 'demo-nightnurse']);
   assert.deepEqual(patientIdsOf('demo-andres', changed), []);
   assert.equal(teams.length, seedTeams.length, 'Saved teams replace their fixture instead of duplicating it');
 });

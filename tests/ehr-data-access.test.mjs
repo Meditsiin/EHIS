@@ -7,11 +7,16 @@ import { createSecurity } from '../server/ehr-security.mjs';
 
 test('granular access preserves existing clinical roles and static fixtures', () => {
   assert.deepEqual(accessLevels, ['none', 'read', 'write']);
-  for (const role of builtInRoles.filter(role => clinicalRoles.includes(role.basedOn))) {
+  // the care assistant reads the chart and writes only the weight measured with observations.
+  for (const role of builtInRoles.filter(role => clinicalRoles.includes(role.basedOn) && !role.careAssistant && role.id !== 'records-office')) {
     const user = resolveAccess([role.id], builtInRoles);
     assert.ok(Object.values(user.fieldAccess).every(level => level === 'write'));
     assert.ok(Object.values(user.documentAccess).every(level => level === 'write'));
   }
+  const careAssistant = resolveAccess(['care-assistant'], builtInRoles);
+  assert.deepEqual(Object.entries(careAssistant.fieldAccess).filter(([, level]) => level === 'write').map(([key]) => key), ['weightKg']);
+  assert.deepEqual(Object.entries(careAssistant.documentAccess).filter(([, level]) => level !== 'read').map(([key, level]) => [key, level]).toSorted(),
+    [['addiction-counselling', 'none'], ['psychiatry', 'none'], ['psychology', 'none'], ['social-work', 'none']], 'Mental health and social work notes stay closed to the sitter');
   assert.equal(fieldAccessLevel({ role: 'doctor' }, 'contact.phone'), 'write');
   assert.equal(documentAccessLevel({ role: 'doctor' }, 'nursing'), 'write');
   assert.deepEqual(documentAccessDefinitions, Object.fromEntries(documentationTypes.map(type => [type.id, type.label])));

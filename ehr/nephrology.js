@@ -76,7 +76,7 @@ export function followUpState(plan, record, now = getDemoNow()) {
 
 // Culture organisms of a linked result, as the report and the record show them.
 export function cultureOrganisms(row) {
-  if (!row?.micro) return ['No culture linked'];
+  if (typeof row?.micro?.growth !== 'boolean') return ['No culture linked'];
   if (!row.micro.growth) return ['Culture negative'];
   return row.micro.organisms.map(entry => organisms.find(item => item.id === entry.organismId)?.label || entry.organismId);
 }

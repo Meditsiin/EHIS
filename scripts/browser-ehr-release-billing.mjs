@@ -1,0 +1,127 @@
+// npm run test:fast -- scripts/browser-ehr-release-billing.mjs
+import assert from 'node:assert/strict';
+import { withEhrBrowser } from './browser-ehr-fixture.mjs';
+import { clickChartControl, openAdminView } from './browser-ehr-controls.mjs';
+
+await withEhrBrowser(async ({ browser, url }) => {
+  const errors = [];
+  for (const language of ['en', 'et']) {
+    const signIn = async user => {
+      const page = await browser.newPage({ timezoneId: 'Europe/Tallinn', viewport: { width: 1440, height: 950 } });
+      page.on('pageerror', error => errors.push(error.message));
+      page.setDefaultTimeout(30000);
+      await page.addInitScript(lang => {
+        localStorage.setItem('ehis.language', lang);
+        window.print = () => { throw new Error('Unexpected print'); };
+      }, language);
+      await page.goto(url);
+      await page.locator('.signin-accounts [data-user="' + user + '"]').click();
+      await page.locator('#signin-submit').click();
+      return page;
+    };
+    const staff = await signIn('demo-andres');
+    await staff.locator('.workarea-nav [data-care="patients"]').click();
+    await clickChartControl(staff.locator('[data-patient-scope="all"]'));
+    await staff.locator('[data-patient="DEMO-2048"]').first().click();
+    await staff.locator('.care-nav [data-care="chart"]').click();
+    const clerk = await signIn('demo-billing');
+    await clerk.locator('[data-support-id="DEMO-2062"]').click();
+    await clerk.locator('[data-support-id="DEMO-2062"][aria-pressed="true"]').waitFor();
+    await clerk.locator('.chart-billing').waitFor();
+    const visits = clerk.locator('[data-support-visit]');
+    assert.ok(await visits.count() >= 2, 'The fixture needs two encounters');
+    for (const width of [1440, 820, 390]) {
+      for (const page of [staff, clerk]) await page.setViewportSize({ width, height: 900 });
+      const old = await clerk.locator('[data-support-visit][aria-pressed="true"]').getAttribute('data-support-visit');
+      await clerk.locator('[data-support-visit][aria-pressed="false"]').first().click();
+      const selected = clerk.locator('[data-support-visit][aria-pressed="true"]');
+      assert.notEqual(await selected.getAttribute('data-support-visit'), old);
+      assert.ok(await selected.evaluate(node => node === document.activeElement));
+      assert.ok(await clerk.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+      await clickChartControl(staff.locator('[data-security-action="release"]').first());
+      const submit = staff.locator('button[type="submit"][form="release-form"]');
+      assert.equal(await staff.locator('#release-basis').inputValue(), '');
+      assert.equal(await staff.locator('#release-basis').evaluate(node => node.validity.valueMissing), true);
+      assert.equal(await submit.innerText(), language === 'et' ? 'Registreeri väljastamine' : 'Record release');
+      await staff.locator('#release-basis').selectOption('Police request');
+      assert.equal(await submit.innerText(), language === 'et' ? 'Registreeri keeldumine' : 'Record refusal');
+      const recipient = 'Demo recipient ' + language + ' ' + width;
+      await staff.locator('#release-recipient').fill(recipient);
+      await staff.locator('#release-basis').selectOption('Patient consent');
+      await staff.locator('#release-decision').fill('Only the authorized entry');
+      await submit.click();
+      await staff.locator('#release-form #dialog-error:visible').waitFor();
+      const entry = staff.locator('[name="release-document"]').first();
+      await entry.check();
+      const documentId = await entry.inputValue();
+      assert.ok((await entry.locator('..').innerText()).includes(documentId));
+      assert.equal(await staff.locator('#release-print').isChecked(), false);
+      await staff.locator('#release-print').check();
+      assert.equal(await submit.innerText(), language === 'et' ? 'Väljasta ja prindi' : 'Release and print');
+      await staff.locator('#release-print').uncheck();
+      assert.equal(await submit.innerText(), language === 'et' ? 'Registreeri väljastamine' : 'Record release');
+      assert.ok(await submit.evaluate(button => button.getBoundingClientRect().right <= innerWidth + 1));
+      const response = staff.waitForResponse(item => item.request().method() === 'POST' && item.url().endsWith('/DEMO-2048/disclosure'));
+      await submit.click();
+      const saved = await response;
+      assert.equal(saved.status(), 200);
+      assert.deepEqual(saved.request().postDataJSON(), { action: 'released', recipient, basis: 'Patient consent', scope: [documentId], decision: 'Only the authorized entry' });
+      await staff.locator('#release-form').waitFor({ state: 'hidden' });
+      assert.equal(await staff.locator('[data-release-sheet]').count(), 0);
+      assert.deepEqual(errors, []);
+      await clickChartControl(staff.locator('.care-nav [data-care="documentation"]'));
+      const note = staff.locator('#document-list [data-note]').first();
+      const noteId = await note.getAttribute('data-note');
+      await note.click();
+      const single = staff.locator('dialog [data-release-note]');
+      assert.equal(await single.getAttribute('data-release-note'), noteId);
+      await single.click();
+      const selection = staff.locator('#release-form [name="release-document"]');
+      assert.equal(await selection.count(), 1);
+      assert.equal(await selection.inputValue(), noteId);
+      assert.ok(await selection.isChecked());
+      assert.equal(await staff.locator('#release-basis').inputValue(), '');
+      assert.equal(await staff.locator('#release-print').isChecked(), false);
+      await staff.locator('#release-recipient').fill(recipient);
+      assert.equal(await staff.locator('#release-form').evaluate(form => form.checkValidity()), false);
+      await staff.locator('#release-basis').selectOption('Patient consent');
+      const release = staff.waitForResponse(item => item.request().method() === 'POST' && item.url().endsWith('/DEMO-2048/disclosure'));
+      await submit.click();
+      const one = await release;
+      assert.equal(one.status(), 200);
+      assert.deepEqual(one.request().postDataJSON().scope, [noteId]);
+      await staff.locator('#release-form').waitFor({ state: 'hidden' });
+      await clickChartControl(staff.locator('.care-nav [data-care="chart"]'));
+      assert.deepEqual(errors, []);
+      console.log(language, width, 'limited release, single note and separate billing visits passed');
+    }
+    await staff.setViewportSize({ width: 1440, height: 900 });
+    await staff.locator('[data-action="administration"]').first().click();
+    await openAdminView(staff, 'audit');
+    const toggle = staff.locator('[data-action="audit-switch-log"]');
+    const deliveries = staff.locator('#audit-workspace');
+    await toggle.click();
+    assert.equal(await staff.locator('#audit-area').inputValue(), 'direct');
+    assert.equal(await deliveries.isChecked(), false);
+    await staff.locator('tr').filter({ hasText: 'Demo recipient ' + language + ' 390' }).first().locator('[data-audit-entry]').click();
+    assert.equal(await staff.locator('dialog details[open]').count(), 0);
+    await staff.locator('dialog details summary').click();
+    assert.ok((await staff.locator('dialog .audit-changes').innerText()).includes('Patient consent'));
+    await staff.keyboard.press('Escape');
+    await deliveries.check();
+    await staff.locator('[data-audit-entry]').first().waitFor();
+    assert.equal(await staff.locator('#audit-area').inputValue(), 'access');
+    for (const width of [1440, 820, 390]) {
+      await staff.setViewportSize({ width, height: 900 });
+      assert.ok(await staff.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), language + ' audit at ' + width);
+      assert.ok(await toggle.evaluate(node => node.getBoundingClientRect().right <= innerWidth + 1));
+    }
+    await deliveries.uncheck();
+    assert.equal(await staff.locator('#audit-area').inputValue(), 'direct');
+    await toggle.click();
+    assert.equal(await staff.locator('#audit-area').inputValue(), '');
+    assert.deepEqual(errors, []);
+    await clerk.close();
+    await staff.close();
+  }
+});

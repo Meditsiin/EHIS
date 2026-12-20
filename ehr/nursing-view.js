@@ -3,6 +3,7 @@
 // installNursing receives the app helpers once; the render functions return HTML for app.js and or-icu-view.js to place.
 import { t, recordText, getLanguage } from './i18n.js';
 import { audioBase64 } from './audio.js';
+import { myIncidentReportsButton } from './admin-view.js';
 import { aiDocument, confirmRecording, offerVisitDraft } from './ai.js';
 import { plainText } from './rich-text.js';
 import { parseDateInput, dateInputPattern } from './date-input.js';
@@ -11,40 +12,54 @@ import { writableTypes } from './chat-actions.js';
 import { documentationType } from './documents.js';
 import { nursingAssessments } from './history-sections.js';
 import { noteNarrative } from './anamnesis.js';
-import { staffPicker } from './staff-search.js';
-import { getDemoNow, tallinnDate, tallinnTimeToISO, earlyWarningScore, newsApplies, overdueObservations, vitalSigns } from './model.js';
-import { allows } from './permissions.js';
-import { activeEncounter, encounterRows } from './adt.js';
+import { staffPicker, staffPickerValues } from './staff-search.js';
+import { getDemoNow, tallinnDate, tallinnTimeToISO, earlyWarningScore, newsApplies, overdueObservations, vitalSigns, news2Scale2, hasVitalSigns, pupilReactionCodes, isCurrentMedication, isInfusion, infusionState } from './model.js';
+import { allows, fieldAccessLevel, isCareAssistant } from './permissions.js';
+import { activeEncounter, encounterRows, stayEncounterIds } from './adt.js';
+import { activeIsolation, cdiffTests } from './infection-oncology.js';
+import { defaultSettings } from './settings.js';
 import { isAdmin, careTeamFor } from './care-teams.js';
 import {
   canNurse, assessmentItems, nursingDiagnoses, nursingInterventions, nursingOutcomes, evaluationRatings, nursingSpecialties, intervalChoices, diagnosisById, interventionById, outcomeById,
-  suggestDiagnoses, suggestInterventions, suggestOutcomes, deviceTypes, deviceType, demoDevice, removalReasons, deviceStatus, fluidRoutes, fluidBalance, balanceDay, currentShift, hourlyBalance,
-  interventionSlots, deviceUse, checkProblem, checkPerformed, checkEvaluation, checkDevice, checkDeviceCheck, checkRemoval, checkFluid, checkEscalation, metTeam, observationFrequencies,
+  suggestDiagnoses, suggestFromScores, suggestInterventions, suggestOutcomes, deviceTypes, deviceType, demoDevice, removalReasons, deviceStatus, fluidRoutes, fluidBalance, balanceDay, currentShift, hourlyBalance,
+  interventionSlots, interventionSlotSummary, nextInterventionSlot, deviceUse, checkProblem, checkPerformed, checkEvaluation, checkDevice, checkDeviceCheck, checkRemoval, checkFluid, checkEscalation, metTeam, observationFrequencies,
   flowsheetRows, flowsheetRanges, flowsheetWindow, flowsheetOffset, flowsheetBalances, flowsheetObservations, flowsheetTrend, rowPoints, medicationRows, limitFields, seedNursingConfig, configuredVitalSigns, checkNursingConfig, handoverSections, nursingDischargeSections,
-  canPlanCare, mobilityDiagnosis, checkMedicalResponse, dietOptions, checkDiet, currentDiet,
-  canRegisterDevice, krtAccesses, siteAppearances, tipStates, checkDeviceCorrection, sameSiteDevices, checkAcknowledgement, checkEducation, educationRecipients, teachBackResults,
+  canPlanCare, mobilityDiagnosis, checkMedicalResponse, dietOptions, checkDiet, currentDiet, dietOrderText, dietState,
+  inDayHours, canRegisterDevice, krtAccesses, siteAppearances, tipStates, drainTypes, drainCharacters, drainBubbling, drainSuction, drainOutput, checkDeviceCorrection, sameSiteDevices, checkAcknowledgement, checkEducation, educationRecipients, teachBackResults,
   targetSigns, targetVitalSigns, observationTargetsValue, obstetricRows, obstetricChart, reflexMonitoring, doctorAlerts, urinePlan, suggestUrineMonitoring, urineHours, urineThreshold,
+  careAssistantInterventions, repositionSides, eatenShares, fallsInStay, reportsFall, neuroMonitoring, neuroRows, checkFall, fallFindings, headStrikeAnswers, fallSummary,
 } from './nursing.js';
-import { ctgRecord, canAddEntry } from './specialties.js';
-import { taskDialog, observationSchedule, taskWard } from './patient-case-view.js';
+import { ctgRecord, canAddEntry, observationCheckDue, kitchenDiet, canWrite as canWriteSpecialty, iddsiFood } from './specialties.js';
+import { taskDialog, dueAssessmentActions, observationSchedule, taskWard } from './patient-case-view.js';
 import { monitoringReview } from './monitoring-review-view.js';
 import { canDocumentTheatre, openStatuses } from './or-icu.js';
 import { closedServiceStatuses, hasFastingCheck } from './orders.js';
 import { departments } from './wards.js';
+import { workingRoleFor } from './navigation.js';
 import { news2Alert, latestScoredVitals, lateAlertSets, sepsisScreen, alertOwnership } from './deterioration.js';
 import { consultationOrigin, consultationRoute } from './consultation-coverage.js';
-import { chartOrder, chartSettingsFor } from './medication-chart.js';
+import { chartOrder, chartSettingsFor, currentAnticoagulants } from './medication-chart.js';
+import { reportDialog } from './admin-view.js';
 import { getStaffItems } from './staff.js';
 import { workItemTestIds } from './lab-results.js';
 import { flowsheetPanel, nearestReading, fitFlowsheetLabels, tableFocus } from './flowsheet-view.js';
 import { homeMeasurements } from './home-measurements.js';
-import { actionMenu, addButton, h, r, richText, field, select, searchableSelect, footer, errorBox, showError, value, panel, decimal, decimalText, decimalInput, useDictationSetting, icon } from './views.js';
+import { actionMenu, addButton, viewTabs, h, r, richText, field, select, searchableSelect, footer, errorBox, showError, value, panel, decimal, decimalText, decimalInput, useDictationSetting, icon, resultNumber } from './views.js';
 
 let app = null;
 const nursing = () => app.state.nursing || { entries: [], config: seedNursingConfig };
 const ui = () => { app.state.nursingUi ||= { tab: 'plan', specialty: 'all', range: '24h', offset: 0, mode: 'graph', fluidDay: 0 }; return app.state.nursingUi; };
 const user = () => app.state.currentUser;
-const can = () => canNurse(user());
+const can = () => canNurse(user()) && !isCareAssistant(user());
+// SIM16: a care assistant records observations, fluids and the basic care of careAssistantInterventions; nurses do the rest.
+const canCare = () => canNurse(user());
+const mayPerform = id => !isCareAssistant(user()) || careAssistantInterventions.includes(id);
+// SIM16: planned neuro observations open the observations form, where GCS and pupils are recorded with the vital signs.
+const performAttributes = (problemId, interventionId, at, patientId, tasks = false) => interventionId === 'neuro-obs' ? `data-vitals="now" data-vitals-unscheduled data-dose-patient="${h(patientId)}"`
+  : `data-nu-perform="${h(problemId)}|${h(interventionId)}|${h(at)}"${tasks ? ` data-nu-patient="${h(patientId)}"` : ''}`;
+// Plans of two days or more read in days.
+const everyText = hours => hours >= 48 ? t('every {days} days', { days: hours / 24 }) : hours < 1 ? t('every {minutes} min', { minutes: hours * 60 }) : hours === 1 ? t('every hour') : t('every {hours} h', { hours });
+const performedDetail = item => [item.position && t(item.position), item.eatenPercent !== undefined && t('Ate {percent} %', { percent: item.eatenPercent }), item.note].filter(Boolean).join(' · ');
 const canWrite = kind => app.state.role === 'clinician' && writableTypes(user()).some(type => type.id === kind);
 // The patient a dialog is about: the chart patient, or the one picked on Tasks or in intensive care.
 const current = () => app.records().find(item => item.patient.id === app.state.nursingPatientId) || app.record();
@@ -63,9 +78,66 @@ export function nursingEncounterRecord(record, encounterId = 'all') {
   return { ...rows, specialties: (record.specialties || []).filter(item => ['dialysisAccess', 'pregnancy', 'labour'].includes(item.kind) || rows.specialties.includes(item)) };
 }
 const chartRecord = record => inChart(record) ? nursingEncounterRecord(record, app.state.encounterId) : record;
+const handoverCarryover = (record, encounterId) => {
+  const active = record.encounters.some(item => item.id === encounterId && item.status === 'Active');
+  return new Set(active ? stayEncounterIds(record, encounterId).slice(1) : []);
+};
+const safetyRecords = (record, kind) => {
+  const encounterId = encounterOf(record), carryover = handoverCarryover(record, encounterId);
+  const chart = app.record();
+  const source = record.patient.id === chart?.patient.id ? chart : record;
+  return (source.specialties || []).filter(item => item.kind === kind && item.status === 'Active' && (!item.patientId || item.patientId === record.patient.id) &&
+    (encounterRows([item], encounterId).length || carryover.has(item.encounterId)));
+};
+const selfHarmPlans = record => safetyRecords(record, 'safetyPlan')
+  .filter(item => item.values.risks?.some(risk => ['Suicide', 'Self-harm'].includes(risk)));
+function safetyPlanContext(record, linked = false) {
+  const plans = selfHarmPlans(record);
+  const observations = linked ? [] : safetyRecords(record, 'observation').filter(item => ['Continuous 1:1', 'Continuous visual'].includes(item.values.observationLevel));
+  const source = (item, label) => linked ? `<button type="button" class="source-link" data-spc-record="${h(item.id)}">${h(t(label))}</button>` : h(t(label));
+  return [...plans.map(item => {
+    const lastReview = item.entries?.at(-1);
+    const reviewAt = lastReview ? lastReview.nextReview : item.values.reviewAt;
+    const risk = lastReview?.riskLevel || item.values.riskLevel;
+    const responsible = app.state.demoUsers?.find(person => person.id === item.values.responsibleId)?.name;
+    const review = linked && writable(record) && canAddEntry('safetyPlan', user()) ? ' ' + addButton('Safety review', `data-spc-entry="${h(item.id)}"`) : '';
+    return `<div>${source(item, 'Safety assessment and plan')}${risk ? ` · ${h(t('Clinical risk level'))} ${r(risk)}` : ''}${reviewAt ? ` · ${h(t('Review due'))} ${app.stamp(reviewAt)}${responsible ? ` · ${h(responsible)}` : ''}` : ''}${review}</div>`;
+  }), ...observations.map(item => `<div>${source(item, 'Enhanced observation')} · ${r(item.values.observationLevel)}${item.values.observationMinutes ? ` · ${h(t('Check every {minutes} min', { minutes: item.values.observationMinutes }))}` : ''}</div>`),
+  // The suicide-risk care plan starts the structured risk assessment when none is active.
+  linked && !safetyRecords(record, 'safetyPlan').length && writable(record) && canWriteSpecialty('safetyPlan', user()) ? `<div>${addButton('Safety assessment and plan', 'data-spc-new="safetyPlan"')}</div>` : ''].join('');
+}
 const live = item => item.status !== 'Entered in error';
+const safetyProblem = problem => problem.status === 'Active' && (problem.diagnosisId === 'ND-SUI' ||
+  problem.interventions.some(plan => ['safe-environment', 'safety-reassessment'].includes(plan.id)));
+
+// Keep the order visible even when the last nursing slot has been completed.
+function observationOrder(record, compact = false) {
+  if (record.restricted || !record.encounters.some(item => item.id === encounterOf(record) && item.status === 'Active')) return '';
+  const now = Date.parse(getDemoNow());
+  return safetyRecords(record, 'observation').filter(item => Date.parse(item.values.start) <= now).map(item => {
+    return `<div class="small"><strong>${h(t('Record observation checks separately from nursing interventions.'))}</strong>
+      <div class="row wrap">${observationControls(item, compact ? 'compact' : 'full')}</div></div>`;
+  }).join('');
+}
+function observationControls(item, mode) {
+  const now = Date.parse(getDemoNow());
+  const { observationLevel, observationMinutes, nurseId } = item.values;
+  const source = `<button type="button" class="source-link" data-spc-record="${h(item.id)}">${h(t(mode === 'bedside' ? 'Enhanced observation' : 'Physician order for enhanced observation'))} · ${r(observationLevel)}</button>`;
+  const interval = observationMinutes ? h(t('Check every {minutes} min', { minutes: observationMinutes })) : '';
+  if (mode === 'compact') return source + ' ' + interval;
+  const observer = app.state.demoUsers?.find(person => person.id === nurseId)?.name || nurseId || t('Unassigned');
+  const last = (item.entries || []).filter(entry => live(entry) && Date.parse(entry.time) <= now)
+    .sort((a, b) => Date.parse(b.time) - Date.parse(a.time))[0];
+  const due = observationCheckDue({ ...item, entries: last ? [last] : [] });
+  const overdue = due && Date.parse(due) < now;
+  const check = last ? t('Last check {time}', { time: app.stamp(last.time) }) : t('No observation checks recorded.');
+  return `${source}
+    <span class="small">${h(observer)}${interval ? ' · ' + interval : ''} · ${h(check)}</span>
+    ${due ? `<span class="badge ${overdue ? 'red' : 'neutral'}">${h(t(overdue ? 'Observation check overdue' : 'Next check'))} · ${app.stamp(due)}</span>` : ''}
+    ${canAddEntry(item.kind, user()) ? addButton('Observation check', `data-spc-entry="${h(item.id)}"`) : ''}`;
+}
 const newestFirst = () => (app.state.settings?.timelineDirection || 'newest') === 'newest';
-const dayStart = () => app.state.settings?.fluidBalanceDayStart || '07:00';
+const dayStart = () => app.state.settings?.fluidBalanceDayStart || defaultSettings.fluidBalanceDayStart;
 const ml = value => t('{volume} mL', { volume: decimalText(value) });
 const signed = value => (value > 0 ? '+' : '') + decimalText(value);
 const button = (label, data, primary = false) => `<button class="${primary ? 'primary-button' : 'secondary-button'}" ${data}>${['Change plan', 'Correct'].includes(label) ? icon('edit') : ''}${h(t(label))}</button>`;
@@ -76,14 +148,64 @@ const frequencyLabel = item => t(item === 'Continuous' ? 'Continuous monitoring'
 function lineText(line) {
   // SIM14 4I4: `values` is an observation summary already in the reader's language (translating it again turned BP into HS).
   const format = (key, entry) => {
-    if (key === 'time') return app.stamp(entry);
+    if (['time', 'fromTime', 'toTime', 'nextTime'].includes(key)) return app.stamp(entry);
     if (key === 'date') return app.date(entry + 'T12:00:00Z', { year: 'numeric' });
     if (key === 'due' && line.reminders) return line.reminders.map(label => ' · ' + t(label)).join('');
     if (['values', 'topic', 'name', 'details'].includes(key) || (line.authored && ['site', 'author', 'text'].includes(key))) return entry;
     return typeof entry === 'string' ? recordText(entry) : typeof entry === 'number' ? decimalText(entry) : entry;
   };
   const params = Object.fromEntries(Object.entries(line.params || {}).map(([key, entry]) => [key, format(key, entry)]));
-  return t(line.text, params);
+  const text = t(line.text, params);
+  if (line.report) {
+    const { cdiff, reviewedBy, reviewedAt } = line.report;
+    const values = cdiffTests.filter(([id]) => cdiff?.[id]).map(([id, label]) => t(label) + ' ' + t(cdiff[id]));
+    const review = reviewedAt ? t('Reviewed {time} · {name}', { time: app.stamp(reviewedAt), name: reviewedBy || '' })
+      : t('No review recorded for this version');
+    return [text, ...values, review].join(' · ');
+  }
+  if (!line.bag) return text;
+  const { dose, frequency, additives, emptyAt, instructions } = line.bag;
+  return [text, recordText(frequency), [recordText(dose), ...additives.map(app.additiveText)].join(' + '),
+    emptyAt && t('Bag empty at {time} (calculated)', { time: app.stamp(emptyAt) }), instructions].filter(Boolean).join(' · ');
+}
+
+function slotDisclosure(summary, body, action = '') {
+  return `<div class="nu-slot-group"><details class="nu-details"><summary>${icon('chevronDown')}${summary}</summary>${body}</details>${action}</div>`;
+}
+
+const slotTime = at => tallinnDate(at) === tallinnDate(getDemoNow()) ? app.time(at) : app.stamp(at);
+
+function interventionSlotGroup(slots, renderSlot, { label = '', action = '', nextAfterWindow } = {}) {
+  const chips = `<div class="task-chips">${slots.map(renderSlot).join('')}</div>`;
+  if (slots.length <= 3) return chips + action;
+  const { overdue, next } = interventionSlotSummary(slots, getDemoNow());
+  const range = overdue.length === 1 ? slotTime(overdue[0].at) : overdue.length ? `${slotTime(overdue[0].at)}–${slotTime(overdue.at(-1).at)}` : '';
+  const status = [
+    overdue.length ? `<span class="badge amber">${h(t('{count} overdue', { count: overdue.length }))}</span> <span>${range}</span>` : '',
+    next || nextAfterWindow ? h(t('Next due {time}', { time: slotTime((next || nextAfterWindow).at) })) : '',
+    can() ? openCareHandoffs(overdue) : '',
+    slots.every(slot => slot.done) ? h(t('{count} completed', { count: slots.length })) : '',
+  ].filter(Boolean).join(' · ');
+  return slotDisclosure(`${label ? `<strong>${h(label)}</strong> · ` : ''}${status}`, chips, action);
+}
+
+const handoffRecipient = task => (app.state.demoUsers || []).find(person => person.id === task.assignedTo)?.name || task.assignedTo;
+
+function openCareHandoffs(slots) {
+  if (!slots.length) return '';
+  const { problemId, interventionId } = slots[0];
+  const times = new Set(slots.map(slot => slot.at));
+  const pending = (app.state.tasks || []).filter(task => task.status === 'open' && task.source?.problemId === problemId
+    && task.source.interventionId === interventionId && times.has(task.source.at));
+  if (!pending.length) return '';
+  const names = [...new Set(pending.map(handoffRecipient))];
+  return `<span class="small">${h(t('Handed over'))} · ${h(names.slice(0, 2).join(', '))}${names.length > 2 ? ` +${names.length - 2}` : ''} (${pending.length})</span>`;
+}
+
+function careHandoff(problemId, interventionId, at) {
+  const task = (app.state.tasks || []).find(item => item.source?.problemId === problemId && item.source.interventionId === interventionId && item.source.at === at);
+  return task ? `<span class="small">${h(t('Handed over'))} · ${h(handoffRecipient(task))} · ${h(t(task.status === 'open' ? 'Open' : 'Done'))}</span>`
+    : `<button class="text-button" data-nu-care-handover="${h(problemId)}|${h(interventionId)}|${h(at)}">${h(t('Hand over overdue care'))}</button>`;
 }
 
 // The ward sees the same preparation entry as the performing team. Study
@@ -125,10 +247,10 @@ function preparationList(rows, tasks = false) {
 // ---- Nursing care view ----
 export function renderNursingCare(pending = '') {
   const record = chartRecord(app.record());
-  const tabs = [['plan', 'Care plan'], ['devices', 'Lines and devices'], ['fluids', 'Fluid balance'], ['handover', 'Handover']];
+  const tabs = [['plan', 'Care plan', 'clipboard'], ['devices', 'Lines and devices', 'monitor'], ['fluids', 'Fluid balance', 'chart'], ['handover', 'Handover', 'send']];
   const view = ui();
-  const body = pending || (view.tab === 'devices' ? devicesTab(record) : view.tab === 'fluids' ? fluidsTab(record) : view.tab === 'handover' ? handoverTab(record) : planTab(record));
-  return `<div class="stack nursing-workspace"><div class="segmented nursing-tabs" role="group" aria-label="${h(t('Nursing care views'))}">${tabs.map(([id, label]) => `<button data-nu-tab="${id}" aria-pressed="${view.tab === id}">${h(t(label))}</button>`).join('')}</div>${app.state.encounterId === 'all' ? `<p class="small muted">${h(t('Select an encounter before recording nursing care.'))}</p>` : ''}${view.tab === 'plan' ? preparationList(preparations(record)) : ''}${body}</div>`;
+  const body = pending || (view.tab === 'devices' ? devicesTab(record) : view.tab === 'fluids' ? fluidsTab(record) : view.tab === 'handover' ? handoverTab(app.record()) : planTab(record));
+  return `<div class="stack nursing-workspace">${viewTabs('nu-tab', tabs, view.tab, 'Nursing care views')}${app.state.encounterId === 'all' ? `<p class="small muted">${h(t('Select an encounter before recording nursing care.'))}</p>` : ''}${view.tab === 'plan' ? preparationList(preparations(record)) : ''}${body}</div>`;
 }
 
 function assessmentDetails(assessment, fields = assessmentItems) {
@@ -138,7 +260,25 @@ function assessmentDetails(assessment, fields = assessmentItems) {
   }).join('')}</dl>`;
 }
 
+// Observation continues through an ED admission. Only surface the live assignment in the active stay.
+function bedsideSafety(record, flowsheet = false) {
+  const encounter = record.encounters.find(item => item.id === encounterOf(record));
+  if (app.state.role !== 'clinician' || encounter?.status !== 'Active' || !['Emergency', 'Inpatient'].includes(encounter.type)) return '';
+  const patient = record.patient;
+  const active = safetyRecords(record, 'observation');
+  const controls = active.map(item => observationControls(item, 'bedside'));
+  // The flowsheet shows only the running checks; starting an order sits under More.
+  if (flowsheet) return controls.length ? `<div class="row wrap nu-bedside-safety">${controls.join('')}</div>` : '';
+  if (!active.length && canWriteSpecialty('observation', user())) controls.push(addButton('Enhanced observation', 'data-spc-new="observation"'));
+  if (allows(user(), 'editPatient') && fieldAccessLevel(user(), 'belongings') === 'write') {
+    const stored = (patient.belongings || []).filter(item => item.status === 'Stored').length;
+    controls.push(`<button class="secondary-button" data-edit-detail="belongings">${icon('edit')}${h(stored ? t('Belongings stored: {count}', { count: stored }) : t('Belongings'))}</button>`);
+  }
+  return controls.length ? `<div class="row wrap nu-bedside-safety">${controls.join('')}</div>` : '';
+}
+
 function planTab(record) {
+  const bedside = bedsideSafety(record);
   const assessments = nursingAssessments(record, entriesOf(record, 'assessment'));
   const assessment = assessments[0];
   const renderAssessment = item => {
@@ -151,26 +291,38 @@ function planTab(record) {
   const answers = assessment ? renderAssessment(assessment) + (assessments.length > 1 ? `<details class="nu-details"><summary>${icon('chevronDown')}${h(t('Earlier assessments'))}</summary>${assessments.slice(1).map(renderAssessment).join('')}</details>` : '') : `<p class="small muted">${h(t('No nursing assessment recorded.'))}</p>`;
   // Risk scores nurses use with the assessment, opened in the shared score dialog (patient-case-view.js).
   const latestScore = id => (record.scores || []).filter(item => item.scoreId === id && item.status !== 'Entered in error').toSorted((a, b) => Date.parse(a.at) - Date.parse(b.at)).at(-1);
-  const riskScores = app.state.role === 'clinician' ? `<ul class="nu-scores">${[['braden', 'Braden'], ['morse', 'Morse'], ['fourat', '4AT']].map(([id, label]) => { const last = latestScore(id); return `<li><button class="secondary-button" data-pc-score="${id}">${h(label)}</button> ${last ? `<span class="small">${r(last.display)}${last.band ? ` · ${r(last.band)}` : ''} · ${app.stamp(last.at)}</span>` : `<span class="small muted">${h(t('Not assessed'))}</span>`}</li>`; }).join('')}</ul>` : '';
+  const riskScores = app.state.role === 'clinician' ? `<ul class="nu-scores">${[['braden', 'Braden'], ['morse', 'Morse'], ['fourat', '4AT'], ['nrs2002', 'NRS-2002'], ['guss', 'GUSS']].map(([id, label]) => { const last = latestScore(id); return `<li>${isCareAssistant(user()) ? `<strong>${h(label)}</strong>` : `<button class="secondary-button" data-pc-score="${id}">${h(label)}</button>`} ${last ? `<span class="small">${r(last.display)}${last.band ? ` · ${r(last.band)}` : ''} · ${app.stamp(last.at)}</span>` : `<span class="small muted">${h(t('Not assessed'))}</span>`}</li>`; }).join('')}</ul>${isCareAssistant(user()) ? '' : `<button class="text-button" data-pc-scores>${h(t('All scores'))}</button>`}` : '';
   const encounterId = encounterOf(record);
   const sharedNotes = (record.notes || []).filter(note => mayCompileNote(note) && note.status !== 'Voided');
-  const medicalNotes = sharedNotes.filter(note => ['medical-history', 'admission', 'clinical'].includes(note.kind || 'clinical') && !note.addendumTo)
+  const medicalNotes = sharedNotes.filter(note => ['medical-history', 'admission', 'emergency', 'clinical'].includes(note.kind || 'clinical') && !note.addendumTo)
     .toSorted((a, b) => Date.parse(b.eventTime || b.time) - Date.parse(a.eventTime || a.time));
   const historyNote = medicalNotes.find(note => note.kind === 'medical-history') || medicalNotes.find(note => note.kind === 'admission') || medicalNotes.at(-1);
   const medical = `<dl class="source-details"><dt>${h(t('Reason for visit'))}</dt><dd>${r(record.encounters.find(item => item.id === encounterId)?.reason || (encounterId === 'current' ? record.patient.admissionReason : '') || '–')}</dd><dt>${h(t('Conditions'))}</dt><dd>${record.patient.conditions.map(r).join(', ')}</dd><dt>${h(t('Allergies'))}</dt><dd>${record.patient.allergies.map(r).join(', ')}</dd></dl>${historyNote ? `<p class="small"><button class="source-link" data-note="${h(historyNote.id)}">${r(historyNote.title)}</button> · ${app.stamp(historyNote.eventTime || historyNote.time)} · ${historyNote.version ? h(historyNote.author) : r(historyNote.author)}</p><p class="small nursing-excerpt">${h(plainText(historyNote.version ? historyNote.body : recordText(historyNote.body)).slice(0, 400))}</p>` : `<p class="small muted">${h(t('No doctor’s note in this encounter.'))}</p>`}`;
   const problems = entriesOf(record, 'problem').toSorted((a, b) => (a.status === 'Active' ? 0 : 1) - (b.status === 'Active' ? 0 : 1) || Date.parse(a.startedAt) - Date.parse(b.startedAt));
   const today = tallinnDate(getDemoNow()), dayFrom = balanceDay('00:00').from, dayTo = balanceDay('00:00').to;
   const problemCard = problem => {
-    const slots = interventionSlots(problem, nursing().entries, dayFrom, dayTo);
+    const slots = interventionSlots(problem, nursing().entries, dayFrom, dayTo, record.vitals, { includeOverdue: true });
     const interventions = problem.interventions.map(planned => {
-      const chips = slots.filter(slot => slot.interventionId === planned.id).map(slot => `<button class="dose-chip ${slot.done ? 'given' : Date.parse(slot.at) < Date.parse(getDemoNow()) ? 'missed' : 'record'}" ${writable(record) && problem.status === 'Active' && canPlanCare(user(), problem.diagnosisId) ? `data-nu-perform="${h(problem.id)}|${h(planned.id)}|${h(slot.at)}"` : 'disabled'}>${app.time(slot.at)} · ${h(t(slot.done ? 'Done' : Date.parse(slot.at) < Date.parse(getDemoNow()) ? 'Overdue' : 'Due'))}</button>${!slot.done && Date.parse(slot.at) < Date.parse(getDemoNow()) && problem.status === 'Active' && writable(record) && can() ? (() => { const task = app.state.tasks.find(task => task.source?.problemId === problem.id && task.source.interventionId === planned.id && task.source.at === slot.at); return task ? `<span class="small">${h(t('Handed over'))}: ${h((app.state.demoUsers || []).find(person => person.id === task.assignedTo)?.name || task.assignedTo)} · ${h(t(task.status === 'open' ? 'Open' : 'Done'))}</span>` : `<button class="text-button" data-nu-care-handover="${h(problem.id)}|${h(planned.id)}|${h(slot.at)}">${h(t('Hand over overdue care'))}</button>`; })() : ''}`).join('');
-      return `<li><strong>${h(t(interventionById(planned.id).label))}</strong> · ${h(t('every {hours} h', { hours: planned.everyHours }))}<div class="task-chips">${chips}</div>${writable(record) && problem.status === 'Active' && canPlanCare(user(), problem.diagnosisId) ? button('Record intervention now', `data-nu-perform="${h(problem.id)}|${h(planned.id)}|${h(getDemoNow())}"`) : ''}</li>`;
+      const eligible = writable(record) && problem.status === 'Active';
+      const mayRecord = eligible && canPlanCare(user(), problem.diagnosisId) && mayPerform(planned.id);
+      const recordSlot = slot => {
+        const overdue = Date.parse(slot.at) < Date.parse(getDemoNow());
+        const status = slot.done ? ['given', 'Done'] : overdue ? ['missed', 'Overdue'] : ['record', 'Due'];
+        return `<button class="dose-chip ${status[0]}" ${(!planned.dueAt || !slot.done) && mayRecord ? performAttributes(problem.id, planned.id, slot.at, record.patient.id) : 'disabled'}>${slotTime(slot.at)} · ${h(t(status[1]))}</button>${!slot.done && overdue && eligible && can() ? careHandoff(problem.id, planned.id, slot.at) : ''}`;
+      };
+      const action = !planned.dueAt && mayRecord ? button(planned.id === 'neuro-obs' ? 'Record observations' : 'Record intervention now', performAttributes(problem.id, planned.id, getDemoNow(), record.patient.id)) : '';
+      const group = slots.filter(slot => slot.interventionId === planned.id);
+      const nextAfterWindow = group.length > 3 ? nextInterventionSlot(problem, planned.id, nursing().entries, getDemoNow(), record.vitals) : null;
+      return `<li><strong>${h(t(interventionById(planned.id).label))}</strong> · ${planned.dueAt ? h(t('Once at {time}', { time: app.stamp(planned.dueAt) })) : h(everyText(planned.everyHours))}
+        ${interventionSlotGroup(group, recordSlot, { action, nextAfterWindow })}</li>`;
     }).join('');
     const evaluations = problem.evaluations.map(item => `<li class="small">${app.stamp(item.time)} · ${h(t(item.rating))}${item.note ? ` · ${h(item.note)}` : ''} · ${h(item.by)}</li>`).join('');
     // SIM12 3S3: say why the time slots cannot be pressed.
     const locked = problem.status !== 'Active' ? 'This problem is resolved; no more interventions are recorded.' : !canPlanCare(user(), problem.diagnosisId) ? 'Nurses record these interventions; physiotherapists record the mobility plan.' : '';
     const changed = problem.planChanges?.at(-1);
-    return `<article class="nursing-problem"><div class="spread wrap"><h3>${h(t(diagnosisById(problem.diagnosisId).label))} <span class="badge ${problem.status === 'Active' ? 'teal' : 'neutral'}">${h(t(problem.status))}</span></h3><div class="row wrap">${problem.status === 'Active' && canPlanCare(user(), problem.diagnosisId) && writable(record) ? button('Change plan', `data-nu-plan="${h(problem.id)}"`) : ''}${problem.status === 'Active' && writable(record) && can() ? button('Evaluate', `data-nu-evaluate="${h(problem.id)}"`) : ''}</div></div>
+    return `<article class="nursing-problem"><div class="spread wrap"><h3>${h(t(diagnosisById(problem.diagnosisId).label))} <span class="badge ${problem.status === 'Active' ? 'teal' : 'neutral'}">${h(t(problem.status))}</span></h3><div class="row wrap">${problem.status === 'Active' && canPlanCare(user(), problem.diagnosisId) && !isCareAssistant(user()) && writable(record) ? button('Change plan', `data-nu-plan="${h(problem.id)}"`) : ''}${problem.status === 'Active' && writable(record) && can() ? button('Evaluate', `data-nu-evaluate="${h(problem.id)}"`) : ''}</div></div>
+      ${problem.diagnosisId === 'ND-SUI' && problem.status === 'Active' ? safetyPlanContext(record, true) : ''}
+      ${safetyProblem(problem) ? observationOrder(record, Boolean(bedside)) : ''}
       ${changed ? `<p class="small muted">${h(t('Plan changed by {name} · {time}', { name: changed.by, time: app.stamp(changed.time) }))}</p>` : ''}${locked && slots.length ? `<p class="small muted">${h(t(locked))}</p>` : ''}
       ${problem.approvedAt ? `<p class="small muted">${h(t('Approved by {name} · {time}', { name: problem.approvedBy, time: app.stamp(problem.approvedAt) }))}</p>` : ''}
       ${problem.goal ? `<p class="small">${h(t('Goal'))}: ${h(problem.goal)}</p>` : ''}<p class="small">${h(t('Expected outcomes'))}: ${problem.outcomes.map(id => h(t(outcomeById(id).label))).join('; ')}</p><ul class="nursing-list">${interventions}</ul>${evaluations ? `<ul class="nursing-list">${evaluations}</ul>` : ''}</article>`;
@@ -178,7 +330,7 @@ function planTab(record) {
   const view = ui();
   // SIM12 2N14: an escalation (e.g. after a fall) can be recorded without a NEWS2 alert; it is tied to the latest observation set.
   const lastVitals = (record.vitals || []).filter(item => item.status !== 'Entered in error').toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
-  const performed = entriesOf(record, 'intervention').map(item => ({ time: item.time, specialty: interventionById(item.interventionId).specialty, label: t(interventionById(item.interventionId).label), detail: item.note, by: item.by, entry: item }));
+  const performed = entriesOf(record, 'intervention').map(item => ({ time: item.time, specialty: interventionById(item.interventionId).specialty, label: t(interventionById(item.interventionId).label), detail: performedDetail(item), by: item.by, entry: item }));
   const nursingKinds = ['nursing', 'nursing-history', 'care-plan'];
   const notes = sharedNotes.filter(note => nursingKinds.includes(note.kind)).map(note => ({
     time: note.eventTime || note.time, specialty: 'General nursing', label: t(documentationType(note.kind).label),
@@ -191,35 +343,69 @@ function planTab(record) {
   const noteAction = writable(record) && canWrite('nursing') ? addButton('Nursing note', 'data-new-note="nursing"') : '';
   const escalations = entriesOf(record, 'escalation').map(item => ({ time: item.calledAt, specialty: 'General nursing', label: t('Deterioration escalated'), detail: [item.called, item.response, item.frequency && frequencyLabel(item.frequency), item.actions, ...(item.responses || []).map(responseText)].filter(Boolean).join(' · '), by: item.by, entry: item }));
   const education = entriesOf(record, 'education').map(item => ({ time: item.time, specialty: 'General nursing', label: t('Patient education'), detail: [item.topic, t(item.recipient), t(item.teachBack), item.note].filter(Boolean).join(' · '), by: item.by, entry: item }));
-  const chronology = [...performed, ...notes, ...escalations, ...education].filter(item => view.specialty === 'all' || item.specialty === view.specialty).toSorted((a, b) => (newestFirst() ? -1 : 1) * (Date.parse(a.time) - Date.parse(b.time)));
+  // SIM16 decision 4: a fall event, with its follow-ups (incident report, Notify doctor, care plan) next to it.
+  const falls = entriesOf(record, 'fall').map(item => ({ time: item.time, specialty: 'General nursing', label: t('Fall'), detail: fallText(record, item), by: item.by, entry: item, actions: fallActions(record, item) }));
+  const chronology = [...performed, ...notes, ...escalations, ...education, ...falls].filter(item => view.specialty === 'all' || item.specialty === view.specialty).toSorted((a, b) => (newestFirst() ? -1 : 1) * (Date.parse(a.time) - Date.parse(b.time)));
   // Same entry layout as the doctors' documentation list: date, title, author, then the text in full.
   const recordList = chronology.map(item => {
     const error = item.entry && !live(item.entry);
     const head = `<time datetime="${h(item.time)}"><span>${app.date(item.time, { year: 'numeric' })}</span><small>${app.time(item.time)}</small></time><span class="document-summary"><strong>${h(item.label)}</strong>${error ? `<span class="badge neutral">${h(t('Entered in error'))}</span>` : ''}</span><span class="document-author"><span>${h(item.by)}</span><small>${h(t(item.specialty))}</small></span>`;
-    return `<article class="document-entry${error ? ' nursing-error' : ''}">${item.note ? `<button class="document-row" data-note="${h(item.note.id)}">${head}</button>` : `<div class="document-row">${head}</div>`}${item.body || item.detail ? `<div class="document-body">${item.body || h(item.detail)}</div>` : ''}${item.entry && live(item.entry) && writable(record) && can() ? `<div class="document-actions row wrap"><button class="text-button" data-nu-error="${h(item.entry.id)}">${h(t('Entered in error'))}</button></div>` : ''}</article>`;
+    return `<article class="document-entry${error ? ' nursing-error' : ''}">${item.note ? `<button class="document-row" data-note="${h(item.note.id)}">${head}</button>` : `<div class="document-row">${head}</div>`}${item.body || item.detail ? `<div class="document-body">${item.body || h(item.detail)}</div>` : ''}${item.entry && live(item.entry) && writable(record) && can() ? `<div class="document-actions row wrap">${item.actions || ''}<button class="text-button" data-nu-error="${h(item.entry.id)}">${h(t('Entered in error'))}</button></div>` : ''}</article>`;
   }).join('');
-  return `${monitoringReview(record, app)}${drafts ? `<div class="nu-note-actions row wrap">${drafts}</div>` : ''}<div class="workspace-grid"><div class="stack">
+  return `${monitoringReview(record, app)}${bedside}${dueAssessmentActions(record)}${drafts ? `<div class="nu-note-actions row wrap">${drafts}</div>` : ''}<div class="workspace-grid"><div class="stack">
     <div class="nursing-pair">${panel('Nursing history', answers, historyAction)}<div class="stack">${panel('Medical history', medical)}${riskScores ? panel('Risk scores', riskScores) : ''}</div></div>
-    ${panel('Care plan', problems.map(problemCard).join('') || `<p class="small muted">${h(t('No nursing diagnoses on the care plan.'))}</p>`, can() && writable(record) ? addButton('Add nursing diagnosis', 'data-nu-problem') : canPlanCare(user(), mobilityDiagnosis) && writable(record) ? addButton('Add mobility plan', `data-nu-problem="${mobilityDiagnosis}"`) : '')}
-    ${panel('Nursing record', recordList ? `<div class="document-list">${recordList}</div>` : `<p class="empty">${h(t('No nursing entries.'))}</p>`, `${noteAction}${can() && writable(record) ? button('Record patient education', 'data-nu-education') : ''}${can() && writable(record) && lastVitals ? button('Record escalation', `data-nu-escalate="${h(lastVitals.id)}"`) : ''}${writable(record) ? addButton('Report incident', 'data-adm-incident-new="chart"') : ''}<label class="field compact">${h(t('Specialty'))}${select('nu-specialty', 'Specialty', [['all', h(t('All specialties'))], ...nursingSpecialties.map(item => [item, h(t(item))])], view.specialty)}</label>`)}
-    </div><aside class="context-rail">${observationSchedule(record, { editable: can() && writable(record), user: user(), stamp: app.stamp })}${urineControl(record)}${dietPanel(record)}${can() && encounterOf(record) ? panel('Nursing discharge summary', `<div class="row wrap">${canWrite('nursing') ? button('Compile', 'data-nu-summary="discharge"') : ''}${button('Preview, print or send', 'data-nu-send-discharge')}</div>`) : ''}</aside></div>`;
+    ${panel('Care plan', problems.map(problemCard).join('') || `<p class="small muted">${h(t('No nursing diagnoses on the care plan.'))}</p>`, can() && writable(record) ? addButton('Add nursing diagnosis', 'data-nu-problem') : canPlanCare(user(), mobilityDiagnosis) && !isCareAssistant(user()) && writable(record) ? addButton('Add mobility plan', `data-nu-problem="${mobilityDiagnosis}"`) : '')}
+    ${panel('Nursing record', recordList ? `<div class="document-list">${recordList}</div>` : `<p class="empty">${h(t('No nursing entries.'))}</p>`, `${noteAction}${can() && writable(record) ? button('Record fall', 'data-nu-fall') : ''}${can() && writable(record) ? button('Record patient education', 'data-nu-education') : ''}${can() && writable(record) && lastVitals ? button('Record escalation', `data-nu-escalate="${h(lastVitals.id)}"`) : ''}${writable(record) ? addButton('Report incident', 'data-adm-incident-new="chart"') : ''}${myIncidentReportsButton(record, app.state)}<label class="field compact">${h(t('Specialty'))}${select('nu-specialty', 'Specialty', [['all', h(t('All specialties'))], ...nursingSpecialties.map(item => [item, h(t(item))])], view.specialty)}</label>`)}
+    </div><aside class="context-rail">${observationSchedule(record, { editable: can() && writable(record), user: user(), stamp: app.stamp })}${urineControl(record)}${dietPanel(record)}${woundPanel(record)}${can() && encounterOf(record) ? panel('Nursing discharge summary', `<div class="row wrap">${canWrite('nursing') ? button('Compile', 'data-nu-summary="discharge"') : ''}${button('Preview, print or send', 'data-nu-send-discharge')}</div>`) : ''}</aside></div>`;
 }
 
 // The diet instruction (latest applies) on the care plan; it is also listed in the handover.
+// SIM16: the active diet order (what the kitchen gets, with the IDDSI levels) comes first and opens its record.
+// SIM16 1d/3a: the newer of the two applies (dietState); an ended nil by mouth or a diet order the kitchen still gets is said plainly.
 function dietPanel(record) {
-  const diet = currentDiet(entryRows(record), record.patient.id);
-  return panel('Diet', diet ? `<p><strong>${h(t(diet.diet))}</strong> · ${h(t('from {time}', { time: app.stamp(diet.from) }))}${diet.fluidLimitMl ? ` · <strong>${h(t('Fluid restriction {ml} mL/24 h', { ml: diet.fluidLimitMl }))}</strong>` : ''}${diet.note ? ` · ${h(diet.note)}` : ''}</p><p class="small muted">${h(diet.by)} · ${app.stamp(diet.recordedAt)}</p>` : `<p class="small muted">${h(t('No diet instruction recorded.'))}</p>`, can() && writable(record) ? button('Set diet', 'data-nu-diet') : '');
+  const state = dietState(record, entryRows(record)), diet = state.instruction, order = dietOrderText(record), orderId = order && kitchenDiet(record).orderId;
+  const ended = state.orderNewer && diet?.diet === 'Nil by mouth', overridden = order && !state.orderNewer && state.nilByMouth;
+  const stopped = diet?.diet === 'Nil by mouth' && (record.specialties || []).find(item => item.kind === 'dietOrder' && item.stoppedByNursingId === diet.id);
+  const stoppedHtml = stopped ? `<p class="small muted">${h(t('Diet order stopped by nil by mouth ({time}, {name}): {reason}', { time: app.stamp(stopped.statusAt || stopped.stopsAt), name: stopped.statusBy, reason: stopped.statusReason }))}</p>` : '';
+  // SIM16: nil by mouth from a later time is shown as next, with the time the kitchen stops the diet order.
+  const next = state.upcoming, pending = next && (record.specialties || []).find(item => item.kind === 'dietOrder' && item.status === 'Active' && item.stoppedByNursingId === next.id);
+  const reinstated = (record.specialties || []).find(item => item.id === orderId && item.reinstatedVersion === item.version);
+  const line = item => `<strong>${h(t(item.diet))}</strong> · ${h(t('from {time}', { time: app.stamp(item.from) }))}${item.fluidLimitMl ? ` · <strong>${h(t('Fluid restriction {ml} mL/24 h', { ml: item.fluidLimitMl }))}</strong>` : ''}${item.note ? ` · ${h(item.note)}` : ''}`;
+  const nextHtml = next ? `<p>${h(t('Next diet instruction'))}: ${line(next)}</p><p class="small muted">${h(next.by)} · ${app.stamp(next.recordedAt)}</p>${pending ? `<p class="small feedback warning" role="note">${h(t('The kitchen gets the diet order until nil by mouth starts ({time}): {reason}', { time: app.stamp(pending.stopsAt), reason: pending.statusReason }))}</p>` : ''}` : '';
+  const reinstatedHtml = reinstated ? `<p class="small muted">${h(t('Diet order reinstated: nil by mouth entered in error ({time}, {name})', { time: app.stamp(reinstated.reinstatedAt), name: reinstated.reinstatedBy }))}</p>` : '';
+  const orderHtml = order ? `<p><button type="button" class="source-link" data-spc-record="${h(orderId)}">${h(t('Diet order'))}</button>: <strong>${h(recordText(order))}</strong></p>${reinstatedHtml}${overridden ? `<p class="small feedback warning" role="note">${h(t('Nil by mouth applies. The kitchen still gets this diet order until it is stopped.'))}</p>` : ''}` : '';
+  const orderAction = !order && writable(record) && canWriteSpecialty('dietOrder', user()) ? addButton('Diet order', 'data-spc-new="dietOrder"') : '';
+  const actions = `${orderAction}${can() && writable(record) ? button('Set diet', 'data-nu-diet') : ''}`;
+  if (ended) return panel('Diet', `${orderHtml}<p class="small muted">${h(t('Nil by mouth ({time}, {name}) ended by the diet order.', { time: app.stamp(diet.recordedAt), name: diet.by }))}</p>${nextHtml}`, actions);
+  return panel('Diet', orderHtml + (diet ? `<p>${line(diet)}</p><p class="small muted">${h(diet.by)} · ${app.stamp(diet.recordedAt)}</p>${stoppedHtml}` : order || next ? '' : `<p class="small muted">${h(t('No diet instruction recorded.'))}</p>`) + nextHtml, actions);
 }
+// SIM16 3b: wounds and pressure injuries are body diagram markers with measurements; nurses look for them in Nursing care.
+function woundPanel(record) {
+  if (app.state.role !== 'clinician') return '';
+  const wounds = (record.bodyMarks || []).filter(item => item.status === 'Active' && ['Wound', 'Pressure ulcer'].includes(item.kind)).map(item => {
+    const last = (item.measurements || []).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
+    return `<li><strong>${r(item.kind)}</strong> · ${r(item.region)}${last ? ` · ${decimalText(last.lengthCm)} × ${decimalText(last.widthCm)} × ${decimalText(last.depthCm)} cm${[last.category, last.woundBed, last.exudate].filter(Boolean).map(value => ' · ' + r(value)).join('')} · ${app.stamp(last.time)}` : ''}</li>`;
+  }).join('');
+  return panel('Wounds and skin', wounds ? `<ul class="nursing-list">${wounds}</ul>` : `<p class="small muted">${h(t('No wounds or pressure injuries on the body diagram.'))}</p>`, record.patient.id === app.state.patientId ? button('Body diagram', 'data-pc-body') : '');
+}
+// SIM17: a drain's last charted values and its output (24 hours to now, or to removal, and since insertion).
+const drainLines = device => {
+  if (!drainTypes.includes(device.typeId)) return [];
+  const last = (device.checks || []).filter(item => ['outputMl', 'character', 'swinging', 'bubbling', 'suction'].some(key => item[key] !== undefined)).at(-1);
+  const values = last && [last.swinging === undefined ? '' : t(last.swinging ? 'Swinging' : 'Not swinging'), last.bubbling ? t('Bubbling: {value}', { value: t(last.bubbling) }) : '', last.suction ? t(last.suction) : '', last.outputMl === undefined ? '' : `${last.outputMl} mL`, last.character ? t(last.character) : ''].filter(Boolean).join(', ');
+  const output = drainOutput(device, nursing().entries, device.removedAt || getDemoNow());
+  return [values && t('Drain {time}: {values}', { time: app.stamp(last.time), values }), t('Drain output: {day} mL in 24 h, {total} mL since insertion', output)];
+};
 const responseText = item => t('Reviewed by {reviewer} at {time}: {plan}', { reviewer: item.reviewer, time: app.stamp(item.time), plan: item.plan });
 
 function devicesTab(record) {
   const devices = entriesOf(record, 'device').toSorted((a, b) => Date.parse(b.insertedAt) - Date.parse(a.insertedAt));
   const row = device => {
     const status = deviceStatus(device), type = status.type;
-    const reminders = status.reminders.map(item => `<span class="badge ${item.due ? 'amber' : 'neutral'}">${h(t(item.label))} · ${app.stamp(item.at)}</span>`).join(' ');
-    const lastCheck = device.checks?.filter(item => item.appearance).at(-1);
+    const reminders = status.reminders.map(item => `<span class="badge ${item.due ? 'red' : 'neutral'}">${h(t(item.label))} · ${app.stamp(item.at)}${item.due ? ` · ${h(t('Overdue'))}` : ''}</span>`).join(' ');
+    const lastCheck = device.checks?.filter(item => item.appearance).at(-1), noted = device.checks?.filter(item => item.note).at(-1);
     const sameSite = !device.removedAt && sameSiteDevices(devices, device.site).length > 1 ? ` <span class="badge red">${h(t('Another device is registered at this site'))}</span>` : '';
-    const details = [device.insertedElsewhere && t('Inserted elsewhere'), device.checklistNotDocumented && t('Not documented: {steps}', { steps: device.checklistNotDocumented.map(step => t(step)).join(', ') }), lastCheck && t('Site {time}: {appearance}', { time: app.stamp(lastCheck.time), appearance: t(lastCheck.appearance) }),
+    const details = [device.insertedElsewhere && t('Inserted elsewhere'), device.checklistNotDocumented && t('Not documented: {steps}', { steps: device.checklistNotDocumented.map(step => t(step)).join(', ') }), lastCheck && t('Site {time}: {appearance}', { time: app.stamp(lastCheck.time), appearance: t(lastCheck.appearance) }), noted && t('Check note {time}, {name}: {note}', { time: app.stamp(noted.time), name: noted.by, note: noted.note }), ...drainLines(device),
       ...(device.corrections || []).map(item => t('Corrected by {name} at {time} (was {before}): {reason}', { name: item.by, time: app.stamp(item.time), before: [t(deviceType(item.before.typeId)?.label || item.before.typeId), item.before.site, item.before.size, item.before.insertedAt && item.before.insertedAt !== device.insertedAt ? app.stamp(item.before.insertedAt) : ''].filter(Boolean).join(', '), reason: item.reason }))].filter(Boolean).map(text => `<br><span class="small muted">${h(text)}</span>`).join('');
     const removal = device.removedAt ? [device.removalTip && t(device.removalTip), device.removalSite && t('Site: {appearance}', { appearance: t(device.removalSite) }), device.tipCulture && t('Tip sent for culture'), device.removalNote].filter(Boolean).map(h).join(' · ') : '';
     const planned = app.state.tasks?.find(task => task.status === 'open' && task.source?.deviceId === device.id);
@@ -232,7 +418,7 @@ function devicesTab(record) {
   // X13: dialysis accesses of the KRT record, read-only here; checks need the catheter registered as a device.
   const accesses = krtAccesses(record, devices), accessDay = access => app.date(access.values.created + 'T12:00:00Z', { year: 'numeric' });
   const accessRow = access => `<tr><td><strong>${h(t(access.values.type))}</strong><br><span class="small">${h(access.values.site || '–')}</span><br><span class="small muted">${h(t('From the dialysis access record (nephrology)'))}</span></td><td>${accessDay(access)}<br><span class="small muted">${h(access.author || '')}</span></td><td>${h(t('{days} days', { days: Math.max(0, Math.floor((Date.parse(getDemoNow()) - Date.parse(access.values.created + 'T00:00:00Z')) / 864e5)) }))}</td><td></td><td></td></tr>`;
-  const deviceTable = rows => `<div class="table-scroll nu-devices"><table><thead><tr>${['Device', 'Inserted', 'In place', 'Reminders', ''].map(label => `<th>${label ? h(t(label)) : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+  const deviceTable = rows => `<div class="table-scroll nu-devices"><table><thead><tr>${['Line or device', 'Inserted', 'In place', 'Reminders', ''].map(label => `<th>${label ? h(t(label)) : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
   const active = devices.filter(item => !item.removedAt).map(row).join('') + accesses.map(accessRow).join('');
   const removed = devices.filter(item => item.removedAt);
   const table = (active ? deviceTable(active) : `<p class="small muted">${h(t('No devices in place.'))}</p>`) +
@@ -285,38 +471,54 @@ function urineTable(record, entries, from, until) {
 }
 export function fluidPanel(record, { compact = false, readOnly = false } = {}) {
   record = chartRecord(record);
-  const view = ui(), day = balanceDay(dayStart(), getDemoNow(), view.fluidDay, app.state.settings?.fluidBalanceDayShift || '08:00'), entries = entryRows(record);
-  const until = Date.parse(day.to) > Date.parse(getDemoNow()) ? getDemoNow() : day.to;
-  // SIM14 3I3: today also shows the last 24 hours and the stay so far, so a loss just before the balance day starts is not hidden.
-  const now = getDemoNow(), admitted = record.encounters.find(item => item.id === encounterOf(record))?.start, back = new Date(Date.parse(now) - 24 * 3600000).toISOString();
-  const rolling = view.fluidDay ? [] : [{ label: t('Last 24 hours'), total: true, ...fluidBalance(record, entries, back, now, true) }, ...(Date.parse(admitted) < Date.parse(back) ? [{ label: t('Since admission {time}', { time: app.stamp(admitted) }), total: true, ...fluidBalance(record, entries, admitted, now, true) }] : [])];
-  const periods = [...day.shifts.map(shift => ({ label: t(shift.label), ...fluidBalance(record, entries, shift.from, shift.to) })), { label: t('Day time {from}–{to}', { from: app.time(day.dayTime.from), to: app.time(day.dayTime.to) }), ...fluidBalance(record, entries, day.dayTime.from, day.dayTime.to) }, { label: t('24 hours'), total: true, ...fluidBalance(record, entries, day.from, day.to) }, ...rolling];
-  const totals = `<div class="table-scroll nu-totals"><table><thead><tr>${['Period', 'Intake', 'Output', 'Net'].map(label => `<th>${h(t(label))}</th>`).join('')}</tr></thead><tbody>${periods.map(item => `<tr class="${item.total ? 'nursing-total' : ''}"><td>${h(item.label)}</td><td>${ml(item.intake)}</td><td>${ml(item.output)}</td><td>${h(t('{volume} mL', { volume: signed(item.net) }))}</td></tr>`).join('')}</tbody></table></div>`;
+  const view = ui(), day = balanceDay(dayStart(), getDemoNow(), view.fluidDay), entries = entryRows(record);
+  const now = getDemoNow(), until = Date.parse(day.to) > Date.parse(now) ? now : day.to;
+  const admitted = record.encounters.find(item => item.id === encounterOf(record))?.start, previous = balanceDay(dayStart(), now, view.fluidDay - 1);
+  // Shifts started by `end`, each counted only up to `end`, then the day total ("So far" while the day runs).
+  const block = (shown, end) => {
+    const done = Date.parse(end) >= Date.parse(shown.to);
+    return [{ heading: `${app.stamp(shown.from)} – ${app.stamp(end)}` },
+      ...shown.shifts.filter(shift => Date.parse(shift.from) < Date.parse(end)).map(shift => ({ label: `${t(shift.label)} ${app.time(shift.from)}–${app.time(shift.to)}`, ...(Date.parse(shift.to) <= Date.parse(end) ? fluidBalance(record, entries, shift.from, shift.to) : fluidBalance(record, entries, shift.from, end, true)) })),
+      { label: t(done ? '24 hours' : 'So far'), total: true, ...fluidBalance(record, entries, shown.from, end, !done) }];
+  };
+  // SIM14 3I3: the previous balance day stays beside the current one, so a loss just before the day starts is not hidden.
+  const current = block(day, until);
+  const periods = [...block(previous, previous.to), ...current, ...(!view.fluidDay && Date.parse(admitted) < Date.parse(previous.from) ? [{ label: t('Since admission {time}', { time: app.stamp(admitted) }), total: true, ...fluidBalance(record, entries, admitted, now, true) }] : [])];
+  const totals = `<div class="table-scroll nu-totals"><table><thead><tr>${['Period', 'Intake', 'Output', 'Net'].map(label => `<th>${h(t(label))}</th>`).join('')}</tr></thead><tbody>${periods.map(item => item.heading ? `<tr class="nu-period"><th colspan="4" scope="colgroup">${h(item.heading)}</th></tr>` : `<tr class="${item.total ? 'nursing-total' : ''}"><td>${h(item.label)}</td><td>${ml(item.intake)}</td><td>${ml(item.output)}</td><td>${h(t('{volume} mL', { volume: signed(item.net) }))}</td></tr>`).join('')}</tbody></table></div>`;
   const stools = entries.filter(item => item.kind === 'fluid' && item.patientId === record.patient.id && item.route === 'Stool' && live(item) && Date.parse(item.time) >= Date.parse(day.from) && Date.parse(item.time) < Date.parse(day.to));
-  const routes = [...Object.entries(periods[day.shifts.length + 1].byRoute).map(([route, volume]) => `${h(t(route))} ${ml(volume)}`), ...(stools.length ? [h(t('Stools: {count} (Bristol {types})', { count: stools.length, types: stools.map(item => item.bristol || '–').join(', ') }))] : [])].join(' · ');
+  const routes = [...Object.entries(current.at(-1).byRoute).map(([route, volume]) => `${h(t(route))} ${ml(volume)}`), ...(stools.length ? [h(t('Stools: {count} (Bristol {types})', { count: stools.length, types: stools.map(item => item.bristol || '–').join(', ') }))] : [])].join(' · ');
   const hourly = hourlyBalance(record, entries, day.from, until);
   const shown = newestFirst() ? hourly.toReversed() : hourly;
   const hourlyTable = `<details class="nu-details"><summary>${icon('chevronDown')}${h(t('Hourly balance'))}</summary><div class="table-scroll nu-hourly"><table><thead><tr>${['Hour', 'Intake', 'Output', 'Net', 'Running balance'].map(label => `<th>${h(t(label))}</th>`).join('')}</tr></thead><tbody>${shown.map(item => `<tr><td>${app.time(item.time)}</td><td>${item.intake ? decimalText(item.intake) : ''}</td><td>${item.output ? decimalText(item.output) : ''}</td><td>${signed(item.net)}</td><td>${signed(item.running)}</td></tr>`).join('')}</tbody></table></div></details>`;
   const nav = `<div class="row wrap nu-days">${button('Previous day', 'data-nu-fluid-day="-1"')}${button('Today', 'data-nu-fluid-day="0"')}${button('Next day', `data-nu-fluid-day="1" ${view.fluidDay >= 0 ? 'disabled' : ''}`)}</div>`;
-  const actions = `${!readOnly && can() && writable(record) && record.patient.location.setting !== 'Outpatient' ? button('Record intake or output', `data-nu-fluid="${h(record.patient.id)}"`, !compact) : ''}`;
+  const actions = `${!readOnly && canCare() && writable(record) && record.patient.location.setting !== 'Outpatient' ? button('Record intake or output', `data-nu-fluid="${h(record.patient.id)}"`, !compact) : ''}`;
   const review = !view.fluidDay && !compact && !readOnly ? monitoringReview(record, app, true) : '';
-  return review + panel('Fluid balance', `<p class="small muted">${h(t('Balance day {from} – {to}. Infusions are counted from the pump record.', { from: app.stamp(day.from), to: app.stamp(day.to) }))}${record.medications?.some(item => ['breast-milk', 'infant-formula'].includes(item.drugId)) ? ' ' + h(t('Recorded milk feeds count automatically by water content.')) : ''}</p>${compact ? '' : nav}${urineTable(record, entries, day.from, until)}${totals}${routes ? `<p class="small">${routes}</p>` : ''}${balanceChart(hourly)}${hourlyTable}`, actions);
+  return review + panel('Fluid balance', `<p class="small muted">${h(t('Infusions are counted from the pump record.'))}${record.medications?.some(item => ['breast-milk', 'infant-formula'].includes(item.drugId)) ? ' ' + h(t('Recorded milk feeds count automatically by water content.')) : ''}</p>${compact ? '' : nav}${urineTable(record, entries, day.from, until)}${totals}${routes ? `<p class="small">${routes}</p>` : ''}${balanceChart(hourly)}${hourlyTable}`, actions);
 }
 function fluidsTab(record) {
   const day = balanceDay(dayStart(), getDemoNow(), ui().fluidDay);
   const entries = entriesOf(record, 'fluid').filter(item => Date.parse(item.time) >= Date.parse(day.from) && Date.parse(item.time) < Date.parse(day.to))
     .toSorted((a, b) => (newestFirst() ? -1 : 1) * (Date.parse(a.time) - Date.parse(b.time)));
-  const list = entries.map(item => `<li class="${live(item) ? '' : 'nursing-error'}">${app.stamp(item.time)} · ${h(t(item.direction === 'in' ? 'Intake' : 'Output'))} · ${h(t(item.route))}${item.bristol ? ` · ${h(t('Bristol type {type}', { type: item.bristol }))}` : ''}${item.route === 'Not passed urine' || (item.route === 'Stool' && !item.volume) ? '' : ` · ${ml(item.volume)}`}${item.note ? ` · ${h(item.note)}` : ''} · <span class="small muted">${h(item.by)}${live(item) ? '' : ` · ${h(t('Entered in error'))}`}</span>${live(item) && writable(record) && can() ? ` <button class="text-button" data-nu-error="${h(item.id)}">${h(t('Entered in error'))}</button>` : ''}</li>`).join('');
+  const list = entries.map(item => `<li class="${live(item) ? '' : 'nursing-error'}">${app.stamp(item.time)} · ${h(t(item.direction === 'in' ? 'Intake' : 'Output'))} · ${h(t(item.route))}${item.bristol ? ` · ${h(t('Bristol type {type}', { type: item.bristol }))}` : ''}${item.route === 'Meal' ? ` · ${h(t('Ate {percent} %', { percent: item.eatenPercent }))}${item.texture ? ` · ${h(t(iddsiFood[item.texture]))}` : ''}` : item.route === 'Not passed urine' || (item.route === 'Stool' && !item.volume) ? '' : ` · ${ml(item.volume)}`}${item.note ? ` · ${h(item.note)}` : ''} · <span class="small muted">${h(item.by)}${live(item) ? '' : ` · ${h(t('Entered in error'))}`}</span>${live(item) && writable(record) && can() ? ` <button class="text-button" data-nu-error="${h(item.id)}">${h(t('Entered in error'))}</button>` : ''}</li>`).join('');
   return `<div class="stack">${fluidPanel(record)}${panel('Intake and output entries', `<ul class="nursing-list nu-fluids">${list || `<li class="small muted">${h(t('No entries.'))}</li>`}</ul>`)}</div>`;
 }
 
 // SIM12 0N42: chemotherapy started from the oncology course (e.g. a 46-hour pump) is not a medication-chart infusion, so the handover lists it separately.
-const runningChemo = record => (app.state.infectionOncology?.rows || []).filter(row => row.type === 'course' && row.patientId === record.patient.id).flatMap(course => (course.cycles || []).flatMap(cycle => (cycle.dosePlan || []).filter(drug => (cycle.administrations || []).filter(item => item.drugId === drug.id && ['start', 'stop'].includes(item.action)).at(-1)?.action === 'start').map(drug => drug.label)));
+const runningChemo = (record, encounterId, carryover) => (app.state.infectionOncology?.rows || []).filter(row => row.type === 'course' && row.patientId === record.patient.id &&
+  (encounterRows([row], encounterId).length || carryover.has(row.encounterId))).flatMap(course => (course.cycles || []).flatMap(cycle => (cycle.dosePlan || []).filter(drug => (cycle.administrations || []).filter(item => item.drugId === drug.id && ['start', 'stop'].includes(item.action)).at(-1)?.action === 'start').map(drug => drug.label)));
 const shiftStart = () => currentShift(dayStart()).from;
 function shiftSections(record) {
   const encounterId = inChart(record) ? app.state.encounterId : encounterOf(record);
   const scoped = nursingEncounterRecord(record, encounterId);
-  return handoverSections(scoped, { chemo: runningChemo(scoped), entries: encounterRows(nursing().entries, encounterId),
+  const carryover = handoverCarryover(record, encounterId);
+  const treatment = {
+    ...scoped,
+    medications: (record.medications || []).filter(item => scoped.medications.includes(item) || carryover.has(item.encounterId)),
+    specialties: (record.specialties || []).filter(item => scoped.specialties.includes(item) || (item.kind === 'observation' && carryover.has(item.encounterId))),
+  };
+  return handoverSections(scoped, { treatment, bloodOrders: encounterRows(record.bloodOrders || [], encounterId), staff: app.state.demoUsers, chemo: runningChemo(record, encounterId, carryover), entries: encounterRows(nursing().entries, encounterId),
+    activities: encounterRows(app.state.orIcu?.icu || [], encounterId),
+    labResults: encounterRows(app.state.labResults || [], encounterId), acknowledgements: app.state.acknowledgements || [],
     orders: encounterRows(app.state.orders || [], encounterId), since: shiftStart(), tasks: app.state.tasks || [] });
 }
 
@@ -325,10 +527,10 @@ function handoverTab(record) {
   const actions = canWrite('nursing') && encounterOf(record) ?
     button('Transfer handover (SBAR)', 'data-nu-summary="transfer"') + button('Save as nursing note', 'data-nu-summary="handover"', true) : '';
   const shift = currentShift(dayStart());
-  return panel('Shift handover summary', `<div class="nu-shift"><strong>${h(t(shift.label))}</strong> · ${app.stamp(shift.from)} – ${app.time(shift.to)}</div>${handoverHtml(sections, true)}`, actions);
+  return panel('Shift handover summary', `<div class="nu-shift"><strong>${h(t(shift.label))}</strong> · ${app.stamp(shift.from)} – ${app.time(shift.to)}</div>${handoverHtml(sections, record, true)}`, actions);
 }
 
-function handoverHtml(sections, linkNotes = false) {
+function handoverHtml(sections, record, linkNotes = false) {
   const section = id => {
     const { label, lines } = sections.find(item => item.id === id);
     const empty = lines.length === 1 && !lines[0].params;
@@ -339,11 +541,21 @@ function handoverHtml(sections, linkNotes = false) {
         const when = tallinnDate(data.time) === tallinnDate(getDemoNow()) ? app.time(data.time) : app.stamp(data.time);
         return `<li class="nu-dose"><time datetime="${h(data.time)}">${when}</time><span>${r(data.medicine)} ${r(data.dose)}</span><span class="badge ${tone}">${r(data.status)}</span></li>`;
       }
-      const warning = data?.open > 0 || data?.due || line.text.includes('prescription ended');
+      const warning = line.attention || data?.open > 0 || data?.due || line.text.includes('prescription ended');
       const text = h(lineText(line));
+      if (line.slots) {
+        const { problemId, interventionId } = line.slots[0];
+        const active = record.encounters.some(item => item.id === encounterOf(record) && item.status === 'Active');
+        const mayRecord = active && canPlanCare(user(), line.diagnosisId) && mayPerform(interventionId);
+        const attributes = at => performAttributes(problemId, interventionId, at, record.patient.id, !linkNotes);
+        const action = mayRecord ? button(interventionId === 'neuro-obs' ? 'Record observations' : 'Record intervention now', attributes(getDemoNow())) : '';
+        const times = line.slots.map(slot => `<span class="nu-slot-instance">${mayRecord ? `<button class="dose-chip missed" ${attributes(slot.at)}>${slotTime(slot.at)}</button>` : slotTime(slot.at)}${active && linkNotes && can() ? careHandoff(problemId, interventionId, slot.at) : ''}</span>`).join('');
+        return `<li class="nu-attention">${slotDisclosure([text, active && linkNotes && can() ? openCareHandoffs(line.slots) : ''].filter(Boolean).join(' · '), `<div class="task-chips">${times}</div>`, action)}</li>`;
+      }
       return `<li${warning ? ' class="nu-attention"' : ''}>${line.noteId && linkNotes ? `<button class="source-link" data-note="${h(line.noteId)}">${text}</button>` : text}</li>`;
     }).join('');
-    return `<section class="nu-section nu-${id}${empty ? ' nu-empty' : ''}"><h3>${h(t(label))}</h3><ul>${rows}</ul></section>`;
+    const order = id === 'plan' && entriesOf(record, 'problem').some(safetyProblem) ? observationOrder(record) : '';
+    return `<section class="nu-section nu-${id}${empty ? ' nu-empty' : ''}"><h3>${h(t(label))}</h3>${order}<ul>${rows}</ul></section>`;
   };
   return `<div class="nu-handover">
     <div>${['limits', 'observations', 'fluids', 'plan', 'devices', 'notes'].map(section).join('')}</div>
@@ -357,21 +569,25 @@ function sendDischargeDialog() {
   const notes = (record.notes || []).filter(note => mayCompileNote(note) && note.kind === 'nursing' && note.status !== 'Voided');
   const printIdentity = identity(record) || `<div class="print-only">${app.patientIdentity(record.patient, true)}</div>`;
   app.openDialog('Nursing discharge summary', `<div class="print-only print-header"><strong>${h(t('Taara Regional Hospital'))}</strong><span>${h(t('Demonstration document with fictional data'))}</span></div>${printIdentity}<form id="ix-exchange-form" class="stack" data-type="tis-document"><input type="hidden" id="ix-encounter" value="${h(encounterId)}"/><input type="hidden" id="ix-in-documentType" value="nursing-epicrisis"/>
-    <p class="small muted print-hide">${h(t('This content is sent to the health information system (TIS, demo). Check it before sending.'))}</p>${field('Addressee (institution/unit, optional)', `<input id="ix-in-addressee" data-suggestions="nu-addressee-list" maxlength="160" autocomplete="off" value="${h(encounter?.receivingHospital || '')}"/><datalist id="nu-addressee-list">${['Family nurse', 'Home care nursing', 'Dialysis unit', 'Nursing home', 'Rehabilitation unit'].map(item => `<option value="${h(t(item))}"></option>`).join('')}</datalist>`)}${sectionsHtml(nursingDischargeSections(record, { entries: entryRows(record), tasks: app.state.tasks || [] }))}
+    <p class="small muted print-hide">${h(t('This content is sent to the health information system (TIS, demo). Check it before sending.'))}</p>${field('Addressee (institution/unit, optional)', `<input id="ix-in-addressee" data-print-recipient data-suggestions="nu-addressee-list" maxlength="160" autocomplete="off" value="${h(encounter?.receivingHospital || '')}"/><datalist id="nu-addressee-list">${['Family nurse', 'Home care nursing', 'Dialysis unit', 'Nursing home', 'Rehabilitation unit'].map(item => `<option value="${h(t(item))}"></option>`).join('')}</datalist>`)}${sectionsHtml(nursingDischargeSections(record, dischargeContext(record)))}
     <h3>${h(t('Nursing notes'))}</h3><ul class="nursing-list">${notes.map(note => `<li>${app.stamp(note.time)} · ${h(note.title || t('Nursing note'))} · ${h(note.author)}</li>`).join('') || `<li class="small muted">${h(t('No entries.'))}</li>`}</ul>${errorBox()}</form>`, footer('ix-exchange-form', 'Send', `<button type="button" class="secondary-button" data-epi-print>${h(t('Print'))}</button>`), 'Nursing care');
 }
+// SIM16: the nursing discharge summary also carries the active isolation and the falls reported in the stay.
+const dischargeContext = record => ({ entries: entryRows(record), tasks: app.state.tasks || [], isolation: activeIsolation(record.patient.id, app.state.infectionOncology?.rows || []),
+  falls: fallsInStay(record, stayEncounterIds(record, encounterOf(record)), app.state.admin?.falls, nursing().entries) });
 const sectionsHtml = sections => sections.map(section => `<section class="nu-section"><h3>${h(t(section.label))}</h3><ul>${section.lines.map(line => `<li>${h(lineText(line))}</li>`).join('')}</ul></section>`).join('');
 
 // Compiles a summary into an editable note; the ticked sections are inserted.
 function summaryDialog(kind) {
   const record = chartRecord(current());
-  const sections = kind !== 'discharge' ? shiftSections(record) : nursingDischargeSections(record, { entries: entryRows(record), tasks: app.state.tasks || [] });
+  const sections = kind !== 'discharge' ? shiftSections(current()) : nursingDischargeSections(record, dischargeContext(record));
   app.state.nursingSummary = { kind, sections };
   const checks = sections.map(section => `<label class="check-row"><input type="checkbox" data-nu-section="${section.id}" checked/> ${h(t(section.label))}</label>`).join('');
-  // A transfer handover (ward to ward, ward to intensive care) is written as SBAR to a named recipient.
+  // A transfer handover (ward to ward, ward to intensive care) is written as SBAR to the receiving unit and, inside the
+  // hospital, a named clinician. SIM16 5b: a care home has no staff account here, so the unit alone is enough.
   const people = (app.state.demoUsers || []).filter(person => person.id !== user().id && person.active !== false && ['nurse', 'doctor', 'resident'].includes(person.role));
   const extra = kind === 'discharge' ? field('Recommendations for further care', `<input id="nu-recommend" maxlength="500" autocomplete="off"/>`)
-    : kind === 'transfer' ? `<div class="field-grid">${staffPicker('nu-recipient', 'Receiving clinician', people, '', { required: true })}${field('Receiving unit', '<input id="nu-unit" maxlength="120" required/>')}</div>
+    : kind === 'transfer' ? `<div class="field-grid">${field('Receiving unit', '<input id="nu-unit" maxlength="120" required/>')}${staffPicker('nu-recipient', 'Receiving clinician', people, '')}</div>
       ${field('Recommendation', '<input id="nu-recommend" maxlength="500" autocomplete="off"/>')}` : '';
   app.openDialog(summaryTitles[kind], `<form id="nu-summary-form" class="stack" data-encounter="${h(encounterOf(record))}">${identity(record)}<fieldset><legend>${h(t('Insert from the record'))}</legend><div class="nu-sections">${checks}</div></fieldset>${extra}${field('Note text', `<textarea data-rich-text id="nu-summary-text" rows="12" maxlength="20000" spellcheck="true" lang="${getLanguage()}"></textarea>`)}<p class="small muted">${h(t('Save as draft keeps the note unfinished so you can edit it later. Save as final nursing note completes it in the nursing record.'))}${kind === 'discharge' ? ' ' + h(t('Only final nursing notes are included when the nursing discharge summary is sent.')) : ''}</p>${errorBox()}</form>`, footer('nu-summary-form', 'Save as final nursing note', `<button type="button" class="secondary-button" data-nu-summary-draft>${h(t('Save as draft'))}</button>`), 'Nursing care');
   composeSummary();
@@ -454,6 +670,10 @@ export function renderFlowsheet(preview = null) {
   }
   // SIM14: fetal heart rate, CTG, reflexes and clonus follow the other observations when they apply to this patient.
   const extra = obstetricRows.filter(row => obstetricChart(record) || (['reflexes', 'clonusBeats'].includes(row.id) && (reflexMonitoring(record) || source.rounds.some(item => item.values[row.id] !== undefined))));
+  // SIM16: GCS and pupils while neuro observations are planned or once charted.
+  if (neuroMonitoring(record, nursing().entries) || source.rounds.some(item => item.values.gcsEye !== undefined || item.values.pupilRight !== undefined)) extra.push(...neuroRows);
+  // SIM17: RASS (always in intensive care) and GCS from Scores once recorded, unless the flowsheet configuration already lists them.
+  extra.push(...flowsheetRows.filter(row => row.id.startsWith('score:') && !rows.some(item => item.id === row.id) && ((row.id === 'score:rass' && record.patient.careProfile === 'Intensive care') || (record.scores || []).some(item => item.scoreId === row.id.slice(6)))));
   rows.splice(rows.findLastIndex(row => row.group === 'Observations') + 1, 0, ...extra);
   if (rows.some(row => ['intake', 'output', 'net'].includes(row.id))) {
     source.balances = flowsheetBalances(record, source.entries, span.from, span.exclusive);
@@ -478,14 +698,14 @@ export function renderFlowsheet(preview = null) {
     }
     return [{ row, points, neighbours }];
   });
-  const recordButton = can() && allows(user(), 'recordVitals') && writable(record) ? button('Record observations', `data-vitals="now" data-vitals-unscheduled data-dose-patient="${h(record.patient.id)}"`, true) : '';
+  const recordButton = canCare() && allows(user(), 'recordVitals') && writable(record) ? button('Record observations', `data-vitals="now" data-vitals-unscheduled data-dose-patient="${h(record.patient.id)}"`, true) : '';
   // SIM14 1M1: a CTG goes to the open labour record, else to the open pregnancy record.
   const ctg = ctgRecord(app.record());
   const ctgButton = ctg && app.state.role === 'clinician' && canAddEntry(ctg.kind, user()) && writable(record) ? button('Record CTG', `data-spc-ctg="${h(ctg.id)}"`) : '';
-  const targets = allows(user(), 'prescribe') && writable(record) ? `<button class="text-button" data-nu-targets>${icon('edit')}${h(t('Observation targets'))}</button>` : '';
+  const targets = allows(user(), 'prescribe') && writable(record) ? `<button class="text-button" data-nu-targets>${icon('edit')}${h(t('Observation targets and NEWS2 scale'))}</button>` : '';
   const configure = isAdmin(user()) ? `<button class="text-button" data-nu-config>${h(t('Configure flowsheet'))}</button>` : '';
   // SIM14 2N6/3K6/2N1/3I5: intake and output, a doctor notified about the latest set, respiratory support and postnatal checks from here too.
-  const fluidButton = can() && writable(record) && record.patient.location.setting !== 'Outpatient' ? button('Record intake or output', `data-nu-fluid="${h(record.patient.id)}"`) : '';
+  const fluidButton = canCare() && writable(record) && record.patient.location.setting !== 'Outpatient' ? button('Record intake or output', `data-nu-fluid="${h(record.patient.id)}"`) : '';
   const lastSet = (record.vitals || []).filter(item => item.status !== 'Entered in error' && Date.parse(item.time) <= Date.parse(now)).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
   const notify = can() && writable(record) && lastSet ? button('Notify doctor', `data-nu-oncall="${h(lastSet.id)}"`) : '';
   const support = (record.specialties || []).find(item => item.kind === 'respiratorySupport' && item.status === 'Active'), supportAllowed = canAddEntry('respiratorySupport', user()) && writable(record);
@@ -494,10 +714,15 @@ export function renderFlowsheet(preview = null) {
   const changeSupport = support && supportAllowed ? `<button class="secondary-button" data-spc-edit="${h(support.id)}">${icon('edit')}${h(t('Change respiratory support'))}</button>` : '';
   const newSupport = !support && supportAllowed ? `<button class="text-button" data-spc-new="respiratorySupport">${icon('plus')}${h(t('Record respiratory support'))}</button>` : '';
   const home = homeReadings(record).length ? `<button class="secondary-button" data-nu-home>${icon('chart')}${h(t('Home measurements'))}</button>` : '';
-  const actions = recordButton + fluidButton + home + ctgButton + postnatalButton + changeSupport + notify + actionMenu(newSupport + targets + configure, 'secondary-button');
+  // SIM16: the doctor (or nurse) plans hourly GCS and pupils as the care plan's neurological observations; the nurse records them with the observations.
+  const neuroPlan = entriesOf(record, 'problem').find(item => item.status === 'Active' && item.interventions.some(planned => planned.id === 'neuro-obs'));
+  const neuro = can() && writable(record) ? `<button class="text-button" ${neuroPlan ? `data-nu-plan="${h(neuroPlan.id)}"` : 'data-nu-problem="ND-NEURO"'}>${icon(neuroPlan ? 'edit' : 'plus')}${h(t(neuroPlan ? 'Change neuro observations (GCS, pupils)' : 'Order neuro observations (GCS, pupils)'))}</button>` : '';
+  const safety = selected?.status === 'Active' && writable(record) ? ['observation', 'restraint'].filter(kind => canWriteSpecialty(kind, user()) && !safetyRecords(record, kind).length)
+    .map(kind => `<button class="text-button" data-spc-new="${kind}">${icon('plus')}${h(t(kind === 'observation' ? 'Enhanced observation' : 'Restraint'))}</button>`).join('') : '';
+  const actions = recordButton + fluidButton + home + ctgButton + postnatalButton + changeSupport + notify + actionMenu(neuro + safety + newSupport + targets + configure, 'secondary-button');
   mountTable = null;
   return flowsheetPanel({ app, view, span, now, plannedUntil: showPlan ? plannedUntil : null, canPlan, data, signs, actions, reversed: newestFirst(), preview,
-    review: !preview && (liveView || view.mode === 'table') ? monitoringReview(record, app) : '',
+    review: !preview && (liveView || view.mode === 'table') ? monitoringReview(record, app) + bedsideSafety(record, true) : '',
     onTable: mount => { mountTable = mount; } });
 }
 
@@ -515,7 +740,7 @@ function targetsDialog() {
     const normal = defaults.find(item => item.id === sign.id)?.normal;
     return `<tr data-target="${sign.id}"><th scope="row">${h(t(sign.label))} (${h(sign.unit)})</th>${['Target from', 'Target to'].map((label, index) => `<td><input ${decimalInput} aria-label="${h(t(sign.label))} · ${h(t(label))}" placeholder="${h(decimalText(normal?.[index]))}" value="${h(decimalText(targets[sign.id]?.[index]))}"/></td>`).join('')}</tr>`;
   }).join('');
-  app.openDialog('Observation targets', `<form id="nu-targets-form" class="stack" data-patient="${h(record.patient.id)}">${identity(record)}<p class="small muted">${h(t('Empty fields use the default range shown in grey. Values outside the target are flagged on the flowsheet.'))}</p><div class="table-scroll"><table><thead><tr><th></th><th>${h(t('Target from'))}</th><th>${h(t('Target to'))}</th></tr></thead><tbody>${rows}</tbody></table></div>${urineControl(record, true)}${errorBox()}</form>`, footer('nu-targets-form', 'Save targets'), 'Flowsheet');
+  app.openDialog('Observation targets', `<form id="nu-targets-form" class="stack" data-patient="${h(record.patient.id)}">${identity(record)}<p class="small muted">${h(t('Empty fields use the default range shown in grey. Values outside the target are flagged on the flowsheet.'))} ${h(t('NEWS2 SpO₂ scale 2 (hypercapnic respiratory failure): set the SpO₂ target to 88–92 %.'))}${news2Scale2(record.patient) ? ` <strong>${h(t('NEWS2 now uses SpO₂ scale 2.'))}</strong>` : ''}</p><div class="table-scroll"><table><thead><tr><th></th><th>${h(t('Target from'))}</th><th>${h(t('Target to'))}</th></tr></thead><tbody>${rows}</tbody></table></div>${urineControl(record, true)}${errorBox()}</form>`, footer('nu-targets-form', 'Save targets'), 'Flowsheet');
 }
 function saveTargets(form) {
   const targets = Object.fromEntries([...form.querySelectorAll('[data-target]')].map(row => [row.dataset.target, [...row.querySelectorAll('input')].map(input => input.value.trim() === '' ? null : decimal(input.value))]).filter(([, range]) => range.some(number => number !== null)));
@@ -539,19 +764,35 @@ function saveConfig(form) {
 // With `editing` (an active problem) the same form changes its plan: interventions added, stopped or re-timed (SIM12 4N5, 3P5).
 function problemDialog(diagnosisId, editing) {
   const record = current(), latest = nursingAssessments(chartRecord(record), entriesOf(record, 'assessment'))[0];
+  // A problem already on the plan (e.g. neuro observations ordered again) opens its plan to change the interval.
+  const planned = !editing && diagnosisId && entriesOf(record, 'problem').find(item => item.status === 'Active' && item.diagnosisId === diagnosisId);
+  if (planned) return problemDialog(undefined, planned);
   const active = entriesOf(record, 'problem').filter(item => item.status === 'Active').map(item => item.diagnosisId);
-  const suggested = editing ? [] : suggestDiagnoses(latest?.answers).filter(id => !active.includes(id));
+  const safetySuggested = can() && selfHarmPlans(record).length > 0;
+  const suggested = editing ? [] : [...new Set([...(safetySuggested ? ['ND-SUI'] : []), ...suggestDiagnoses(latest?.answers), ...suggestFromScores(record.scores)])].filter(id => !active.includes(id));
   // SIM12 0O31: without a suggestion nothing is preselected (a physiotherapist's form has only the mobility plan).
   const chosen = editing?.diagnosisId || diagnosisId || suggested[0] || (can() ? '' : mobilityDiagnosis);
   // Physiotherapists add only the mobility plan (canPlanCare).
-  const options = editing ? [[editing.diagnosisId, h(t(diagnosisById(editing.diagnosisId).label))]] : can() ? [...(chosen ? [] : [['', h(t('Choose…'))]]), ...suggested.map(id => [id, `★ ${h(t(diagnosisById(id).label))}`]), ...nursingDiagnoses.filter(item => !suggested.includes(item.id) && !active.includes(item.id)).map(item => [item.id, h(t(item.label))])] : [[mobilityDiagnosis, h(t(diagnosisById(mobilityDiagnosis).label))]];
+  const choice = (item, starred = false) => [item.id, `${starred ? '★ ' : ''}${h(t(item.label))}`, false, item.search];
+  const options = editing ? [choice(diagnosisById(editing.diagnosisId))] : can() ? [...(chosen ? [] : [['', h(t('Choose…'))]]), ...suggested.map(id => choice(diagnosisById(id), true)), ...nursingDiagnoses.filter(item => !suggested.includes(item.id) && !active.includes(item.id)).map(item => choice(item))] : [choice(diagnosisById(mobilityDiagnosis))];
   const interventions = editing ? editing.interventions.map(item => item.id) : suggestInterventions([chosen]);
-  const every = item => editing?.interventions.find(planned => planned.id === item.id)?.everyHours || item.everyHours || 8;
+  const timing = (id, interval, dueAt, onlyOnce = false, picked = true) => {
+    const once = !!dueAt || onlyOnce;
+    const choices = intervalChoices.map(hours => [hours, h(everyText(hours))]);
+    if (id !== 'neuro-obs') choices.unshift(['once', h(t('Once'))]);
+    return `${onlyOnce ? `<input type="hidden" id="nu-every-${id}" value="once"/>` : select(`nu-every-${id}`, 'How often', choices, once ? 'once' : interval, 'data-nu-timing')}`
+      + `<div data-nu-due ${once && picked ? '' : 'hidden'}>${app.timeField(`nu-due-${id}`, 'Due date and time', dueAt)}</div>`;
+  };
   const catalogue = [...nursingInterventions, ...(editing?.interventions || []).filter(item => item.id.startsWith('text:')).map(item => interventionById(item.id))];
-  const list = catalogue.toSorted((a, b) => interventions.includes(b.id) - interventions.includes(a.id)).map((item, index) => `<div class="row wrap nursing-plan-row"><label class="check-row"><input type="checkbox" name="nu-int" value="${h(item.id)}" ${interventions.includes(item.id) ? 'checked' : ''}/> ${interventions.includes(item.id) && !editing ? '★ ' : ''}${h(t(item.label))}${item.specialty ? ` <span class="small muted">· ${h(t(item.specialty))}</span>` : ''}</label>${select(`nu-every-${item.id.startsWith('text:') ? `free${index}` : item.id}`, 'How often', intervalChoices.map(hours => [hours, h(t('every {hours} h', { hours }))]), every(item))}</div>`).join('');
-  app.openDialog(editing ? 'Change care plan' : 'Add nursing diagnosis', `<form id="nu-problem-form" class="stack" ${encounterAttribute()} ${editing ? `data-problem="${h(editing.id)}"` : ''}>${identity()}${editing ? '' : `<p class="small muted">${h(t(latest ? '★ Suggested from the latest nursing assessment. The catalogue is a demo written for this prototype.' : 'Record a nursing assessment to get suggestions. The catalogue is a demo written for this prototype.'))}</p>`}
-    ${field('Nursing diagnosis', searchableSelect('nu-diagnosis', 'Nursing diagnosis', options, chosen))}${can() && !editing ? field('Other nursing diagnosis (free text, when the catalogue has no match)', '<input id="nu-diagnosis-text" maxlength="120" autocomplete="off"/>') : ''}${field('Goal', `<input id="nu-goal" maxlength="300" autocomplete="off" value="${h(editing?.goal || '')}"/>`)}
-    <fieldset><legend>${h(t('Interventions'))}</legend><div class="stack" id="nu-interventions">${list}<div class="row wrap nursing-plan-row">${field('Other intervention (free text)', '<input id="nu-int-text" maxlength="120" autocomplete="off"/>')}${field('How often', select('nu-every-text', 'How often', intervalChoices.map(hours => [hours, h(t('every {hours} h', { hours }))]), 8))}</div></div></fieldset>
+  const priority = item => interventions.includes(item.id) ? 2 : chosen === 'ND-SUI' && item.id === 'safety-reassessment' ? 1 : 0;
+  const list = catalogue.toSorted((a, b) => priority(b) - priority(a)).map((item, index) => {
+    const planned = editing?.interventions.find(plan => plan.id === item.id), picked = interventions.includes(item.id);
+    return `<div class="row wrap nursing-plan-row"><label class="check-row"><input type="checkbox" name="nu-int" value="${h(item.id)}" ${picked ? 'checked' : ''}/> ${picked && !editing ? '★ ' : ''}${h(t(item.label))}${item.specialty ? ` <span class="small muted">· ${h(t(item.specialty))}</span>` : ''}</label>${timing(item.id.startsWith('text:') ? `free${index}` : item.id, planned?.everyHours || item.everyHours || 8, planned?.dueAt, item.id === 'safety-reassessment', picked)}</div>`;
+  }).join('');
+  // SIM17 ORD-OBS: opened from the order catalogue, the form is named after the observations ordered.
+  app.openDialog(editing ? 'Change care plan' : ({ 'ND-NEURO': 'Neuro observations (GCS, pupils)', 'ND-CAST': 'Plaster check' })[diagnosisId] || 'Add nursing diagnosis', `<form id="nu-problem-form" class="stack" ${encounterAttribute()} ${editing ? `data-problem="${h(editing.id)}"` : ''}>${identity()}${editing ? '' : `<p class="small muted">${h(t(safetySuggested && suggested.includes('ND-SUI') ? '★ Suggested from the active safety plan and nursing assessments.' : suggested.length ? '★ Suggested from the latest nursing assessment and risk scores.' : 'Record a nursing assessment or risk scores to get suggestions.'))}</p>`}
+    ${field('Nursing diagnosis', searchableSelect('nu-diagnosis', 'Nursing diagnosis', options, chosen))}<div id="nu-safety-context" ${chosen === 'ND-SUI' ? '' : 'hidden'}>${can() ? safetyPlanContext(record) : ''}</div>${can() && !editing ? field('Other nursing diagnosis (free text, when the catalogue has no match)', '<input id="nu-diagnosis-text" maxlength="120" autocomplete="off"/>') : ''}${field('Goal', `<input id="nu-goal" maxlength="300" autocomplete="off" value="${h(editing?.goal || '')}"/>`)}
+    <fieldset><legend>${h(t('Interventions'))}</legend><div class="stack" id="nu-interventions">${list}<div class="row wrap nursing-plan-row">${field('Other intervention (free text)', '<input id="nu-int-text" maxlength="120" autocomplete="off"/>')}${timing('text', 8)}</div></div></fieldset>
     <fieldset><legend>${h(t('Expected outcomes'))}</legend><div class="choice-list" id="nu-outcomes">${(editing?.outcomes || []).map(id => `<input type="checkbox" name="nu-outcome" value="${h(id)}" data-touched checked hidden/>`).join('')}</div></fieldset>${errorBox()}</form>`, footer('nu-problem-form', editing ? 'Save care plan changes' : 'Add to care plan'), 'Nursing care');
   updateOutcomes();
 }
@@ -564,15 +805,20 @@ function updateOutcomes() {
 }
 function performDialog(problemId, interventionId, at) {
   const problem = nursing().entries.find(item => item.id === problemId);
-  const options = problem.interventions.map(item => [item.id, h(t(interventionById(item.id).label))]);
-  const now = Date.parse(at) > Date.parse(getDemoNow()) || Date.parse(at) < Date.parse(getDemoNow()) - 23 * 3600000 ? getDemoNow() : at;
-  app.openDialog('Record intervention', `<form id="nu-perform-form" class="stack" data-problem="${h(problemId)}">${identity()}<p><strong>${h(t(diagnosisById(problem.diagnosisId).label))}</strong></p>${field('Intervention', searchableSelect('nu-intervention', 'Intervention', options, interventionId))}${app.timeField('nu-time', 'Time', now)}${field('Note', '<input id="nu-note" maxlength="200" autocomplete="off"/>')}${errorBox()}</form>`, footer('nu-perform-form', 'Save'), 'Nursing care');
+  const options = problem.interventions.filter(item => mayPerform(item.id)).map(item => [item.id, h(t(interventionById(item.id).label))]);
+  // SIM16: the turning chart keeps the position, the food chart how much was eaten; each shows with its intervention only.
+  const extra = (id, label, choices, shown) => `<div id="${id}-field" ${shown ? '' : 'hidden'}>${field(label, select(id, label, [['', t('Not recorded')], ...choices]))}</div>`;
+  const oneTime = problem.interventions.some(item => item.id === interventionId && item.dueAt);
+  const now = oneTime || Date.parse(at) > Date.parse(getDemoNow()) || Date.parse(at) < Date.parse(getDemoNow()) - 23 * 3600000 ? getDemoNow() : at;
+  app.openDialog('Record intervention', `<form id="nu-perform-form" class="stack" data-problem="${h(problemId)}">${identity()}<p><strong>${h(t(diagnosisById(problem.diagnosisId).label))}</strong></p>${field('Intervention', searchableSelect('nu-intervention', 'Intervention', options, interventionId))}${extra('nu-position', 'Position', repositionSides.map(side => [side, h(t(side))]), interventionId === 'reposition')}${extra('nu-eaten', 'Meal eaten', eatenShares.map(share => [share, `${share} %`]), interventionId === 'food-chart')}${app.timeField('nu-time', 'Time', now)}${field('Note', '<input id="nu-note" maxlength="200" autocomplete="off"/>')}${errorBox()}</form>`, footer('nu-perform-form', 'Save'), 'Nursing care');
 }
+// SIM16 4d2: closing the isolation problem leaves the isolation itself, which ends in the infection status.
+const isolationEnd = problem => problem.diagnosisId === 'ND-ISO' && (activeIsolation(problem.patientId, app.state.infectionOncology?.rows || []).length || current().patient.isolation?.length) ? `<p class="small">${h(t('Closing this problem does not end the isolation.'))} <button type="button" class="text-button" data-io-status="${h(problem.patientId)}">${icon('edit')}${h(t('End isolation'))}</button></p>` : '';
 function evaluateDialog(problemId) {
   const problem = nursing().entries.find(item => item.id === problemId);
   app.openDialog('Evaluate outcome', `<form id="nu-evaluate-form" class="stack" data-problem="${h(problemId)}">${identity()}<p><strong>${h(t(diagnosisById(problem.diagnosisId).label))}</strong> · ${problem.outcomes.map(id => h(t(outcomeById(id).label))).join('; ')}</p>
-    <fieldset><legend>${h(t('Outcome'))}</legend><div class="choice-list">${evaluationRatings.map((rating, index) => `<label><input type="radio" name="nu-rating" value="${rating}" ${index === 0 ? 'checked' : ''}/><span>${h(t(rating))}</span></label>`).join('')}</div></fieldset>
-    ${field('Note', '<input id="nu-note" maxlength="500" autocomplete="off"/>')}<label class="check-row"><input type="checkbox" id="nu-resolve"/> ${h(t('Problem resolved: close it on the care plan'))}</label>${errorBox()}</form>`, footer('nu-evaluate-form', 'Save evaluation'), 'Nursing care');
+    <fieldset><legend>${h(t('Outcome'))}</legend><div class="choice-list">${evaluationRatings.map(rating => `<label><input type="radio" name="nu-rating" value="${rating}" required/><span>${h(t(rating))}</span></label>`).join('')}</div></fieldset>
+    ${field('Note', '<input id="nu-note" maxlength="500" autocomplete="off"/>')}<label class="check-row"><input type="checkbox" id="nu-resolve"/> ${h(t('Problem resolved: close it on the care plan'))}</label>${isolationEnd(problem)}${errorBox()}</form>`, footer('nu-evaluate-form', 'Save evaluation'), 'Nursing care');
 }
 const devicesInPlace = record => entriesOf(record, 'device').filter(item => !item.removedAt && live(item));
 function deviceDialog() {
@@ -580,7 +826,7 @@ function deviceDialog() {
   const types = current().patient.location.setting === 'Outpatient' ? deviceTypes.filter(item => item.longTerm) : deviceTypes, type = types[0], inPlace = devicesInPlace(current());
   // A device inserted elsewhere may lack checklist documentation; a new device at the site of one in place is reconciled with it.
   const replaces = inPlace.length ? `${field('Replaces device in place (it is recorded as removed at this insertion time)', select('nu-replaces', 'Replaces device in place (it is recorded as removed at this insertion time)', [['', h(t('None'))], ...inPlace.map(item => [item.id, `${h(t(deviceType(item.typeId).label))} · ${h(item.site)}`])], ''))}<p class="small feedback warning" id="nu-same-site" hidden></p>` : '';
-  app.openDialog('Register device', `<form id="nu-device-form" class="stack" ${encounterAttribute()}>${identity()}${field('Device', searchableSelect('nu-type', 'Device', types.map(item => [item.id, h(t(item.label))]), type.id))}<div class="field-grid">${field('Site', '<input id="nu-site" maxlength="80" autocomplete="off" required/>')}${field('Size', '<input id="nu-size" maxlength="40" autocomplete="off"/>')}</div>${tubeFields(type)}${replaces}<label class="check-row"><input type="checkbox" id="nu-elsewhere"/> ${h(t('Inserted elsewhere (another unit or hospital): unticked checklist steps are recorded as not documented'))}</label>${app.timeField('nu-time', 'Inserted at', getDemoNow())}<label class="check-row"><input type="checkbox" id="nu-time-unknown"/> ${h(t('Time of insertion not known: record the date only'))}</label><div class="field-grid">${app.timeField('nu-removed', 'Already removed at (optional)', null)}${field('Removal reason', select('nu-removal-reason', 'Removal reason', removalReasons.map(item => [item, h(t(item))]), removalReasons[0]))}</div>${field('Site check', select('nu-every', 'Site check', intervalChoices.map(hours => [hours, h(t('every {hours} h', { hours }))]), type.checkHours))}${field('Change or remove after (days, empty: no fixed limit)', `<input ${decimalInput} id="nu-change" value="${h(decimalText(changeDays(type)))}"/>`)}<fieldset><legend>${h(t('Safety checklist'))}</legend><div class="choice-list" id="nu-checklist">${checklist(type)}</div></fieldset><p class="small muted" id="nu-device-plan">${devicePlan(type)}</p>${errorBox()}</form>`, footer('nu-device-form', 'Register device'), 'Lines and devices');
+  app.openDialog('Register device', `<form id="nu-device-form" class="stack" ${encounterAttribute()}>${identity()}${field('Line or device', searchableSelect('nu-type', 'Line or device', types.map(item => [item.id, h(t(item.label))]), type.id))}<div class="field-grid">${field('Site', '<input id="nu-site" maxlength="80" autocomplete="off" required/>')}${field('Size', '<input id="nu-size" maxlength="40" autocomplete="off"/>')}</div>${tubeFields(type)}${replaces}<label class="check-row"><input type="checkbox" id="nu-elsewhere"/> ${h(t('Inserted elsewhere (another unit or hospital): unticked checklist steps are recorded as not documented'))}</label>${app.timeField('nu-time', 'Inserted at', getDemoNow())}<label class="check-row"><input type="checkbox" id="nu-time-unknown"/> ${h(t('Time of insertion not known: record the date only'))}</label><div class="field-grid">${app.timeField('nu-removed', 'Already removed at (optional)', null)}${field('Removal reason', select('nu-removal-reason', 'Removal reason', removalReasons.map(item => [item, h(t(item))]), removalReasons[0]))}</div>${field('Site check', select('nu-every', 'Site check', intervalChoices.map(hours => [hours, h(everyText(hours))]), type.checkHours))}${field('Change or remove after (days, empty: no fixed limit)', `<input ${decimalInput} id="nu-change" value="${h(decimalText(changeDays(type)))}"/>`)}<fieldset><legend>${h(t('Safety checklist'))}</legend><div class="choice-list" id="nu-checklist">${checklist(type)}</div></fieldset><p class="small muted" id="nu-device-plan">${devicePlan(type)}</p>${errorBox()}</form>`, footer('nu-device-form', 'Register device'), 'Lines and devices');
 }
 const changeDays = type => type.changeHours ? type.changeHours / 24 : null;
 // SIM13 4N5: length at the nose and aspirate pH, shown for a nasogastric tube only.
@@ -590,26 +836,70 @@ const devicePlan = type => h(t('Default site check every {check} h; still-needed
 const appearanceSelect = (id, label) => field(label, select(id, label, [['', h(t('Not recorded'))], ...siteAppearances.map(item => [item, h(t(item))])], ''));
 function checkDialog(id) {
   const device = nursing().entries.find(item => item.id === id);
-  app.openDialog('Device check', `<form id="nu-check-form" class="stack" data-device="${h(id)}">${identity()}<p><strong>${h(t(deviceType(device.typeId).label))}</strong> · ${h(deviceText(device, device.site))}</p>${app.timeField('nu-time', 'Time', getDemoNow())}${appearanceSelect('nu-appearance', 'Site or exit site')}<label class="check-row"><input type="checkbox" id="nu-needed" checked/> ${h(t('Still needed (reviewed)'))}</label>${field('Note', '<input id="nu-note" maxlength="200" autocomplete="off"/>')}${errorBox()}</form>`, footer('nu-check-form', 'Save check'), 'Lines and devices');
+  app.openDialog('Device check', `<form id="nu-check-form" class="stack" data-device="${h(id)}">${identity()}<p><strong>${h(t(deviceType(device.typeId).label))}</strong> · ${h(deviceText(device, device.site))}</p>${app.timeField('nu-time', 'Time', getDemoNow())}${appearanceSelect('nu-appearance', 'Site or exit site')}${drainTypes.includes(device.typeId) ? drainFields() : ''}<label class="check-row"><input type="checkbox" id="nu-needed" checked/> ${h(t('Still needed (reviewed)'))}</label>${field('Note', '<input id="nu-note" maxlength="200" autocomplete="off"/>')}${errorBox()}</form>`, footer('nu-check-form', 'Save check'), 'Lines and devices');
 }
-function removeDialog(id) {
-  const device = nursing().entries.find(item => item.id === id);
-  app.openDialog('Remove device', `<form id="nu-remove-form" class="stack" data-device="${h(id)}">${identity()}<p><strong>${h(t(deviceType(device.typeId).label))}</strong> · ${h(deviceText(device, device.site))}</p>${app.timeField('nu-time', 'Removed at', getDemoNow())}${field('Reason', select('nu-reason', 'Reason', removalReasons.map(item => [item, h(t(item))]), removalReasons[0]))}<div class="field-grid">${field('Tip', select('nu-tip', 'Tip', [['', h(t('Not recorded'))], ...tipStates.map(item => [item, h(t(item))])], ''))}${appearanceSelect('nu-appearance', 'Site after removal')}</div><label class="check-row"><input type="checkbox" id="nu-culture"/> ${h(t('Tip sent for culture (order the culture separately)'))}</label>${field('Note', '<input id="nu-note" maxlength="200" autocomplete="off"/>')}${errorBox()}</form>`, footer('nu-remove-form', 'Remove device'), 'Lines and devices');
+const drainSelect = (id, label, options) => field(label, select(id, label, [['', '–'], ...options.map(item => [item, h(t(item))])], ''));
+function drainFields() {
+  return `<div class="field-grid">${field('Output since last check (mL)', '<input id="nu-drain-output" type="number" min="0" max="5000" step="1" inputmode="numeric"/>')}${drainSelect('nu-drain-character', 'Drainage', drainCharacters)}${field('Swinging', select('nu-drain-swinging', 'Swinging', [['', '–'], ['yes', h(t('Yes'))], ['no', h(t('No'))]], ''))}${drainSelect('nu-drain-bubbling', 'Air leak (bubbling)', drainBubbling)}${drainSelect('nu-drain-suction', 'Drainage system', drainSuction)}</div>`;
+}
+// SIM17 7b/7c: drains and fixators have no tip to send for culture; a drain shows its output. 7c-2: a nerve block or epidural catheter names its infusions still running.
+export function removeDialog(id, at = getDemoNow()) {
+  const device = nursing().entries.find(item => item.id === id), record = app.records().find(item => item.patient.id === device.patientId) || current();
+  const tipped = !drainTypes.includes(device.typeId) && device.typeId !== 'fixator';
+  const running = device.typeId === 'regional' ? (record.medications || []).filter(item => isCurrentMedication(item) && isInfusion(item) && /perineural|epidural/i.test(item.route || '') && infusionState(record, item).last?.action !== 'stopped') : [];
+  const warnings = running.map(item => `<p class="feedback warning" role="note">${h(t('{medicine} is still running. Stop the infusion.', { medicine: recordText(item.name) }))}${record.patient.id === app.state.patientId ? ` <button type="button" class="source-link" data-med="${h(item.id)}">${h(t('Open'))}</button>` : ''}</p>`).join('');
+  app.openDialog('Remove device', `<form id="nu-remove-form" class="stack" data-device="${h(id)}">${identity(record)}<p><strong>${h(t(deviceType(device.typeId).label))}</strong> · ${h(deviceText(device, device.site))}</p>${drainLines(device).map(line => `<p class="small muted">${h(line)}</p>`).join('')}${warnings}${app.timeField('nu-time', 'Removed at', at)}${field('Reason', select('nu-reason', 'Reason', removalReasons.map(item => [item, h(t(item))]), removalReasons[0]))}<div class="field-grid">${tipped ? field('Tip', select('nu-tip', 'Tip', [['', h(t('Not recorded'))], ...tipStates.map(item => [item, h(t(item))])], '')) : ''}${appearanceSelect('nu-appearance', 'Site after removal')}</div>${tipped ? `<label class="check-row"><input type="checkbox" id="nu-culture"/> ${h(t('Tip sent for culture (order the culture separately)'))}</label>` : ''}${field('Note', '<input id="nu-note" maxlength="200" autocomplete="off"/>')}${errorBox()}</form>`, footer('nu-remove-form', 'Remove device'), 'Lines and devices');
+}
+// SIM17 6c: ending invasive ventilation offers to remove the patient's endotracheal tube at the change time.
+export function offerTubeRemoval(patientId, at) {
+  const tube = (nursing().entries || []).find(item => item.kind === 'device' && item.patientId === patientId && item.typeId === 'ett' && !item.removedAt && item.status !== 'Entered in error');
+  if (tube) removeDialog(tube.id, at);
+  return Boolean(tube);
 }
 function correctDialog(id) {
   const device = nursing().entries.find(item => item.id === id);
-  app.openDialog('Correct device', `<form id="nu-correct-form" class="stack" data-device="${h(id)}">${identity()}${field('Device', searchableSelect('nu-type', 'Device', deviceTypes.map(item => [item.id, h(t(item.label))]), device.typeId))}<div class="field-grid">${field('Site', `<input id="nu-site" maxlength="80" autocomplete="off" required value="${h(device.site)}"/>`)}${field('Size', `<input id="nu-size" maxlength="40" autocomplete="off" value="${h(device.size || '')}"/>`)}</div>${app.timeField('nu-inserted', 'Inserted at', device.insertedAt)}${field('Reason for the correction', '<input id="nu-reason" maxlength="200" autocomplete="off" required/>')}${errorBox()}</form>`, footer('nu-correct-form', 'Save correction'), 'Lines and devices');
+  app.openDialog('Correct device', `<form id="nu-correct-form" class="stack" data-device="${h(id)}">${identity()}${field('Line or device', searchableSelect('nu-type', 'Line or device', deviceTypes.map(item => [item.id, h(t(item.label))]), device.typeId))}<div class="field-grid">${field('Site', `<input id="nu-site" maxlength="80" autocomplete="off" required value="${h(device.site)}"/>`)}${field('Size', `<input id="nu-size" maxlength="40" autocomplete="off" value="${h(device.size || '')}"/>`)}</div>${app.timeField('nu-inserted', 'Inserted at', device.insertedAt)}${field('Reason for the correction', '<input id="nu-reason" maxlength="200" autocomplete="off" required/>')}${errorBox()}</form>`, footer('nu-correct-form', 'Save correction'), 'Lines and devices');
 }
 function educationDialog() {
   app.openDialog('Patient education', `<form id="nu-education-form" class="stack" ${encounterAttribute()}>${identity()}${field('Topic (e.g. exit-site care, fluid restriction, signs of peritonitis)', '<input id="nu-topic" maxlength="200" autocomplete="off" required/>')}<div class="field-grid">${field('Taught to', select('nu-recipient', 'Taught to', educationRecipients.map(item => [item, h(t(item))]), educationRecipients[0]))}${field('Teach-back', select('nu-teachback', 'Teach-back', [['', h(t('Choose'))], ...teachBackResults.map(item => [item, h(t(item))])], ''))}</div>${app.timeField('nu-time', 'Time', getDemoNow())}${field('Note (material given, follow-up needed)', '<input id="nu-note" maxlength="500" autocomplete="off"/>')}${errorBox()}</form>`, footer('nu-education-form', 'Save'), 'Nursing care');
+}
+// ---- SIM16 decision 4: the fall event. Recorded once; the incident report, Notify doctor and the care plan are filled in from it. ----
+const latestSet = record => (record.vitals || []).filter(live).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
+function fallText(record, fall, withTime = false) {
+  const values = (record.vitals || []).find(set => set.id === fall.vitalsId)?.values || {};
+  const pupils = ['Right', 'Left'].filter(side => values['pupil' + side] !== undefined || values['pupilReaction' + side])
+    .map(side => `${t(side === 'Right' ? 'Right pupil' : 'Left pupil')} ${[values['pupil' + side] !== undefined && `${values['pupil' + side]} mm`, values['pupilReaction' + side] && t(pupilReactionCodes.find(([code]) => code === values['pupilReaction' + side])[1]).toLocaleLowerCase()].filter(Boolean).join(' ')}`);
+  return [withTime && t('Fall at {time}', { time: app.stamp(fall.time) }), ...fallSummary(fall, values).map(part => recordText(part)), ...pupils, fall.injuries && t('Injuries: {text}', { text: fall.injuries })].filter(Boolean).join(' · ');
+}
+function fallActions(record, fall) {
+  const problems = entriesOf(record, 'problem').filter(item => item.status === 'Active');
+  const neuroPlan = problems.find(item => item.interventions.some(planned => planned.id === 'neuro-obs')), fallPlan = problems.find(item => item.diagnosisId === 'ND-FAL');
+  const reported = (app.state.admin?.falls || []).some(item => reportsFall(item, fall));
+  const plan = (problem, diagnosisId, change, add) => `<button class="text-button" ${problem ? `data-nu-plan="${h(problem.id)}"` : `data-nu-problem="${diagnosisId}"`}>${icon(problem ? 'edit' : 'plus')}${h(t(problem ? change : add))}</button>`;
+  return (reported ? `<span class="small muted">${h(t('Incident reported'))}</span>` : `<button class="text-button" data-nu-fall-incident="${h(fall.id)}">${icon('plus')}${h(t('Report incident'))}</button>`)
+    + (fall.vitalsId || latestSet(record) ? `<button class="text-button" data-nu-fall-notify="${h(fall.id)}">${icon('dutyPhone')}${h(t('Notify doctor'))}</button>` : '')
+    + plan(neuroPlan, 'ND-NEURO', 'Change neuro observations (GCS, pupils)', 'Order neuro observations (GCS, pupils)') + plan(fallPlan, 'ND-FAL', 'Change fall prevention plan', 'Add fall prevention plan');
+}
+function fallDialog() {
+  const record = current(), anticoagulants = currentAnticoagulants(record);
+  app.openDialog('Record fall', `<form id="nu-fall-form" class="stack" ${encounterAttribute()}>${identity()}<div class="field-grid">${app.timeField('nu-time', 'Time of the fall', getDemoNow())}${field('How it was found', select('nu-found', 'How it was found', fallFindings.map(item => [item, h(t(item))]), fallFindings[0]))}${field('Head strike', select('nu-head', 'Head strike', [['', h(t('Choose'))], ...headStrikeAnswers.map(([code]) => [code, h(t(code))])], ''))}</div><label class="check-row"><input type="checkbox" id="nu-anticoagulant" ${anticoagulants.length ? 'checked' : ''}/> ${h(t('On an anticoagulant'))}${anticoagulants.length ? ` <span class="small muted">· ${anticoagulants.map(item => r(item.name)).join(', ')}</span>` : ''}</label>${field('Injuries', '<input id="nu-injuries" maxlength="500" autocomplete="off"/>')}${app.neuroFields(true)}${errorBox()}</form>`, footer('nu-fall-form', 'Save'), 'Nursing care');
+}
+// After saving: each follow-up opens its own form for confirmation; the same actions stay on the fall in the nursing record.
+function fallFollowUps(patientId) {
+  const record = app.records().find(item => item.patient.id === patientId);
+  const fall = nursing().entries.filter(item => item.kind === 'fall' && item.patientId === patientId && live(item)).toSorted((a, b) => Date.parse(a.recordedAt) - Date.parse(b.recordedAt)).at(-1);
+  if (!record || !fall) return;
+  app.state.nursingPatientId = patientId;
+  app.openDialog('Fall recorded', `${identity(record)}<p>${h(fallText(record, fall, true))}</p><p class="small muted">${h(t('Each follow-up opens its own form, filled in from the fall.'))}</p><div class="row wrap">${fallActions(record, fall)}</div>`, '', 'Nursing care');
 }
 function acknowledgeDialog(vitalsId, alert) {
   app.openDialog(alert === 'sepsis' ? 'Acknowledge sepsis alert' : newsApplies(current().patient) ? 'Acknowledge NEWS2 alert' : 'Acknowledge Bedside PEWS alert', `<form id="nu-ack-form" class="stack" data-vitals="${h(vitalsId)}" data-alert="${h(alert)}">${identity()}<p class="small muted">${h(t('You take the alert on. Your name, the time and the comment are shown on the alert and kept in the chart.'))}</p>${field('Comment (assessment or plan, optional)', '<textarea id="nu-comment" rows="3" maxlength="500"></textarea>')}${errorBox()}</form>`, footer('nu-ack-form', 'Acknowledge'), 'Deterioration');
 }
 function fluidDialog() {
   // SIM14 1M13/2N7: output first with urine chosen, grouped under Output and Intake; the Bristol type shows for a stool only.
+  const drains = entriesOf(current(), 'device').filter(item => drainTypes.includes(item.typeId) && !item.removedAt);
   const group = direction => `<optgroup label="${h(t(direction === 'in' ? 'Intake' : 'Output'))}">${fluidRoutes[direction].map(route => `<option value="${direction}|${h(route)}" ${route === 'Urine' ? 'selected' : ''}>${h(t(route))}</option>`).join('')}</optgroup>`;
-  app.openDialog('Record intake or output', `<form id="nu-fluid-form" class="stack" ${encounterAttribute()}>${identity()}${field('Type', `<span class="select-wrap"><select id="nu-route" aria-label="${h(t('Type'))}">${group('out')}${group('in')}</select></span>`)}${field('Volume (mL)', '<input id="nu-volume" type="number" min="0" max="5000" step="1" inputmode="numeric"/>')}<div id="nu-bristol-field" hidden>${field('Stool type (Bristol)', select('nu-bristol', 'Stool type (Bristol)', [['', '–'], ...[1, 2, 3, 4, 5, 6, 7].map(type => [type, h(t('Bristol type {type}', { type }))])], ''))}</div><p class="small muted">${h(t('A bladder scan volume and “not passed urine” are recorded but not counted as output; leave the volume empty for “not passed urine”. A stool is counted with its Bristol type; its volume is optional.'))}</p>${app.timeField('nu-time', 'Time', getDemoNow())}${field('Note', '<input id="nu-note" maxlength="200" autocomplete="off"/>')}${errorBox()}</form>`, footer('nu-fluid-form', 'Save'), 'Fluid balance');
+  app.openDialog('Record intake or output', `<form id="nu-fluid-form" class="stack" ${encounterAttribute()}>${identity()}${field('Type', `<span class="select-wrap"><select id="nu-route" aria-label="${h(t('Type'))}">${group('out')}${group('in')}</select></span>`)}${field('Volume (mL)', '<input id="nu-volume" type="number" min="0" max="5000" step="1" inputmode="numeric"/>')}${drains.length ? `<div id="nu-drain-field" hidden>${field('Drain', select('nu-drain', 'Drain', [['', '–'], ...drains.map(item => [item.id, `${h(t(deviceType(item.typeId).label))} · ${h(item.site)}`])], drains.length === 1 ? drains[0].id : ''))}</div>` : ''}<div id="nu-meal-fields" class="field-grid" hidden>${field('Meal eaten', select('nu-eaten', 'Meal eaten', eatenShares.map(share => [share, `${share} %`]), 100))}${field('Food texture (IDDSI)', select('nu-texture', 'Food texture (IDDSI)', [['', h(t('Not recorded'))], ...Object.entries(iddsiFood).map(([level, label]) => [level, h(t(label))])], dietState(current(), entryRows(current())).order?.values.textureLevel || ''))}</div><div id="nu-bristol-field" hidden>${field('Stool type (Bristol)', select('nu-bristol', 'Stool type (Bristol)', [['', '–'], ...[1, 2, 3, 4, 5, 6, 7].map(type => [type, h(t('Bristol type {type}', { type }))])], ''))}</div><p class="small muted">${h(t('A bladder scan volume and “not passed urine” are recorded but not counted as output; leave the volume empty for “not passed urine”. A stool is counted with its Bristol type; its volume is optional.'))}</p>${app.timeField('nu-time', 'Time', getDemoNow())}${field('Note', '<input id="nu-note" maxlength="200" autocomplete="off"/>')}${errorBox()}</form>`, footer('nu-fluid-form', 'Save'), 'Fluid balance');
 }
 
 function submit(form, status = 'Signed') {
@@ -620,8 +910,12 @@ function submit(form, status = 'Signed') {
     const context = form.dataset.encounter === undefined ? {} : { encounterId: form.dataset.encounter };
 
     if (form.id === 'nu-problem-form') {
-      const interventions = [...form.querySelectorAll('[name="nu-int"]:checked')].map(item => ({ id: item.value, everyHours: Number(item.closest('.nursing-plan-row').querySelector('select').value) }));
-      if (value('nu-int-text')) interventions.push({ id: `text:${value('nu-int-text')}`, everyHours: Number(value('nu-every-text')) });
+      const schedule = (id, row) => {
+        const timing = row.querySelector('[id^="nu-every-"]');
+        return timing.value === 'once' ? { id, dueAt: app.readInputTime('#' + timing.id.replace('nu-every-', 'nu-due-')) } : { id, everyHours: Number(timing.value) };
+      };
+      const interventions = [...form.querySelectorAll('[name="nu-int"]:checked')].map(item => schedule(item.value, item.closest('.nursing-plan-row')));
+      if (value('nu-int-text')) interventions.push(schedule(`text:${value('nu-int-text')}`, form.querySelector('#nu-every-text').closest('.nursing-plan-row')));
       if (form.dataset.problem) {
         const problem = entry(form.dataset.problem), body = { goal: value('nu-goal'), interventions, outcomes: [...form.querySelectorAll('[name="nu-outcome"]:checked')].map(item => item.value), expectedVersion: problem.version };
         checkProblem({ ...body, diagnosisId: problem.diagnosisId });
@@ -632,8 +926,9 @@ function submit(form, status = 'Signed') {
       return app.saveChange(`${path}/problems`, body, 'Added to the care plan.', { errorId: 'dialog-error' });
     }
     if (form.id === 'nu-perform-form') {
-      const body = { problemId: form.dataset.problem, interventionId: value('nu-intervention'), time: app.readInputTime('#nu-time'), note: value('nu-note') };
-      checkPerformed(body, entry(body.problemId));
+      const interventionId = value('nu-intervention'), position = interventionId === 'reposition' && value('nu-position'), eaten = interventionId === 'food-chart' && value('nu-eaten');
+      const body = { problemId: form.dataset.problem, interventionId, time: app.readInputTime('#nu-time'), note: value('nu-note'), ...(position ? { position } : {}), ...(eaten ? { eatenPercent: Number(eaten) } : {}) };
+      checkPerformed(body, entry(body.problemId), getDemoNow(), nursing().entries);
       return app.saveChange(`${path}/interventions`, body, 'Intervention recorded.', { errorId: 'dialog-error' });
     }
     if (form.id === 'nu-evaluate-form') {
@@ -651,12 +946,13 @@ function submit(form, status = 'Signed') {
       return app.saveChange(`${path}/devices`, body, 'Device registered.', { errorId: 'dialog-error' });
     }
     if (form.id === 'nu-check-form') {
-      const device = entry(form.dataset.device), body = { time: app.readInputTime('#nu-time'), stillNeeded: form.querySelector('#nu-needed').checked, appearance: value('nu-appearance'), note: value('nu-note') };
+      const device = entry(form.dataset.device), drain = form.querySelector('#nu-drain-output'), body = { time: app.readInputTime('#nu-time'), stillNeeded: form.querySelector('#nu-needed').checked, appearance: value('nu-appearance'), note: value('nu-note'),
+        ...(drain ? { ...(drain.value === '' ? {} : { outputMl: Number(drain.value) }), ...(value('nu-drain-swinging') ? { swinging: value('nu-drain-swinging') === 'yes' } : {}), character: value('nu-drain-character'), bubbling: value('nu-drain-bubbling'), suction: value('nu-drain-suction') } : {}) };
       checkDeviceCheck(body, device);
       return app.saveChange(`nursing/entries/${device.id}/check`, { ...body, expectedVersion: device.version }, 'Device check saved.', { errorId: 'dialog-error' });
     }
     if (form.id === 'nu-remove-form') {
-      const device = entry(form.dataset.device), body = { time: app.readInputTime('#nu-time'), reason: value('nu-reason'), tip: value('nu-tip'), appearance: value('nu-appearance'), culture: form.querySelector('#nu-culture').checked, note: value('nu-note') };
+      const device = entry(form.dataset.device), body = { time: app.readInputTime('#nu-time'), reason: value('nu-reason'), tip: value('nu-tip'), appearance: value('nu-appearance'), culture: Boolean(form.querySelector('#nu-culture')?.checked), note: value('nu-note') };
       checkRemoval(body, device);
       return app.saveChange(`nursing/entries/${device.id}/remove`, { ...body, expectedVersion: device.version }, 'Device removed.', { errorId: 'dialog-error' });
     }
@@ -670,18 +966,28 @@ function submit(form, status = 'Signed') {
       checkEducation(body);
       return app.saveChange(`${path}/education`, body, 'Patient education recorded.', { errorId: 'dialog-error' });
     }
+    if (form.id === 'nu-fall-form') {
+      const values = app.neuroValues();
+      const body = { ...context, time: app.readInputTime('#nu-time'), found: value('nu-found'), headStrike: value('nu-head'), anticoagulant: form.querySelector('#nu-anticoagulant').checked, injuries: value('nu-injuries'), ...(Object.keys(values).length ? { values } : {}) };
+      checkFall(body);
+      return app.saveChange(`${path}/fall`, body, 'Fall recorded.', { errorId: 'dialog-error', afterSave: () => fallFollowUps(record.patient.id) });
+    }
     if (form.id === 'nu-ack-form') {
       const body = { vitalsId: form.dataset.vitals, alert: form.dataset.alert, comment: value('nu-comment') };
       checkAcknowledgement(body, record);
       return app.saveChange(`${path}/acknowledge`, body, 'Alert acknowledged.', { errorId: 'dialog-error' });
     }
     if (form.id === 'nu-fluid-form') {
-      const [direction, route] = value('nu-route').split('|'), body = { ...context, direction, route, volume: route === 'Stool' && value('nu-volume') === '' ? 0 : Number(value('nu-volume')), ...(value('nu-bristol') ? { bristol: Number(value('nu-bristol')) } : {}), time: app.readInputTime('#nu-time'), note: value('nu-note') };
+      const [direction, route] = value('nu-route').split('|'), meal = route === 'Meal';
+      const body = { ...context, direction, route, ...(meal ? { eatenPercent: Number(value('nu-eaten')), ...(value('nu-texture') ? { texture: value('nu-texture') } : {}) } : { volume: route === 'Stool' && value('nu-volume') === '' ? 0 : Number(value('nu-volume')) }), ...(value('nu-bristol') ? { bristol: Number(value('nu-bristol')) } : {}), ...(route === 'Drain' && value('nu-drain') ? { deviceId: value('nu-drain') } : {}), time: app.readInputTime('#nu-time'), note: value('nu-note') };
       checkFluid(body);
       return app.saveChange(`${path}/fluids`, body, 'Fluid entry saved.', { errorId: 'dialog-error' });
     }
     if (form.id === 'nu-escalation-form') {
-      const body = { vitalsId: form.dataset.vitals, called: value('nu-called'), calledAt: app.readInputTime('#nu-time'), response: value('nu-response'), actions: value('nu-actions'), frequency: value('nu-frequency') };
+      const pickedId = form.querySelector('#nu-called-id') && staffPickerValues(form, 'nu-called-id')[0];
+      if (form.querySelector('#nu-called-id') && !pickedId) throw new Error('Choose the doctor you notified.');
+      const called = pickedId ? (app.state.demoUsers || []).find(person => person.id === pickedId)?.name : value('nu-called');
+      const body = { vitalsId: form.dataset.vitals, called, calledAt: app.readInputTime('#nu-time'), response: value('nu-response'), actions: value('nu-actions'), frequency: value('nu-frequency') };
       checkEscalation(body);
       return app.saveChange(`${path}/escalation`, body, 'Escalation recorded.', { errorId: 'dialog-error' });
     }
@@ -691,7 +997,8 @@ function submit(form, status = 'Signed') {
       return app.saveChange(`nursing/entries/${escalation.id}/respond`, body, 'Medical response recorded.', { errorId: 'dialog-error' });
     }
     if (form.id === 'nu-diet-form') {
-      const body = { ...context, diet: value('nu-diet'), from: app.readInputTime('#nu-time'), note: value('nu-note'), fluidLimitMl: value('nu-fluid-limit') === '' ? null : Number(value('nu-fluid-limit')) };
+      const stop = app.dialog.querySelector('#nu-stop-reason');
+      const body = { ...context, diet: value('nu-diet'), from: app.readInputTime('#nu-time'), note: value('nu-note'), fluidLimitMl: value('nu-fluid-limit') === '' ? null : Number(value('nu-fluid-limit')), ...(stop && !stop.disabled ? { stopReason: stop.value.trim() } : {}) };
       checkDiet(body);
       return app.saveChange(`${path}/diet`, body, 'Diet instruction saved.', { errorId: 'dialog-error' });
     }
@@ -715,27 +1022,59 @@ function onCallDoctor(record) {
   const team = rows.find(row => row.kind === 'consultTeam' && row.wardId === origin.wardId) || rows.find(row => row.kind === 'consultTeam' && row.unitId === origin.unitId);
   const route = team && consultationRoute({ targetType: 'specialty', targetId: team.specialtyId, origin }, rows, people);
   const person = people.find(item => item.id === route?.recipientIds[0]);
-  return person && { name: person.name, phone: route.phones[0] || '' };
+  return { person, phone: route?.phones[0] || '', wardId: origin.wardId };
 }
-function escalationDialog(vitalsId, mode) {
+function escalationDialog(vitalsId, mode, actions = '') {
   const record = current(), vitals = record.vitals.find(item => item.id === vitalsId), met = mode === 'met', news = vitals && earlyWarningScore(vitals.values, record.patient, vitals.time);
   // Naming the on-call doctor gives them a work item to review the patient; the nurse still phones.
-  const onCall = mode === 'oncall' ? onCallDoctor(record) : null;
+  const oncall = mode === 'oncall' && onCallDoctor(record), onCall = oncall?.person ? { name: oncall.person.name, phone: oncall.phone } : null;
   const doctors = careTeamFor(record.patient.id, { teams: app.state.teams || [], assignments: app.state.assignments || [] }).filter(person => ['doctor', 'resident'].includes(person.role));
+  // SIM16 2a/2b: the doctor notified is picked, not typed: the doctor on duty first, then the care team and the ward's doctors; any doctor can be found.
+  const allDoctors = (app.state.demoUsers || []).filter(person => ['doctor', 'resident'].includes(person.role));
+  // SIM17 2a: the doctor assigned to this visit (the ED visit's doctor, then the responsible clinician) comes first and is preselected.
+  const encounter = activeEncounter(record), edDoctorId = record.emergency?.find(item => item.encounterId === encounter?.id)?.doctorId;
+  const assigned = [edDoctorId, encounter?.responsibleUserId].map(id => id && allDoctors.find(person => person.id === id)).find(Boolean);
+  // Outside the responsible doctor's day hours the on-call doctor comes first; an ED visit's doctor is on shift.
+  const first = edDoctorId || inDayHours(getDemoNow()) ? [assigned, oncall?.person] : [oncall?.person, assigned];
+  const candidates = [...first, ...doctors, ...allDoctors.filter(person => oncall && person.wardId === oncall.wardId), ...allDoctors].filter(Boolean);
+  const called = oncall ? staffPicker('nu-called-id', 'Doctor notified', candidates, candidates[0]?.id || '', { required: true })
+    : field('Called', `<input id="nu-called" data-suggestions="nu-called-list" maxlength="120" autocomplete="off" required value="${h(met ? t(metTeam) : '')}"/><datalist id="nu-called-list">${[...doctors.map(person => person.name), t('On-call doctor'), t(metTeam)].map(name => `<option value="${h(name)}"></option>`).join('')}</datalist>`);
   // The new frequency follows the NEWS2 response: continuous monitoring for a high score, at least hourly otherwise.
   const frequency = met ? 'Every 15 minutes' : news?.risk === 'High' ? 'Continuous' : 'Hourly';
-  app.openDialog(met ? 'Call MET' : mode === 'oncall' ? 'Notify on-call doctor' : 'Record escalation', `<form id="nu-escalation-form" class="stack" data-vitals="${h(vitalsId)}">${identity()}<div class="field-grid">${field('Called', `<input id="nu-called" data-suggestions="nu-called-list" maxlength="120" autocomplete="off" required value="${h(met ? t(metTeam) : mode === 'oncall' ? onCall?.name || t('On-call doctor') : '')}"/><datalist id="nu-called-list">${[...doctors.map(person => person.name), t('On-call doctor'), t(metTeam)].map(name => `<option value="${h(name)}"></option>`).join('')}</datalist>`)}${app.timeField('nu-time', 'Called at', getDemoNow())}</div>${onCall ? `<p class="small">${h(t('On call now: {name}', { name: onCall.name }))}${onCall.phone ? ` · <b class="consult-phone">${h(onCall.phone)}</b>` : ''} · ${h(t('A named doctor gets a work item to review the patient.'))}</p>` : ''}${field('Response (who came, when)', '<input id="nu-response" maxlength="300" autocomplete="off"/>')}${field('Actions and outcome', '<textarea id="nu-actions" rows="3" maxlength="500"></textarea>')}${field('New observation frequency', select('nu-frequency', 'New observation frequency', [['', '–'], ...observationFrequencies.map(item => [item, h(frequencyLabel(item))])], frequency))}${errorBox()}</form>`, footer('nu-escalation-form', 'Save escalation'), 'Deterioration');
+  app.openDialog(met ? 'Call MET' : mode === 'oncall' ? 'Notify doctor' : 'Record escalation', `<form id="nu-escalation-form" class="stack" data-vitals="${h(vitalsId)}">${identity()}<div class="field-grid">${called}${app.timeField('nu-time', mode === 'oncall' ? 'Time notified' : 'Called at', getDemoNow())}</div>${oncall ? `<p class="small">${onCall ? `${h(t('On call now: {name}', { name: onCall.name }))}${onCall.phone ? ` · <b class="consult-phone">${h(onCall.phone)}</b>` : ''} · ` : ''}${h(t('A named doctor gets a work item to review the patient.'))}</p>` : ''}${field('Response (who came, when)', '<input id="nu-response" maxlength="300" autocomplete="off"/>')}${field('Actions and outcome', `<textarea id="nu-actions" rows="3" maxlength="500">${h(actions)}</textarea>`)}${field('New observation frequency', select('nu-frequency', 'New observation frequency', [['', '–'], ...observationFrequencies.map(item => [item, h(frequencyLabel(item))])], frequency))}${errorBox()}</form>`, footer('nu-escalation-form', 'Save escalation'), 'Deterioration');
+}
+// SIM16 2a: a set that raises the NEWS2 alert opens Notify doctor as soon as it is saved; Cancel leaves the alert banner as before.
+export function offerEscalation(patientId, time) {
+  const record = app.records().find(item => item.patient.id === patientId), latest = record && latestScoredVitals(record);
+  if (!latest || !can() || user()?.role !== 'nurse' || Date.parse(latest.set.time) !== Date.parse(time) || !news2Alert(latest.set.values, app.state.settings || undefined, record.patient, latest.set.time)) return;
+  if (nursing().entries.some(item => ['escalation', 'alertAck', 'alertDismissal'].includes(item.kind) && item.vitalsId === latest.set.id && live(item))) return;
+  app.state.nursingPatientId = patientId;
+  escalationDialog(latest.set.id, 'oncall');
 }
 function dismissDialog(vitalsId, alert) {
   app.openDialog(alert === 'sepsis' ? 'Dismiss sepsis alert' : newsApplies(current().patient) ? 'Dismiss NEWS2 alert' : 'Dismiss Bedside PEWS alert', `<form id="nu-dismiss-form" class="stack" data-vitals="${h(vitalsId)}" data-alert="${h(alert)}">${identity()}${field('Reason (e.g. not clinically relevant, known chronic hypoxia)', '<textarea id="nu-reason" rows="3" maxlength="500" required></textarea>')}<p class="small muted">${h(t('The alert is hidden for this observation set and its open work items are closed. Your name, the time and the reason are kept in the chart.'))}</p>${errorBox()}</form>`, footer('nu-dismiss-form', 'Dismiss alert'), 'Deterioration');
 }
-function responseDialog(escalationId) {
-  const escalation = nursing().entries.find(item => item.id === escalationId);
-  app.openDialog('Record medical response', `<form id="nu-response-form" class="stack" data-escalation="${h(escalationId)}">${identity()}<p class="small">${h(t('Escalated: {called} at {time}', { called: escalation.called, time: app.stamp(escalation.calledAt) }))}</p><div class="field-grid">${field('Reviewed by', `<input id="nu-reviewer" maxlength="120" autocomplete="off" required value="${h(escalation.called === t(metTeam) ? '' : escalation.called)}"/>`)}${app.timeField('nu-time', 'Reviewed at', getDemoNow())}</div>${field('Medical plan', '<textarea id="nu-plan" rows="3" maxlength="500" required></textarea>')}${errorBox()}</form>`, footer('nu-response-form', 'Save response'), 'Deterioration');
+const escalationLabel = (item, time) => t('Escalated by {by} to {called} at {time}', { by: item.by, called: item.called, time });
+const escalationNarrative = item => [item.response, item.actions].filter(Boolean).join(' · ');
+
+export function openEscalationResponse(escalationId, patientId = current().patient.id) {
+  const escalation = nursing().entries.find(item => item.id === escalationId && item.patientId === patientId && item.kind === 'escalation' && live(item));
+  if (!can() || !escalation || !app.records().some(record => record.patient.id === patientId)) return false;
+  app.state.nursingPatientId = patientId;
+  const narrative = escalationNarrative(escalation);
+  app.openDialog('Record medical response', `<form id="nu-response-form" class="stack" data-escalation="${h(escalationId)}">${identity()}<p class="small">${h(escalationLabel(escalation, app.stamp(escalation.calledAt)))}</p>${narrative ? `<p class="small">${h(narrative)}</p>` : ''}<div class="field-grid">${field('Reviewed by', `<input id="nu-reviewer" maxlength="120" autocomplete="off" required value="${h(escalation.called === t(metTeam) ? '' : escalation.called)}"/>`)}${app.timeField('nu-time', 'Reviewed at', getDemoNow())}</div>${field('Medical plan', '<textarea id="nu-plan" rows="3" maxlength="500" required></textarea>')}${errorBox()}</form>`, footer('nu-response-form', 'Save response'), 'Deterioration');
+  return true;
 }
 function dietDialog() {
   const record = current(), diet = currentDiet(entryRows(record), record.patient.id);
-  app.openDialog('Diet instruction', `<form id="nu-diet-form" class="stack" ${encounterAttribute()}>${identity()}${field('Diet', select('nu-diet', 'Diet', dietOptions.map(item => [item, h(t(item))]), diet?.diet || dietOptions[0]))}${app.timeField('nu-time', 'Applies from', getDemoNow())}${field('Fluid restriction (mL/24 h, optional)', `<input id="nu-fluid-limit" type="number" min="250" max="5000" step="50" value="${h(diet?.fluidLimitMl ?? '')}"/>`)}${field('Note', '<input id="nu-note" maxlength="300" autocomplete="off"/>')}${errorBox()}</form>`, footer('nu-diet-form', 'Save'), 'Nursing care');
+  // SIM16 3e: IDDSI food and drink levels live on the diet order (what the kitchen gets); the doctor sees and changes them from here.
+  const order = dietOrderText(record), canOrder = canWriteSpecialty('dietOrder', user());
+  const orderLine = order ? `<p class="small">${h(t('Diet order'))}: <strong>${h(recordText(order))}</strong>${canOrder ? ` <button type="button" class="text-button" data-spc-edit="${h(kitchenDiet(record).orderId)}">${icon('edit')}${h(t('Edit diet order (IDDSI)'))}</button>` : ''}</p>`
+    : canOrder ? `<p class="small muted">${h(t('Texture-modified food and thickened drinks (IDDSI) are set on the diet order.'))} <button type="button" class="text-button" data-spc-new="dietOrder">${icon('plus')}${h(t('Diet order'))}</button></p>` : '';
+  // SIM16 decision 12: nil by mouth stops the active diet order, so its reason is asked only then.
+  const hasOrder = (record.specialties || []).some(item => item.kind === 'dietOrder' && item.status === 'Active'), npo = diet?.diet === 'Nil by mouth';
+  const stopField = hasOrder ? `<div id="nu-stop-field" ${npo ? '' : 'hidden'}>${field('Reason for stopping the diet order', `<input id="nu-stop-reason" maxlength="160" autocomplete="off" required ${npo ? '' : 'disabled'}/>`)}</div>` : '';
+  app.openDialog('Diet instruction', `<form id="nu-diet-form" class="stack" ${encounterAttribute()}>${identity()}${orderLine}${field('Diet', select('nu-diet', 'Diet', dietOptions.map(item => [item, h(t(item))]), diet?.diet || dietOptions[0]))}${stopField}${app.timeField('nu-time', 'Applies from', getDemoNow())}${field('Fluid restriction (mL/24 h, optional)', `<input id="nu-fluid-limit" type="number" min="250" max="5000" step="50" value="${h(diet?.fluidLimitMl ?? '')}"/>`)}${field('Note', '<input id="nu-note" maxlength="300" autocomplete="off"/>')}${errorBox()}</form>`, footer('nu-diet-form', 'Save'), 'Nursing care');
 }
 const dismissalOf = (vitalsId, alert) => nursing().entries.filter(item => item.kind === 'alertDismissal' && item.vitalsId === vitalsId && item.alert === alert).at(-1);
 const dismissedNote = item => `<p class="small muted">${h(t(item.alert === 'sepsis' ? 'Sepsis alert dismissed by {by} at {time}: {reason}' : newsApplies(app.record().patient) ? 'NEWS2 alert dismissed by {by} at {time}: {reason}' : 'Bedside PEWS alert dismissed by {by} at {time}: {reason}', { by: item.by, time: app.stamp(item.time), reason: item.reason }))}</p>`;
@@ -756,12 +1095,14 @@ function scoreAlert(record, { set, news }) {
   // Once a doctor has taken the alert on and any escalation has its response, the header's NEWS2 is enough.
   if (reviewed && (!escalation || response)) return '';
   const status = escalation
-    ? [t('Escalated at {time}', { time: app.time(escalation.calledAt) }), t('Medical response not yet recorded')]
+    ? [escalationLabel(escalation, app.time(escalation.calledAt)), response ? responseText(response) : t('Medical response not yet recorded')]
     : [t('Not yet escalated')];
+  // SIM16 2g: a later incomplete set has no NEWS2, so this score is the last one; say so instead of looking current.
+  const newer = (record.vitals || []).filter(item => live(item) && hasVitalSigns(item.values) && Date.parse(item.time) > Date.parse(set.time) && Date.parse(item.time) <= Date.parse(getDemoNow())).toSorted((a, b) => Date.parse(a.time) - Date.parse(b.time)).at(-1);
+  if (newer) status.unshift(t('Observations {time}: NEWS2 not calculated (incomplete set)', { time: app.time(newer.time) }));
   const details = [
+    ...(escalation ? [[escalationNarrative(escalation)]] : []),
     [news.response && t(news.response)],
-    escalation && [t('Escalated: {called} at {time}', { called: escalation.called, time: app.time(escalation.calledAt) }), escalation.response],
-    escalation?.actions && [escalation.actions],
     ownershipLabels(ownership),
   ].filter(Boolean).map(row => `<p>${row.filter(Boolean).map(h).join(' · ')}</p>`).join('');
 
@@ -770,7 +1111,7 @@ function scoreAlert(record, { set, news }) {
   if (can()) {
     const next = escalation
       ? `<button class="secondary-button" data-nu-respond="${h(escalation.id)}">${h(t('Record medical response'))}</button>`
-      : `<button class="primary-button" data-nu-met="${h(set.id)}">${h(t('Call MET'))}</button><button class="secondary-button" data-nu-oncall="${h(set.id)}">${h(t('Notify on-call doctor'))}</button><button class="secondary-button" data-nu-escalate="${h(set.id)}">${h(t('Record escalation'))}</button>`;
+      : `<button class="primary-button" data-nu-met="${h(set.id)}">${h(t('Call MET'))}</button><button class="secondary-button" data-nu-oncall="${h(set.id)}">${h(t('Notify doctor'))}</button><button class="secondary-button" data-nu-escalate="${h(set.id)}">${h(t('Record escalation'))}</button>`;
     actions = `<span class="inline-actions">${next}${reviewed ? '' : acknowledgeButton(set.id, 'news2')}${dismissButton(set.id, 'news2')}</span>`;
   }
   return `<div class="feedback ${reviewed ? 'warning' : 'error'} critical-banner score-alert" role="${reviewed ? 'status' : 'alert'}">
@@ -781,6 +1122,8 @@ function scoreAlert(record, { set, news }) {
   </div>`;
 }
 export function deteriorationBanner(record) {
+  // SIM16 (owner decision 8): escalation prompts are for ward doctors and nurses; others keep the NEWS2 value in the header.
+  if (!['doctor', 'resident', 'nurse', 'student'].includes(workingRoleFor(user()))) return '';
   const settings = app.state.settings || undefined, latest = latestScoredVitals(record), parts = [];
   const newsDismissed = latest && dismissalOf(latest.set.id, 'news2');
   if (newsDismissed) parts.push(dismissedNote(newsDismissed));
@@ -797,12 +1140,12 @@ export function deteriorationBanner(record) {
   if (sepsisDismissed) parts.push(dismissedNote(sepsisDismissed));
   else if (sepsis) {
     const ownership = alertOwnership(record, sepsis.vitalsId, { entries: nursing().entries, tasks: app.state.tasks || [], people: app.state.demoUsers || [], alert: 'sepsis' });
-    const findings = sepsis.findings.map(item => item.kind === 'diagnosis' ? item.code : item.kind === 'crp' ? t('CRP {value} mg/L', { value: decimalText(item.value) }) : t('Lactate {value} mmol/L', { value: decimalText(item.value) })).join(', ');
-    parts.push(`<div class="feedback error critical-banner" role="alert"><span><strong>${h(t('Sepsis screen positive'))}</strong> · NEWS2 ${sepsis.news2} · qSOFA ${sepsis.qsofaScore}/3 · ${h(findings)} · ${ownershipLabels(ownership).map(h).join(' · ')}</span><span class="inline-actions">${app.state.role === 'clinician' ? `<button class="secondary-button" data-pc-score="qsofa">${h(t('Calculate qSOFA'))}</button>` : ''}${acknowledgeButton(sepsis.vitalsId, 'sepsis')}${latest ? dismissButton(latest.set.id, 'sepsis') : ''}</span></div>`);
+    const findings = sepsis.findings.map(item => item.kind === 'diagnosis' ? item.code : item.kind === 'crp' ? t('CRP {value} mg/L', { value: resultNumber(item.value, item.decimals) }) : t('Lactate {value} mmol/L', { value: resultNumber(item.value, item.decimals) })).join(', ');
+    parts.push(`<div class="feedback error critical-banner" role="alert"><span><strong>${h(t('Sepsis screen positive'))}</strong> · NEWS2 ${sepsis.news2} · qSOFA ${sepsis.qsofaScore}/3 · ${h(findings)} · ${ownershipLabels(ownership).map(h).join(' · ')}</span><span class="inline-actions">${app.state.role === 'clinician' && !isCareAssistant(user()) ? `<button class="secondary-button" data-pc-score="qsofa">${h(t('Calculate qSOFA'))}</button>` : ''}${acknowledgeButton(sepsis.vitalsId, 'sepsis')}${latest ? dismissButton(latest.set.id, 'sepsis') : ''}</span></div>`);
   }
   // SIM14 2O2/3K2/3K6: a finding the doctor must hear about now, with the escalation to record that they were told.
   const missing = !record.restricted && urineHours(record, nursing().entries, new Date(Date.parse(getDemoNow()) - 3600000).toISOString()).at(-1);
-  if (missing && missing.volume === undefined) parts.push(`<div class="feedback warning critical-banner" role="alert"><strong>${h(t('Missing urine entry'))} · ${app.time(missing.time)}</strong>${can() ? button('Record intake or output', `data-nu-fluid="${h(record.patient.id)}"`) : ''}</div>`);
+  if (missing && missing.volume === undefined) parts.push(`<div class="feedback warning critical-banner" role="alert"><strong>${h(t('Missing urine entry'))} · ${app.time(missing.time)}</strong>${canCare() ? button('Record intake or output', `data-nu-fluid="${h(record.patient.id)}"`) : ''}</div>`);
   for (const alert of record.restricted ? [] : doctorAlerts(record, nursing().entries)) {
     const values = alert.set.values, reading = alert.key === 'urine' ? `${decimalText(alert.set.volume)} mL/h` : alert.key === 'systolic' ? `${values.systolic}/${values.diastolic} mmHg` : `${decimalText(values.capillaryGlucose)} mmol/L`;
     parts.push(`<div class="feedback error critical-banner" role="alert"><span><strong>${h(t(alert.label))}</strong> · ${h(reading)} · ${app.time(alert.set.time)} · ${h(t('Inform the doctor now.'))}</span>${can() ? `<span class="inline-actions"><button class="secondary-button" data-nu-oncall="${h(alert.set.id)}">${h(t('Notify doctor'))}</button><button class="secondary-button" data-nu-escalate="${h(alert.set.id)}">${h(t('Record escalation'))}</button></span>` : ''}</div>`);
@@ -815,7 +1158,7 @@ export function overdueObservationsBanner(record) {
   const overdue = !record.restricted && activeEncounter(record) && overdueObservations(record);
   if (!overdue) return '';
   const text = `<strong>${h(t('Observations overdue'))}</strong> · ${h(overdueText(overdue))}`;
-  if (!can() || !allows(user(), 'recordVitals')) return `<p class="small muted">${text}</p>`;
+  if (!canCare() || !allows(user(), 'recordVitals')) return `<p class="small muted">${text}</p>`;
   return `<div class="feedback warning critical-banner" role="status"><span>${text}</span><span class="inline-actions"><button class="secondary-button" data-vitals="now" data-vitals-unscheduled data-dose-patient="${h(record.patient.id)}">${h(t('Record observations'))}</button><button class="secondary-button" data-nu-not-done>${h(t('Mark not done'))}</button></span></div>`;
 }
 const overdueText = overdue => overdue.hours ? t('Last observations {time}; due at least every {hours} h', { time: app.stamp(overdue.last), hours: overdue.hours }) : t('{count} planned rounds missed since {time}', { count: overdue.count, time: app.stamp(overdue.since) });
@@ -826,18 +1169,36 @@ function notDoneDialog() {
 }
 
 // ---- Nurse Tasks: care-plan interventions and device reminders of one patient ----
-const todaysSlots = record => taskEntriesOf(record, 'problem').filter(item => item.status === 'Active').flatMap(problem => interventionSlots(problem, nursing().entries, balanceDay('00:00').from, balanceDay('00:00').to));
+const todaysSlots = record => taskEntriesOf(record, 'problem').filter(item => item.status === 'Active').flatMap(problem => interventionSlots(problem, nursing().entries, balanceDay('00:00').from, balanceDay('00:00').to, record.vitals, { includeOverdue: true }));
 export const nursingOpenCount = record => preparations(record, true).filter(row => !row.fasting).length + todaysSlots(record).filter(slot => !slot.done && Date.parse(slot.at) <= Date.parse(getDemoNow())).length + taskEntriesOf(record, 'device').filter(item => !item.removedAt).reduce((sum, device) => sum + deviceStatus(device).due.length, 0);
 export function nursingTaskSection(record) {
   const problems = taskEntriesOf(record, 'problem').filter(item => item.status === 'Active'), slots = todaysSlots(record), devices = taskEntriesOf(record, 'device').filter(item => !item.removedAt);
   const preparation = preparationList(preparations(record, true), true);
   if (!problems.length && !devices.length) return preparation;
   const id = h(record.patient.id);
-  const chips = slots.map(slot => { const state = slot.done ? ['given', 'Done'] : Date.parse(slot.at) < Date.parse(getDemoNow()) ? ['missed', 'Overdue'] : ['planned', 'Due']; return `<button class="dose-chip ${state[0]}" ${slot.done || !can() ? 'disabled' : `data-nu-perform="${h(slot.problemId)}|${h(slot.interventionId)}|${h(slot.at)}" data-nu-patient="${id}"`} aria-label="${h(t('{label} {time}: {status}', { label: t(interventionById(slot.interventionId).label), time: app.time(slot.at), status: t(state[1]) }))}">${app.time(slot.at)} · ${h(t(interventionById(slot.interventionId).label))}</button>`; }).join('');
-  const recordNow = can() ? problems.flatMap(problem => problem.interventions.map(planned => `<li><span>${h(t(interventionById(planned.id).label))}</span>${button('Record intervention now', `data-nu-perform="${h(problem.id)}|${h(planned.id)}|${h(getDemoNow())}" data-nu-patient="${id}"`)}</li>`)).join('') : '';
+  const renderSlot = slot => {
+    const state = slot.done ? ['given', 'Done'] : Date.parse(slot.at) < Date.parse(getDemoNow()) ? ['missed', 'Overdue'] : ['planned', 'Due'];
+    const label = t(interventionById(slot.interventionId).label);
+    return `<button class="dose-chip ${state[0]}" ${slot.done || !canCare() || !mayPerform(slot.interventionId) ? 'disabled' : performAttributes(slot.problemId, slot.interventionId, slot.at, record.patient.id, true)} aria-label="${h(t('{label} {time}: {status}', { label, time: slotTime(slot.at), status: t(state[1]) }))}">${slotTime(slot.at)} · ${h(label)}</button>`;
+  };
+  const recurring = Map.groupBy(slots, slot => `${slot.problemId}|${slot.interventionId}`);
+  const recordAction = (problemId, interventionId) => canCare() && mayPerform(interventionId)
+    ? button(interventionId === 'neuro-obs' ? 'Record observations' : 'Record intervention now', performAttributes(problemId, interventionId, getDemoNow(), record.patient.id, true)) : '';
+  const chips = [...recurring.values()].map(group => {
+    const { problemId, interventionId } = group[0];
+    const problem = problems.find(item => item.id === problemId);
+    return interventionSlotGroup(group, renderSlot, { label: t(interventionById(interventionId).label),
+      action: group.length > 3 ? recordAction(problemId, interventionId) : '',
+      nextAfterWindow: group.length > 3 ? nextInterventionSlot(problem, interventionId, nursing().entries, getDemoNow(), record.vitals) : null,
+    });
+  }).join('');
+  const recordNow = problems.flatMap(problem => problem.interventions.filter(planned => !planned.dueAt && (recurring.get(`${problem.id}|${planned.id}`)?.length || 0) <= 3).map(planned => {
+    const action = recordAction(problem.id, planned.id);
+    return action ? `<li><span>${h(t(interventionById(planned.id).label))}</span>${action}</li>` : '';
+  })).join('');
   const reminders = devices.map(device => { const status = deviceStatus(device); return status.due.length ? `<li><button class="dose-chip missed" ${can() ? `data-nu-check="${h(device.id)}" data-nu-patient="${id}"` : 'disabled'}>${h(status.due.map(item => t(item.label)).join(' · '))}</button><span><strong>${h(t(status.type.label))}</strong> · ${h(deviceText(device, device.site))} · ${h(t('day {day}', { day: Math.floor(status.days) + 1 }))}</span></li>` : ''; }).join('');
-  const balance = fluidBalance(record, nursing().entries, balanceDay(dayStart()).from, getDemoNow());
-  return preparation + `<div class="task-section"><h3>${h(t('Nursing care plan'))}</h3>${chips ? `<div class="task-chips">${chips}</div>` : `<p class="small muted">${h(t('No planned interventions today.'))}</p>`}${recordNow ? `<ul>${recordNow}</ul>` : ''}</div>${reminders ? `<div class="task-section"><h3>${h(t('Lines and devices'))}</h3><ul>${reminders}</ul></div>` : ''}<p class="small muted">${h(Object.keys(balance.byRoute).length ? t('Fluid balance since {time}: in {intake} mL · out {output} mL · net {net} mL', { time: app.time(balanceDay(dayStart()).from), intake: balance.intake, output: balance.output, net: signed(balance.net) }) : t('No fluid intake or output recorded since {time}.', { time: app.time(balanceDay(dayStart()).from) }))}</p>`;
+  const balance = fluidBalance(record, nursing().entries, balanceDay(dayStart()).from, getDemoNow(), true);
+  return preparation + `<div class="task-section"><h3>${h(t('Nursing care plan'))}</h3>${chips ? `<div class="nu-task-slots">${chips}</div>` : `<p class="small muted">${h(t('No planned interventions today.'))}</p>`}${recordNow ? `<ul>${recordNow}</ul>` : ''}</div>${reminders ? `<div class="task-section"><h3>${h(t('Lines and devices'))}</h3><ul>${reminders}</ul></div>` : ''}<p class="small muted">${h(Object.keys(balance.byRoute).length ? t('Fluid balance since {time}: in {intake} mL · out {output} mL · net {net} mL', { time: app.time(balanceDay(dayStart()).from), intake: balance.intake, output: balance.output, net: signed(balance.net) }) : t('No fluid intake or output recorded since {time}.', { time: app.time(balanceDay(dayStart()).from) }))}</p>`;
 }
 export const handoverButton = () => `<button class="secondary-button" data-nu-handover>${h(t('Handover summary'))}</button>`;
 // The handover of every patient on the Tasks list, each with its own save.
@@ -845,7 +1206,7 @@ function handoverAll() {
   const ids = [...new Set([...app.root.querySelectorAll('.task-patient [data-patient]')].map(item => item.dataset.patient))];
   const ward = taskWard() || departments.flatMap(item => item.wards).find(item => item.id === app.state.wardId)?.label, context = { teams: app.state.teams || [], assignments: app.state.assignments || [] };
   const unassigned = app.records().filter(record => !ids.includes(record.patient.id) && record.patient.location.setting === 'Inpatient' && record.patient.location.ward === ward && !careTeamFor(record.patient.id, context).some(person => person.role === 'nurse')).map(record => record.patient.id);
-  const parts = [...ids, ...unassigned].map(id => app.records().find(item => item.patient.id === id)).filter(Boolean).map(record => `<section class="nursing-handover"><div class="spread wrap"><h3>${h(record.patient.name)}${unassigned.includes(record.patient.id) ? ` <span class="badge amber">${h(t('No nurse assigned'))}</span>` : ''}</h3>${canWrite('nursing') && encounterOf(record) ? button('Save as nursing note', `data-nu-summary="handover" data-nu-patient="${h(record.patient.id)}"`) : ''}</div>${handoverHtml(shiftSections(record))}</section>`).join('');
+  const parts = [...ids, ...unassigned].map(id => app.records().find(item => item.patient.id === id)).filter(Boolean).map(record => `<section class="nursing-handover"><div class="spread wrap"><h3>${h(record.patient.name)}${unassigned.includes(record.patient.id) ? ` <span class="badge amber">${h(t('No nurse assigned'))}</span>` : ''}</h3>${canWrite('nursing') && encounterOf(record) ? button('Save as nursing note', `data-nu-summary="handover" data-nu-patient="${h(record.patient.id)}"`) : ''}</div>${handoverHtml(shiftSections(record), record)}</section>`).join('');
   app.openDialog('Shift handover summary', `<p class="small muted">${h(t('Compiled from data recorded since the shift started at {time}.', { time: app.time(shiftStart()) }))}</p>${parts || `<p class="empty">${h(t('No inpatients in this list.'))}</p>`}`, '', 'Tasks');
 }
 
@@ -854,6 +1215,9 @@ function handoverAll() {
 // sends the recording to the server for transcription and adds the text to the field.
 export { dictationButton } from './views.js';
 let listening = null;
+// Spoken observations record the nurse's own voice, not the conversation: asked once per page instead of at every bed.
+let ownVoiceAgreed = false;
+const confirmOwnVoice = () => (ownVoiceAgreed ||= window.confirm(t('Send your voice to the speech service for transcription? Use fictional data only.')));
 const setDictateLabel = (button, label) => { button.setAttribute('aria-label', t(label)); button.title = t(label); };
 // A recording whose field is gone or locked is thrown away, not transcribed.
 function cancelDictation() {
@@ -872,7 +1236,7 @@ async function dictate(button) {
   const available = () => target.isConnected && button.isConnected && !target.disabled && !target.readOnly
     && !target.closest('dialog:not([open]), [inert], [aria-busy="true"]');
   const patientId = target.closest('[data-patient-id]')?.dataset.patientId || app.record()?.patient.id;
-  if (!patientId || !confirmRecording()) return;
+  if (!patientId || !(target.hasAttribute('data-dictation-own-voice') ? confirmOwnVoice() : confirmRecording())) return;
   let stream;
   button.disabled = true;
   message(t('Requesting microphone access…'));
@@ -1097,7 +1461,7 @@ export function installNursing(context) {
       if (readings.length) app.openDialog('Home measurements', identity(record) + homeMeasurements(readings, app.stamp), '', 'Patient portal');
       return;
     }
-    const target = event.target.closest('[data-nu-fasting], [data-nu-care-handover], [data-nu-tab], [data-nu-urine], [data-nu-problem], [data-nu-plan], [data-nu-perform], [data-nu-evaluate],[data-nu-device], [data-nu-check], [data-nu-remove], [data-nu-fluid], [data-nu-fluid-day], [data-nu-error], [data-nu-summary], [data-nu-summary-draft], [data-nu-send-discharge], [data-nu-range], [data-nu-shift], [data-nu-plan-ahead], [data-nu-track], [data-nu-cursor], [data-nu-mode], [data-nu-config], [data-nu-targets], [data-nu-handover], [data-nu-dictate], [data-nu-met], [data-nu-escalate], [data-nu-dismiss], [data-nu-not-done], [data-nu-respond], [data-nu-diet], [data-nu-oncall], [data-nu-ack], [data-nu-correct], [data-nu-plan-removal], [data-nu-education]');
+    const target = event.target.closest('[data-nu-fasting], [data-nu-care-handover], [data-nu-tab], [data-nu-urine], [data-nu-problem], [data-nu-plan], [data-nu-perform], [data-nu-evaluate],[data-nu-device], [data-nu-check], [data-nu-remove], [data-nu-fluid], [data-nu-fluid-day], [data-nu-error], [data-nu-summary], [data-nu-summary-draft], [data-nu-send-discharge], [data-nu-range], [data-nu-shift], [data-nu-plan-ahead], [data-nu-track], [data-nu-cursor], [data-nu-mode], [data-nu-config], [data-nu-targets], [data-nu-handover], [data-nu-dictate], [data-nu-met], [data-nu-escalate], [data-nu-dismiss], [data-nu-not-done], [data-nu-respond], [data-nu-diet], [data-nu-oncall], [data-nu-ack], [data-nu-correct], [data-nu-plan-removal], [data-nu-education], [data-nu-fall], [data-nu-fall-incident], [data-nu-fall-notify]');
     if (!target) return;
     const { dataset } = target, view = ui();
     if (dataset.nuFasting) {
@@ -1113,10 +1477,16 @@ export function installNursing(context) {
     if (dataset.nuAck) return acknowledgeDialog(...dataset.nuAck.split('|'));
     if (dataset.nuCorrect) return correctDialog(dataset.nuCorrect);
     if (dataset.nuEducation !== undefined) return educationDialog();
+    if (dataset.nuFall !== undefined) return fallDialog();
+    if (dataset.nuFallIncident || dataset.nuFallNotify) {
+      const record = current(), fall = nursing().entries.find(item => item.id === (dataset.nuFallIncident || dataset.nuFallNotify)), facts = fallText(record, fall, true);
+      if (dataset.nuFallIncident) return reportDialog(true, { typeId: 'inc-fall', time: fall.time, description: facts, fallId: fall.id });
+      return escalationDialog(fall.vitalsId || latestSet(record).id, 'oncall', facts.slice(0, 500));
+    }
     if (dataset.nuPlanRemoval) { const device = nursing().entries.find(item => item.id === dataset.nuPlanRemoval); return taskDialog(null, { source: { deviceId: device.id }, patientId: device.patientId, label: t('Remove device: {device} ({site})', { device: t(deviceType(device.typeId).label), site: deviceText(device, device.site) }), body: '' }); }
     if (dataset.nuDismiss) return dismissDialog(...dataset.nuDismiss.split('|'));
     if (dataset.nuNotDone !== undefined) return notDoneDialog();
-    if (dataset.nuRespond) return responseDialog(dataset.nuRespond);
+    if (dataset.nuRespond) return openEscalationResponse(dataset.nuRespond);
     if (dataset.nuDiet !== undefined) return dietDialog();
     if (dataset.nuTab) { view.tab = dataset.nuTab; return app.render(); }
     if (dataset.nuRange) {
@@ -1189,12 +1559,18 @@ export function installNursing(context) {
   app.root.addEventListener('change', event => { if (event.target.id === 'nu-specialty') { ui().specialty = event.target.value; app.render(); } });
   app.dialog.addEventListener('change', event => {
     const { target } = event;
-    if (target.id === 'nu-diagnosis') { const interventions = suggestInterventions([target.value]); for (const box of app.dialog.querySelectorAll('[name="nu-int"]')) box.checked = interventions.includes(box.value); updateOutcomes(); }
+    if (target.id === 'nu-diagnosis') { app.dialog.querySelector('#nu-safety-context').hidden = target.value !== 'ND-SUI'; const interventions = suggestInterventions([target.value]); for (const box of app.dialog.querySelectorAll('[name="nu-int"]')) box.checked = interventions.includes(box.value); updateOutcomes(); }
     // A free-text diagnosis replaces the catalogue one, so its pre-ticked suggestions no longer apply.
     if (target.id === 'nu-diagnosis-text' && target.value.trim() && !target.dataset.cleared) { target.dataset.cleared = '1'; for (const box of app.dialog.querySelectorAll('[name="nu-int"], [name="nu-outcome"]')) box.checked = false; updateOutcomes(); }
     // Only goals the nurse ticked or unticked survive a change of diagnosis; suggested ones follow the interventions.
     if (target.name === 'nu-outcome') target.dataset.touched = '';
     if (target.name === 'nu-int') updateOutcomes();
+    if (target.matches('[data-nu-timing], [name="nu-int"], #nu-diagnosis, #nu-diagnosis-text')) {
+      for (const row of app.dialog.querySelectorAll('#nu-problem-form .nursing-plan-row')) {
+        const selected = row.querySelector('[name="nu-int"]')?.checked ?? true;
+        row.querySelector('[data-nu-due]').hidden = !selected || row.querySelector('[id^="nu-every-"]').value !== 'once';
+      }
+    }
 
     if (target.id === 'nu-site' && app.dialog.querySelector('#nu-replaces')) {
       const match = sameSiteDevices(devicesInPlace(current()), target.value)[0], note = app.dialog.querySelector('#nu-same-site');
@@ -1208,7 +1584,9 @@ export function installNursing(context) {
       if (editor.value !== app.state.nursingSummary.generated && !confirm(t('Replace your edits with the selected sections?'))) target.checked = !target.checked;
       else composeSummary();
     }
-    if (target.id === 'nu-route') { app.dialog.querySelector('#nu-bristol-field').hidden = !target.value.endsWith('|Stool'); if (!target.value.endsWith('|Stool')) app.dialog.querySelector('#nu-bristol').value = ''; }
+    if (target.id === 'nu-intervention' && app.dialog.querySelector('#nu-position-field')) { app.dialog.querySelector('#nu-position-field').hidden = target.value !== 'reposition'; app.dialog.querySelector('#nu-eaten-field').hidden = target.value !== 'food-chart'; }
+    if (target.id === 'nu-diet' && app.dialog.querySelector('#nu-stop-field')) { const stop = app.dialog.querySelector('#nu-stop-field'); stop.hidden = target.value !== 'Nil by mouth'; stop.querySelector('input').disabled = stop.hidden; }
+    if (target.id === 'nu-route') { const drain = app.dialog.querySelector('#nu-drain-field'); if (drain) drain.hidden = target.value !== 'out|Drain'; app.dialog.querySelector('#nu-bristol-field').hidden = !target.value.endsWith('|Stool'); if (!target.value.endsWith('|Stool')) app.dialog.querySelector('#nu-bristol').value = ''; const meal = target.value === 'in|Meal'; app.dialog.querySelector('#nu-meal-fields').hidden = !meal; app.dialog.querySelector('#nu-volume').closest('label').hidden = meal; }
   });
   app.dialog.addEventListener('submit', event => {
     if (!(event.target.id || '').startsWith('nu-')) return;

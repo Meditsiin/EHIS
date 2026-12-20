@@ -84,6 +84,12 @@ try {
     }
     await page.setViewportSize(originalSize);
     await page.locator('[data-io-onc-tab="patient"]').click();
+    // Without an open chart the Patient tab lists every patient with oncology records; a name opens that patient.
+    const overviewRow = page.locator('tr', { has: page.locator('[data-io-onc-open="DEMO-2051"]') });
+    assert.ok((await overviewRow.textContent()).includes('C34.1'), 'The oncology overview shows the seeded staging');
+    await overviewRow.locator('[data-io-onc-open]').click();
+    assert.equal(await page.locator('#io-onc-patient').inputValue(), 'DEMO-2051', 'Choosing from the overview opens that patient');
+    assert.equal(await page.locator('[data-io-onc-open]').count(), 0);
     assert.equal(await page.locator('#io-onc-patient option:not([value=""])').count(), 20, 'The oncology picker caps its patient options');
     await page.locator('#io-onc-patient-search').click();
     assert.equal(await page.locator('#io-onc-patient-matches').isVisible(), true);
@@ -268,7 +274,7 @@ try {
     await page.locator('.user-menu').waitFor();
     const chart = async id => {
       await workarea('patients');
-      await page.locator('#patient-scope').selectOption('all');
+      await clickChartControl(page.locator('[data-patient-scope="all"]'));
       await page.locator(`[data-patient="${id}"]`).first().click();
       await page.locator('.care-nav [data-care="chart"]').click();
     };
@@ -371,7 +377,7 @@ try {
     const tasks = nurse.locator('.workarea-nav [data-care="tasks"]');
     if (!await tasks.isVisible()) await nurse.locator('[data-action="open-sidebar"]').click();
     await tasks.click();
-    if (await nurse.locator('[data-task-scope="all"]').count()) await nurse.locator('[data-task-scope="all"]').click();
+    if (await nurse.locator('[data-task-scope="all"]').count()) await clickChartControl(nurse.locator('[data-task-scope="all"]'));
     const wardPatient = nurse.locator(`.task-patient:has([data-patient="${patientId}"])`);
     await wardPatient.waitFor();
     assert.ok(await wardPatient.locator(`[data-dose-med="${fixtures.inpatient.medication.id}"]`).count() > 0, 'The nursing ward board contains the inpatient medication');

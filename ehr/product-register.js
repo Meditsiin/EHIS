@@ -1,8 +1,8 @@
-import { queueSearch, cancelSearch } from './catalogue-client.js';
+import { queryCatalogue, queueSearch, cancelSearch } from './catalogue-client.js';
 import { products, sample } from './catalogue-data.js';
 // The registry describes packages, not doses, formulary stock or therapeutic equivalence.
 import { foldTerm } from './reference-search.js';
-import { h } from './views.js';
+import { h, icon } from './views.js';
 import { t } from './i18n.js';
 
 let index;
@@ -40,15 +40,38 @@ export function renderProducts({ rows, total }, page) {
     <tbody>${rows.map(item => `<tr><td><strong>${h(item.name)}</strong><br>${h(item.strength)}</td><td>${h(item.ingredient)}<br>${h(item.code)}</td><td>${h(item.form)}<br>${h(item.route)}</td><td>${item.packages.map(pack => packageLine(item.link, pack)).join('')}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
+// ATC codes with registered products. A medicine of another code offers no browser, since it would open empty.
+// The first browser drawn asks the server once; those already on screen are then removed.
+let registered;
+function listed(atc) {
+  if (registered === undefined) {
+    registered = null;
+    Promise.resolve().then(() => queryCatalogue({ kind: 'product-codes' })).then(({ codes }) => {
+      registered = new Set(codes);
+      for (const box of document.querySelectorAll('[data-product-atc]')) if (!listed(box.dataset.productAtc)) {
+        const row = box.closest('.mc-products-row');
+        row?.previousElementSibling.querySelector('[data-product-toggle]').remove();
+        (row || box).remove();
+      }
+    }, () => { registered = undefined; });
+  }
+  return !atc || !registered || registered.has(atc);
+}
+
 // An ATC match offers a choice of products. Never guess a specific package from a generic order.
 // SIM13 4F11: `linked` uses the page's own search box (the formulary search), so one query searches both lists.
 export function productBrowser(atc = '', query = '', expanded = Boolean(query), linked = false) {
+  if (!listed(atc)) return '';
   return `<details class="mc-products" data-product-atc="${h(atc)}" ${expanded ? 'open' : ''}>
-    <summary class="text-button">${h(t('Medicine register'))} · ${atc ? h(atc) : 'Ravimiregister'} · ${h(t('SPC'))}</summary>
+    <summary class="text-button">${[...new Set([t('Medicine register'), atc || 'Ravimiregister', t('SPC')])].map(h).join(' · ')}</summary>
     <p class="small muted" data-product-note>${sample ? 'Demo' : h(t('Estonian human medicines, 12 Dec 2026. Check the product, strength and package before opening the SPC.'))}</p>
     <input type="${linked ? 'hidden' : 'search'}" data-product-query autocomplete="off" aria-label="${h(t('Search the medicine register'))}" placeholder="${h(t('Name, active ingredient, ATC or package code'))}" value="${h(query)}"/>
     <div data-product-results></div></details>`;
 }
+// In a table the browser opens as a full-width row beneath the medicine, so the list keeps its column widths.
+// The row keeps the <details>: background refreshes restore open ones (readingPosition in app.js).
+export const productToggle = atc => !listed(atc) ? '' : `<button type="button" class="text-button" data-product-toggle aria-expanded="false">${h(t('Medicine register'))}${icon('chevronDown')}</button>`;
+export const productRow = (atc, columns, className = '') => !listed(atc) ? '' : `<tr class="${className} mc-products-row"><td colspan="${columns}">${productBrowser(atc)}</td></tr>`;
 
 export function installProductSearch(surface) {
   function show(box, page = 0) {
@@ -61,7 +84,9 @@ export function installProductSearch(surface) {
 
   }
   surface.addEventListener('toggle', ({ target }) => {
-    if (target.matches('[data-product-atc]') && target.open && !target.querySelector('[data-product-results]').children.length) show(target);
+    if (!target.matches('[data-product-atc]')) return;
+    target.closest('.mc-products-row')?.previousElementSibling.querySelector('[data-product-toggle]').setAttribute('aria-expanded', target.open);
+    if (target.open && !target.querySelector('[data-product-results]').children.length) show(target);
   }, true);
   surface.addEventListener('input', ({ target }) => {
     if (target.matches('[data-product-query]')) show(target.closest('[data-product-atc]'));
@@ -78,6 +103,8 @@ export function installProductSearch(surface) {
     if (event.key === 'Enter' && event.target.matches('[data-product-query]')) event.preventDefault();
   });
   surface.addEventListener('click', event => {
+    const toggle = event.target.closest('[data-product-toggle]')?.closest('tr').nextElementSibling.querySelector('details');
+    if (toggle) toggle.open = !toggle.open;
     const button = event.target.closest('[data-product-page]');
     const box = button?.closest('[data-product-atc]');
     if (box) show(box, Number(button.dataset.productPage));

@@ -7,6 +7,9 @@ import { builtInScores, editableScore, recordedScore, scoreCatalogue, calculateS
 import { caseDetailValue, ehifResponse, ageParts, patientMatches, bodyRegion, admissionKind, caseDuration, patientAlerts, defaultOverview, checkOverview, prescriptionNotices, nextOccurrences } from '../ehr/patient-case.js';
 import { draftDiagnosis, diagnosisOccurrence } from '../ehr/diagnoses.js';
 import { findIcd10 } from '../ehr/icd10.js';
+import { emergencyPatients, wristbandMatches } from '../ehr/emergency.js';
+import { isSevereAllergy } from '../ehr/patient-case.js';
+import { kitchenDiet } from '../ehr/specialties.js';
 
 const maya = 'DEMO-2048', leo = 'DEMO-2051', nora = 'DEMO-2062';
 const score = (id, values) => calculateScore(findScore({}, id), values);
@@ -38,7 +41,11 @@ test('care profiles are explicit, validated, persisted and reversible patient de
     assert.equal(response.status, 200, response.data.error);
     assert.equal(recordOf(response.data, maya).patient.careProfile, 'General care', 'An ICU bed does not promote a general-care patient');
     await nurse(profilePath, 'PUT', { value: 'Intensive care' });
-    response = await doctor(`/patients/${maya}/details/location`, 'PUT', { value: initial.data.records.find(record => record.patient.id === maya).patient.location });
+    const previous = recordOf(initial.data, maya).patient.location;
+    const moveBack = () => doctor(`/patients/${maya}/details/location`, 'PUT', { value: previous });
+    assert.equal((await moveBack()).status, 409, 'Wait for cleaning of the vacated ward bed');
+    assert.equal((await doctor('/beds/4b-12', 'PUT', { status: 'Available' })).status, 200);
+    response = await moveBack();
     assert.equal(response.status, 200, response.data.error);
     assert.equal(recordOf(response.data, maya).patient.careProfile, 'Intensive care', 'A transfer to a normal ward does not end intensive care');
   } finally { await close(); }
@@ -54,11 +61,11 @@ test('a new inpatient admission resets the earlier profile and cancellation resp
     let response = await doctor(`/patients/${leo}/encounters/current/discharge`, 'POST', { destination: 'Home', confirmWarnings: true });
     assert.equal(response.status, 200, response.data.error);
     assert.equal(recordOf(response.data, leo).patient.careProfile, 'Intensive care', 'Discharge keeps the earlier profile without an active bed');
-    const admit = () => doctor(`/patients/${leo}/encounters`, 'POST', { type: 'Inpatient', ward: 'ICU', bed: '1', reason: 'Observation on a new admission', responsibleUserId: 'demo-andres' });
+    const admit = () => doctor(`/patients/${leo}/encounters`, 'POST', { type: 'Inpatient', ward: 'Ward 4B', bed: '11', reason: 'Observation on a new admission', responsibleUserId: 'demo-andres' });
     response = await admit();
     assert.equal(response.status, 200, response.data.error);
     let encounter = recordOf(response.data, leo).encounters.find(item => item.type === 'Inpatient' && item.status === 'Active');
-    assert.equal(recordOf(response.data, leo).patient.careProfile, 'General care', 'A new admission does not reactivate the previous intensive profile, even in an ICU bed');
+    assert.equal(recordOf(response.data, leo).patient.careProfile, 'General care', 'A new admission to a general ward does not reactivate the previous intensive profile (an ICU bed sets it)');
     let revisions = await history();
     const reset = revisions.find(item => item.entityType === 'careProfile');
     assert.deepEqual([reset.action, reset.before, reset.after, reset.admissionId], ['careProfile.updated', 'Intensive care', 'General care', encounter.id]);
@@ -93,7 +100,7 @@ test('changing an outpatient case to inpatient care starts with the general-care
     const encounter = recordOf(opened.data, nora).encounters.find(item => item.type === 'Outpatient' && item.status === 'Active');
     const saved = await doctor(`/patients/${nora}/details/careProfile`, 'PUT', { value: 'Intensive care' });
     assert.equal(saved.status, 200, saved.data.error);
-    const response = await doctor(`/patients/${nora}/encounters/${encounter.id}/type`, 'POST', { type: 'Inpatient', ward: 'ICU', bed: '1', reason: 'Needs overnight observation', responsibleUserId: 'demo-eleri' });
+    const response = await doctor(`/patients/${nora}/encounters/${encounter.id}/type`, 'POST', { type: 'Inpatient', ward: 'Ward 4B', bed: '11', reason: 'Needs overnight observation', responsibleUserId: 'demo-eleri' });
     assert.equal(response.status, 200, response.data.error);
     assert.equal(recordOf(response.data, nora).patient.careProfile, 'General care');
     const reset = (await doctor(`/patients/${nora}/history`)).data.history.find(item => item.entityType === 'careProfile');
@@ -237,7 +244,7 @@ test('score drafts are admin-only, publication replaces one definition and histo
   } finally { await close(); }
 });
 
-test('SIM13 4F: a clinical pharmacist records risk scores; laboratory staff do not', async () => {
+test('a clinical pharmacist records risk scores; laboratory staff do not', async () => {
   const { canScore } = await import('../server/ehr-patient-case.mjs');
   assert.deepEqual(['pharmacist', 'laboratory', 'nursing-student'].map(role => canScore({ role })), [true, false, false]);
 });
@@ -246,6 +253,7 @@ test('scores, corrections, configuration, insurance, details, markers, notices a
   const { as, close } = await fixture();
   try {
     const alex = await as('demo-andres');
+    assert.equal((await alex('/scores', 'POST', { patientId: maya, encounterId: 'current', scoreId: 'asq', values: { wished: 1, better: 0, thoughts: 0, tried: 0, acute: 0 } })).status, 400, 'An unanswered acuity question cannot produce a non-acute result');
     let response = await alex('/scores', 'POST', { patientId: maya, encounterId: 'current', scoreId: 'gcs', values: { eye: 0, verbal: 1, motor: 0 }, correction: null });
     assert.equal(response.status, 200, JSON.stringify(response.data));
     let saved = recordOf(response.data, maya).scores[0];
@@ -297,6 +305,11 @@ test('scores, corrections, configuration, insurance, details, markers, notices a
     assert.equal((await alex(`/patients/${maya}/details/directives`, 'PUT', { value: { ...limits, consiliumId: 'CONS-9999' } })).status, 400);
     assert.match(limitsLabel(recordOf(response.data, maya).patient), /^DNR · No intensive care · No intubation$/);
     assert.equal((await alex(`/patients/${maya}/details/belongings`, 'PUT', { value: [{ item: 'Wedding ring', place: 'Vault', status: 'Stored' }] })).status, 400);
+    const property = { item: 'Phone', place: 'Held by unit', storageDetail: 'Emergency department, desk 2', status: 'Stored' };
+    const inventory = value => alex(`/patients/${maya}/details/belongings`, 'PUT', { value: [value] });
+    assert.equal((await inventory({ ...property, storageDetail: 'x'.repeat(121) })).status, 400);
+    assert.equal((await inventory(property)).status, 200);
+    assert.deepEqual(recordOf((await alex('/workspace')).data, maya).patient.belongings, [property]);
     response = await alex(`/patients/${maya}/details/heightCm`, 'PUT', { value: 165 });
     assert.equal(recordOf(response.data, maya).patient.heightCm, 165);
     const history = await alex(`/patients/${maya}/history`);
@@ -360,7 +373,7 @@ test('a monitoring interval gives planned observation rounds every N hours from 
   assert.equal(observationTimesEvery(0.25).length, 96);
 });
 
-test('SIM12 3P6: TUG and functional ambulation category are physiotherapy scores', () => {
+test('TUG and functional ambulation category are physiotherapy scores', () => {
   const tug = findScore({}, 'tug'), fac = findScore({}, 'fac');
   assert.deepEqual([tug.group, fac.group], ['Physiotherapy', 'Physiotherapy']);
   assert.deepEqual((({ display, band }) => ({ display, band }))(calculateScore(tug, { seconds: 18.5, aid: 2 })), { display: '18.5 s', band: 'Increased risk of falls' });
@@ -369,13 +382,13 @@ test('SIM12 3P6: TUG and functional ambulation category are physiotherapy scores
   assert.equal(calculateScore(fac, { level: 2 }).band, 'Needs physical assistance');
   assert.equal(calculateScore(fac, { level: 5 }).band, 'Independent');
 });
-test('SIM13 4P3: MRC muscle strength grades four limbs 0–5', () => {
+test('MRC muscle strength grades four limbs 0–5', () => {
   const mrc = findScore({}, 'mrc');
   assert.equal(mrc.group, 'Physiotherapy');
   assert.equal(calculateScore(mrc, { rightArm: 5, leftArm: 2, rightLeg: 5, leftLeg: 3 }).total, 15);
   assert.throws(() => calculateScore(mrc, { rightArm: 5 }), /Answer every item/);
 });
-test('SIM13 4F4: active medicines prefill CHA2DS2-VASc and HAS-BLED; stopped ones do not', () => {
+test('active medicines prefill CHA2DS2-VASc and HAS-BLED; stopped ones do not', () => {
   const chart = { patient: { dob: '1959-06-22', sex: 'Male' }, medications: [{ drugId: 'ramipril', name: 'Ramipril', status: 'Active' }, { drugId: 'aspirin', name: 'Aspirin', status: 'Active' }, { drugId: 'insulin-glargine', name: 'Insulin glargine', status: 'Stopped' }], homeMedications: [{ drugId: 'metformin', name: 'Metformin', status: 'Taking' }] };
   assert.deepEqual(prefillScore(findScore({}, 'cha2ds2vasc'), chart.patient, chart), { age: 1, sex: 0, hypertension: true, diabetes: true });
   assert.deepEqual(prefillSources(findScore({}, 'cha2ds2vasc'), chart.patient, chart).diabetes, { label: 'Active medicine', detail: 'Metformin' });
@@ -383,13 +396,15 @@ test('SIM13 4F4: active medicines prefill CHA2DS2-VASc and HAS-BLED; stopped one
   assert.equal(prefillScore(findScore({}, 'hasbled'), chart.patient, { ...chart, medications: [] }).drugs, undefined);
 });
 
-test('SIM12 3P8: a repeated task lists its next open occurrence and counts the later ones', () => {
+test('a repeated task lists its next open occurrence and counts the later ones', () => {
   const task = (id, dueAt, extra = {}) => ({ id, patientId: 'P', assignedTo: 'U', label: 'Gait training', body: '', status: 'open', dueAt, ...extra });
   const shown = nextOccurrences([task('T2', '2026-12-05T08:00:00Z'), task('T1', '2026-12-04T08:00:00Z'), task('T3', '2026-12-06T08:00:00Z'), task('T4', '2026-12-04T09:00:00Z', { label: 'Other' }), task('T5', '2026-12-03T08:00:00Z', { status: 'done' })]);
+  assert.equal(shown[0].nextDueAt, '2026-12-05T08:00:00Z');
+  assert.equal(nextOccurrences(['ciwaar', 'audit'].map(scoreId => task(scoreId, '2026-12-05T08:00:00Z', { kind: 'score', scoreId }))).length, 2);
   assert.deepEqual(shown.map(item => [item.id, item.later]), [['T1', 2], ['T4', 0], ['T5', 0]]);
 });
 
-test('SIM13 3N9/2N14: NIHSS adds 15 items to 0–42; the puncture check flags a missing pulse for the doctor', () => {
+test('NIHSS adds 15 items to 0–42; the puncture check flags a missing pulse for the doctor', () => {
   const nihss = findScore({}, 'nihss'), worst = Object.fromEntries(nihss.items.map(item => [item.id, item.options.reduce((best, option, index) => option[0] > item.options[best][0] ? index : best, 0)]));
   assert.equal(nihss.items.length, 15);
   assert.equal(calculateScore(nihss, worst).total, 42);
@@ -400,7 +415,7 @@ test('SIM13 3N9/2N14: NIHSS adds 15 items to 0–42; the puncture check flags a 
   assert.equal(calculateScore(puncture, { site: 1, bleeding: 0, haematoma: 0, pulse: 2, limb: 0, sensation: 0 }).band, 'Call the doctor');
 });
 
-test('SIM13 4N2/4N4/3N1: staff alerts are patient details; nil by mouth and an active stroke pathway are header flags', async () => {
+test('staff alerts are patient details; nil by mouth and an active stroke pathway are header flags', async () => {
   const { specialtyBadges } = await import('../ehr/specialties.js');
   const { nilByMouth } = await import('../ehr/nursing.js');
   assert.deepEqual(caseDetailValue('staffAlerts', [{ text: ' Aphasia: use yes/no questions ' }]), [{ text: 'Aphasia: use yes/no questions' }]);
@@ -413,7 +428,7 @@ test('SIM13 4N2/4N4/3N1: staff alerts are patient details; nil by mouth and an a
   assert.equal(nilByMouth(record, [diet('Nil by mouth', '2027-02-09T06:00:00Z'), diet('Soft diet', '2027-02-09T08:00:00Z')]), false, 'The latest diet applies');
 });
 
-test('SIM13 4N2/2N10/3A1: staff alerts, hourly check tasks and a procedure end time through the API', async () => {
+test('staff alerts, hourly check tasks and a procedure end time through the API', async () => {
   const { as, close } = await fixture();
   try {
     const doctor = await as('demo-andres'), nurse = await as('demo-jaana'), student = await as('demo-kai');
@@ -429,6 +444,22 @@ test('SIM13 4N2/2N10/3A1: staff alerts, hourly check tasks and a procedure end t
     assert.deepEqual(checks.map(task => [task.kind, task.scoreId]), [['score', 'nihss'], ['score', 'nihss'], ['score', 'nihss']]);
     assert.equal(Date.parse(checks[1].dueAt) - Date.parse(checks[0].dueAt), 3600000);
     assert.equal((await doctor('/tasks', 'POST', { patientId: maya, assignedTo: 'demo-jaana', label: 'x', body: '', dueAt: now, priority: 'High', repeat: { count: 2, everyHours: 3 } })).status, 400);
+    // Hourly assessments run for two days; longer intervals keep the 14-occurrence cap.
+    const series = (count, everyHours) => doctor('/tasks', 'POST', { patientId: maya, assignedTo: 'demo-jaana', label: 'CIWA-Ar', body: '', dueAt: now, priority: 'High', scoreId: 'ciwaar', repeat: { count, everyHours } });
+    assert.equal((await series(48, 1)).status, 200);
+    assert.equal((await series(49, 1)).status, 400);
+    assert.equal((await series(24, 4)).status, 200);
+    assert.equal((await series(15, 6)).status, 400);
+    // A score is timed when it was assessed, not in the future and at most 24 h back; the save time is kept.
+    const encounter = recordOf(response.data, maya).encounters.find(item => item.status === 'Active').id;
+    const gcs = time => nurse('/scores', 'POST', { patientId: maya, encounterId: encounter, scoreId: 'gcs', values: { eye: 0, verbal: 0, motor: 0 }, time });
+    assert.equal((await gcs(new Date(Date.parse(now) + 3600000).toISOString())).status, 400, 'Not in the future');
+    assert.equal((await gcs(new Date(Date.parse(now) - 25 * 3600000).toISOString())).status, 400, 'At most 24 h back');
+    const assessedAt = new Date(Date.parse(now) - 10 * 60000).toISOString();
+    response = await gcs(assessedAt);
+    assert.equal(response.status, 200, response.data.error);
+    const timed = recordOf(response.data, maya).scores.find(item => item.at === assessedAt);
+    assert.ok(timed && Date.parse(timed.recordedAt) > Date.parse(assessedAt));
     const encounterId = recordOf(response.data, maya).encounters.find(item => item.status === 'Active').id;
     const start = new Date(Date.parse(now) - 2 * 3600000).toISOString(), end = new Date(Date.parse(now) - 3600000).toISOString();
     const note = { patientId: maya, encounterId, kind: 'procedure', body: 'Sedation for thrombectomy', eventTime: start, status: 'Signed' };
@@ -439,4 +470,115 @@ test('SIM13 4N2/2N10/3A1: staff alerts, hourly check tasks and a procedure end t
     const saved = recordOf(response.data, maya).notes.find(item => String(item.body).includes('Sedation for thrombectomy'));
     assert.equal(saved.endTime, end);
   } finally { await close(); }
+});
+
+test('adding an emergency case to the identified record carries details and lab work over, lists differences, notifies an allergy, and unmerge restores both records', async () => {
+  const app = await fixture();
+  try {
+    const raivo = 'DEMO-2070', nurse = await app.as('demo-toomas'), doctor = await app.as('demo-mari'), lab = await app.as('demo-anneli');
+    const ok = async (request, ...args) => { const response = await request(...args); assert.equal(response.status, 200, response.data.error); return response.data; };
+    const arrival = { unknown: { name: 'Unknown man, about 40', sex: 'Male', age: 40 }, expected: false, time: '2026-12-04T07:50:00.000Z', arrivalMode: 'Ambulance', careLevel: 'General', complaint: 'Polytrauma after a bus crash' };
+    const entry = emergencyPatients((await ok(nurse, '/emergency/arrivals', 'POST', arrival)).records).find(item => item.record.patient.unknown);
+    const temp = entry.record.patient.id, caseId = entry.encounter.id;
+    assert.equal(recordOf(await ok(nurse, `/emergency/${temp}/${caseId}/update`, 'POST', { expectedVersion: entry.visit.version, doctorId: 'demo-mari' }), raivo).restricted, true, 'The nurse cannot open the existing record');
+
+    // Recorded on the temporary record before identification.
+    const kin = { name: 'Triin Kangur', relation: 'Spouse', phone: '+372 5553 2290' };
+    for (const [field, value] of [['careProfile', 'Intensive care'], ['belongings', [{ item: 'Wedding ring', place: 'With the patient', status: 'Stored' }]], ['contact', { nextOfKin: kin }]]) await ok(nurse, `/patients/${temp}/details/${field}`, 'PUT', { value });
+    await ok(nurse, '/vitals', 'POST', { patientId: temp, time: '2026-12-04T08:10:00Z', values: { weight: 85 } });
+    await ok(doctor, '/medications', 'POST', { patientId: temp, encounterId: caseId, drugId: 'co-amoxiclav', dose: '1.2 g', route: 'IV', frequency: 'Every 8 hours', indication: 'Surgical prophylaxis' });
+    const bloodId = recordOf(await ok(doctor, '/blood-orders', 'POST', { patientId: temp, encounterId: caseId, productId: 'rbc', units: 2, urgency: 'Emergency', attributes: [], neededAt: '2026-12-04T08:30:00.000Z', operationId: null, indication: 'Haemorrhagic shock' }), temp).bloodOrders.at(-1).id;
+    const gs = (await ok(doctor, '/orders', 'POST', { patientId: temp, testIds: ['groupscreen'], timing: 'now', priority: 'urgent' })).orders.at(-1);
+    const tempId = `order:${temp}:${gs.id}`, newId = `order:${raivo}:${gs.id}`;
+    await ok(doctor, '/staff', 'POST', { id: tempId, patientId: temp, role: 'laboratory', status: 'Collected' });
+    await ok(lab, '/staff', 'POST', { id: tempId, patientId: temp, role: 'laboratory', status: 'Specimen received' }, 'laboratory');
+    await ok(lab, `/lab-results/${encodeURIComponent(tempId)}/release`, 'POST', { patientId: temp, groupScreen: { bloodGroup: 'O+', antibodyScreen: 'Negative' }, expectedVersion: 0 }, 'laboratory');
+
+    const identified = await nurse(`/patients/${temp}/identify`, 'POST', { name: 'Raivo Kangur', personalCode: '38607230279' });
+    assert.deepEqual([identified.status, identified.data.code, identified.data.patientId], [409, 'duplicate_patient', raivo]);
+    assert.equal((await nurse(`/patients/${temp}/merge`, 'POST', { targetId: raivo, by: 'spouse' })).status, 400, 'Unknown fields are refused');
+    assert.equal((await lab(`/patients/${temp}/merge`, 'POST', { targetId: raivo, personalCode: '38607230279' }, 'laboratory')).status, 403, 'Laboratory staff do not merge records');
+    const reason = 'Identified by the spouse from an ID card';
+    const merged = await ok(nurse, `/patients/${temp}/merge`, 'POST', { targetId: raivo, reason, personalCode: '38607230279' });
+    assert.deepEqual(merged.merge.checks.map(item => [item.field, item.case, item.kept, item.used]), [['weightKg', 85, 88, 85]], 'Only the differing weight is listed; the newer measurement is used');
+    assert.deepEqual(merged.merge.allergyMatches.map(item => item.name), ['Co-amoxiclav']);
+    const person = recordOf(merged, raivo);
+    assert.ok(!person.restricted, 'The case makes the record readable to the nurse');
+    assert.deepEqual([person.patient.careProfile, person.patient.weightKg, person.patient.belongings.map(item => item.item), person.patient.contact.nextOfKin, person.patient.allergies],
+      ['Intensive care', 85, ['Wedding ring'], kin, ['Penicillin · anaphylaxis (2019)']]);
+    assert.deepEqual(person.bloodOrders.map(order => [order.id, order.patient.name, order.patient.recordNumber]), [[bloodId, 'Raivo Kangur', raivo]]);
+    assert.ok(!wristbandMatches(person.patient, temp) && wristbandMatches(person.patient, '38607230279'), 'The temporary wristband no longer identifies the patient');
+    let labData = await ok(lab, '/workspace', 'GET', undefined, 'laboratory');
+    assert.ok(![...labData.staffUpdates, ...labData.labResults].some(row => row.id.includes(`:${temp}:`)), 'No lab work keeps the temporary id');
+    assert.deepEqual((({ id, patientId, groupScreen }) => [id, patientId, groupScreen.bloodGroup])(labData.labResults.find(row => row.orderId === gs.id)), [newId, raivo, 'O+']);
+    const allergyNotices = data => data.teamwork.notices.filter(row => row.label === 'Allergy found after identification').map(row => row.sourceId);
+    assert.deepEqual(allergyNotices(await ok(doctor, '/workspace')), [raivo], 'The responsible doctor is notified');
+    assert.deepEqual(allergyNotices(await ok(nurse, '/workspace')), [], 'Not the person who merged');
+
+    const mergeEntry = (await ok(nurse, `/patients/${raivo}/history`)).history.find(item => item.action === 'patient.merged');
+    assert.equal(mergeEntry.changeReason, reason);
+    const back = recordOf(await ok(nurse, `/revisions/${mergeEntry.id}/revert`, 'POST', {}), temp);
+    assert.deepEqual([back.patient.careProfile, back.patient.belongings.map(item => item.item), back.bloodOrders[0].patient.name], ['Intensive care', ['Wedding ring'], 'Unknown man, about 40']);
+    labData = await ok(lab, '/workspace', 'GET', undefined, 'laboratory');
+    assert.deepEqual(labData.labResults.filter(row => row.orderId === gs.id).map(row => [row.id, row.patientId]), [[tempId, temp]]);
+    assert.ok(!labData.staffUpdates.some(row => row.id === newId));
+    const reviewer = await app.as();
+    await ok(reviewer, `/patients/${raivo}/access`, 'POST', { reason: { kind: 'other', text: 'Verify the reversed training merge' } });
+    const restored = recordOf(await ok(reviewer, '/workspace'), raivo).patient;
+    assert.deepEqual([restored.careProfile, restored.belongings, restored.weightKg], ['General care', undefined, 88]);
+  } finally { await app.close(); }
+});
+
+test('contact details have their own right: the social worker records them but not other details or a portal proxy', async () => {
+  const app = await fixture();
+  try {
+    const social = await app.as('demo-social'), registrar = await app.as('demo-registrar');
+    const details = field => `/patients/${maya}/details/${field}`;
+    const proxy = { name: 'Kerli Sepp', relation: 'Parent', phone: '+372 5551 7420', portalProxy: true };
+    assert.equal((await social(`/patients/${maya}/access`, 'POST', { reason: { kind: 'other', text: 'Family contact' } })).status, 200);
+    const contact = relation => social(details('contacts'), 'PUT', { value: [{ name: 'Janek Sepp', role: 'Legal representative', relation, phone: '+372 5559 8812' }] });
+    assert.equal((await contact('')).status, 400, 'A contact needs a relationship');
+    assert.equal((await contact('Parent')).status, 200);
+    assert.equal((await social(details('weightKg'), 'PUT', { value: 70 })).status, 403, 'Other details need editPatient');
+    assert.equal((await social(details('contact'), 'PUT', { value: { nextOfKin: proxy } })).status, 403, 'Only editPatient grants a portal proxy');
+    let response = await registrar(details('contact'), 'PUT', { value: { nextOfKin: proxy } });
+    assert.equal(response.status, 200, response.data.error);
+    assert.equal((await social(details('contact'), 'PUT', { value: { nextOfKin: { ...proxy, phone: '+372 5551 0000' } } })).status, 403, 'Nor moves the proxy to another phone');
+    response = await social(details('contact'), 'PUT', { value: { phone: '+372 5551 1111', nextOfKin: proxy } });
+    assert.equal(response.status, 200, response.data.error);
+    assert.equal(recordOf(response.data, maya).patient.contact.nextOfKin.portalProxy, true, 'Other contact details save with the proxy unchanged');
+    response = await social(details('contact'), 'PUT', { value: { nextOfKin: { ...proxy, information: 'No' } } });
+    assert.equal(response.status, 200, response.data.error);
+    assert.equal(recordOf(response.data, maya).patient.contact.nextOfKin.information, 'No');
+    assert.equal(recordOf(response.data, maya).patient.contact.nextOfKin.portalProxy, true);
+    assert.equal((await registrar(details('allergies'), 'PUT', { value: [] })).status, 403);
+  } finally { await app.close(); }
+});
+
+test('nil by mouth stops the active diet order with a reason and audits it; the retired nutrition screening stays read-only', async () => {
+  const app = await fixture();
+  try {
+    const nurse = await app.as('demo-jaana'), diet = (id, body) => nurse(`/nursing/patients/${id}/diet`, 'POST', body);
+    const npo = { diet: 'Nil by mouth', from: '2026-12-04T07:00:00.000Z', note: 'GUSS failed' };
+    const dietOrder = data => recordOf(data, maya).specialties.find(item => item.id === 'SPC-MAYA-DIET');
+    assert.equal((await diet(maya, npo)).status, 400, 'The reason is required');
+    assert.equal((await (await app.as('demo-hooldaja'))(`/nursing/patients/${maya}/diet`, 'POST', { ...npo, stopReason: 'Aspiration risk' })).status, 403, 'A care assistant does not set nil by mouth');
+    assert.equal(dietOrder((await nurse('/workspace')).data).status, 'Active', 'Refused requests stop nothing');
+    const response = await diet(maya, { ...npo, stopReason: 'Aspiration risk' });
+    assert.equal(response.status, 200, response.data.error);
+    const order = dietOrder(response.data);
+    assert.deepEqual([order.status, order.statusReason, order.stoppedByNursingId], ['Stopped', 'Aspiration risk', response.data.nursing.entries.at(-1).id]);
+    assert.equal(kitchenDiet(recordOf(response.data, maya)).ordered, false, 'The kitchen no longer gets the order');
+    assert.ok((await nurse(`/patients/${maya}/history`)).data.history.some(item => item.action === 'specialty.stopped-by-nil-by-mouth' && item.userId === 'demo-jaana'));
+    assert.equal((await diet(leo, npo)).status, 200, 'Without an active order no reason is asked');
+
+    const values = { bmiLow: false, weightLoss: true, intakeLow: true, severelyIll: false, nutrition: '2', disease: '1' };
+    assert.equal((await nurse('/specialties', 'POST', { patientId: maya, encounterId: 'current', kind: 'nutritionScreening', values })).status, 400);
+    assert.equal((await nurse('/specialties/SPC-MAYA-NRS', 'PUT', { expectedVersion: 1, values })).status, 409);
+  } finally { await app.close(); }
+});
+
+test('an anaphylaxis note with a year counts as a severe allergy unless refuted', () => {
+  assert.deepEqual(['anaphylaxis (2019)', 'Anafülaksia 2019', 'anaphylaxisx'].map(reactionDetails => isSevereAllergy({ reactionDetails })), [true, true, false]);
+  assert.equal(isSevereAllergy({ reactionDetails: 'anaphylaxis (2019)', certainty: 'Refuted' }), false);
 });

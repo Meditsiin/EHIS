@@ -58,7 +58,7 @@ test('long charts preview the latest discharge and latest unfinished stay indepe
   }
 });
 
-test('a clinician starts on a list with real patients: own, else the unit, else the team (SIM12)', async () => {
+test('a clinician starts on a list with real patients: own, else the unit, else the team', async () => {
   const { defaultPatientScope, patientWardId } = await import('../ehr/patient-list.js');
   const { getDemoNow } = await import('../ehr/model.js');
   const inWard = (id, ward) => ({ patient: { id, location: { setting: 'Inpatient', ward } }, encounters: [{ id: 'current', type: 'Inpatient', status: 'Active' }] });

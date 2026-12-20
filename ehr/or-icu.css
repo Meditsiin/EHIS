@@ -15,9 +15,9 @@
 .or-now {stroke:light-dark(#b4442b,var(--danger));stroke-width:2;stroke-dasharray:4 3}
 .or-bar {cursor:pointer}
 .or-bar rect:first-child {stroke:var(--accent);stroke-width:0}
-.or-bar:focus rect:first-child, .or-bar:hover rect:first-child {stroke-width:2}
+.or-bar:focus-within > rect:first-child, .or-bar:hover > rect:first-child {stroke-width:2}
 .or-bar.or-conflict rect:first-child {stroke:light-dark(#b4442b,var(--danger));stroke-width:2;stroke-dasharray:5 3}
-.or-bar text {pointer-events:none}
+.or-bar text, .or-bar svg {pointer-events:none}
 .or-bar-name {font-weight:600}
 .or-bar-label {font-size:10px}
 .or-marker circle {fill:var(--accent)}
@@ -44,6 +44,7 @@ dialog:has(.or-case) {height:calc(100dvh - 40px)}
 .or-case,.or-case>.stack,.or-case-header {min-width:0;overflow-wrap:anywhere}
 .or-case-header {display:grid;gap:6px;margin-bottom:10px}
 .or-case-header p {margin:0}
+.or-case-header .badge {max-width:100%;white-space:normal;overflow-wrap:anywhere}
 .or-case-tabs {max-width:100%;flex-wrap:wrap;margin:6px 0 12px}
 .or-columns {grid-template-columns:repeat(auto-fill,minmax(220px,1fr))}
 .or-preselect {gap:6px}
@@ -57,6 +58,9 @@ dialog:has(.or-case), dialog:has(#oc-catalogue), dialog:has(#icu-tiss-form) {wid
   .or-gantt, .or-timeline, .or-chart {min-width:720px}
   :has(> .or-gantt), :has(> .or-timeline), :has(> .or-chart) {overflow-x:auto}
   .or-columns {grid-template-columns:1fr}
+  .dialog-body:has(> .or-case), .or-case-header, .or-case>.stack, #oc-plan {grid-template-columns:minmax(0,1fr)}
+  .or-case :is(.field-grid,fieldset,.field,.stack,.row,.spread) {min-width:0}
+  .or-case :is(.field-grid,.field-grid.three) {grid-template-columns:minmax(0,1fr)}
   .or-case-tabs {display:flex;flex-wrap:nowrap;overflow-x:auto}
   .or-case-tabs button {flex:none}
   dialog:has(.or-case), dialog:has(#oc-catalogue), dialog:has(#icu-tiss-form) {width:calc(100vw - 12px)}

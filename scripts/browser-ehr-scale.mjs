@@ -10,6 +10,7 @@ import pg from 'pg';
 import { chromium } from 'playwright';
 import { generateData } from './ehr-generate.mjs';
 import { createEhrApi } from '../server/ehr-api.mjs';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 const url = new URL(postgresUrl());
 const admin = new pg.Client({ connectionString: url.href });
@@ -53,9 +54,9 @@ try {
   await page.goto(base);
   await page.locator('.workarea-nav [data-care="patients"]').first().click();
   const ward = page.waitForResponse(response => /\/wards\/[^/]+\/patients\?/.test(response.url()));
-  await page.locator('#patient-scope').selectOption('ward');
+  await clickChartControl(page.locator('[data-patient-scope="ward"]'));
   assert.equal((await ward).status(), 200);
-  await page.locator('#patient-scope').selectOption('all');
+  await clickChartControl(page.locator('[data-patient-scope="all"]'));
   await page.locator('#patient-status').selectOption('all');
   const expanded = [];
   page.on('request', request => {
@@ -201,7 +202,7 @@ try {
   await page.reload();
   await page.locator('[data-action="open-sidebar"]').click();
   await page.locator('.workarea-nav [data-care="patients"]').first().click();
-  await page.locator('#patient-scope').selectOption('all');
+  await clickChartControl(page.locator('[data-patient-scope="all"]'));
   await page.locator('#patient-status').selectOption('all');
   for (const [field, value] of [['dob', patient.dob], ['encounter', 'ENC-GEN-1-1']]) {
     await page.locator('#patient-search').clear();

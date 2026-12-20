@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { withEhrBrowser } from './browser-ehr-fixture.mjs';
 import { demoPassword } from '../server/ehr-security.mjs';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 process.env.EHR_ENVIRONMENT = 'development';
 process.env.EHR_CATALOGUES = 'sample';
@@ -41,10 +42,13 @@ await withEhrBrowser(async ({ browser, url }) => {
   await admin.locator('#allocation-form').waitFor({ state: 'hidden', timeout: 10000 });
   assert.match(await admin.locator('.ward-capacity').innerText(), /Temporary allocation/);
   await admin.locator('.bed[data-patient="DEMO-2048"]').click();
-  await admin.locator('[data-adt="ward-transfer"]').first().click();
+  await clickChartControl(admin.locator('[data-adt="ward-transfer"]').first());
   await admin.locator('#adt-ward').selectOption('Nephrology ward');
   await admin.locator('#adt-bed').selectOption('1');
-  assert.equal(await admin.locator('#treating-unit').inputValue(), 'medicine');
+  assert.equal(await admin.locator('#treating-unit').inputValue(), 'nephrology', 'The receiving ward sets the default department');
+  assert.equal(await admin.locator('#adt-responsible').inputValue(), '', 'A doctor of another department is not the default');
+  await admin.locator('#treating-unit').selectOption('medicine', { force: true });
+  assert.notEqual(await admin.locator('#adt-responsible').inputValue(), '', 'Keeping the department keeps the responsible doctor');
   assert.match(await admin.locator('[data-placement-note]').innerText(), /Outside allocation/);
   await admin.locator('#adt-reason').fill('Overflow');
   await admin.locator('button[form=adt-transfer-form]').click();

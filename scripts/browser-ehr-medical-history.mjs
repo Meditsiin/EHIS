@@ -26,7 +26,7 @@ async function checkHistory({ browser, url }, language, patientId) {
   await page.goto(url + '/');
   const chart = async (viewer = page) => {
     await viewer.locator('.workarea-nav [data-care="patients"]').click();
-    await viewer.locator('#patient-scope').selectOption('all');
+    await clickChartControl(viewer.locator('[data-patient-scope="all"]'));
     await viewer.locator(`[data-patient="${patientId}"]`).first().click();
     await viewer.locator('.summary-panel').waitFor();
   };

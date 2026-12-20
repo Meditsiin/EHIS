@@ -1,9 +1,10 @@
 import { t, recordText } from './i18n.js';
-import { getDemoNow, consciousnessLevels } from './model.js';
-import { staff } from './care-teams.js';
-import { allows } from './permissions.js';
-import { departments, emergencyAreas, emergencyAreaFor, wardHeading } from './wards.js';
-import { canRegister, canAdmit, dischargeWarnings, hasRecordedDeath, showRegister, activeEncounter } from './adt.js';
+import { getDemoNow, consciousnessLevels, respiratoryEfforts, oxygenDevices, newsApplies } from './model.js';
+import { staff, isAdmin } from './care-teams.js';
+import { allows, canAssignPatientTask } from './permissions.js';
+import { canWrite as canWriteSpecialty } from './specialties.js';
+import { bedDepartments, emergencyAreas, emergencyAreaFor, wardHeading } from './wards.js';
+import { canRegister, canAdmit, dischargeWarnings, hasRecordedDeath, showRegister, activeEncounter, unknownName } from './adt.js';
 import { criticalFlag } from './lab-results.js';
 import { limitsLabel, limitsDecision, searchTerms } from './patient-case.js';
 import { textMatches } from './search.js';
@@ -11,16 +12,17 @@ import { documentTemplate } from './documents.js';
 import { patientOrders } from './orders.js';
 import { addButton, h, r, field, scanField, select, searchableSelect, footer, errorBox, showError, decimal, decimalInput } from './views.js';
 import { patientPicker } from './patient-search.js';
-import { staffPicker } from './staff-search.js';
+import { staffPicker, setStaffPickerValues } from './staff-search.js';
 import { showNew as showLeaflet } from './forms.js';
 import { serviceField } from './bed-capacity-view.js';
 import { isolationWarning, bedField, refreshBedField } from './beds.js';
+import { enabledScores, recordedScore } from './scores.js';
 
 // Emergency department (W7), shared by the browser and the API: tracking board, triage, waiting area and departure.
 export const edStatuses = ['Expected', 'Waiting for triage', 'Waiting for doctor', 'In treatment', 'Awaiting results', 'Ready for disposition'];
 export const arrivalModes = ['Self-presented', 'Ambulance', 'Referred'];
 // Patient characteristics shown on the board; "Unknown" comes from the temporary identity itself.
-export const edFlags = ['Foreigner', 'Infection risk', 'Intoxicated', 'Police escort'];
+export const edFlags = ['Foreigner', 'Infection risk', 'Intoxicated', 'Police escort', 'Self-harm risk', 'Major incident'];
 // R6: administrators add characteristics in the organisation settings.
 export const flagsFor = settings => [...edFlags, ...(settings?.edExtraFlags || [])];
 // Case type: the level of care the patient needs while in the department.
@@ -45,17 +47,25 @@ export const mtsDemoPresentations = [
   { label: 'Head injury', discriminators: [['Unresponsive', 1], ['Altered conscious level', 2], ['Vomiting since the injury', 3], ['Small cut or bruise', 4]] },
   { label: 'Limb problem', discriminators: [['Exsanguinating haemorrhage', 1], ['Pulseless limb', 2], ['Gross deformity', 3], ['Moderate pain', 3], ['Recent mild pain', 4], ['Old problem', 5]] },
   { label: 'Unwell adult', discriminators: [['Signs of shock', 1], ['Very hot (40 °C or more)', 2], ['Hot (38.5 °C or more)', 3], ['Recent problem', 4], ['Old problem', 5]] },
+  { label: 'Overdose and poisoning', discriminators: [['Airway compromise, inadequate breathing or shock', 1], ['Altered conscious level', 2], ['High lethality', 2], ['Moderate lethality or risk of further self-harm', 3], ['Low lethality, no other problem', 4]] },
+  { label: 'Self-harm', discriminators: [['Exsanguinating haemorrhage', 1], ['Altered conscious level', 2], ['High risk of further self-harm', 2], ['Moderate risk of further self-harm', 3], ['Recent problem', 4]] },
 ];
 // Arrived patients should be triaged within this many minutes; organisation settings can change it and each level's time to a doctor.
 export const triageTargetMinutes = 15;
 export const doctorMinutesKey = (system, level) => `edDoctorMinutes-${system}-${level}`;
 
 export const canWorkInEmergency = user => canRegister(user);
+// SIM17: an emergency doctor, a department head or an administrator declares and stands down a major incident.
+export const canDeclareMajorIncident = user => Boolean(user && ((user.edBedManager && canAdmit(user)) || user.headOf || isAdmin(user)));
+// The red banner every signed-in member of staff sees while a major incident is declared.
+// SIM17 ED-3: clinicians who may stand it down get the button on the banner; the support workspace does not.
+export const majorIncidentBanner = (incident, stamp) => incident && !incident.endedAt ? `<div class="feedback error critical-banner major-incident-banner" role="alert"><span><strong>${h(t('Major incident declared'))}</strong> · ${h(stamp(incident.declaredAt))} · ${h(incident.declaredBy)} · ${h(incident.note)}</span>${app?.state.role === 'clinician' && canDeclareMajorIncident(app.state.currentUser) ? `<button class="secondary-button" data-ed-incident="stand-down">${h(t('Stand down major incident'))}</button>` : ''}</div>` : '';
 // Doctors and residents decide where the patient goes; nurses may record that a patient left without being seen.
 export const canDepart = (user, disposition) => canAdmit(user) || (disposition === 'Left without being seen' && canRegister(user));
 // The demo wristband barcode carries the record number; a scanner types it like a keyboard.
 export const wristbandCode = patient => patient.id;
-export const wristbandMatches = (patient, code) => typeof code === 'string' && code.trim().toUpperCase() === wristbandCode(patient).toUpperCase();
+// SIM16 0b: the personal code printed on the band is accepted too, as at medicine administration.
+export const wristbandMatches = (patient, code) => typeof code === 'string' && Boolean(code.trim()) && [wristbandCode(patient), patient.personalCode].some(value => value && value.toUpperCase() === code.trim().toUpperCase());
 const boardBeds = () => app?.state.edBeds || [];
 const areaBays = area => [...area.bays, ...boardBeds().filter(bed => bed.area === area.id).map(bed => bed.id)];
 const bayName = (bay, beds = boardBeds()) => beds.find(bed => bed.id === bay)?.name ?? bay;
@@ -78,10 +88,24 @@ export function emergencyVisit(record, encounter) {
 // SIM12 1E5: the sending hospital's transfer or referral letter, recorded once at arrival. The visit shows it and the
 // arrival notes (emergency, admission, nursing history) of this visit or the admission it led to start from it.
 export const transferLetterFields = [['hospital', 'Sending hospital', 120], ['doctor', 'Sending doctor', 80], ['reason', 'Reason for transfer', 1000], ['treatment', 'Treatment before arrival', 1000], ['documents', 'Documents received', 300]];
-export const transferLetterOf = (record, encounterId) => (record.emergency || []).find(visit => visit.transferLetter && (visit.encounterId === encounterId || (visit.transfer?.admissionId === encounterId && !visit.transfer.cancelledAt)))?.transferLetter || null;
-export const transferLetterText = (letter, translate = text => text) => letter ? `${translate('Transfer letter')}:\n${transferLetterFields.filter(([key]) => letter[key]).map(([key, label]) => `${translate(label)}: ${letter[key]}`).join('\n')}\n\n` : '';
+const letterVisit = (record, encounterId) => (record.emergency || []).find(visit => visit.transferLetter && (visit.encounterId === encounterId || (visit.transfer?.admissionId === encounterId && !visit.transfer.cancelledAt)));
+export const transferLetterOf = (record, encounterId) => letterVisit(record, encounterId)?.transferLetter || null;
+// An ambulance arrival keeps the same fields under handover labels; a transfer by ambulance still names the sending hospital.
+const ambulanceLabels = { hospital: 'Ambulance crew or sending hospital', doctor: 'Handed over by', reason: 'What happened, time and amount taken' };
+const letterLabel = (key, label, ambulance) => (ambulance && ambulanceLabels[key]) || label;
+export const transferLetterText = (letter, translate = text => text, ambulance = false) => letter ? `${translate(ambulance ? 'Ambulance handover' : 'Transfer letter')}:\n${transferLetterFields.filter(([key]) => letter[key]).map(([key, label]) => `${translate(letterLabel(key, label, ambulance))}: ${letter[key]}`).join('\n')}\n\n` : '';
 const arrivalNoteKinds = ['emergency', 'admission', 'nursing-history'];
-export const noteTemplate = (record, encounterId, kind, translate = text => text) => (arrivalNoteKinds.includes(kind) ? transferLetterText(transferLetterOf(record, encounterId), translate) : '') + documentTemplate(kind, translate);
+export const noteTemplate = (record, encounterId, kind, translate = text => text) => { const visit = letterVisit(record, encounterId); return (arrivalNoteKinds.includes(kind) ? transferLetterText(visit?.transferLetter, translate, visit?.arrivalMode === 'Ambulance') : '') + documentTemplate(kind, translate); };
+// The letter fields of the arrival dialog; their labels follow the arrival mode.
+const letterFields = (ambulance, expanded = ambulance) => `<details class="reversal-preview" ${expanded ? 'open' : ''}><summary data-letter-label="summary">${h(t(ambulance ? 'Ambulance handover (optional)' : 'Transfer or referral letter (optional)'))}</summary><p class="small muted">${h(t('Recorded once here: the visit shows it and the arrival and admission notes start from it.'))}</p><div class="field-grid">${transferLetterFields.map(([key, label, max]) => `<label class="field"><span data-letter-label="${key}">${h(t(letterLabel(key, label, ambulance)))}</span>${max > 120 ? `<textarea id="ed-letter-${key}" maxlength="${max}" rows="2"></textarea>` : `<input id="ed-letter-${key}" maxlength="${max}"/>`}</label>`).join('')}</div></details>`;
+function relabelLetter(ambulance) {
+  const panel = app.dialog.querySelector('[data-letter-label="summary"]').closest('details');
+  if (ambulance || ![...panel.querySelectorAll('input,textarea')].some(input => input.value)) panel.open = ambulance;
+  for (const span of app.dialog.querySelectorAll('[data-letter-label]')) {
+    const key = span.dataset.letterLabel;
+    span.textContent = t(key === 'summary' ? (ambulance ? 'Ambulance handover (optional)' : 'Transfer or referral letter (optional)') : letterLabel(key, transferLetterFields.find(([id]) => id === key)[1], ambulance));
+  }
+}
 // Everyone with an active emergency visit, with the visit state.
 export const emergencyPatients = records => records.flatMap(record => record.encounters.filter(item => item.type === 'Emergency' && item.status === 'Active').map(encounter => ({ record, encounter, visit: emergencyVisit(record, encounter) })));
 // Waiting time since arrival and the current target: triage first, then the triage level's time to a doctor.
@@ -113,6 +137,10 @@ const keyOf = entry => `${entry.record.patient.id}|${entry.encounter.id}`;
 const findEntry = key => emergencyPatients(app.records()).find(entry => keyOf(entry) === key);
 const doctors = () => staff.filter(canAdmit);
 const nurses = () => staff.filter(person => person.role === 'nurse');
+const wardIdOf = label => bedDepartments().flatMap(item => item.wards).find(ward => ward.label === label)?.id;
+// On admission the receiving ward's nurses come first, and the admitting doctor is the default only for their own ward.
+export const wardNurses = label => { const id = wardIdOf(label); return nurses().toSorted((a, b) => (b.wardId === id) - (a.wardId === id)); };
+export const wardDoctor = (user, label) => canAdmit(user) && user.wardId && user.wardId === wardIdOf(label) ? user.id : '';
 // The board filters are remembered per user in this browser.
 const filterKey = () => `ehr.edFilters.${app.state.currentUser?.id}`;
 const boardFilters = () => { try { return JSON.parse(localStorage.getItem(filterKey())) || {}; } catch { return {}; } };
@@ -128,12 +156,28 @@ function resultMarkers({ record, encounter }) {
     + (critical ? `<span class="badge red">${h(t('Critical results: {count}', { count: critical }))}</span>` : '');
 }
 const wristbandRequired = () => (app.state.settings?.identificationCheck ?? 'required') === 'required';
-const wristbandField = () => wristbandRequired() ? `${scanField('ed-wristband', 'Wristband code', { attributes: 'required' })}<p class="small muted">${h(t('At the bedside, scan the wristband the patient is wearing or type the code printed on it. This identity check cannot be done from the chart.'))}</p>` : '';
+// SIM17 ED-1: demo patients wear no band, so the hint names the code to type, as the ICU monitor link does.
+export const wristbandField = patientId => wristbandRequired() ? `${scanField('ed-wristband', 'Wristband code', { placeholder: 'Scan, or type the record number or personal code', attributes: 'required' })}<p class="small muted">${h(t('Scan the wristband the patient is wearing; in this demo type the record number {id} or the personal code.', { id: patientId }))}</p>` : '';
 // Units read the same in both languages.
 const waitText = minutes => minutes === null ? '—' : minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
 function triageBadge(visit) {
   const level = triageLevel(visit.triage);
   return level ? `<span class="ed-triage triage-${level.colour}" title="${h(t(triageSystems.find(system => system.id === visit.triage.system).label))}">${r(level.label)}</span>` : `<span class="ed-triage triage-none">${h(t('Not triaged'))}</span>`;
+}
+// Keep triage and an outstanding screen on the patient's own row, never on a masked bed.
+function triageAction(entry) {
+  const { record, encounter, visit } = entry;
+  if (visit.ref || visit.status === 'Expected' || !canWorkInEmergency(app.state.currentUser)) return '';
+  const key = h(keyOf(entry));
+  if (!visit.triage) return `<button class="text-button" data-ed-action="triage" data-ed-key="${key}">${h(t('Triage'))}</button>`;
+  if (!visit.flags.includes('Self-harm risk')) return '';
+  const screened = record.scores?.some(item => item.encounterId === encounter.id && item.scoreId === 'asq' && item.status === 'Recorded');
+  const screen = !screened && canAssignPatientTask(app.state.currentUser) && !app.state.patientCase?.scores?.disabled?.includes('asq')
+    ? `<button class="text-button" data-ed-action="asq" data-ed-key="${key}">${h(t('ASQ screen'))}</button>` : '';
+  const active = record.specialties?.some(item => item.kind === 'observation' && item.status === 'Active');
+  const observe = canWriteSpecialty('observation', app.state.currentUser)
+    ? `<button class="text-button" data-ed-action="observe" data-ed-key="${key}">${active ? '' : app.icon('plus')}${h(t('Enhanced observation'))}</button>` : '';
+  return screen + observe;
 }
 const characteristics = ({ record, visit }) => [record.patient.unknown ? 'Unknown' : null, visit.arrivalMode, ...visit.flags, visit.careLevel].filter(Boolean).map(item => `<span class="badge ${['Unknown', 'Intensive'].includes(item) ? 'amber' : 'neutral'}">${h(caseType(item))}</span>`).join('');
 const locationOf = entry => entry.record.patient.location.bay ?? null;
@@ -175,7 +219,7 @@ function tile(entry) {
     <button class="text-button" data-ed-visit="${h(keyOf(entry))}" aria-label="${h(t('Manage visit of {name}', { name: patient.name }))}">${h(t('Manage visit'))}</button>`;
   return `<article class="ed-tile triage-${triageLevel(visit.triage)?.colour || 'none'} ${wait.overdue ? 'overdue' : ''}" ${drag}>
     <div class="spread">${link}<span class="ed-wait ${wait.overdue ? 'overdue' : ''}" title="${h(t('Waiting time'))}">${h(time)}${wait.overdue ? ` · ${h(t('Over target'))}` : ''}</span></div>
-    <p class="small">${triageBadge(visit)} ${h(t(visit.status))}${visit.doctor ? ` · ${h(visit.doctor)}` : ''}${visit.nurse ? ` · ${h(visit.nurse)}` : ''}${!visit.ref && limitsLabel(patient) ? ` <span class="badge red" title="${h(t('Treatment limitations'))}">${h([limitsLabel(patient), limitsDecision(patient)].filter(Boolean).join(' · '))}</span>` : ''}</p>
+    <p class="small">${triageBadge(visit)} ${triageAction(entry)} ${h(t(visit.status))}${visit.doctor ? ` · ${h(visit.doctor)}` : ''}${visit.nurse ? ` · ${h(visit.nurse)}` : ''}${!visit.ref && limitsLabel(patient) ? ` <span class="badge red" title="${h(t('Treatment limitations'))}">${h([limitsLabel(patient), limitsDecision(patient)].filter(Boolean).join(' · '))}</span>` : ''}</p>
     ${details}
   </article>`;
 }
@@ -220,7 +264,7 @@ function waitingList(entries) {
     const flags = visit.ref ? '' : `<div class="row wrap ed-flags">${bayAlerts(entry)}${resultMarkers(entry)}</div>`;
     const manage = visit.ref ? '' : `<button class="text-button" data-ed-visit="${h(keyOf(entry))}" aria-label="${h(t('Manage visit of {name}', { name: patient.name }))}">${app.icon('edit')}</button>`;
     return `<tr class="${wait.overdue ? 'ed-overdue' : ''}">
-      <td>${triageBadge(visit)}</td><td class="ed-patient-cell">${identity}</td><td class="ed-complaint" title="${h(complaint)}">${h(complaint)}</td>
+      <td>${triageBadge(visit)} ${triageAction(entry)}</td><td class="ed-patient-cell">${identity}</td><td class="ed-complaint" title="${h(complaint)}">${h(complaint)}</td>
       <td>${h(t(visit.status))}${flags}</td><td>${r(bayLabel(locationOf(entry)))}</td>
       <td>${visit.doctor ? h(visit.doctor) : `<span class="muted">${h(t('Unassigned'))}</span>`}${visit.nurse ? `<span class="ed-secondary">${h(visit.nurse)}</span>` : ''}</td>
       <td class="ed-wait-cell"><span class="${wait.overdue ? 'ed-wait overdue' : ''}">${visit.status === 'Expected' ? h(app.time(visit.expectedAt || entry.encounter?.start)) : h(waitText(wait.minutes))}</span>${wait.overdue ? `<span class="ed-secondary ed-overdue-label">${h(t('Over target'))}</span>` : ''}</td><td>${manage}</td></tr>`;
@@ -239,9 +283,11 @@ export function emergencyWorkspace() {
   const count = status => entries.filter(entry => entry.visit.status === status).length;
   const metrics = [...edStatuses.map(status => [status, count(status), status]), ['Over target', entries.filter(entry => waitState(entry.visit, app.state.settings).overdue).length, 'overdue']].filter(([, value]) => value > 0);
   const temporary = user?.edBedManager ? addButton('Temporary bed', 'data-ed-add-bed') : '';
-  const actions = canWorkInEmergency(user) ? `${temporary}<button class="secondary-button" data-ed-arrival="expected">${h(t('Expected arrival'))}</button>${addButton('Register arrival', 'data-ed-arrival="arrived"')}` : '';
+  const incident = app.state.majorIncident && !app.state.majorIncident.endedAt;
+  const declare = canDeclareMajorIncident(user) ? `<button class="secondary-button" data-ed-incident="${incident ? 'stand-down' : 'declare'}">${h(t(incident ? 'Stand down major incident' : 'Declare major incident'))}</button>` : '';
+  const actions = declare + (canWorkInEmergency(user) ? `${temporary}<button class="secondary-button" data-ed-arrival="expected">${h(t('Expected arrival'))}</button>${addButton('Register arrival', 'data-ed-arrival="arrived"')}` : '');
   const filters = boardFilters(), shown = filterBoard(entries, { ...filters, query: app.state.edQuery || '' }, user?.id, app.state.settings);
-  const filterRow = `<div class="row wrap ed-filters">${field('Area', select('ed-filter-area', 'Area', [['', h(t('All areas'))], ['waiting', h(t('Waiting room'))], ...emergencyAreas.map(area => [area.id, h(t(area.label))])], filters.area || ''))}${field('Status', select('ed-filter-status', 'Status', [['', h(t('All statuses'))], ...edStatuses.map(item => [item, h(t(item))]), ['overdue', h(t('Over target'))]], filters.status || ''))}${field('Patients', select('ed-filter-scope', 'Patients', [['', h(t('All patients'))], ['mine', h(t('My patients'))], ['unassigned', h(t('No doctor assigned'))]], filters.scope || ''))}${shown.length < entries.length ? `<span class="small muted">${h(t('{shown} of {total} patients shown', { shown: shown.length, total: entries.length }))}</span>` : ''}</div>`;
+  const filterRow = `<div class="row wrap ed-filters">${field('Area', select('ed-filter-area', 'Area', [['', h(t('All areas'))], ['waiting', h(t('Waiting room'))], ...emergencyAreas.map(area => [area.id, h(t(area.label))])], filters.area || ''))}${field('Status', select('ed-filter-status', 'Status', [['', h(t('All statuses'))], ...edStatuses.map(item => [item, h(t(item))]), ['overdue', h(t('Over target'))]], filters.status || ''))}${field('Patients', select('ed-filter-scope', 'Patients', [['', h(t('All patients'))], ['mine', h(t('My patients'))], ['unassigned', h(t('No doctor assigned'))]], filters.scope || ''))}${shown.length < entries.length ? `<span class="small muted">${h(t('{shown} of {total} patients shown', { shown: shown.length, total: entries.length }))}</span>` : ''}${!shown.length && app.state.edQuery?.trim() ? `<button class="secondary-button" data-action="open-patient" data-query="${h(app.state.edQuery.trim())}">${app.icon('search')}${h(t('Search all patients'))}</button>` : ''}</div>`;
   const scan = `<form id="ed-scan-form" class="row ed-scan" role="search">${scanField('ed-scan', 'Scan wristband', { placeholder: 'Scan wristband or type its code', attributes: 'maxlength="40"', hideLabel: true })}<button class="secondary-button" type="submit">${h(t('Find patient'))}</button></form>`;
   const bays = emergencyAreas.flatMap(areaBays);
   const present = entries.filter(entry => entry.visit.status !== 'Expected');
@@ -280,69 +326,95 @@ function showArrival(expected) {
     <div class="field-grid" id="ed-unknown-fields">${field('Sex', select('ed-sex', 'Sex', [['', h(t('Choose'))], ['Male', r('Male')], ['Female', r('Female')]], '', 'required'))}${field('Estimated age', `<input id="ed-age" type="number" min="0" max="120" step="1" aria-label="${h(t('Estimated age'))}" required/>`)}</div>
     <div class="field-grid">${field('Arrival mode', select('ed-mode', 'Arrival mode', arrivalModes.map(item => [item, h(caseType(item))]), expected ? 'Ambulance' : 'Self-presented'))}${field('Case type', select('ed-level', 'Case type', careLevels.map(item => [item, h(caseType(item))]), 'General'))}</div>
     <p class="small muted">${h(t('Preselected: General ward care. Change it when the patient needs intensive or ambulatory care.'))}</p>
-    <details class="reversal-preview"><summary>${h(t('Transfer or referral letter (optional)'))}</summary><p class="small muted">${h(t('Recorded once here: the visit shows it and the arrival and admission notes start from it.'))}</p>${transferLetterFields.map(([key, label, max]) => field(label, max > 120 ? `<textarea id="ed-letter-${key}" maxlength="${max}" rows="2" aria-label="${h(t(label))}"></textarea>` : `<input id="ed-letter-${key}" maxlength="${max}" aria-label="${h(t(label))}"/>`)).join('')}</details>
+    ${letterFields(expected)}
     ${field('Presenting complaint', `<input id="ed-complaint" maxlength="200" aria-label="${h(t('Presenting complaint'))}" autocomplete="off" required/>`)}
     <fieldset><legend>${h(t('Characteristics'))}</legend><div class="choice-list">${flagsFor(app.state.settings).map(item => `<label><input type="checkbox" name="ed-flag" value="${h(item)}"/><span>${h(caseType(item))}</span></label>`).join('')}</div></fieldset>
+    ${traumaTeam().length ? `<label class="check-row"><input type="checkbox" id="ed-trauma"/> ${h(t('Call trauma team'))}</label>` : ''}
     ${app.timeField('ed-time', expected ? 'Expected arrival time' : 'Arrival time', getDemoNow())}${errorBox()}</form>`, footer('ed-arrival-form', expected ? 'Register expected arrival' : 'Register arrival'), 'Emergency department');
+}
+// SIM17: the trauma team (organisation settings) gets one urgent message about the patient, which also opens the chart to them.
+const traumaTeam = () => (app.state.settings?.traumaTeamIds || []).filter(id => id !== app.state.currentUser?.id);
+const callTraumaTeam = (patientId, complaint) => app.saveChange('teamwork/messages', { patientId, recipientIds: traumaTeam(), text: `${t('Trauma team call')}: ${complaint}`, urgent: true }, 'Trauma team called.', { errorId: 'dialog-error' });
+function showMajorIncident(action) {
+  const declare = action === 'declare', incident = app.state.majorIncident;
+  app.openDialog(declare ? 'Declare major incident' : 'Stand down major incident', `<form id="ed-incident-form" class="stack" data-incident="${h(action)}">${declare ? `<p class="small muted">${h(t('All signed-in staff see a red banner until the incident is stood down.'))}</p>` : `<p>${h(t('Declared {time} by {name}', { time: app.stamp(incident.declaredAt), name: incident.declaredBy }))}: ${h(incident.note)}</p>`}
+    ${field('Note', `<textarea id="ed-incident-note" maxlength="300" rows="3" ${declare ? 'required' : ''}></textarea>`)}${errorBox()}</form>`, footer('ed-incident-form', declare ? 'Declare major incident' : 'Stand down major incident'), 'Emergency department');
 }
 function showVisit(key) {
   const entry = findEntry(key);
   if (!entry) return;
   const { record, encounter, visit } = entry, wait = waitState(visit, app.state.settings), level = triageLevel(visit.triage), expected = visit.status === 'Expected';
+  const gcs = record.scores?.find(item => item.id === visit.triage?.gcsId && item.status === 'Recorded');
+  const gcsDefinition = gcs && recordedScore(app.state.patientCase?.scores || {}, gcs);
+  const gcsComponents = gcsDefinition?.items.map(item => [item.label, item.options?.[gcs.values[item.id]]?.[0]])
+    .filter(([, points]) => points != null).map(([label, points]) => `${t(label)} ${points}`).join(' · ');
   const occupied = bay => boardEntries().some(other => (other.visit.ref || keyOf(other) !== key) && locationOf(other) === bay);
   // Occupied bays stay listed (the searchable list hides disabled options) so the picker shows occupancy; the server refuses them.
-  const places = [['', r('Waiting room')], ...emergencyAreas.flatMap(area => areaBays(area).map(bay => [bay, r(bayLabel(bay)) + ' · ' + h(t(occupied(bay) ? 'Occupied' : 'Free'))]))];
+  const places = [['', r('Waiting room')], ...emergencyAreas.flatMap(area => areaBays(area).map(bay => [bay, r(bayLabel(bay)) + ' · ' + h(t(bay === locationOf(entry) ? 'Current bay' : occupied(bay) ? 'Occupied' : 'Free'))]))];
   const rows = [
     ['Status', h(t(visit.status))],
     ['Arrival', `${visit.arrivalMode ? h(t(visit.arrivalMode)) + ' · ' : ''}${visit.arrivedAt ? h(app.stamp(visit.arrivedAt)) : h(t('Expected {time}', { time: app.stamp(visit.expectedAt || encounter.start) }))}`],
     ['Waiting time', `${h(waitText(wait.minutes))}${wait.target !== null ? ' · ' + h(t('target {minutes} min', { minutes: wait.target })) : ''}${wait.overdue ? ` <span class="badge amber">${h(t('Over target'))}</span>` : ''}`],
-    ['Triage', level ? `${triageBadge(visit)} ${h(t(triageSystems.find(system => system.id === visit.triage.system).label))} · ${h(visit.triage.complaint)}${visit.triage.discriminator ? ' · ' + h(visit.triage.discriminator) : ''}${visit.triage.news2 !== null ? ' · NEWS2 ' + visit.triage.news2 : ''}` : h(t('Not triaged'))],
+    ['Triage', level ? `${triageBadge(visit)} ${h(t(triageSystems.find(system => system.id === visit.triage.system).label))} · ${h(visit.triage.complaint)}${visit.triage.discriminator ? ' · ' + h(visit.triage.discriminator) : ''}${visit.triage.score ? ` · ${h(t(visit.triage.score.name))} ${visit.triage.score.score}` : visit.triage.news2 != null ? ' · NEWS2 ' + visit.triage.news2 : ''}` : h(t('Not triaged'))],
+    ...(gcs ? [['Glasgow Coma Scale', h([gcs.correction?.total ?? gcs.display, gcsComponents].filter(value => value != null && value !== '').join(' · '))]] : []),
     ['Wristband code', `<code>${h(wristbandCode(record.patient))}</code>`],
-    ...(visit.transferLetter ? [['Transfer letter', transferLetterFields.filter(([key]) => visit.transferLetter[key]).map(([key, label]) => `${h(t(label))}: ${h(visit.transferLetter[key])}`).join('<br>')]] : []),
+    ...(visit.transferLetter ? [[visit.arrivalMode === 'Ambulance' ? 'Ambulance handover' : 'Transfer letter', transferLetterFields.filter(([key]) => visit.transferLetter[key]).map(([key, label]) => `${h(t(letterLabel(key, label, visit.arrivalMode === 'Ambulance')))}: ${h(visit.transferLetter[key]).replace(/\r?\n/g, '<br>')}`).join('<br>')]] : []),
   ];
-  const form = canWorkInEmergency(app.state.currentUser) ? `<form id="ed-update-form" class="stack" data-key="${h(key)}">
+  const form = canWorkInEmergency(app.state.currentUser) ? `<form id="ed-update-form" class="stack" data-key="${h(key)}" data-version="${visit.version}">
     <div class="field-grid">${field('Status', select('ed-status', 'Status', edStatuses.filter(item => item !== 'Expected' || expected).map(item => [item, h(caseType(item))]), visit.status, expected ? 'disabled' : ''))}${staffPicker('ed-doctor', 'Doctor', doctors(), visit.doctorId)}${staffPicker('ed-nurse', 'Nurse', nurses(), visit.nurseId)}</div>
     <div class="field-grid">${field('Location', searchableSelect('ed-bay', 'Location', places, locationOf(entry) || ''))}${field('Case type', select('ed-level', 'Case type', careLevels.map(item => [item, h(caseType(item))]), visit.careLevel))}${field('Arrival mode', select('ed-mode', 'Arrival mode', arrivalModes.map(item => [item, h(caseType(item))]), visit.arrivalMode || 'Self-presented'))}</div>
-    <fieldset><legend>${h(t('Characteristics'))}</legend><div class="choice-list">${flagsFor(app.state.settings).map(item => `<label><input type="checkbox" name="ed-flag" value="${h(item)}" ${visit.flags.includes(item) ? 'checked' : ''}/><span>${h(caseType(item))}</span></label>`).join('')}</div></fieldset>${errorBox()}</form>` : '';
+    <fieldset><legend>${h(t('Characteristics'))}</legend><div class="choice-list">${flagsFor(app.state.settings).map(item => `<label><input type="checkbox" name="ed-flag" value="${h(item)}" ${visit.flags.includes(item) ? 'checked' : ''}/><span>${h(caseType(item))}</span></label>`).join('')}</div></fieldset>
+    ${visit.transferLetter ? '' : letterFields(visit.arrivalMode === 'Ambulance', false)}${errorBox()}</form>` : '';
   const button = (action, label) => `<button class="secondary-button" data-ed-action="${action}" data-ed-key="${h(key)}">${h(t(label))}</button>`;
-  const extra = canWorkInEmergency(app.state.currentUser) ? [expected ? button('arrive', 'Record arrival') : button('triage', visit.triage ? 'Re-triage' : 'Triage'), expected ? '' : button('call', 'Call in'), expected ? '' : `<button class="secondary-button" data-spc-resus="${h(record.patient.id)}">${h(t('Resuscitation / trauma protocol'))}</button>`, button('depart', 'ED departure or admission')].join('') : '';
+  const extra = canWorkInEmergency(app.state.currentUser) ? [expected ? button('arrive', 'Record arrival') : button('triage', visit.triage ? 'Re-triage' : 'Triage'), expected ? '' : button('call', 'Call in'), expected ? '' : `<button class="secondary-button" data-spc-resus="${h(record.patient.id)}">${h(t('Resuscitation / trauma protocol'))}</button>`, traumaTeam().length ? `<button class="secondary-button" data-ed-trauma="${h(key)}">${h(t('Call trauma team'))}</button>` : '', button('depart', 'ED departure or admission')].join('') : '';
   app.openDialog('Emergency visit', `${identity(entry)}<dl class="source-details">${rows.map(([label, value]) => `<dt>${h(t(label))}</dt><dd>${value}</dd>`).join('')}</dl>${form}`, `<button class="secondary-button" data-patient-chart="${h(record.patient.id)}">${h(t('Open chart'))}</button>${extra}${form ? `<button type="submit" form="ed-update-form" class="primary-button">${h(t('Save changes'))}</button>` : ''}`, 'Emergency department');
 }
 // SIM13 0E7: the colour is named too, so the category reads the same without colour vision.
 const colourNames = { red: 'Red', orange: 'Orange', yellow: 'Yellow', green: 'Green', blue: 'Blue' };
 const levelChoices = (systemId, selected) => triageSystems.find(system => system.id === systemId).levels.map(item => `<label class="ed-level triage-${item.colour}"><input type="radio" name="ed-level" value="${item.level}" ${item.level === selected ? 'checked' : ''} required/><span><strong>${r(item.label)}</strong> <span class="muted small">${h(t(colourNames[item.colour]))} · ${h(t('Doctor within {minutes} min', { minutes: item.minutes }))}</span></span></label>`).join('');
+
+function triageGcsFields() {
+  const score = enabledScores(app.state.patientCase?.scores).find(item => item.id === 'gcs');
+  if (!score || score.items.length !== 3 || !['eye', 'verbal', 'motor'].every(id => score.items.some(item => item.id === id && item.options?.length))) return '';
+  // Placed beside Consciousness in the observation grid, where the triage nurse looks for it.
+  return `<input type="hidden" data-ed-gcs-revision="${score.revision || 0}"/>${score.items.map(({ id, label, options }) => field(label, select(`ed-gcs-${id}`, label, [['', h(t('Not recorded'))], ...options.map(([points, response], index) => [index, `${points} · ${r(response)}`])], ''))).join('')}`;
+}
 function showTriage(key) {
   const entry = findEntry(key);
   if (!entry) return;
   const triage = entry.visit.triage, system = triage?.system || (entry.record.patient.age < 16 ? 'paediatric' : 'mts');
-  const vital = (id, label, attributes) => field(label, `<input id="ed-v-${id}" ${['temperature', 'capillaryGlucose'].includes(id) ? decimalInput : 'type="number"'} ${attributes} aria-label="${h(t(label))}"/>`);
-  app.openDialog('Triage', `<form id="ed-triage-form" class="stack" data-key="${h(key)}">${identity(entry)}
+  const vital = (id, label, attributes) => field(label, `<input id="ed-v-${id}" ${['temperature', 'capillaryGlucose', 'weight', 'oxygenFlow'].includes(id) ? decimalInput : 'type="number"'} ${attributes} aria-label="${h(t(label))}"/>`);
+  // SIM17: a child's triage records the bedside PEWS observations; the weight and oxygen flow serve every age.
+  const child = !newsApplies(entry.record.patient);
+  const paediatric = child ? `${field('Respiratory effort', select('ed-v-respiratoryEffort', 'Respiratory effort', [['', h(t('Not recorded'))], ...respiratoryEfforts.map(([code, label]) => [code, h(t(label))])], ''))}${vital('capillaryRefill', 'Capillary refill (s)', 'min="0" max="60"')}` : '';
+  app.openDialog('Triage', `<form id="ed-triage-form" class="stack" data-key="${h(key)}" data-version="${entry.visit.version}">${identity(entry)}
     ${field('Triage system', select('ed-system', 'Triage system', triageSystems.map(item => [item.id, h(t(item.label))]), system))}
     <fieldset><legend>${h(t('Triage category'))}</legend><div class="choice-list" id="ed-levels">${levelChoices(system, triage?.level)}</div></fieldset>
     ${field('Presenting complaint', `<input id="ed-complaint" maxlength="200" aria-label="${h(t('Presenting complaint'))}" value="${h(triage?.complaint || entry.encounter.reason)}" required/>`)}
     <div id="ed-mts-field" ${system === 'mts' ? '' : 'hidden'}>${field('Presentation and discriminator', `<span class="select-wrap"><select id="ed-mts" aria-label="${h(t('Presentation and discriminator'))}"><option value="">${h(t('Choose'))}</option>${mtsDemoPresentations.map((item, index) => `<optgroup label="${h(t(item.label))}">${item.discriminators.map(([label, level], position) => `<option value="${index}|${position}">${h(t(item.label))} · ${h(t(label))} →${r(triageSystems[0].levels[level - 1].label)}</option>`).join('')}</optgroup>`).join('')}</select></span>`)}<p class="small muted" id="ed-mts-note">${h(t('Demo presentations, not the licensed MTS flowcharts. The proposed category can be changed.'))}</p></div>
     ${field('Discriminator', `<input id="ed-discriminator" maxlength="200" aria-label="${h(t('Discriminator'))}" value="${h(triage?.discriminator || '')}"/>`)}
-    <fieldset><legend>${h(t('Triage observations (optional)'))}</legend><div class="field-grid">${vital('heartRate', 'Heart rate', 'min="20" max="250"')}${vital('systolic', 'Systolic blood pressure', 'min="40" max="300"')}${vital('diastolic', 'Diastolic blood pressure', 'min="20" max="160"')}${vital('respiratoryRate', 'Respiratory rate', 'min="4" max="60"')}${vital('spo2', 'Oxygen saturation', 'min="50" max="100"')}${vital('temperature', 'Temperature', 'min="30" max="43"')}${vital('pain', 'Pain (NRS 0–10)', 'min="0" max="10"')}${vital('capillaryGlucose', 'Capillary glucose (mmol/L)', 'min="0.5" max="40"')}${field('Consciousness', select('ed-v-consciousness', 'Consciousness', [['', h(t('Not recorded'))], ...consciousnessLevels.map(([code, label]) => [code, `${code} · ${r(label)}`])], ''))}</div>
-    <label class="check-row"><input type="checkbox" id="ed-v-oxygen"/> ${h(t('On supplemental oxygen'))}</label><p class="small muted">${h(t('Saved as an observation set; NEWS2 is calculated when the set is complete.'))}</p></fieldset>
-    ${wristbandField()}${errorBox()}</form>`, footer('ed-triage-form', 'Save triage'), 'Emergency department');
+    <fieldset><legend>${h(t('Triage observations (optional)'))}</legend><div class="field-grid">${vital('heartRate', 'Heart rate', 'min="20" max="250"')}${vital('systolic', 'Systolic blood pressure', 'min="40" max="300"')}${vital('diastolic', 'Diastolic blood pressure', 'min="20" max="160"')}${vital('respiratoryRate', 'Respiratory rate', 'min="4" max="60"')}${vital('spo2', 'Oxygen saturation', 'min="50" max="100"')}${vital('temperature', 'Temperature', 'min="30" max="43"')}${vital('pain', 'Pain (NRS 0–10)', 'min="0" max="10"')}${vital('capillaryGlucose', 'Capillary glucose (mmol/L)', 'min="0.5" max="40"')}${field('Consciousness', select('ed-v-consciousness', 'Consciousness', [['', h(t('Not recorded'))], ...consciousnessLevels.map(([code, label]) => [code, `${code} · ${r(label)}`])], ''))}${triageGcsFields()}${paediatric}${vital('weight', 'Weight (kg)', 'min="0.5" max="400"')}${field('Oxygen device', select('ed-v-oxygenDevice', 'Oxygen device', [['', h(t('Not recorded'))], ...oxygenDevices.filter(([code]) => code !== 'none').map(([code, label]) => [code, h(t(label))])], ''))}${vital('oxygenFlow', 'Oxygen flow (L/min)', 'min="0.5" max="60"')}</div>
+    <label class="check-row"><input type="checkbox" id="ed-v-oxygen"/> ${h(t('On supplemental oxygen'))}</label><p class="small muted">${h(t(child ? 'Saved as an observation set; bedside PEWS is calculated when the set is complete (blood pressure and capillary refill included).' : 'Saved as an observation set; NEWS2 is calculated when the set is complete.'))}</p></fieldset>
+    ${wristbandField(entry.record.patient.id)}${errorBox()}</form>`, footer('ed-triage-form', 'Save triage'), 'Emergency department');
 }
 function wardOptions() {
-  return departments.filter(department => !department.emergency).map(department => `<optgroup label="${h(recordText(department.label))}">${department.wards.map(ward => `<option value="${h(ward.label)}">${r(ward.label)}</option>`).join('')}</optgroup>`).join('');
+  return bedDepartments().filter(department => !department.emergency).map(department => `<optgroup label="${h(recordText(department.label))}">${department.wards.map(ward => `<option value="${h(ward.label)}">${r(ward.label)}</option>`).join('')}</optgroup>`).join('');
 }
 function showDeparture(key) {
   const entry = findEntry(key);
   if (!entry) return;
   const user = app.state.currentUser, warnings = dischargeWarnings(entry.record);
-  const firstWard = departments.find(department => !department.emergency).wards[0].label;
+  const firstWard = bedDepartments().find(department => !department.emergency).wards[0].label;
   const review = warnings.length ? `<div class="reversal-preview" id="ed-review"><div class="eyebrow">${h(t('Review before discharge'))}</div><ul>${warnings.map(item => `<li>${h(t(item.kind === 'infusion' ? 'Running infusion: {medicine}' : 'Active prescription: {medicine}', { medicine: recordText(item.name) }))}</li>`).join('')}</ul><label class="check-row"><input type="checkbox" id="ed-confirm"/> ${h(t('I have reviewed these and want to discharge the patient.'))}</label></div>` : '';
-  app.openDialog('ED departure or admission', `<form id="ed-depart-form" class="stack" data-key="${h(key)}">${identity(entry)}
-    ${field('Disposition', select('ed-disposition', 'Disposition', dispositions.map(item => [item, h(caseType(item)), !canDepart(user, item)]), canAdmit(user) ? 'Home' : 'Left without being seen'))}
+  // SIM16 1a0: nothing is preselected, so "left without being seen" is never recorded by default; nurses see who decides the rest.
+  app.openDialog('ED departure or admission', `<form id="ed-depart-form" class="stack" data-key="${h(key)}" data-version="${entry.visit.version}">${identity(entry)}<div id="ed-wristband-field">${wristbandField(entry.record.patient.id)}</div>
+    ${field('Disposition', select('ed-disposition', 'Disposition', [['', h(t('Choose'))], ...dispositions.map(item => [item, h(caseType(item)), !canDepart(user, item)])], '', 'required'))}${canAdmit(user) ? '' : `<p class="small muted">${h(t('Only doctors and residents decide the disposition; nurses record patients who left without being seen.'))}</p>`}
     <div id="ed-admission" class="stack" hidden>${isolationWarning(entry.record.patient.id) ? `<p class="feedback error" role="alert">${h(isolationWarning(entry.record.patient.id))}</p>` : ''}<div class="field-grid">${field('Ward', `<span class="select-wrap"><select data-searchable id="ed-ward" aria-label="${h(t('Ward'))}">${wardOptions()}</select></span>`)}${bedField('ed-bed', firstWard, entry.record)}</div>${serviceField(firstWard)}
-    ${field('Reason for admission', `<input id="ed-reason" maxlength="200" aria-label="${h(t('Reason for admission'))}" value="${h(entry.visit.triage?.complaint || entry.encounter.reason)}"/>`)}${staffPicker('ed-responsible', 'Responsible clinician', doctors(), canAdmit(user) ? user.id : doctors()[0].id)}
-    ${staffPicker('ed-receiving-nurse', 'Receiving nurse', nurses(), '')}${field('Handover note', '<textarea id="ed-handover" maxlength="2000" rows="3"></textarea>')}<p class="small muted">${h(t('The responsible clinician and receiving nurse join the patient’s care team, so the ward sees the patient.'))}</p></div>
+    ${field('Reason for admission', `<input id="ed-reason" maxlength="200" aria-label="${h(t('Reason for admission'))}" value="${h(entry.visit.triage?.complaint || entry.encounter.reason)}"/>`)}${staffPicker('ed-responsible', 'Responsible clinician', doctors(), wardDoctor(user, firstWard))}
+    ${staffPicker('ed-receiving-nurse', 'Receiving nurse', wardNurses(firstWard), '')}${field('Handover note', '<textarea id="ed-handover" maxlength="2000" rows="3"></textarea>')}<p class="small muted">${h(t('The responsible clinician and receiving nurse join the patient’s care team, so the ward sees the patient.'))}</p><p class="small muted">${h(t('Going to theatre first? Admit the patient to the ward or ICU bed they go to after the operation.'))}</p></div>
     <div id="ed-transfer" class="stack" hidden>${field('Receiving hospital', '<input id="ed-hospital" maxlength="200"/>')}${field('Reason for transfer', '<textarea id="ed-transfer-reason" maxlength="2000" rows="3"></textarea>')}</div>
     <div id="ed-home" class="stack" hidden>${field('Home instructions leaflet', searchableSelect('ed-leaflet', 'Home instructions leaflet', [['', h(t('None'))], ...(app.state.orderConfig?.forms || []).filter(item => item.kind === 'Leaflet').map(item => [item.id, r(item.label)])], ''))}<p class="small muted">${h(t('The leaflet opens after the departure is recorded, to adapt and issue.'))}</p></div>
-    ${app.timeField('ed-time', 'Departure time', getDemoNow())}${review}<div id="ed-wristband-field">${wristbandField()}</div>${errorBox()}</form>`, footer('ed-depart-form', 'Record departure'), 'Emergency department');
+    ${app.timeField('ed-time', 'Departure time', getDemoNow())}${review}${errorBox()}</form>`, footer('ed-depart-form', 'Record departure'), 'Emergency department');
   toggleDeparture();
   app.dialog.querySelector('#ed-depart-form').dataset.defaultTime = app.dialog.querySelector('#ed-time').value;
 }
@@ -367,6 +439,8 @@ function toggleDeparture() {
   const timeLabel = t(disposition === 'Admitted to ward' ? 'Admission time' : 'Departure time');
   app.dialog.querySelector('#ed-time-field').firstChild.textContent = timeLabel;
   app.dialog.querySelector('#ed-time').setAttribute('aria-label', timeLabel);
+  app.dialog.querySelector('#ed-time').closest('.date-time-control')?.updateDateTimePicker?.();
+  app.dialog.querySelector('button[form="ed-depart-form"]').textContent = t(disposition === 'Admitted to ward' ? 'Record admission' : 'Record departure');
 }
 
 function readTime() {
@@ -383,34 +457,48 @@ function save(form) {
       requestAnimationFrame(() => app.root.querySelector(`[data-ed-drop="${area}"] .ed-bay:last-child`)?.scrollIntoView({ block: 'nearest' }));
     } });
   }
+  if (form.id === 'ed-incident-form') return app.saveChange('emergency/major-incident', { action: form.dataset.incident, note: value('ed-incident-note') || null }, form.dataset.incident === 'declare' ? 'Major incident declared.' : 'Major incident stood down.', { errorId: 'dialog-error' });
   if (form.id === 'ed-remove-bed-form') return app.saveChange('emergency/beds/remove', { id: form.dataset.id }, 'Bed removed.', { errorId: 'dialog-error' });
   const flags = () => [...app.dialog.querySelectorAll('input[name="ed-flag"]:checked')].map(input => input.value);
   if (form.id === 'ed-cancel-transfer-form') {
     const [patientId, encounterId] = form.dataset.key.split('|');
     return app.saveChange(`emergency/${encodeURIComponent(patientId)}/${encodeURIComponent(encounterId)}/cancel-transfer`, { expectedVersion: Number(form.dataset.version), reason: value('ed-cancel-reason') }, 'Ward transfer cancelled.', { errorId: 'dialog-error' });
   }
+  const handover = () => {
+    const transferLetter = Object.fromEntries(transferLetterFields.map(([key]) => [key, value(`ed-letter-${key}`) || null]));
+    return Object.values(transferLetter).some(Boolean) ? { transferLetter } : {};
+  };
   if (form.id === 'ed-arrival-form') {
     const time = readTime();
     if (time === undefined) return;
     const patient = value('ed-patient'), sex = value('ed-sex'), age = Number(value('ed-age'));
-    const body = { ...(patient === 'unknown' ? { unknown: { sex, age, name: t(sex === 'Male' ? 'Unknown man, about {age}' : 'Unknown woman, about {age}', { age }) } } : { patientId: patient }), expected: form.dataset.expected === 'true', time, arrivalMode: value('ed-mode'), careLevel: value('ed-level'), complaint: value('ed-complaint'), flags: flags() };
-    const letter = Object.fromEntries(transferLetterFields.map(([key]) => [key, value(`ed-letter-${key}`) || null]));
-    if (Object.values(letter).some(Boolean)) body.transferLetter = letter;
-    return app.saveChange('emergency/arrivals', body, body.expected ? 'Expected arrival registered.' : 'Arrival registered.', { errorId: 'dialog-error' });
+    const body = { ...(patient === 'unknown' ? { unknown: { sex, age, name: unknownName(sex, age) } } : { patientId: patient }), expected: form.dataset.expected === 'true', time, arrivalMode: value('ed-mode'), careLevel: value('ed-level'), complaint: value('ed-complaint'), flags: flags(), ...handover() };
+    // Another arrival can appear in the same workspace refresh. Only use this request's identity.
+    const trauma = app.dialog.querySelector('#ed-trauma')?.checked;
+    return app.saveChange('emergency/arrivals', body, body.expected ? 'Expected arrival registered.' : 'Arrival registered.', { errorId: 'dialog-error', afterSave({ registeredPatientId }) {
+      const arrivedId = body.patientId || registeredPatientId;
+      if (trauma && arrivedId) callTraumaTeam(arrivedId, body.complaint);
+    } });
   }
   const entry = findEntry(form.dataset.key);
   if (!entry) return;
-  const base = { expectedVersion: entry.visit.version };
+  // Compare with the visit the user reviewed, even if a background refresh has arrived.
+  const base = { expectedVersion: Number(form.dataset.version) };
   if (form.id === 'ed-update-form') {
-    return app.saveChange(`${visitPath(entry)}/update`, { ...base, ...(entry.visit.status === 'Expected' ? {} : { status: value('ed-status') }), doctorId: value('ed-doctor') || null, nurseId: value('ed-nurse') || null, bay: value('ed-bay') || null, careLevel: value('ed-level'), arrivalMode: value('ed-mode'), flags: flags() }, 'Emergency visit updated.', { errorId: 'dialog-error' });
+    return app.saveChange(`${visitPath(entry)}/update`, { ...base, ...(entry.visit.status === 'Expected' ? {} : { status: value('ed-status') }), doctorId: value('ed-doctor') || null, nurseId: value('ed-nurse') || null, bay: value('ed-bay') || null, careLevel: value('ed-level'), arrivalMode: value('ed-mode'), flags: flags(), ...handover() }, 'Emergency visit updated.', { errorId: 'dialog-error' });
   }
   if (form.id === 'ed-triage-form') {
     const values = {};
-    for (const id of ['heartRate', 'systolic', 'diastolic', 'respiratoryRate', 'spo2', 'temperature', 'pain', 'capillaryGlucose']) if (value('ed-v-' + id) !== '') values[id] = decimal(value('ed-v-' + id));
-    if (value('ed-v-consciousness')) values.consciousness = value('ed-v-consciousness');
-    if (Object.keys(values).length) values.oxygen = app.dialog.querySelector('#ed-v-oxygen').checked;
+    for (const id of ['heartRate', 'systolic', 'diastolic', 'respiratoryRate', 'spo2', 'temperature', 'pain', 'capillaryGlucose', 'weight', 'capillaryRefill', 'oxygenFlow']) if (value('ed-v-' + id)) values[id] = decimal(value('ed-v-' + id));
+    for (const id of ['consciousness', 'respiratoryEffort', 'oxygenDevice']) if (value('ed-v-' + id)) values[id] = value('ed-v-' + id);
+    // A chosen oxygen device means supplemental oxygen.
+    if (Object.keys(values).length) values.oxygen = Boolean(values.oxygenDevice) || app.dialog.querySelector('#ed-v-oxygen').checked;
     const level = Number(app.dialog.querySelector('input[name="ed-level"]:checked')?.value);
-    return app.saveChange(`${visitPath(entry)}/triage`, { ...base, system: value('ed-system'), level, complaint: value('ed-complaint'), discriminator: value('ed-discriminator') || null, ...(Object.keys(values).length ? { values } : {}), ...(wristbandRequired() ? { wristband: value('ed-wristband') } : {}) }, 'Triage saved.', { errorId: 'dialog-error' });
+    const gcsFields = form.querySelector('[data-ed-gcs-revision]');
+    const gcsInputs = [...form.querySelectorAll('select[id^="ed-gcs-"]')];
+    const gcsValues = Object.fromEntries(gcsInputs.filter(input => input.value !== '').map(input => [input.id.slice('ed-gcs-'.length), Number(input.value)]));
+    const gcs = Object.keys(gcsValues).length ? { values: gcsValues, revision: Number(gcsFields.dataset.edGcsRevision) } : null;
+    return app.saveChange(`${visitPath(entry)}/triage`, { ...base, system: value('ed-system'), level, complaint: value('ed-complaint'), discriminator: value('ed-discriminator') || null, ...(Object.keys(values).length ? { values } : {}), ...(gcs ? { gcs } : {}), ...(wristbandRequired() ? { wristband: value('ed-wristband') } : {}) }, 'Triage saved.', { errorId: 'dialog-error' });
   }
   if (form.id === 'ed-depart-form') {
     const time = value('ed-time') === form.dataset.defaultTime ? null : readTime();
@@ -430,10 +518,12 @@ function scan(code) {
 export function installEmergency(context) {
   app = context;
   const click = event => {
-    const target = event.target.closest('[data-ed-add-bed], [data-ed-remove-bed], [data-ed-arrival], [data-ed-register], [data-ed-visit], [data-ed-cancel-transfer], [data-ed-action], [data-ed-mode], [data-ed-sort], [data-ed-status], [data-patient-chart]');
+    const target = event.target.closest('[data-ed-incident], [data-ed-trauma], [data-ed-add-bed], [data-ed-remove-bed], [data-ed-arrival], [data-ed-register], [data-ed-visit], [data-ed-cancel-transfer], [data-ed-action], [data-ed-mode], [data-ed-sort], [data-ed-status], [data-patient-chart]');
     if (!target) return;
     const { dataset } = target;
     if (dataset.patientChart) { app.dialog.close(); app.openChart(dataset.patientChart); return; }
+    if (dataset.edIncident) return showMajorIncident(dataset.edIncident);
+    if (dataset.edTrauma) { const entry = findEntry(dataset.edTrauma); if (entry) callTraumaTeam(entry.record.patient.id, entry.visit.triage?.complaint || entry.encounter.reason); return; }
     if (target.hasAttribute('data-ed-add-bed')) return showTemporaryBed();
     if (dataset.edRemoveBed) return showRemoveBed(dataset.edRemoveBed);
     if (dataset.edArrival) { showArrival(dataset.edArrival === 'expected'); return; }
@@ -459,7 +549,10 @@ export function installEmergency(context) {
     const entry = findEntry(dataset.edKey);
     if (!entry) return;
     if (dataset.edAction === 'triage') showTriage(dataset.edKey);
-    else if (dataset.edAction === 'depart') showDeparture(dataset.edKey);
+    else if (['asq', 'observe'].includes(dataset.edAction)) {
+      const open = dataset.edAction === 'asq' ? () => app.showScore('asq') : app.openObservation;
+      app.openChart(entry.record.patient.id, null, false, entry.encounter.id, false, null, open);
+    } else if (dataset.edAction === 'depart') showDeparture(dataset.edKey);
     else app.saveChange(`${visitPath(entry)}/${dataset.edAction}`, { expectedVersion: entry.visit.version }, dataset.edAction === 'arrive' ? 'Arrival recorded.' : 'Patient called in.', { errorId: 'dialog-error' });
   };
   app.root.addEventListener('click', click);
@@ -482,6 +575,7 @@ export function installEmergency(context) {
   });
   app.root.addEventListener('submit', event => { if (event.target.id === 'ed-scan-form') { event.preventDefault(); scan(app.root.querySelector('#ed-scan').value); } });
   app.dialog.addEventListener('change', event => {
+    if (event.target.id === 'ed-mode' && app.dialog.querySelector('[data-letter-label="summary"]')) relabelLetter(event.target.value === 'Ambulance');
     if (event.target.id === 'ed-patient') app.dialog.querySelector('#ed-unknown-fields').hidden = event.target.value !== 'unknown';
     if (event.target.id === 'ed-patient') for (const id of ['#ed-age', '#ed-sex']) app.dialog.querySelector(id).required = event.target.value === 'unknown';
     if (event.target.id === 'ed-patient') app.dialog.querySelector('#ed-patient-summary').innerHTML = patientSummary(event.target.value);
@@ -495,7 +589,13 @@ export function installEmergency(context) {
     // The letter's reason starts the presenting complaint, so it is not typed twice (1E5).
     if (event.target.id === 'ed-letter-reason' && !app.dialog.querySelector('#ed-complaint').value.trim()) app.dialog.querySelector('#ed-complaint').value = event.target.value.trim().split('\n')[0].slice(0, 200);
     if (event.target.id === 'ed-disposition') toggleDeparture();
-    if (event.target.id === 'ed-ward') refreshBedField(app.dialog.querySelector('#ed-bed'), event.target.value, findEntry(event.target.form.dataset.key)?.record);
+    if (event.target.id === 'ed-ward') {
+      const form = event.target.form, user = app.state.currentUser, responsible = form.querySelector('#ed-responsible');
+      refreshBedField(app.dialog.querySelector('#ed-bed'), event.target.value, findEntry(form.dataset.key)?.record);
+      // Keep a doctor the user chose; otherwise follow the ward.
+      if (['', user.id].includes(responsible.value)) setStaffPickerValues(form, 'ed-responsible', [wardDoctor(user, event.target.value)].filter(Boolean));
+      form.querySelector('[data-staff-picker="ed-receiving-nurse"]').outerHTML = staffPicker('ed-receiving-nurse', 'Receiving nurse', wardNurses(event.target.value), form.querySelector('#ed-receiving-nurse').value);
+    }
   });
   // Drag and drop moves a patient between the waiting room and bays; Manage visit offers the same move by keyboard.
   app.root.addEventListener('dragstart', event => {

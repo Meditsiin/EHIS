@@ -7,6 +7,7 @@ import { billingChoices, billingService } from './demo-catalogues.js';
 import { t, recordText, getLanguage } from './i18n.js';
 import { getDemoNow, tallinnDate, today } from './model.js';
 import { activeOn, codeOn, listOf, serviceKinds } from './admin.js';
+import { insuranceAt } from './patient-case.js';
 import {
   billingCoverage, existingInvoice, fundingLabels, openAdvances, serviceRows, rowsForPayer, ruleFindings, blocking, invoiceRows, priceRows, invoiceTotal, rowDelta, volumeReport, volumeExceeded, debtStatus,
   canRecordService, canInitiateInvoice, canViewBilling, canRetryInvoice, canCreditInvoice, canCode, canCheckDebt,
@@ -19,7 +20,7 @@ const config = () => app.state.admin?.config || { services: [], payers: [], rule
 const user = () => app.state.currentUser;
 export const money = value => new Intl.NumberFormat(getLanguage() === 'et' ? 'et-EE' : 'en-GB', { style: 'currency', currency: 'EUR' }).format(value);
 
-const context = () => ({ config: config(), orders: app.state.orders || [], staffUpdates: app.state.staffUpdates, operations: app.state.orIcu?.operations || [], icu: app.state.orIcu?.icu || [], oncology: app.state.infectionOncology?.rows || [], stored: billing().stored, invoices: billing().invoices, now: getDemoNow() });
+const context = () => ({ config: config(), orders: app.state.orders || [], labResults: app.state.labResults, staffUpdates: app.state.staffUpdates, operations: app.state.orIcu?.operations || [], icu: app.state.orIcu?.icu || [], oncology: app.state.infectionOncology?.rows || [], stored: billing().stored, invoices: billing().invoices, now: getDemoNow() });
 const rowsOf = (record, encounterId) => record.chargeRows?.[encounterId] ?? serviceRows(record, encounterId, context());
 const allRows = () => app.records().flatMap(record => record.encounters.flatMap(encounter => rowsOf(record, encounter.id)));
 const invoicesOf = (patientId, encounterId) => billing().invoices.filter(item => item.patientId === patientId && item.encounterId === encounterId);
@@ -44,7 +45,7 @@ export function billingBlock() {
   const changed = issued(record.patient.id, encounterId).some(item => changedSince(item, record));
   // Roles that record services but do not invoice (physiotherapists) see their services, not prices, invoices or debt.
   if (!canViewBilling(user())) return canRecordService(user()) ? `<div class="chart-billing"><button class="encounter-item" data-bil-open><span class="encounter-heading"><strong>${h(t('Services'))}</strong></span><span class="encounter-dates">${h(t('Record service'))}</span></button></div>` : '';
-  return `<div class="chart-billing"><button class="encounter-item" data-bil-open><span class="encounter-heading"><strong>${h(t('Services and billing'))}</strong>${demoBadge()}</span><span class="encounter-dates">${h(t('{count} coded services · {total}', { count: rows.length, total: money(invoiceTotal(rows)) }))} · ${invoices.length ? invoices.map(item => `${h(item.number)} · ${h(t(item.status))}`).join(' / ') : h(t('Not invoiced'))}</span></button>${changed ? `<p class="small or-warning">${h(t('Data changed after invoicing.'))}</p>` : ''}${debt ? `<p class="small">${h(t('Debt check'))}: <span class="badge ${debt.answer.debt.status === 'No debt' ? 'teal' : 'amber'}">${h(t(debt.answer.debt.status))}</span> ${debt.answer.debt.total ? h(money(debt.answer.debt.total)) : ''}</p>` : ''}</div>`;
+  return `<div class="chart-billing"><button class="encounter-item" data-bil-open><span class="encounter-heading"><strong>${h(t('Services and billing'))}</strong>${demoBadge()}</span><span class="encounter-dates">${h(t('{count} coded services · {total}', { count: rows.filter(row => row.codes.length).length, total: money(invoiceTotal(rows)) }))} · ${invoices.length ? invoices.map(item => `${h(item.number)} · ${h(t(item.status))}`).join(' / ') : h(t('Not invoiced'))}</span></button>${changed ? `<p class="small or-warning">${h(t('Data changed after invoicing.'))}</p>` : ''}${debt ? `<p class="small">${h(t('Debt check'))}: <span class="badge ${debt.answer.debt.status === 'No debt' ? 'teal' : 'amber'}">${h(t(debt.answer.debt.status))}</span> ${debt.answer.debt.total ? h(money(debt.answer.debt.total)) : ''}</p>` : ''}</div>`;
 }
 
 // The chart menu's entry to the same dialog.
@@ -60,7 +61,16 @@ function servicesDialog() {
   const coder = canCode(user());
   const mapping = row => row.tariffReview ? `<br><span class="badge amber">${h(t('Tariff needs review'))}</span>`
     : row.tariffLabel ? `<br>${h(t('Automatic tariff'))} · ${h(row.tariffLabel)}` : '';
-  const origin = row => row.origin === 'manual' ? [row.id, row.recordedBy, unitName(row.site), row.minutes ? t('{minutes} min', { minutes: row.minutes }) : '', row.study ? t('Clinical study') : '', ...Object.entries(row.data || {}).map(([key, entry]) => `${recordText(key)}: ${entry}`), ...(row.linked || []).map(recordText), row.comment].filter(Boolean).map(h).join(' · ') : h(t('Generated from the record')) + (row.studyId ? ` · ${h(t('Study sponsor'))}: ${h(row.studySponsor)} · ${h(row.studyId)}` : '') + (row.orderedBy ? ` · ${h(t('Ordered by {name}', { name: row.orderedBy }))}` : '');
+  const origin = row => {
+    if (row.origin === 'manual') return [row.id, row.recordedBy, unitName(row.site), row.minutes ? t('{minutes} min', { minutes: row.minutes }) : '', row.study ? t('Clinical study') : '', ...Object.entries(row.data || {}).map(([key, entry]) => `${recordText(key)}: ${entry}`), ...(row.linked || []).map(recordText), row.comment].filter(Boolean).map(h).join(' · ');
+    // Both chart and billing-only records carry the generated row ID from serviceRows.
+    const prefix = `${record.patient.id}|${encounterId}|or|`;
+    const operationId = row.origin === 'auto' && row.source.startsWith('or:') && row.id.startsWith(prefix)
+      ? row.id.slice(prefix.length).match(/^([^|]+)\|(?:\d+|ncsp\|[^|]+)$/)?.[1] : '';
+    return h(operationId ? t('Operation {id}', { id: operationId }) : t('Generated from the record'))
+      + (row.studyId ? ` · ${h(t('Study sponsor'))}: ${h(row.studySponsor)} · ${h(row.studyId)}` : '')
+      + (row.orderedBy ? ` · ${h(t('Ordered by {name}', { name: row.orderedBy }))}` : '');
+  };
   const table = rows.length ? `<div class="table-scroll"><table class="bil-rows"><thead><tr><th>${h(t('Date'))}</th><th>${h(t('Codes'))}</th><th>${h(t('Service'))}</th><th>${h(t('Quantity'))}</th><th>${h(t('Sum'))}</th><th>${h(t('Source'))}</th><th>${h(t('Checks'))}</th>${coder ? '<th></th>' : ''}</tr></thead><tbody>${rows.toSorted((a, b) => Number(b.origin === 'manual') - Number(a.origin === 'manual')).map(row => `<tr class="${row.status === 'Voided' ? 'bil-voided' : ''}"><td>${h(row.date)}</td><td>${row.codes.length ? h(row.codes.join(', ')) : `<span class="badge amber">${h(t('Uncoded'))}</span>`}</td><td>${r(row.label)}<br><span class="small muted">${h(t(row.kind))}</span></td><td>${row.quantity}</td><td>${h(money(row.amount))}</td><td class="small">${origin(row)}${mapping(row)}${row.serviceOrderId ? `<br>${h(row.serviceOrderId)} · ${r(row.status)}` : ''}${row.status === 'Voided' ? `<br><strong>${h(t('Voided'))}</strong> · ${h(row.serviceOrderId && row.reason === 'Linked procedure order cancelled' ? t('Linked procedure order cancelled') : row.reason)}` : row.recodedServiceId ? `<br>${h(t('Recoded'))} · ${h(row.reason)}` : ''}</td><td>${(findings[row.id] || []).map(item => `<span class="badge ${item.level === 'Warn' ? 'amber' : 'red'}" title="${h(t(item.level))}">${r(item.rule)}</span>`).join(' ')}</td>${coder ? `<td>${row.status === 'Active' ? `<button class="text-button" data-bil-row="recode|${h(row.id)}">${h(t('Recode'))}</button> <button class="text-button" data-bil-row="void|${h(row.id)}">${h(t('Void'))}</button>` : ''}</td>` : ''}</tr>`).join('')}</tbody></table></div>` : `<p class="empty">${h(t('No services for this encounter yet.'))}</p>`;
   const invoices = invoicesOf(record.patient.id, encounterId);
   const changes = issued(record.patient.id, encounterId).map(item => [item, changedSince(item, record)]).filter(([, delta]) => delta);
@@ -129,7 +139,7 @@ function rowDialog(action, id) {
   const { record, encounterId } = selected(), row = rowsOf(record, encounterId).find(item => item.id === id);
   const invoiced = issued(record.patient.id, encounterId).length;
   const services = billingChoices(config()).filter(item => (sample || item.id.startsWith('tk-')) && item.kind !== 'Co-payment' && codeOn(item, row.date));
-  app.openDialog(action === 'void' ? 'Void service' : 'Recode service', `<form id="bil-row" class="stack" data-action="${action}" data-id="${h(id)}"><p>${h(row.id)} · <strong>${r(row.label)}</strong> · ${h(row.date)} · ${h(row.codes.join(', ') || t('Uncoded'))}</p>${action === 'recode' ? field('New service', searchableSelect('bil-recode', 'New service', services.map(item => [item.id, `${r(item.label)} · ${h(listOf(item.codes).join(', '))}`]), row.serviceId, `data-reference="tariff" data-date="${h(row.date)}"`)) : ''}${field('Reason', '<input id="bil-reason" maxlength="200" required autocomplete="off"/>')}${invoiced ? `<div class="or-alert"><p>${h(t('This encounter has already been invoiced. After the change, send a correction from the invoice.'))}</p><label class="check-row"><input type="checkbox" id="bil-confirm"/> ${h(t('Change anyway'))}</label></div>` : ''}${errorBox()}</form>`, footer('bil-row', action === 'void' ? 'Void service' : 'Recode service'), 'Billing (demo)');
+  app.openDialog(action === 'void' ? 'Void service' : 'Recode service', `<form id="bil-row" class="stack" data-action="${action}" data-id="${h(id)}"><p><strong>${r(row.label)}</strong> · ${h(row.date)} · ${h(row.codes.join(', ') || t('Uncoded'))}</p>${action === 'recode' ? field('New service', searchableSelect('bil-recode', 'New service', services.map(item => [item.id, `${r(item.label)} · ${h(listOf(item.codes).join(', '))}`]), row.serviceId, `data-reference="tariff" data-date="${h(row.date)}"`)) : ''}${field('Reason', '<input id="bil-reason" maxlength="200" required autocomplete="off"/>')}${invoiced ? `<div class="or-alert"><p>${h(t('This encounter has already been invoiced. After the change, send a correction from the invoice.'))}</p><label class="check-row"><input type="checkbox" id="bil-confirm"/> ${h(t('Change anyway'))}</label></div>` : ''}${errorBox()}</form>`, footer('bil-row', action === 'void' ? 'Void service' : 'Recode service'), 'Billing (demo)');
 }
 
 // ---- Invoices ----
@@ -140,12 +150,12 @@ function invoiceDialog() {
   const funding = coverage.status === 'Insured' ? '' : `
     <p class="small">${h(t('Confirm who pays before sending. Check emergency entitlement, EHIC, S2 or private cover.'))}</p>
     <div id="bil-funding-fields" hidden>
-      ${field('Funding basis', select('bil-funding', 'Funding basis', [['', '–'], ...Object.entries(fundingLabels).map(([id, label]) => [id, h(t(label))])], ''))}
-      <label id="bil-reference-field" class="field">${h(t('Document reference'))}<input id="bil-reference" maxlength="40"/></label>
+      ${field('Funding basis', select('bil-funding', 'Funding basis', [['', '–'], ...Object.entries(fundingLabels).map(([id, label]) => [id, h(t(label))])], coverage.funding || ''))}
+      <label id="bil-reference-field" class="field">${h(t('Document reference'))}<input id="bil-reference" maxlength="40" value="${h(coverage.reference || '')}"/></label>
     </div>`;
   const test = user().admin ? `<label class="check-row"><input type="checkbox" id="bil-test-channel"/>${h(t('Send incomplete-code test (demo)'))}</label>` : '';
   app.openDialog('Start invoice', `<form id="bil-invoice" class="stack">${app.patientIdentity()}
-    <p>${h(t('EHIF insurance (demo)'))} · ${h(t('At start of care'))} · <strong>${h(t(coverage.status))}</strong></p>
+    <p>${h(t('EHIF insurance (demo)'))} · ${h(t('At start of care'))} · <strong>${h(t(coverage.status))}</strong>${coverage.funding ? ` · ${h(t(fundingLabels[coverage.funding]))}` : ''}</p>
     <div class="field-grid">${field('Prepare', select('bil-kind', 'Prepare', [['Invoice', h(t('Invoice'))], ['Estimate', h(t('Estimate (sample calculation)'))], ['Co-payment', h(t('Co-payment invoice to the patient'))]], 'Invoice'))}
     ${field('Payer', searchableSelect('bil-payer', 'Payer', payerOptions(), coverage.payerId))}</div>
     ${funding}${test}<div id="bil-invoice-preview"></div>${errorBox()}</form>`, footer('bil-invoice', 'Send to billing system'), 'Billing (demo)');
@@ -175,11 +185,14 @@ function invoicePreview() {
   const rows = rowsForPayer(rowsOf(record, encounterId), payer), lines = priceRows(invoiceRows(kind, rows, config()), payer);
   app.dialog.querySelector('button[form="bil-invoice"]').disabled = !lines.length;
   if (!lines.length && kind === 'Co-payment' && rows.some(row => row.kind === 'Bed day')) {
-    app.dialog.querySelector('#bil-invoice-preview').innerHTML = `<p class="small">${h(t('No eligible bed days. Check coverage and exemptions before billing.'))}</p>`;
+    const uninsured = ['Not insured', 'Insurance expired'].includes(insuranceAt(record.patient, record.encounters.find(item => item.id === encounterId)?.start)?.status);
+    app.dialog.querySelector('#bil-invoice-preview').innerHTML = `<p class="small">${h(t(uninsured ? 'The patient is not insured, so the bed-day fee does not apply.' : 'No eligible bed days. Check coverage and exemptions before billing.'))}</p>`;
     return;
   }
-  const blocked = kind === 'Invoice' ? blocking(ruleFindings(rows, config().rules), 'Block invoice') : [];
-  app.dialog.querySelector('#bil-invoice-preview').innerHTML = `${blocked.length ? `<div class="or-alert">${h(t('Billing rules block this invoice. Correct the marked rows first.'))}</div>` : ''}${lines.length ? `<div class="table-scroll"><table><thead><tr><th>${h(t('Date'))}</th><th>${h(t('Codes'))}</th><th>${h(t('Service'))}</th><th>${h(t('Quantity'))}</th><th>${h(t('Sum'))}</th></tr></thead><tbody>${lines.map(line => `<tr><td>${h(line.date)}</td><td>${h(line.codes.join(', '))}</td><td>${r(line.label)}</td><td>${line.quantity}</td><td>${h(money(line.amount))}</td></tr>`).join('')}</tbody></table></div><p class="or-total">${h(t('Total {amount}', { amount: money(invoiceTotal(lines)) }))}${payer?.discount ? ` · ${h(t('{discount}% customer discount', { discount: payer.discount }))}` : ''}</p>` : `<p class="empty">${h(t('There are no service rows to invoice.'))}</p>`}`;
+  const blocked = kind === 'Invoice' ? blocking(ruleFindings(rows, config().rules), 'Block invoice') : [], marks = Object.fromEntries(blocked);
+  // Mark the rows that block the invoice with their rule, as in the services table.
+  const codes = line => `${h(line.codes.join(', '))}${marks[line.id] ? ' ' + marks[line.id].filter(item => item.level === 'Block invoice').map(item => `<span class="badge red">${r(item.rule)}</span>`).join(' ') : line.codes.length ? '' : `<span class="badge amber">${h(t('Uncoded'))}</span>`}`;
+  app.dialog.querySelector('#bil-invoice-preview').innerHTML = `${blocked.length ? `<div class="or-alert">${h(t('Billing rules block this invoice. Correct the marked rows first.'))}</div>` : ''}${lines.length ? `<div class="table-scroll"><table><thead><tr><th>${h(t('Date'))}</th><th>${h(t('Codes'))}</th><th>${h(t('Service'))}</th><th>${h(t('Quantity'))}</th><th>${h(t('Sum'))}</th></tr></thead><tbody>${lines.map(line => `<tr><td>${h(line.date)}</td><td>${codes(line)}</td><td>${r(line.label)}</td><td>${line.quantity}</td><td>${h(money(line.amount))}</td></tr>`).join('')}</tbody></table></div><p class="or-total">${h(t('Total {amount}', { amount: money(invoiceTotal(lines)) }))}${payer?.discount ? ` · ${h(t('{discount}% customer discount', { discount: payer.discount }))}` : ''}</p>` : `<p class="empty">${h(t('There are no service rows to invoice.'))}</p>`}`;
 }
 function showInvoice(id) {
   const item = billing().invoices.find(entry => entry.id === id), message = billing().messages.find(entry => entry.id === item.messageId);

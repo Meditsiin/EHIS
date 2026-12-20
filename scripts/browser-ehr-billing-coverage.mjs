@@ -20,7 +20,7 @@ await withEhrBrowser(async ({ browser, url }) => {
         await page.locator('#signin-submit').click();
         await page.locator('.user-menu').waitFor();
         await page.locator('.workarea-nav [data-care="patients"]').click();
-        await page.locator('#patient-scope').selectOption('all');
+        await clickChartControl(page.locator('[data-patient-scope="all"]'));
         await page.locator(`[data-patient="${patient}"]`).first().click();
         await page.locator('.care-nav [data-care="chart"]').click();
         const chip = page.locator('.pc-header-strip .pc-insurance');
@@ -58,7 +58,7 @@ await withEhrBrowser(async ({ browser, url }) => {
           await page.locator('#bil-payer-search').click();
           await page.locator('[data-choice-value="payer-hif"]').click();
           await page.locator('#bil-funding').selectOption('ehic');
-          await page.locator('#bil-reference').fill('SIM15-EHIC');
+          await page.locator('#bil-reference').fill('TEST-EHIC');
           await page.locator('#bil-funding').selectOption('urgent');
           assert.equal(await page.locator('#bil-reference').isVisible(), false);
         }

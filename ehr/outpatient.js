@@ -1,6 +1,6 @@
 import { t, recordText } from './i18n.js';
 import { getDemoNow, tallinnDate, tallinnTimeToISO, addDays, today, validDate } from './model.js';
-import { clinics, departments, getWardBeds } from './wards.js';
+import { clinics, bedDepartments, getWardBeds } from './wards.js';
 import { staff, isAdmin } from './care-teams.js';
 import { canAdmit, hasRecordedDeath } from './adt.js';
 import { referralSpecialties, openReferrals, referralPriorities } from './referrals.js';
@@ -73,6 +73,10 @@ export const seedTemplates = [
   { ...validity, id: 'TPL-HELEN-OBST', userId: 'demo-helenorg', clinic: 'Obstetrics', room: 'Antenatal consultation', weekdays: [1, 2, 3, 4, 5], from: '12:00', to: '15:00', slotMinutes: 30 },
   // SIM14 5N5: the neonatologist's follow-up clinic for babies discharged from the NICU.
   { ...validity, id: 'TPL-MARKO-NEO', userId: 'demo-marko', clinic: 'Neonatology', room: 'Neonatal follow-up', weekdays: [2, 4], from: '13:00', to: '15:00', slotMinutes: 30 },
+  // SIM17: the orthopaedic surgeon's fracture clinic, so a child's plaster check can be booked at discharge.
+  { ...validity, id: 'TPL-ORTHO', userId: 'demo-ortho', clinic: 'Orthopaedics', room: 'Orthopaedic consultation', weekdays: [1, 3, 5], from: '08:00', to: '12:00', slotMinutes: 15 },
+  // The consultant psychiatrist's outpatient clinic, so a follow-up can be booked at discharge.
+  { ...validity, id: 'TPL-PSYCH-OP', userId: 'demo-psychiatrist', clinic: 'Psychiatry', room: 'Psychiatric consultation', weekdays: [1, 3, 5], from: '09:00', to: '13:00', slotMinutes: 30 },
   { ...validity, id: 'TPL-ALEX-OWN', userId: 'demo-andres', clinic: 'Internal medicine', room: 'Consultation 1', weekdays: [2], from: '13:00', to: '15:00', slotMinutes: 30, restriction: 'own' },
 ];
 export const seedBlocks = [
@@ -467,7 +471,7 @@ function resourceView(date) {
   const label = row => row.kind === 'doctor' ? h(nameOf(row.id)) : row.kind === 'device' ? r(deviceLabel(row.id)) : r(row.id);
   const hours = value => h(t('{hours} h', { hours: Math.round(value / 6) / 10 }));
   const table = (title, kind) => `<h3>${h(t(title))}</h3><div class="table-scroll"><table><thead><tr><th>${h(t('Resource'))}</th><th>${h(t('Linked to'))}</th><th>${h(t('Open'))}</th><th>${h(t('Booked'))}</th><th>${h(t('Use'))}</th></tr></thead><tbody>${rows.filter(row => row.kind === kind).map(row => `<tr><td>${label(row)}</td><td>${[...row.links].map(linkLabel).join(', ')}</td><td>${hours(row.open)}</td><td>${hours(row.booked)}</td><td>${row.open ? Math.round(row.booked / row.open * 100) + ' %' : '–'}</td></tr>`).join('')}</tbody></table></div>`;
-  const wards = departments.flatMap(department => department.wards.map(ward => {
+  const wards = bedDepartments().flatMap(department => department.wards.map(ward => {
     const beds = getWardBeds(ward.id, app.state.wardRecords ?? app.records(), app.state.bedStatuses), usable = beds.filter(bed => bed.status !== 'Closed').length, occupied = beds.filter(bed => bed.patient).length;
     return `<tr><td>${r(department.label)} · ${r(ward.label)}</td><td>${occupied} / ${usable}</td><td>${usable ? Math.round(occupied / usable * 100) : 0} %</td></tr>`;
   })).join('');
@@ -526,7 +530,7 @@ export function renderSchedule() {
   if (app.state.scheduleMode === 'resources') {
     const date = settings.resourceDate || settings.date;
     const navigation = calendarNavigation({ prefix: 'op-resources', date, range: 'week', ranges: [] });
-    return `<section class="panel op-resources"><div class="panel-header wrap"><h2>${h(t('Resource use'))}</h2>${navigation}</div>${resourceView(date)}</section>`;
+    return `<section class="panel op-resources"><div class="panel-header wrap"><h2>${h(t('Resource use'))}</h2>${navigation}${scheduleActions()}</div>${resourceView(date)}</section>`;
   }
   const options = viewOptions(settings.by);
   if (!options.some(([value]) => value === settings.id)) settings.id = options[0]?.[0];
@@ -572,13 +576,13 @@ export function renderSchedule() {
       installTableScroll(scroll, { onResize: syncCalendarHeader });
     });
   }
-  return `<div class="workspace-grid op-workspace"><section class="panel op-main-calendar"><div class="panel-header wrap"><div><h2>${h(title)}</h2><p>${options.find(([value]) => value === settings.id)?.[1] || ''}</p></div></div><div class="panel-body">${filters}</div>${body}<p class="patient-list-note">${h(t('Appointments open the same patient chart used throughout the workspace.'))}</p></section>
+  return `<div class="workspace-grid op-workspace"><section class="panel op-main-calendar"><div class="panel-header wrap"><div><h2>${h(title)}</h2><p>${options.find(([value]) => value === settings.id)?.[1] || ''}</p></div><div class="row wrap">${scheduleActions()}</div></div><div class="panel-body">${filters}</div>${body}<p class="patient-list-note">${h(t('Appointments open the same patient chart used throughout the workspace.'))}</p></section>
     <aside class="context-rail">${reservationQueue()}${queueDisplay()}<section class="panel"><div class="panel-header"><h2>${h(t('Referrals to book'))}</h2></div><div class="panel-body stack">${waitingList(settings)}</div></section></aside></div>`;
 }
 const canOpenSlots = user => canAdmit(user) || canManageCalendar(user, null);
 // F192: free slots come only from slot templates; say who opens them and, for those allowed, open the form.
 export const noSlotsHint = user => `<p class="small">${h(t('Free slots come from the weekly slot templates. The calendar owner, a department head or an administrator opens them in Outpatient schedule → More → Open slots.'))}</p>${canOpenSlots(user) ? `<button type="button" class="secondary-button" data-op-open="template">${h(t('Open slots'))}</button>` : ''}`;
-export function scheduleActions() {
+function scheduleActions() {
   const user = app?.state.currentUser;
   if (app?.state.role !== 'clinician') return '';
   const management = [
@@ -635,7 +639,7 @@ function removeWaiting(id) {
     ${field('Reason for removal', '<textarea id="op-wait-reason" maxlength="500" rows="2" required></textarea>')}${errorBox()}</form>`, footer('op-wait-remove-form', 'Remove'), 'Appointment waiting list');
 }
 const slotLabel = slot => `${app.time(slot.start)}–${app.time(slot.end)}${slot.userId ? ` · ${nameOf(slot.userId)}` : ''} · ${recordText(roomKey(slot))}${slot.deviceId ? ` · ${recordText(deviceLabel(slot.deviceId))}` : ''}${slot.restriction ? ` · ${recordText(slotRestrictions[slot.restriction])}` : ''}`;
-const referralOptions = patientId => [['', h(t('No referral'))], ...openReferrals(app.state.referrals, { patientId }).map(item => [item.id, `${r(specialtyLabel(item.targetId) || item.targetId)} · ${r(item.priority)} · ${h(item.requester)}`])];
+const referralOptions = patientId => [['', h(t('No referral'))], ...openReferrals(app.state.referrals, { patientId }).map(item => [item.id, `${h(item.id)} · ${r(specialtyLabel(item.targetId) || item.targetId)} · ${r(item.priority)} · ${h(item.requester)}`])];
 let bookingContext;
 function bookingPicker(day, selected) {
   const schedule = calendar(), { filters, appointment } = bookingContext;

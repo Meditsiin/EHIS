@@ -3,7 +3,7 @@ import { withEhrBrowser } from './browser-ehr-fixture.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { schedulingTimeValues } from './browser-ehr-controls.mjs';
+import { schedulingTimeValues, openAdminView, clickChartControl } from './browser-ehr-controls.mjs';
 import { demoNow, tallinnDate, addDays, tallinnTimeToISO } from '../ehr/model.js';
 import { studiesOf, bookOf, freeTimes } from '../ehr/orders.js';
 import { demoPassword } from '../server/ehr-security.mjs';
@@ -56,7 +56,7 @@ await withEhrBrowser(async ({ browser, url }) => {
       const opener = page.locator('[data-action="open-sidebar"]');
       if (await opener.isVisible()) await opener.click();
       await page.locator('[data-action="administration"]').click();
-      await page.locator('[data-admin-view="catalogues"]').click();
+      await openAdminView(page, 'catalogues');
       const button = page.locator(selector).first();
       await button.waitFor({ state: 'attached' });
       for (const details of await button.locator('xpath=ancestor::details[not(@open)]').all()) await details.locator(':scope > summary').click();
@@ -186,7 +186,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await close(rad);
     await admin.setViewportSize({ width: 1440, height: 1000 });
     await workarea(admin, 'patients');
-    await admin.locator('#patient-scope').selectOption('all');
+    await clickChartControl(admin.locator('[data-patient-scope="all"]'));
     await admin.locator('[data-patient="DEMO-2048"]').first().click();
     await admin.locator('.care-nav [data-care="imaging"]').click();
     await admin.locator('[data-img-new]').click();

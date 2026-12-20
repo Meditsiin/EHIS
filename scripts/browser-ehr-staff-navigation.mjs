@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { demoPassword } from '../server/ehr-security.mjs';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 const parent = await realpath(tmpdir());
 const directory = await createTestSite(path.join(parent, 'ehr-navigation-'));
@@ -39,7 +40,7 @@ try {
     page.setDefaultTimeout(30000);
     assert.equal((await page.request.post(url + '/api/ehr/session', { data: { userId: 'demo-andres', password: demoPassword } })).status(), 200);
     await page.goto(url + '/');
-    const patientList = page.locator('#patient-scope');
+    const patientList = page.locator('[data-patient-scope="all"]');
     const care = id => page.locator(`.care-nav [data-care="${id}"]`).click();
     const maya = 'DEMO-2048', leo = 'DEMO-2051';
     const checkIdentity = async id => {
@@ -51,15 +52,15 @@ try {
     };
     const chart = async id => {
       await page.locator('.workarea-nav [data-care="patients"]').click();
-      await patientList.selectOption('all');
+      await clickChartControl(patientList);
       await page.locator(`[data-patient="${id}"]`).first().click();
       await checkIdentity(id);
     };
     await chart(maya); await chart(leo);
-    await page.goBack(); await patientList.waitFor();
+    await page.goBack(); await patientList.waitFor({ state: 'attached' });
     assert.equal(await page.locator('.header-patient').count(), 0);
     await page.goBack(); await checkIdentity(maya);
-    await page.goForward(); await patientList.waitFor();
+    await page.goForward(); await patientList.waitFor({ state: 'attached' });
     await page.goForward(); await checkIdentity(leo);
 
     if (language === 'en') {

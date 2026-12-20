@@ -2,9 +2,11 @@ import { lstatSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { sharedTables } from './ehr-sync.mjs';
 import { patientRecords } from '../ehr/model.js';
+import { allows } from '../ehr/permissions.js';
+import { canTeamwork } from '../ehr/teamwork.js';
 
 // Only persisted, completed encounters enter review. An age threshold never authorises deletion.
-export function createRetention(db, { archiveDirectory, config, fail, fields, change, audit, readablePatients }) {
+export function createRetention(db, { archiveDirectory, config, fail, fields, text, change, audit, readablePatients, currentTime, people = () => [], notice = () => {} }) {
   const cutoff = () => {
     const date = new Date();
     date.setUTCFullYear(date.getUTCFullYear() - config().retention.clinicalYears);
@@ -94,21 +96,28 @@ export function createRetention(db, { archiveDirectory, config, fail, fields, ch
     for (const row of db.prepare("SELECT * FROM retention_decisions WHERE state='erased'").all()) erase(row.patient_id, row.encounter_id);
   }
   function openRequests(user) {
-    const rows = db.prepare('SELECT id,patient_id AS "patientId",kind,requested FROM privacy_requests WHERE decision IS NULL ORDER BY requested').all();
+    const rows = db.prepare('SELECT id,patient_id AS "patientId",kind,requested,details FROM privacy_requests WHERE decision IS NULL ORDER BY requested').all();
     if (!rows.length) return [];
+    // A privacy officer (readLogs) reviews every request by patient id and type only, without opening the chart.
+    if (allows(user, 'readLogs')) return rows;
     const visible = readablePatients(user, rows.map(row => row.patientId));
     return rows.filter(item => visible.has(item.patientId));
   }
   function resolve(body, user) {
-    fields(body, ['id', 'decision', 'reference']);
+    fields(body, ['id', 'decision', 'reference', 'outcome', 'notifyId']);
     const { id, decision, reference } = body;
     if (!['completed', 'declined'].includes(decision) || typeof reference !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._/-]{2,79}$/.test(reference)) fail(400, 'Enter the review reference.');
+    // The outcome is written for the patient and shown in the portal; the reference stays internal.
+    const outcome = body.outcome === undefined || body.outcome === '' ? null : text(body.outcome, 'Summary for the patient', 500, true);
+    // Optional colleague told of the decision, e.g. the manager of staff whose access was unjustified: reference and decision only, no chart.
+    const notified = body.notifyId === undefined || body.notifyId === '' ? null : people().find(person => person.id === body.notifyId && person.id !== user.id && canTeamwork(person)) || fail(400, 'Choose a clinical staff member.');
     db.exec('BEGIN');
     try {
       const row = openRequests(user).find(item => item.id === id);
       if (!row) fail(409, 'This request is unavailable.');
-      db.prepare('UPDATE privacy_requests SET decision=?, decided=? WHERE id=?').run(decision, new Date().toISOString(), id);
-      audit(change('privacy.reviewed', 'privacyRequest', id, row.patientId, { kind: row.kind }, { decision, reference }), user);
+      db.prepare('UPDATE privacy_requests SET decision=?, decided=?, outcome=? WHERE id=?').run(decision, currentTime(), outcome, id);
+      if (notified) notice(notified.id, decision === 'completed' ? 'Privacy request completed' : 'Privacy request declined', id, null, { reference });
+      audit(change('privacy.reviewed', 'privacyRequest', id, row.patientId, { kind: row.kind }, { decision, reference, ...(outcome ? { outcome } : {}), ...(notified ? { notified: { id: notified.id, name: notified.name } } : {}) }), user);
       db.exec('COMMIT');
       return { decision };
     } catch (error) { db.exec('ROLLBACK'); throw error; }

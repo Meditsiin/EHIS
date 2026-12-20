@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { withEhrBrowser } from './browser-ehr-fixture.mjs';
 import { demoPassword } from '../server/ehr-security.mjs';
 import { tallinnMinute } from '../ehr/model.js';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 process.env.EHR_SIMULATION = '1';
 await withEhrBrowser(async ({ browser, url }) => {
@@ -42,7 +43,7 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator('.user-menu').waitFor();
     if (await page.locator('[data-action="open-sidebar"]').isVisible()) await page.locator('[data-action="open-sidebar"]').click();
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="' + patientId + '"]').first().click();
     const care = id => page.locator('.care-nav [data-care="' + id + '"]').click();
     await care('flowsheet');

@@ -109,7 +109,7 @@ test('patient messages are private to sender/recipient and read receipts identif
     assert.equal((await nurse(`/teamwork/messages/${message.id}/read`, 'POST', {})).status, 409);
   } finally { await app.close(); }
 });
-test('SIM13 1R3: an urgent patient message comes first in the recipient work overview', async () => {
+test('an urgent patient message comes first in the recipient work overview', async () => {
   const app = await fixture();
   try {
     const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana');
@@ -305,5 +305,37 @@ test('linked billing for an unperformed procedure remains pending and cancellati
     const row = serviceRows(recordOf(data), 'current', { config: data.admin.config, stored: data.billing.stored }).find(row => row.id === entry.id);
     assert.equal(row.status, 'Voided'); assert.equal(row.reason, 'Linked procedure order cancelled');
     assert.ok((await doctor(`/patients/${maya}/history`)).data.history.some(row => row.entityId === order.id && row.action === 'service.cancel'));
+  } finally { await app.close(); }
+});
+
+test('urgent work escalates to the duty doctor only while it is outstanding, and the escalation is their only chart access', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana'), duty = await app.as('demo-siim');
+    // Change the treating service too, so the escalation is the duty doctor's only access.
+    const stay = recordOf(await ok(doctor, '/workspace', undefined, 'GET')).encounters.find(item => item.type === 'Inpatient' && item.status === 'Active');
+    await ok(doctor, `/patients/${maya}/encounters/${stay.id}/transfer`, { ward: 'ICU', bed: '1', departmentId: 'intensive-care', previousDepartmentId: 'medicine', reason: 'Transfer of care' });
+    await ok(nurse, `/patients/${maya}/access`, { reason: { kind: 'treatment' } });
+    const send = urgent => ok(nurse, '/teamwork/messages', { patientId: maya, recipientId: 'demo-andres', text: 'Fictional alert', urgent });
+    assert.ok(!(await send(false)).teamwork.messages.at(-1).escalation);
+    const urgent = (await send(true)).teamwork.messages.at(-1);
+    const task = (await ok(nurse, '/tasks', { patientId: maya, assignedTo: 'demo-andres', label: 'Review', dueAt: '2026-12-04T11:00:00+02:00', priority: 'High' })).tasks.at(-1);
+    assert.deepEqual([urgent.escalation.userId, task.escalation.userId], ['demo-siim', 'demo-siim']);
+    const load = () => ok(duty, '/workspace', undefined, 'GET');
+    const escalated = data => clinicalWorkItems({ state: data, records: data.records, now: data.now }).filter(item => item.escalated).map(item => item.action.sourceId);
+    const advance = (clock, expectedVersion) => ok(doctor, '/admin/clock', { mode: 'fixed', now: '2026-12-04T' + clock, expectedVersion }, 'PUT');
+    assert.ok(recordOf(await load()).restricted);
+    await advance('11:10', 0);
+    const due = await load();
+    assert.deepEqual(escalated(due), [urgent.id]);
+    assert.ok(!recordOf(due).restricted, 'The escalation opens the chart');
+    const read = `/teamwork/messages/${urgent.id}/read`;
+    assert.equal((await duty(read, 'POST', {})).status, 403, 'Only the recipient marks it read');
+    await ok(doctor, read, {});
+    assert.ok(recordOf(await load()).restricted, 'Read work no longer escalates');
+    await advance('11:31', 1);
+    assert.deepEqual(escalated(await load()), [task.id]);
+    await ok(doctor, `/tasks/${task.id}/complete`, { expectedVersion: 1, outcome: 'Reviewed' });
+    assert.ok(recordOf(await load()).restricted);
   } finally { await app.close(); }
 });

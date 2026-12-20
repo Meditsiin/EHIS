@@ -1,4 +1,6 @@
+import { administrationTabsFor } from '../ehr/navigation.js';
 // Regression checks from the operations and teamwork usability review, with disposable patient data.
+import { openAdminView } from './browser-ehr-controls.mjs';
 import { createTestSite, removeTestSite } from './test-site.mjs';
 import assert from 'node:assert/strict';
 import { tmpdir } from 'node:os';
@@ -118,16 +120,17 @@ try {
     if (language === 'en') {
       await page.setViewportSize({ width: 1440, height: 1000 });
       await navigate('[data-action="administration"]');
-      const adminTabs = await page.locator('[data-admin-view]').evaluateAll(nodes => nodes.map(node => node.dataset.adminView));
+      const adminTabs = administrationTabsFor({ admin: true }).map(([id]) => id);
+      assert.equal(await page.locator('[data-admin-group]').count(), 6, 'Administration keeps six tabs');
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
         for (const tab of adminTabs) {
-          await page.locator(`[data-admin-view="${tab}"]`).click();
+          await openAdminView(page, tab);
           assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `Administration ${tab} fits ${width}px`);
         }
       }
       await page.setViewportSize({ width: 1440, height: 1000 });
-      await page.locator('[data-admin-view="catalogues"]').click();
+      await openAdminView(page, 'catalogues');
       const catalogues = await page.locator('[data-catalogue-id]').evaluateAll(nodes => nodes.map(node => node.dataset.catalogueId));
       for (const id of catalogues) {
         const catalogue = page.locator(`[data-catalogue-id="${id}"]`);
@@ -138,9 +141,9 @@ try {
         await close();
         await page.setViewportSize({ width: 1440, height: 1000 });
       }
-      await page.locator('[data-admin-view="roles"]').click();
+      await openAdminView(page, 'roles');
       await page.locator('[data-role-edit=""]').click(); await close();
-      await page.locator('[data-admin-view="interfaces"]').click();
+      await openAdminView(page, 'interfaces');
       for (const selector of ['[data-ix-system]', '[data-ix-device]', '[data-ix-dataset]']) {
         const controls = await page.locator(selector).all();
         for (const control of controls) { await control.click(); await close(); }

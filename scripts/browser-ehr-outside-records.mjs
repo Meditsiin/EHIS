@@ -18,7 +18,7 @@ await withPartner(async ({ page, url, remote, local, peerId }) => {
   async function exchange() {
     await page.goto(url + '/');
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('.panel:has(.patient-list-toolbar) [data-patient="DEMO-2048"]').first().click();
     const tjt = page.locator('.care-nav').getByRole('link', { name: 'TJT', exact: true });
     assert.equal(await tjt.getAttribute('href'), 'https://tjt.tis.ee/');

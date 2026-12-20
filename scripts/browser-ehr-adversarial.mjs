@@ -62,7 +62,7 @@ try {
       await page.keyboard.press('Escape');
       assert.equal(await page.locator('[data-action="open-sidebar"]').evaluate(node => node === document.activeElement), true);
     }
-    await navigation('.workarea-nav [data-care="patients"]'); await page.locator('#patient-scope').selectOption('all'); await page.locator('[data-patient="DEMO-2048"]').first().click();
+    await navigation('.workarea-nav [data-care="patients"]'); await clickChartControl(page.locator('[data-patient-scope="all"]')); await page.locator('[data-patient="DEMO-2048"]').first().click();
     const tabs = await page.locator('.care-nav [data-care]').evaluateAll(nodes => nodes.map(node => node.dataset.care));
     for (const id of tabs) { await page.locator(`.care-nav [data-care="${id}"]`).click(); await check('Chart: ' + id); }
     await page.locator('.care-nav [data-care="chart"]').click();

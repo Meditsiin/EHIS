@@ -1,4 +1,5 @@
 // Sign-in methods and progressive fields against an isolated EHR database.
+import { openAdminView } from './browser-ehr-controls.mjs';
 import { withEhrBrowser } from './browser-ehr-fixture.mjs';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
@@ -20,8 +21,8 @@ const methods = {
 await withEhrBrowser(async ({ browser, url }) => {
   await mkdir(screenshots, { recursive: true });
   await mkdir(profileScreenshots, { recursive: true });
-  async function open(language = 'en', width = 1440) {
-    const context = await browser.newContext({ locale: language === 'et' ? 'et-EE' : 'en-GB', timezoneId: 'Europe/Tallinn', viewport: { width, height: 1000 } });
+  async function open(language = 'en', width = 1440, hasTouch = false) {
+    const context = await browser.newContext({ hasTouch, locale: language === 'et' ? 'et-EE' : 'en-GB', timezoneId: 'Europe/Tallinn', viewport: { width, height: 1000 } });
     await context.addInitScript(language => {
       if (!localStorage.getItem('ehis.language')) localStorage.setItem('ehis.language', language);
     }, language);
@@ -49,6 +50,53 @@ await withEhrBrowser(async ({ browser, url }) => {
     await page.locator('.user-menu').waitFor();
     const response = await page.request.get(url + '/api/ehr/workspace');
     assert.equal((await response.json()).currentUser.id, user);
+  }
+  async function checkHeader(page, language) {
+    const label = language === 'et' ? 'Logi välja' : 'Sign out';
+    const exit = page.locator('.header-actions').getByRole('button', { name: label, exact: true });
+    for (const width of [390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await exit.waitFor();
+      assert.equal(await exit.innerText(), '', 'The staff header uses only the exit icon');
+      assert.equal(await exit.getAttribute('title'), label);
+      assert.equal(await exit.getAttribute('aria-label'), label);
+      assert.equal(await exit.locator('svg[aria-hidden="true"]').isVisible(), true);
+      const avatar = await page.locator('.user-menu').boundingBox();
+      const button = await exit.boundingBox();
+      assert.ok(button.x >= avatar.x + avatar.width && button.x + button.width <= width);
+      assert.ok(Math.abs(button.y - avatar.y) < 4, 'Sign out fits next to the profile');
+      if (await page.evaluate(() => matchMedia('(any-pointer:coarse)').matches)) {
+        assert.ok([avatar, button].every(box => box.width >= 44 && box.height >= 44));
+        assert.ok(await page.locator('.topbar').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+        const message = page.locator('.header-actions .pc-message');
+        const target = await message.boundingBox();
+        assert.ok(target.height >= 44 && target.width >= (width === 390 ? 36 : 44));
+        assert.ok(await page.locator('.header-patient .patient-name').evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'The sample name still fits');
+        await message.hover();
+        const tip = page.getByRole('tooltip');
+        await tip.waitFor();
+        assert.equal(await tip.innerText(), await message.getAttribute('aria-label'));
+        const box = await tip.boundingBox();
+        assert.ok(box.x >= 0 && box.x + box.width <= width);
+        await page.keyboard.press('Escape');
+      }
+      await page.locator('.topbar').screenshot({ path: path.join(screenshots, `header-${language}-${width}.png`) });
+    }
+    const tooltip = page.getByRole('tooltip');
+    await page.locator('.user-menu').press('Tab');
+    await tooltip.waitFor();
+    assert.equal(await tooltip.innerText(), label);
+    const bounds = await tooltip.boundingBox();
+    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 1440);
+    await page.keyboard.press('Escape');
+    await tooltip.waitFor({ state: 'hidden' });
+    assert.ok(await exit.evaluate(button => button === document.activeElement));
+    await page.locator('.user-menu').hover();
+    await tooltip.waitFor();
+    await tooltip.hover();
+    assert.ok(await tooltip.isVisible(), 'The pointer can move onto the tooltip');
+    await page.mouse.move(10, 10);
+    await tooltip.waitFor({ state: 'hidden' });
   }
   async function challenge(page) {
     await submit(page);
@@ -81,7 +129,21 @@ await withEhrBrowser(async ({ browser, url }) => {
   assert.equal(await page.locator('#signin-error').isVisible(), true);
   assert.equal(requests.length, before, 'A malformed personal code is refused before a request');
   await account(page);
-  await challenge(page);
+  assert.equal(await page.locator('.signin-accounts [aria-pressed="true"]').getAttribute('data-user'), 'demo-piret');
+  assert.match(await page.locator('#signin-submit').innerText(), /Piret Nõmm/);
+  const pending = Promise.withResolvers();
+  await page.route('**/api/ehr/session/smart-id', async route => {
+    await pending.promise;
+    await route.continue();
+  }, { times: 1 });
+  const challengeStarted = challenge(page);
+  try {
+    await page.locator('#signin-submit[aria-busy="true"]').waitFor();
+    assert.equal(await page.locator('#signin-submit').isDisabled(), true);
+    assert.equal(await page.locator('#signin-submit').textContent(), 'Signing in…');
+  } finally { pending.resolve(); }
+  await challengeStarted;
+  assert.equal(await page.locator('#signin-submit').getAttribute('aria-busy'), null);
   before = requests.length;
   await page.locator('#signin-personal-code').press('Enter');
   assert.equal(requests.length, before, 'Enter preserves a pending phone challenge');
@@ -116,10 +178,17 @@ await withEhrBrowser(async ({ browser, url }) => {
   await account(page);
   await submit(page);
   await signedIn(page, 'demo-piret');
+  await checkHeader(page, 'en');
   assert.deepEqual(requests.at(-1).data, { userId: 'demo-piret' }, 'ID-card sends the selected demo certificate without credentials');
 
   await page.locator('.user-menu').click();
-  assert.equal(await page.locator('[data-action="sign-out"]').count(), 1, 'The profile offers one sign-out action');
+  assert.equal(await page.locator('dialog [data-action="sign-out"]').count(), 1, 'The profile still offers sign-out');
+  const close = page.locator('dialog[open] .close-button').first();
+  await close.hover();
+  await page.getByRole('tooltip').waitFor();
+  assert.equal(await page.getByRole('tooltip').innerText(), await close.getAttribute('aria-label'));
+  await page.keyboard.press('Escape');
+  assert.ok(await close.isVisible(), 'Escape dismisses the tooltip without closing the dialog');
   assert.equal(await page.locator('[data-action="user-switch"]').count(), 0, 'Account switching uses sign-out');
   assert.equal(await page.locator('#profile-language').inputValue(), 'en');
   assert.equal(await page.locator('#profile-theme').inputValue(), 'light');
@@ -168,11 +237,14 @@ await withEhrBrowser(async ({ browser, url }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.locator('#profile-language').selectOption('en');
   assert.equal(await page.evaluate(() => Object.keys(localStorage).some(key => key.startsWith('ehr.seenPatients.'))), false);
-  await page.evaluate(() => sessionStorage.setItem('ehr.noteDraft.test', JSON.stringify({ at: Date.now(), values: {} })));
-  await page.locator('[data-action="sign-out"]').click();
+  const profileExit = page.locator('dialog [data-action="sign-out"]');
+  page.once('dialog', prompt => prompt.dismiss());
+  await profileExit.click();
+  assert.equal(await page.locator('.profile-phrase textarea').inputValue(), 'Fictional note.', 'Cancelling sign-out preserves profile changes');
+  page.once('dialog', prompt => prompt.accept());
+  await profileExit.click();
   await page.locator('.signin-page').waitFor();
   assert.equal((await page.request.get(url + '/api/ehr/workspace')).status(), 401, 'Sign-out ends the previous account session');
-  assert.equal(await page.evaluate(() => sessionStorage.getItem('ehr.noteDraft.test')), null, 'Signing out removes unsaved note drafts');
   await checkFields(page);
   await choose(page, 'smart-id');
   await account(page, 'demo-siim');
@@ -182,6 +254,15 @@ await withEhrBrowser(async ({ browser, url }) => {
   assert.ok(requests.at(-1).data.personalCode);
   assert.equal('userId' in requests.at(-1).data, false);
   assert.equal('password' in requests.at(-1).data, false);
+  const exit = page.locator('.header-actions [data-action="sign-out"]');
+  await page.evaluate(() => sessionStorage.setItem('ehr.noteDraft.test', JSON.stringify({ at: Date.now(), values: {} })));
+  page.once('dialog', prompt => prompt.dismiss());
+  await exit.click();
+  assert.ok(await page.evaluate(() => sessionStorage.getItem('ehr.noteDraft.test')), 'Cancelling sign-out preserves a local draft');
+  page.once('dialog', prompt => prompt.accept());
+  await exit.press('Enter');
+  await page.locator('.signin-page').waitFor();
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('ehr.noteDraft.test')), null, 'Signing out removes unsaved note drafts');
   await page.context().close();
 
   const mobile = await open();
@@ -232,13 +313,13 @@ await withEhrBrowser(async ({ browser, url }) => {
   assert.equal(requests.at(-1).data.phone, '+37255550000');
   assert.equal('password' in requests.at(-1).data, false);
   assert.equal('userId' in requests.at(-1).data, false);
-  await mobile.locator('.user-menu').click();
-  await mobile.locator('[data-action="sign-out"]').click();
+  await mobile.setViewportSize({ width: 390, height: 844 });
+  await mobile.locator('.header-actions [data-action="sign-out"]').click();
   await mobile.locator('.signin-page').waitFor();
   assert.equal(await scheme(mobile), 'light', 'The sign-in screen clears personal display preferences');
   await mobile.context().close();
 
-  const password = await open();
+  const password = await open('en', 1440, true);
   await account(password, 'demo-andres');
   await checkFields(password, methods.password);
   await password.locator('#signin-password').press('Enter');
@@ -270,9 +351,10 @@ await withEhrBrowser(async ({ browser, url }) => {
   await save();
   await password.reload();
   await password.locator('html[data-theme="dark"][data-density="compact"][data-text-size="large"]').waitFor();
-  assert.equal(await password.locator('#patient-scope').inputValue(), 'all');
+  assert.equal(await password.locator('[data-patient-scope="all"]').getAttribute('aria-pressed'), 'true');
   await password.locator('#workspace [data-patient="DEMO-2048"]').first().click();
   await password.locator('.care-nav [data-care="lab"][aria-current="page"]').waitFor();
+  await checkHeader(password, 'et');
   await password.locator('.workarea-nav [data-care="tasks"]').click();
   await password.locator('[data-task-scope="ward"][aria-pressed="true"]').waitFor();
   assert.equal(await password.locator('[data-pc-task="ward"]').inputValue(), 'Ward 4B');
@@ -302,7 +384,7 @@ await withEhrBrowser(async ({ browser, url }) => {
   await save();
   assert.deepEqual((await (await password.request.get(url + '/api/ehr/workspace')).json()).currentUser.phrases, []);
   await password.locator('[data-action="administration"]').click();
-  await password.locator('[data-admin-view="settings"]').click();
+  await openAdminView(password, 'settings');
   assert.equal(await password.locator('.developer-tools summary').innerText(), 'Arendaja tööriistad');
   await password.locator('.developer-tools summary').click();
   await password.locator('[data-action="reset"]').click();
@@ -331,6 +413,8 @@ await withEhrBrowser(async ({ browser, url }) => {
     }
     await choose(phone, 'mobile-id');
     await account(phone);
+    assert.match(await phone.locator('#signin-submit').textContent(), language === 'et' ? /Logi sisse kasutajana Piret Nõmm/ : /Sign in as Piret Nõmm/);
+    assert.equal(await phone.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await phone.screenshot({ path: path.join(screenshots, language + '-mobile-id.png'), fullPage: true });
     await phone.context().close();
   }

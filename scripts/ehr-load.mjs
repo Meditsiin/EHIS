@@ -116,10 +116,10 @@ async function browserTimings() {
       await page.request.post(`${baseURL}/api/ehr/session`, { data: { userId: 'demo-siim', password: demoPassword } });
       let begin = performance.now();
       await page.goto(`${baseURL}/`);
-      await page.locator('#patient-scope').waitFor();
+      await page.locator('#patient-search').waitFor();
       times.firstView.push(performance.now() - begin);
       await page.locator('.workarea-nav [data-care="patients"]').click();
-      await page.locator('#patient-scope').selectOption('all');
+      await clickChartControl(page.locator('[data-patient-scope="all"]'));
       begin = performance.now();
       await page.locator('#patient-search').fill(name);
       await page.locator(`[data-patient="${id}"]`).first().waitFor();
@@ -156,7 +156,7 @@ async function browserTimings() {
       times.saveNote.push(performance.now() - begin);
       // The date of birth is available only after the chart access decision.
       await page.locator('.workarea-nav [data-care="patients"]').click();
-      await page.locator('#patient-scope').selectOption('all');
+      await clickChartControl(page.locator('[data-patient-scope="all"]'));
       begin = performance.now();
       await page.locator('#patient-search').fill(dob);
       await page.locator(`[data-patient="${id}"]`).first().waitFor();

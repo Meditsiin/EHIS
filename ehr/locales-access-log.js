@@ -1,6 +1,17 @@
 // Chart access log (W5).
 export default {
+  'Include staff workspace deliveries': 'Näita ka edastusi töötajate töölauale',
+  'Loading events…': 'Sündmuste laadimine…',
+  'No access events match these filters.': 'Nendele filtritele vastavaid juurdepääsusündmusi pole.',
+  'Load older events': 'Laadi varasemad sündmused',
+  'Saved changes': 'Salvestatud muudatused',
+  'Privacy request submitted': 'Andmekaitsetaotlus esitatud',
+  'Privacy request reviewed': 'Andmekaitsetaotlus läbi vaadatud',
+  'Openings and disclosures': 'Avamised ja väljastused',
+  'Document release declined': 'Dokumentide väljastamisest keelduti',
+  'Staff workspace deliveries ({count})': 'Edastused töötajate töölauale ({count})',
   'Chart delivered to staff workspace': 'Haiguslugu edastatud töötaja töölauale',
+  'Reviewed room assignments for infection control': 'Infektsioonikontrolliks vaadatud palatite ajalugu',
   'Viewed chart history': 'Vaadatud haigusloo ajalugu',
   'Read via FHIR': 'Loetud FHIR-liidese kaudu',
   'Downloaded CDA document': 'Alla laaditud CDA dokument',

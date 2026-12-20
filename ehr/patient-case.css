@@ -33,7 +33,8 @@
 .pc-chip.red {border-color:var(--danger-border);background:var(--danger-soft);color:var(--danger)}
 .pc-chip.amber {border-color:var(--amber-border);background:var(--amber-soft);color:var(--amber)}
 .pc-chip.teal {border-color:light-dark(#bfe0d4,var(--positive-border));background:var(--positive-soft);color:var(--positive)}
-.pc-window {cursor:pointer}
+.pc-window,.pc-message {justify-content:center;width:1.75rem;padding:0;cursor:pointer}
+.pc-message .icon {width:1rem;height:1rem}
 .header-patient-measurements {display:inline-flex;align-items:center;column-gap:inherit;white-space:nowrap;font-size:.72rem;color:inherit}
 .header-patient-renal {display:inline-flex;align-items:center;gap:3px;min-height:24px;padding:0 6px;border:1px solid var(--line);border-radius:6px;font-weight:650;line-height:1}
 .header-patient-renal .header-renal-icon {width:1rem;height:1rem}

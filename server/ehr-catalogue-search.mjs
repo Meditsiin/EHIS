@@ -1,3 +1,4 @@
+import { operationCodes } from '../ehr/or-icu.js';
 import { labBillingItems, labTestPrice, eventTariffKey, unlinkedOperations } from '../ehr/billing.js';
 import { rhk, ncsp, rfk, atc, elhr, labDomains, other, tariffs, sample, tariffLinks } from '../ehr/catalogue-data.js';
 import { foldTerm, searchRows } from '../ehr/reference-search.js';
@@ -6,11 +7,11 @@ import { searchIcd10, findIcd10, validIcd10 } from '../ehr/icd10.js';
 import { searchRfk } from '../ehr/specialties.js';
 import { searchProcedures } from '../ehr/procedure-codes.js';
 import { nationalTariffs, nationalServices, nationalImaging, nationalOperations } from '../ehr/demo-catalogues.js';
-import { orderCatalogue, orderSection, cvcTerms, orderBrowseGroup, studyCatalogue, searchCatalogue, isProcedureStudy, labSearchTerms, panelSearchTerms, panelQuery } from '../ehr/orders.js';
+import { orderCatalogue, orderSection, cvcTerms, orderBrowseGroup, studyCatalogue, searchCatalogue, isProcedureStudy, searchLabChoices, panelQuery } from '../ehr/orders.js';
 import { findImagingStudies, imagingModalities } from '../ehr/radiology.js';
 import { recordText } from '../ehr/i18n.js';
 import { activeOn, codeOn } from '../ehr/admin.js';
-import { tests, configuredTests, labGroupLabels, labIdForCode, labRouteFor, referenceOnlyLab, catalogueTest, panelForAnalyte, orderGroups, getDemoNow, tallinnDate } from '../ehr/model.js';
+import { tests, configuredTests, labGroupLabels, labIdForCode, labRouteFor, referenceOnlyLab, catalogueTest, panelForAnalyte, orderGroups, labPackages, getDemoNow, tallinnDate } from '../ehr/model.js';
 import { textMatches } from '../ehr/search.js';
 
 const prices = { key: 'toru', title: 'Tervisekassa · teenuste piirhinnad', version: sample ? 'Demo' : '2026-12-12',
@@ -54,7 +55,7 @@ function labIndex(includeLocal) {
   if (includeLocal) {
     const available = new Set(orderableLabs.map(([code]) => labIdForCode(code)));
     for (const { id, group } of Object.values(configuredTests)) {
-      if (!panelForAnalyte(id) && (sample || available.has(id))) entries.set(id, { group });
+      if (!panelForAnalyte(id) && (sample || available.has(id) || configuredTests[id].micro)) entries.set(id, { group });
     }
   }
   for (const row of orderableLabs) {
@@ -74,6 +75,7 @@ function groupedLabs(rows) {
   return { groups, byGroup, all: groups.flatMap(({ id }) => byGroup.get(id)) };
 }
 const registryLabs = labIndex(false), allLabs = labIndex(true);
+const searchableLabPanels = [...orderGroups, labPackages.find(panel => panel.id === 'gas')];
 function pricesFor(ids, config, today) {
   if (!config) return {};
   return Object.fromEntries(ids.map(id => [id, labTestPrice(id, config, today)]).filter(([, price]) => price != null));
@@ -141,6 +143,7 @@ export function searchCatalogues(input, { workspace, publishedCatalogue, theatre
       const result = pageOf(searchProducts(query, filter), page, 12);
       return { sample, total: result.total, rows: result.rows.map(({ text, ...product }) => product) };
     }
+    case 'product-codes': return { codes: [...new Set(searchProducts().map(item => item.code))] };
     case 'product-names':
       return { rows: query.trim().length < 2 ? [] : searchProducts(query).slice(0, 20)
         .map(item => [item.name, item.strength, item.form].filter(Boolean).join(' ')) };
@@ -186,7 +189,7 @@ export function searchCatalogues(input, { workspace, publishedCatalogue, theatre
       return { ...labPage(result.rows, result.total, labPrices(result.rows.map(item => item.id))), groups: page ? undefined : index.groups };
     }
     case 'lab': {
-      const panels = labRoute === 'external' ? [] : orderGroups.filter(panel => !query.trim() || match(query, panel.label, ...panelSearchTerms(panel), ...(labs.get(panel.code) || [])));
+      const panels = labRoute === 'external' ? [] : query.trim() ? searchLabChoices(searchableLabPanels, query) : orderGroups;
       const registry = labRows(query).filter(([code]) => !labRoute || labRouteFor(labIdForCode(code)) === labRoute);
       const result = pageOf([...panels, ...registry], page, 40);
       // A local synonym may find a mapped test whose registry name did not match.
@@ -194,10 +197,9 @@ export function searchCatalogues(input, { workspace, publishedCatalogue, theatre
       const matched = query.trim() && !page ? new Set(registry.map(([code]) => labIdForCode(code))) : null;
       // Local results render immediately in the browser, even when the registry match is on a later page.
       // Include their prices up front, in both languages, without repeating the registry choices.
-      const displayed = matched && labRoute !== 'external' && !panelQuery(query) ? Object.keys(configuredTests).filter(id => {
-        const { label, shortLabel } = configuredTests[id];
-        return catalogueTest(id) && !panelForAnalyte(id) && match(query, label, shortLabel, recordText(label, 'et'), recordText(shortLabel, 'et'), ...labSearchTerms(id));
-      }) : [];
+      const displayed = matched && labRoute !== 'external' && !panelQuery(query)
+        ? searchLabChoices(Object.values(configuredTests).filter(item => catalogueTest(item.id) && !panelForAnalyte(item.id)), query).map(item => item.id)
+        : [];
       const local = displayed.filter(id => !matched.has(id));
       const rows = result.rows.map(row => Array.isArray(row) ? labIdForCode(row[0]) : 'panel:' + row.id);
       return { total: result.total, rows, details: result.rows.map(row => Array.isArray(row) ? row : null), local, prices: labPrices([...new Set([...rows, ...displayed])]) };
@@ -263,7 +265,7 @@ export function linkedCatalogues(data) {
     code => findIcd10(code));
   include('rfk', records.flatMap(record => (record.specialties || []).flatMap(item => item.values?.rfk || [])),
     code => categories.get(code));
-  include('ncsp', (data.orIcu?.operations || []).flatMap(item => [item.ncsp, item.note?.primary, ...(item.note?.secondary || [])]),
+  include('ncsp', (data.orIcu?.operations || []).flatMap(item => [item.ncsp, ...operationCodes(item)]),
     code => procedures.get(code));
   include('imaging', (data.imagingOrders || []).map(item => item.studyId), id => nationalImaging.get(id));
   include('service', (data.serviceOrders || []).map(item => item.serviceId), id => nationalServices.get(id));

@@ -173,7 +173,7 @@ export function installChat({ state, dialog, api, run, review }) {
   function welcome() {
     const prompts = attached()
       ? ['What changed during this visit?', 'Show lab results', 'How do I add a note?']
-      : ['What can I do in this view?', 'How do I find lab trends?'];
+      : ['What can I do in this view?', 'How do I find lab trends?', 'How do I merge duplicate patient records?'];
     $('#chat-log').innerHTML = `<div class="chat-welcome">${icon('sparkle')}<strong>${h(t('How can I help?'))}</strong>
       <p>${h(t(attached() ? 'Ask about this chart, clinical topics or EHIS. I can prepare drafts for review.' : 'Ask about this view, EHIS or a clinical topic. No chart is attached.'))}</p>
       ${prompts.map(prompt => `<button type="button" class="secondary-button" data-chat-example>${h(t(prompt))}</button>`).join('')}</div>`;
@@ -290,6 +290,10 @@ export function installChat({ state, dialog, api, run, review }) {
   function addQuestion(question) {
     $('#chat-log').insertAdjacentHTML('beforeend', `<div class="chat-question">${h(question)}</div>`);
   }
+  function availableActions() {
+    return chatActions(state.currentUser, { workspace: state.role, language: getLanguage(), attached: attached(),
+      orderConfig: state.orderConfig, hospitalId: state.hospitalId, scores: state.patientCase?.scores });
+  }
   function addReply(turn) {
     const { result, question } = turn;
     if (result.visit) {
@@ -307,23 +311,34 @@ export function installChat({ state, dialog, api, run, review }) {
     const sources = result.sources?.length ? `<details class="chat-sources"><summary>${h(t('Chart sources'))} (${result.sources.length})</summary>${result.sources.map(source => sourceCard(source, false)).join('')}</details>` : '';
     $('#chat-log').insertAdjacentHTML('beforeend', `<div class="chat-answer">${richText(result.message)}${sources}</div>`);
     if (turn !== thread.turns.at(-1) || turn.applied) return;
-    const actions = attached() ? chatActions(state.currentUser) : [];
+    const actions = availableActions();
     const proposal = chatProposal(actions, result);
     if (!proposal) return;
     const apply = document.createElement('button');
     apply.className = 'secondary-button';
     apply.type = 'button';
     apply.dataset.chatAction = proposal.action;
-    apply.textContent = t(actions.find(item => item.id === proposal.action).label);
+    const action = actions.find(item => item.id === proposal.action);
+    if (proposal.action === 'open') {
+      const [id, destination] = action.fields.target.options.find(([id]) => id === proposal.values[0].value);
+      apply.textContent = ['duplicate', 'search'].includes(id) ? destination : t('Open {destination}', { destination });
+    } else apply.textContent = t(action.label);
     const owner = thread;
-    apply.onclick = () => {
-      if (thread !== owner || !attached() || !chatProposal(chatActions(state.currentUser), proposal)) return;
-      if (!run(proposal, question)) {
-        $('#chat-status').textContent = t('Could not open this draft. Check for an unfinished entry or use the chart controls.');
+    const active = () => thread === owner && apply.isConnected && !$('#chat-panel').hidden && !$('#chat-log').hidden && !owner.pending &&
+      turn === owner.turns.at(-1) && !turn.applied && Boolean(owner.chart.patientId) === attached() &&
+      owner.hospitalId === state.hospitalId && Boolean(chatProposal(availableActions(), proposal));
+    apply.onclick = async () => {
+      if (!active()) return;
+      apply.disabled = true;
+      const opened = await run(proposal, turn, owner.chart, active);
+      if (opened !== true) {
+        apply.disabled = false;
+        if (active()) $('#chat-status').textContent = t(opened || 'This step is unavailable here. Check your access, the selected visit and any unfinished work.');
         return;
       }
       turn.applied = true;
       apply.remove();
+      if (thread === owner) $('#chat-status').textContent = '';
       if (dialog.open) minimise(false);
     };
     $('#chat-log').lastElementChild.append(apply);

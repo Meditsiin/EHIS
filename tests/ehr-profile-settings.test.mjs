@@ -17,9 +17,10 @@ test('work and display choices follow the role and are translated', () => {
   assert.equal(profileFields({ role: 'laboratory' }).patientScope, undefined);
   assert.equal(profileFields({ role: 'radiologist' }).calendarRange, undefined);
   assert.equal(profileFields({ ...doctor, workingRole: 'nurse' }).calendarRange, undefined);
-  for (const patientScope of ['mine', 'team', 'ward', 'all']) {
+  for (const patientScope of ['mine', 'ward', 'all']) {
     assert.equal(defaultPatientScope([], { ...doctor, preferences: { patientScope } }, {}), patientScope);
   }
+  assert.equal(defaultPatientScope([], { ...doctor, preferences: { patientScope: 'team' } }, {}), 'mine');
   for (const calendarRange of ['day', 'week', 'month']) {
     assert.equal(initialSchedule({ ...doctor, preferences: { calendarRange } }).range, calendarRange);
   }
@@ -30,7 +31,7 @@ test('one profile save updates personal defaults, case settings and note phrases
   try {
     const doctor = await app.as(), nurse = await app.as('demo-jaana');
     const profile = { hospitalId: 'central', avatar: null };
-    const viewDefaults = { chartTab: 'lab', calendarRange: 'day', patientScope: 'team', taskScope: 'ward', theme: 'dark', textSize: 'large', density: 'compact', messageDuration: 'brief', patientBadges: false, teamBadges: false };
+    const viewDefaults = { chartTab: 'lab', calendarRange: 'day', patientScope: 'ward', taskScope: 'ward', theme: 'dark', textSize: 'large', density: 'compact', messageDuration: 'brief', patientBadges: false, teamBadges: false };
     const phrases = [{ code: 'review', text: 'Fictional review.' }];
     const caseNotifications = { admittedOutpatient: false, longOutpatient: true, openCase: false };
     await doctor('/profile/preferences', 'PUT', { showHolidays: false });

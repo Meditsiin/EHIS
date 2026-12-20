@@ -18,6 +18,9 @@ const cents = value => typeof value === 'number' && Number.isFinite(value) && Ma
 export const isAdministrator = user => user?.admin === true;
 export const canFillForms = user => ['doctor', 'resident', 'nurse', 'physiotherapist'].includes(user?.role);
 export const canReportIncident = user => Boolean(user?.role);
+export const canCorrectIncidentTime = (user, incident) => isAdministrator(user)
+  ? ['Reported', 'Under review'].includes(incident.status)
+  : canReportIncident(user) && incident.reportedById === user.id && incident.status === 'Reported';
 
 // ---- Catalogue schemas ----
 export const serviceKinds = ['Visit', 'Bed day', 'Lab test', 'Imaging', 'Procedure', 'Medicine', 'Operation', 'Co-payment'];
@@ -88,8 +91,16 @@ const units = [
   ['rheumatology', 'Rheumatology', 'Department', 'internal-centre', ''], ['nephrology', 'Nephrology', 'Department', 'internal-centre', ''],
   ['renal', 'Nephrology ward', 'Ward', 'nephrology', 'demo-renal-nurse'],
   ['diagnostics', 'Diagnostics centre', 'Centre', 'central', 'demo-anneli; demo-indrek'], ['rehabilitation', 'Rehabilitation', 'Department', 'central', 'demo-katrin'],
+  // SIM16 (owner decision 8): radiology staff work in their own unit, not on the default ward.
+  ['radiology', 'Radiology', 'Department', 'diagnostics', ''], ['radiology-unit', 'Radiology unit', 'Ward', 'radiology', 'demo-indrek; demo-radiographer'],
+  // SIM17: a children's department with its own ward (single rooms, a parent may stay).
+  ['paediatrics', 'Paediatric department', 'Department', 'central', ''], ['paed', 'Paediatric ward', 'Ward', 'paediatrics', ''],
+  // A psychiatric department with a closed ward and an outpatient clinic.
+  ['psychiatry', 'Psychiatric department', 'Department', 'central', 'demo-psychiatrist; demo-psych-resident'],
+  ['psych', 'Psychiatric ward', 'Ward', 'psychiatry', 'demo-psych-nurse; demo-psych-nightnurse'],
+  ['clinic-psychiatry', 'Psychiatric outpatient clinic', 'Clinic', 'psychiatry', 'demo-psychiatrist'],
 ];
-const clinicUnit = { 'Internal medicine': 'clinic-medicine', Cardiology: 'clinic-cardiology', Gastroenterology: 'clinic-gastro', Dialysis: 'clinic-dialysis', Nephrology: 'clinic-dialysis', Oncology: 'clinic-oncology', Orthopaedics: 'clinic-surgery', 'General surgery': 'clinic-surgery', Obstetrics: 'clinic-obstetrics', Neonatology: 'neonatology' };
+const clinicUnit = { 'Internal medicine': 'clinic-medicine', Cardiology: 'clinic-cardiology', Gastroenterology: 'clinic-gastro', Dialysis: 'clinic-dialysis', Nephrology: 'clinic-dialysis', Oncology: 'clinic-oncology', Orthopaedics: 'clinic-surgery', 'General surgery': 'clinic-surgery', Obstetrics: 'clinic-obstetrics', Neonatology: 'neonatology', Psychiatry: 'clinic-psychiatry' };
 const service = (id, label, kind, source, codes, price, more = {}) => ({ id, label, kind, source, codes, price, studyPrice: '', minutes: '', resource: '', required: '', linked: '', validFrom: '', validTo: '', ...more });
 export const seedAdminConfig = {
   diagnosisCodes: demoIcd10.map(item => ({ id: 'icd-' + item.code.replace('.', '-'), label: item.name, code: item.code, et: item.et, release: 'Demo subset 2026', validFrom: '', validTo: '' })),
@@ -99,6 +110,8 @@ export const seedAdminConfig = {
     service('visit-emergency', 'Emergency department visit', 'Visit', 'visit:Emergency', '3035', 64, { minutes: 45 }),
     service('bed-day', 'Bed day, general ward', 'Bed day', 'bedday:*', '2009', 128.4, { validFrom: '2026-01-01' }),
     service('bed-day-icu', 'Bed day, intensive care', 'Bed day', 'bedday:ICU', '2061', 980),
+    // Psychiatric ward days (billing.js serviceRows passes the ward's department); the code is a demo placeholder.
+    service('bed-day-psych', 'Bed day, psychiatry', 'Bed day', 'bedday:psychiatry', 'DEMOPSY', 142),
     // shortcut: TISS class mappings use explicit demo codes; replace them with the hospital-approved billing catalogue before real use.
     ...['I', 'II', 'III', 'IV'].map((level, index) => service(`tiss-${level}`, `Intensive care, TISS class ${level} (placeholder code, replace with the hospital's service code)`, 'Procedure', `procedure:tiss-${level}`, `DEMOTISS${index + 1}`, 0)),
     service('lab-sodium', 'Sodium', 'Lab test', 'lab:sodium', '66102', 1.38), service('lab-potassium', 'Potassium', 'Lab test', 'lab:potassium', '66103', 1.38),
@@ -112,6 +125,9 @@ export const seedAdminConfig = {
     service('proc-wound', 'Wound care by a nurse', 'Procedure', '', '3110', 15.8, { minutes: 20, required: 'Wound location; Dressing used', linked: 'Dressing pack, sterile' }),
     service('proc-physio', 'Physiotherapy session', 'Procedure', '', '7710', 22.1, { minutes: 30, resource: 'res-gym' }),
     service('proc-consult', 'Consultation by another specialist', 'Procedure', '', '3004', 28.9, { minutes: 30 }),
+    // SIM17: service orders coded by their own id (billing.js serviceRows); the chest drain uses its demo HIF code, an interpreter is not billed.
+    service('proc-chest-drain', 'Chest drain insertion', 'Procedure', 'procedure:services-chest-drain', '7133', 86.4, { codes: '7133; GAA10', minutes: 30 }),
+    service('proc-interpreter', 'Interpreter (not billed)', 'Procedure', 'procedure:services-interpreter', 'DEMOTLK', 0, { minutes: 30 }),
     service('medicine', 'Medicine administered in hospital', 'Medicine', 'medicine:*', '8000', 0),
     service('medicine-ceftriaxone', 'Ceftriaxone treatment day', 'Medicine', 'medicine:ceftriaxone', '8101', 9.6),
     service('rt-fraction', 'Radiotherapy fraction (demo)', 'Procedure', 'radiotherapy:fraction', '7501', 0),
@@ -147,10 +163,12 @@ export const seedAdminConfig = {
     { id: 'fld-fall-risk', label: 'Fall risk', form: 'Nursing admission assessment', type: 'Choice', options: 'Low; Medium; High', required: 'Yes', min: '', max: '', shownWhen: 'Always', code: '' },
     { id: 'fld-assessed', label: 'Assessed at', form: 'Nursing admission assessment', type: 'Date and time', options: '', required: 'No', min: '', max: '', shownWhen: 'Always', code: '' },
     { id: 'fld-ef', label: 'Ejection fraction (EF, %)', form: 'Echocardiography', type: 'Number', options: '', required: 'No', min: 0, max: 100, shownWhen: 'Always', code: 'LOCAL|EF' },
+    { id: 'fld-safeguarding', label: 'Safeguarding check', form: 'Admission anamnesis', type: 'Choice', options: 'No concerns; Concern: social worker and child protection informed', required: 'Yes', min: '', max: '', shownWhen: 'Children (under 18)', code: '' },
   ],
   incidentTypes: [
     ['inc-fall', 'Fall', 'Patient'], ['inc-pressure', 'Pressure ulcer', 'Care process'], ['inc-medication', 'Medication error', 'Medication'],
-    ['inc-identification', 'Wrong patient identification', 'Patient'], ['inc-infection', 'Wound infection', 'Infection'], ['inc-equipment', 'Equipment failure', 'Equipment'], ['inc-other', 'Other incident', 'Other'],
+    ['inc-identification', 'Wrong patient identification', 'Patient'], ['inc-infection', 'Wound infection', 'Infection'], ['inc-equipment', 'Equipment failure', 'Equipment'],
+    ['inc-aggression', 'Violence or aggression', 'Patient'], ['inc-self-harm', 'Self-harm', 'Patient'], ['inc-other', 'Other incident', 'Other'],
   ].map(([id, label, category]) => ({ id, label, category, validFrom: '', validTo: '' })),
   rules: [
     { id: 'rule-duplicate', label: 'Same service twice on one day', check: 'Duplicate on the same day', kind: 'Any', limit: '', level: 'Warn' },
@@ -417,7 +435,14 @@ export const incidentRelated = (record, orders = []) => [
   ...(record?.medications || []).toSorted((a, b) => Date.parse(b.start) - Date.parse(a.start)).map(item => ({ value: `medication:${item.id}`, label: `${item.name} · ${item.dose} · ${item.route} · ${item.frequency}` })),
   ...orders.filter(item => item.patientId === record?.patient.id).toReversed().map(item => ({ value: `order:${item.id}`, label: `${item.id} · ${panels.find(panel => panel.id === item.panelId)?.label || (item.testIds || []).map(id => tests[id]?.shortLabel || id).join(', ')}` })),
 ];
-export function draftIncident(input, { config, records, orders = [], now = getDemoNow() }) {
+export function incidentTime(value, referenceTime, invalidMessage = 'Choose when it happened, within the last 30 days.') {
+  const at = typeof value === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? Date.parse(value) : NaN;
+  const reference = Date.parse(referenceTime);
+  if (!Number.isFinite(at) || at > reference || at < reference - 30 * 86400000) fail(400, invalidMessage);
+  return new Date(at).toISOString();
+}
+
+export function draftIncident(input, { config, records, orders = [], entries = [], now = getDemoNow() }) {
   const type = (config.incidentTypes || []).find(item => item.id === input.typeId);
   if (!type || !activeOn(type, tallinnDate(now))) fail(400, 'Choose an incident type.');
   let patientId = null, encounterId = null, record = null;
@@ -427,13 +452,14 @@ export function draftIncident(input, { config, records, orders = [], now = getDe
     patientId = record.patient.id;
     if (input.encounterId) { if (!record.encounters.some(item => item.id === input.encounterId)) fail(400, 'Choose an encounter of this patient.'); encounterId = input.encounterId; }
   }
-  const at = typeof input.time === 'string' && /(?:Z|[+-]\d{2}:\d{2})$/.test(input.time) ? Date.parse(input.time) : NaN;
-  if (!Number.isFinite(at) || at > Date.parse(now) || at < Date.parse(now) - 30 * 86400000) fail(400, 'Choose when it happened, within the last 30 days.');
+  const time = incidentTime(input.time, now);
   if (!harmLevels.includes(input.harm)) fail(400, 'Choose the harm to the patient.');
   const description = cleanText(input.description, 2000, true) ?? fail(400, 'Describe what happened in at most 2000 characters.');
   const action = input.action === '' || input.action === undefined ? '' : cleanText(input.action, 1000, true) ?? fail(400, 'Immediate action can have at most 1000 characters.');
   // The unit defaults to the patient's ward or the encounter's location, so the reporter does not retype it.
   const unit = input.unit === undefined || input.unit === '' ? (record?.patient.location?.ward || record?.encounters.find(item => item.id === encounterId)?.location || null) : cleanText(input.unit, 100) ?? fail(400, 'The unit can have at most 100 characters.');
   const related = input.relatedId === undefined || input.relatedId === '' ? null : incidentRelated(record, orders).find(item => item.value === input.relatedId) ?? fail(400, 'Choose a medicine or order of this patient.');
-  return { typeId: type.id, type: type.label, patientId, encounterId, time: new Date(at).toISOString(), harm: input.harm, description, action, unit, related: related && { id: related.value, label: related.label } };
+  // SIM16: a report filed from a fall entry links to it, so the entry knows it was reported even when the time is edited.
+  const fallId = input.fallId === undefined || input.fallId === '' ? null : entries.find(item => item.id === input.fallId && item.kind === 'fall' && item.patientId === patientId)?.id ?? fail(400, 'Choose a fall of this patient.');
+  return { typeId: type.id, type: type.label, patientId, encounterId, time, harm: input.harm, description, action, unit, related: related && { id: related.value, label: related.label }, ...(fallId ? { fallId } : {}) };
 }

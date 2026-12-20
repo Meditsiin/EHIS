@@ -16,6 +16,12 @@
 .nu-details>summary {display:flex;align-items:center;gap:6px;list-style:none;cursor:pointer;color:var(--accent);font-size:.875rem;font-weight:550;padding-block:5px}
 .nu-details[open]>summary .icon {transform:rotate(180deg)}
 .nu-details[open]>summary {margin-bottom:6px}
+.nu-slot-group {display:flex;align-items:flex-start;flex-wrap:wrap;gap:4px 10px}
+.nu-slot-group>.nu-details {flex:1 1 16rem;min-width:0}
+.nu-slot-group summary {flex-wrap:wrap}
+.nu-task-slots {display:flex;flex-wrap:wrap;gap:4px 8px}
+.nu-task-slots>.nu-slot-group {flex-basis:100%}
+.nu-slot-instance {display:inline-flex;align-items:center;gap:4px}
 .nu-details .nu-answers+p {margin-top:12px}
 dialog:has(.note-form .nu-history) {width:min(1020px,calc(100vw - 32px))}
 .nu-history .nu-history-group {display:grid;gap:6px;margin:0;padding:8px 10px 10px;min-width:0;border:1px solid var(--line);border-radius:8px}
@@ -34,6 +40,7 @@ dialog:has(.note-form .nu-history) {width:min(1020px,calc(100vw - 32px))}
 .nu-totals table,.nu-hourly table {min-width:0;font-variant-numeric:tabular-nums}
 .nu-totals :is(td,th):not(:first-child),.nu-hourly :is(td,th):not(:first-child) {text-align:right}
 .nu-totals tr.nursing-total td {background:var(--surface-alt);font-weight:600}
+.nu-totals tr.nu-period th {text-align:left;font-weight:600;color:var(--muted);padding-top:10px}
 .nu-fluids li {padding-block:5px}
 .nu-shift {font-size:.8125rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .nu-shift strong {color:var(--text)}
@@ -72,8 +79,6 @@ dialog:has(.note-form .nu-history) {width:min(1020px,calc(100vw - 32px))}
   .nu-devices td:empty {display:none}
 }
 @container (max-width:34rem) {
-  .nursing-workspace .nursing-tabs {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;overflow:visible}
-  .nursing-tabs button {white-space:normal;padding-inline:4px;min-height:34px}
   .nu-totals :is(th,td),.nu-hourly :is(th,td) {padding:6px 3px;font-size:.75rem;white-space:normal}
   .nu-totals td:not(:first-child) {min-width:4rem}
   .nu-days {gap:4px}
@@ -189,6 +194,7 @@ ul.nursing-preparations {list-style:none;margin:0;padding:0;container-type:inlin
 .fs-hidden p {margin:6px 0;line-height:1.6}
 .monitoring-review {font-size:.8125rem;background:var(--accent-soft);border-radius:8px;line-height:1.5;overflow-wrap:anywhere}
 .flowsheet-panel .monitoring-review {border-radius:0}
+.flowsheet-panel .nu-bedside-safety {padding:7px 12px;border-bottom:1px solid var(--line);align-items:center}
 .monitoring-review summary {cursor:pointer;display:flex;align-items:center;gap:6px;padding:7px 12px;list-style:none;color:var(--accent);flex-wrap:wrap}
 .monitoring-review summary span {color:var(--muted);flex:1 1 12rem}
 .monitoring-review[open] summary .icon {transform:rotate(180deg)}

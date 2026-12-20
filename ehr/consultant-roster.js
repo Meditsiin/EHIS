@@ -1,8 +1,9 @@
 import { t, localeTag } from './i18n.js';
 import { getDemoNow, tallinnDate, tallinnMinute, addDays } from './model.js';
-import { h, r, icon, field, searchableSelect, footer, errorBox } from './views.js';
+import { h, r, icon, viewTabs, pageHeading, field, searchableSelect, footer, errorBox } from './views.js';
 import { staffPicker, staffPickerValues } from './staff-search.js';
 import { calendarNavigation, handleCalendarNavigation } from './scheduling.js';
+import { installTableScroll } from './table-scroll.js';
 import { referralSpecialties, referralRecipients } from './referrals.js';
 import { coverageView, sourceName } from './coverage-view.js';
 import { eligibleConsultant, eligibleCoordinator, leader, dutyWindow, onDuty, teamMembers, absent, dutyDate, scheduledDuty, substituteFor } from './consultation-coverage.js';
@@ -93,13 +94,13 @@ function monthGrid(app, rows, duties, date, now) {
     return `<tr class="${day === today ? 'consult-today' : weekend ? 'consult-weekend' : ''}"><th scope="row">${h(formatter.format(new Date(day)))}</th>${cells}</tr>`;
   }).join('');
   const month = new Intl.DateTimeFormat(localeTag(), {month:'long',year:'numeric',timeZone:'Europe/Tallinn'}).format(new Date(start));
-  return `<div class="consult-grid" data-month="${start}" tabindex="0"><table><thead><tr><th scope="col">${h(month)}</th>${header}</tr></thead><tbody>${body}</tbody></table></div>`;
+  return `<input type="range" class="table-scrollbar" min="0" value="0" aria-label="${h(t('Scroll through duties'))}" title="${h(t('Drag or use Shift + mouse wheel'))}"><div class="table-scroll consult-grid" data-month="${start}" data-keep-scroll="consult-grid:${start}" tabindex="0"><table><thead><tr><th scope="col">${h(month)}</th>${header}</tr></thead><tbody>${body}</tbody></table></div>`;
 }
 export function consultantRoster(app) {
   const view = ui(app), rows = rowsOf(app), now = view.page === 'now' && view.at || getDemoNow();
   const teams = rows.filter(row => row.kind === 'consultTeam');
-  const tabs = [['month','Month'],['now','On duty now'],['settings','Consultation coverage']];
-  const heading = `<div class="workspace-heading spread"><h1>${h(t('Hospital consultants'))}</h1><button class="secondary-button" data-action="refresh-worklist">${h(t('Refresh'))}</button><div class="segmented wrap">${tabs.map(([id,label]) => `<button data-roster-tab="${id}" aria-pressed="${view.page === id}">${h(t(label))}</button>`).join('')}</div></div>`;
+  const tabs = [['month','Month','calendar'],['now','On duty now','dutyPhone'],['settings','Consultation coverage','people']];
+  const heading = pageHeading(h(t('Hospital consultants')), viewTabs('roster-tab', tabs, view.page, 'Hospital consultants'), `<button class="secondary-button" data-action="refresh-worklist">${h(t('Refresh'))}</button>`);
   if (view.page === 'settings') return heading + coverageView(app);
   const duties = rows.filter(row => row.kind === 'consultDuty' && (!view.specialty || view.specialty === row.specialtyId)
     && (!view.scope || ['all','onCall'].includes(row.source) || (view.scope === 'ed') === ['emergency','ward:ed','unit:emergency'].includes(row.source)));
@@ -116,6 +117,10 @@ export function consultantRoster(app) {
   });
   const body = view.page === 'month' && duties.length ? monthGrid(app,rows,duties,view.date,now)
     : onDutyTable(app,rows,live,now);
+  if (view.page === 'month') queueMicrotask(() => {
+    const grid = document.querySelector('.consult-grid');
+    if (grid && !grid.dataset.scrollReady) { grid.dataset.scrollReady = '1'; installTableScroll(grid, {onResize:syncRosterHeader}); syncRosterHeader(); }
+  });
   // SIM13 1R1: a service with nobody on duty now (e.g. cardiology at night) takes requests through its doctors; name them.
   const unrostered = view.page === 'now' ? referralSpecialties.filter(item => !rows.some(row => row.kind === 'consultDuty' && row.specialtyId === item.id && onDuty(row, now)) && (!view.specialty || view.specialty === item.id)) : [];
   const others = unrostered.length ? `<p class="small muted">${h(t('No on-call duty; consultation requests go to the service doctors'))}: ${unrostered.map(item => `${r(item.label)} (${referralRecipients({ targetType: 'specialty', targetId: item.id }).map(id => nameOf(app, id)).join(', ')})`).join(' · ')}</p>` : '';
@@ -164,7 +169,13 @@ function slotEditor(app, dutyId, date) {
   dialog.querySelector('[data-restore-duty]')?.addEventListener('click',() => save(true));
   dialog.querySelector('#consult-slot').addEventListener('submit', event => { event.preventDefault(); save(false); });
 }
+// The page scrolls the month, so pin the date header below the sticky scrollbar.
+function syncRosterHeader() {
+  const grid = document.querySelector('.consult-grid');
+  if (grid) grid.style.setProperty('--consult-head-top', Math.max(0, grid.previousElementSibling.offsetHeight - grid.getBoundingClientRect().top) + 'px');
+}
 export function installConsultantRoster(app) {
+  globalThis.addEventListener?.('scroll', syncRosterHeader, {passive:true});
   const navigate = event => handleCalendarNavigation(event,'consult-roster', ({date}) => { ui(app).date = date; app.render(); });
   document.addEventListener('change',event => {
     if (navigate(event)) return;

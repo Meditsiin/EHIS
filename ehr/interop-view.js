@@ -19,7 +19,7 @@ import { activeEncounter } from './adt.js';
 import { outsidePanel } from './outside-records.js';
 import { mountDiagnostics } from './exchange-diagnostics.js';
 import { hasRestrictedDataAccess } from './data-access.js';
-import { allows } from './permissions.js';
+import { allows, isCareAssistant } from './permissions.js';
 
 let app = null, currentAttachment = null;
 const observationLabel = key => t(vitalSigns.find(sign => sign.id === key)?.label || key);
@@ -44,6 +44,7 @@ export function vaccinationList(patientId) {
   return { add, count: rows.length, html: rows.map(row => `<li>${r(row.vaccine)} · ${h(t('Dose no. {number}', { number: row.doseNumber }))}${row.doseMl != null ? ` · ${h(decimalText(row.doseMl))} mL` : ''}${row.site ? ` · ${r(row.site)}` : ''} · ${h(row.batch)} · ${app.stamp(row.givenAt || row.at)} · ${h(row.by)}</li>`).join('') };
 }
 export function nationalPortalLinks() {
+  if (app && isCareAssistant(user())) return '';
   return `<span class="patient-portals">
     <a class="secondary-button" href="${h(systemOf('tjt').launchUrl)}" target="_blank" rel="noopener noreferrer" title="${h(t('Open Health management dashboard (TJT)'))}">TJT <span aria-hidden="true">↗</span></a>
   </span>`;

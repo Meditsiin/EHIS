@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { withStaffPage } from './browser-ehr-partner-fixture.mjs';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 await withStaffPage(async ({ page, url, local, demoPassword }) => {
   const account = userId => ({ userId, password: demoPassword });
@@ -17,7 +18,7 @@ await withStaffPage(async ({ page, url, local, demoPassword }) => {
     if (tab.url() === 'about:blank') await tab.goto(url + '/');
     else await signIn('demo-andres');
     await tab.locator('.workarea-nav [data-care="patients"]').click();
-    await tab.locator('#patient-scope').selectOption('all');
+    await clickChartControl(tab.locator('[data-patient-scope="all"]'));
     await tab.locator('[data-patient="DEMO-2048"]').first().click();
     await tab.locator(chart).waitFor();
   }
@@ -227,8 +228,7 @@ await withStaffPage(async ({ page, url, local, demoPassword }) => {
   const second = await page.context().newPage();
   await open(second);
   await page.evaluate(() => sessionStorage.setItem('ehr.noteDraft.training', 'fictional'));
-  await second.locator('.user-menu').click();
-  await second.locator('[data-action="sign-out"]').click();
+  await second.locator('.header-actions [data-action="sign-out"]').click();
   await Promise.all([signedOut(page), signedOut(second)]);
   assert.equal(await page.evaluate(() => sessionStorage.getItem('ehr.noteDraft.training')), null);
   await page.goBack();
@@ -256,8 +256,7 @@ await withStaffPage(async ({ page, url, local, demoPassword }) => {
 
   await open(page);
   await page.route('**/api/ehr/session/end', route => route.abort(), { times: 2 });
-  await page.locator('.user-menu').click();
-  await page.locator('[data-action="sign-out"]').click();
+  await page.locator('.header-actions [data-action="sign-out"]').click();
   await page.locator('#staff-screen button').waitFor();
   await page.reload();
   await page.locator('#staff-screen button').waitFor();
@@ -270,7 +269,7 @@ await withStaffPage(async ({ page, url, local, demoPassword }) => {
   // An administrator moves a nurse to another department while her tab is inactive.
   await signIn('demo-piret');
   await page.locator('.workarea-nav [data-care="patients"]').click();
-  await page.locator('#patient-scope').selectOption('all');
+  await clickChartControl(page.locator('[data-patient-scope="all"]'));
   await page.locator('[data-patient="DEMO-2048"]').first().click();
   await page.locator(chart).waitFor();
   await page.locator('.user-menu').click();
@@ -292,8 +291,7 @@ await withStaffPage(async ({ page, url, local, demoPassword }) => {
     assert.equal(await page.locator('#detail-dialog[open]').count(), 0);
     const patient = (await local('/workspace')).records.find(row => row.patient.id === 'DEMO-2048');
     assert.equal(patient.restricted, true);
-    await page.locator('.user-menu').click();
-    await page.locator('[data-action="sign-out"]').click();
+    await page.locator('.header-actions [data-action="sign-out"]').click();
     await signedOut(page);
   } finally { await admin.close(); }
   console.log('Staff privacy: a change of department withdrew access before restoration.');

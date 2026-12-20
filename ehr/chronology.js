@@ -44,7 +44,9 @@ export function chronologyEvents(record, events, labResults = []) {
   for (const [sample, observations] of samples) add({ id: `recorded-results-${sample}`, encounterId: observations[0].encounterId, time: observations[0].time, type: 'laboratory', category: 'results', observationIds: observations.map(item => item.id), label: 'Laboratory results', detail: 'Recorded laboratory values', status: 'Recorded' });
   for (const report of record.imaging || []) {
     if (!['Final', 'Released', 'Amended'].includes(report.status)) continue;
-    if ([...rows.values()].some(event => event.reportId === report.id && !event.imagingOrderId)) continue;
+    // SIM17: like labs, an imaging order shows its signed report in its own entry, filed under results.
+    const ordered = [...rows.values()].find(event => event.reportId === report.id);
+    if (ordered) { if (ordered.imagingOrderId) ordered.category = 'results'; continue; }
     add({ id: `imaging-report-${report.id}`, encounterId: report.encounterId, time: report.time, type: 'imaging', category: 'results', reportId: report.id, label: report.title, detail: report.author || '', status: report.status });
   }
   for (const transition of record.careTransitions || []) {

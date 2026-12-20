@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
-import { findPatient, revealChartControl, selectStaff, selectOnlyChoice } from './browser-ehr-controls.mjs';
+import { findPatient, revealChartControl, selectStaff, selectOnlyChoice, openAdminView } from './browser-ehr-controls.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const directory = await createTestSite(path.join(tmpdir(), 'ehr-configuration-ui-'));
@@ -69,7 +69,7 @@ try {
   async function chart(id = 'DEMO-2048') {
     await navigation('.workarea-nav [data-care="patients"]'); await findPatient(page, id, () => actions++);
   }
-  async function admin(tab = 'catalogues') { await navigation('[data-action="administration"]'); await click(page.locator(`[data-admin-view="${tab}"]`)); }
+  async function admin(tab = 'catalogues') { await navigation('[data-action="administration"]'); await openAdminView(page, tab); }
   async function catalogue(key) { await admin(); const detail = page.locator(`[data-catalogue-id="${key}"]`); if (!await detail.locator('[data-adm-edit]').isVisible()) await click(detail.locator('summary')); await click(detail.locator('[data-adm-edit]')); }
   async function publishFields() {
     await admin(); const detail = page.locator('[data-catalogue-id="fields"]');
@@ -87,7 +87,7 @@ try {
     }
   }
   await check([184, 186], 'Patient search, overview, order, entry and medication view are timed in the browser', async () => {
-    await navigation('.workarea-nav [data-care="patients"]'); await select(page.locator('#patient-scope'), 'all');
+    await navigation('.workarea-nav [data-care="patients"]'); await click(page.locator('[data-patient-scope="all"]'));
     await timed('Patient search', async () => { await fill(page.locator('#patient-search'), '99000002048'); await page.locator('[data-patient="DEMO-2048"]').first().waitFor(); });
     await timed('Open overview', async () => { await click(page.locator('[data-patient="DEMO-2048"]').first()); await page.locator('.care-nav').waitFor(); });
     await click(page.locator('.care-nav [data-care="lab"]'));
@@ -209,7 +209,7 @@ try {
     const csvDownload = page.waitForEvent('download'); await click(page.locator('[data-rep-export-csv]')); const csv = await readFile(await (await csvDownload).path(), 'utf8'); assert.match(csv, /DEMO-2048/); assert.match(csv, /K80\.2/);
     await fill(page.locator('#rep-clinical-diagnosis'), ''); await page.locator('#rep-clinical-mine').uncheck(); await page.locator('#rep-clinical-aggregateOnly').check(); actions += 2; await click(page.locator('[data-rep-query]')); await page.getByText('Voodihõive (%)', { exact: true }).waitFor(); assert.equal(await page.locator('[data-rep-patient]').count(), 0);
     const aggregateDownload = page.waitForEvent('download'); await click(page.locator('[data-rep-export-query]')); const aggregate = JSON.parse(await readFile(await (await aggregateDownload).path(), 'utf8')); assert.deepEqual(aggregate.rows, []); assert.ok(aggregate.summary.occupancy.occupiedBedDays > 3); assert.ok(aggregate.summary.occupancy.percent > 0);
-    await navigation('[data-ops-module="help"]'); const download = page.waitForEvent('download'); await click(page.locator('[data-ops-downtime]')); const file = path.join(directory, 'offline.html'); await (await download).saveAs(file);
+    await navigation('[data-ops-module="help"]'); await page.locator('[data-ops-doc]').first().waitFor(); const download = page.waitForEvent('download'); await click(page.locator('[data-ops-downtime]')); const file = path.join(directory, 'offline.html'); await (await download).saveAs(file);
     const offline = await browser.newContext({ offline: true }); const view = await offline.newPage(); await view.goto(pathToFileURL(file).href); const body = await view.locator('body').innerText(); for (const text of ['Kirjutuskaitstud', ...(await workspace()).records.filter(record => !record.restricted).map(record => record.patient.name), 'Katkestusaja paberleht']) assert.ok(body.includes(text), text); assert.equal(await view.locator('script').count(), 0); await offline.close();
   });
   await check([156, 157], 'A provider transfer links cases; a rejected test invoice is corrected under the same ID', async () => {
@@ -233,6 +233,8 @@ try {
     } finally { await portal.close(); }
     const savedRule = page.waitForResponse(response => response.url().endsWith('/admin/interface-rules/lab-registry') && response.request().method() === 'PUT');
     await click(page.locator('[data-ix-rule="lab-registry"]')); assert.equal((await savedRule).status(), 200);
+    // the laboratory lead changes laboratory catalogues; an administrator grants the right.
+    await post('/admin/users/demo-anneli', { roles: ['laboratory'], admin: false, headOf: null, grants: ['manageLabCatalogues'], revokes: [], idleMinutes: null }, 'PUT');
     const lab = await staff('demo-anneli'); await click(lab.locator('[data-io-lab-tab="catalogues"]'));
     const catalogue = lab.locator('[data-io-catalogue="referenceRanges"]'); await click(catalogue.locator('xpath=ancestor::details[1]').locator('summary')); await click(catalogue);
     const range = lab.locator('[data-io-row]').filter({ has: lab.locator('[data-io-field="testId"] option[value="hb"]:checked') }).filter({ has: lab.locator('[data-io-field="sex"] option[value="Male"]:checked') });

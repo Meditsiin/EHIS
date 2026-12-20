@@ -137,7 +137,7 @@ async function clickControl(page, selector) {
 }
 async function openPatient(page, id) {
   await page.locator('.workarea-nav [data-care="patients"]').click();
-  await page.locator('#patient-scope').selectOption('all');
+  await clickChartControl(page.locator('[data-patient-scope="all"]'));
   await page.locator('#patient-search').fill('');
   await page.locator(`tbody [data-patient="${id}"]`).first().click();
 }
@@ -173,7 +173,7 @@ await r.task(1, async step => {
     await page.waitForTimeout(300);
     const toolbar = flat(await page.locator('section.panel:has(#patient-search)').innerText());
     step('UI: a personal code of a patient outside "My patients" is found, or the list says there are matches under All patients', await rows.count() > 0 || /all patients.*match|match.*all patients/i.test(toolbar.replace(/My patients \| My teams \| All patients/, '')), `default scope "My patients": ${await rows.count()} rows; shown: "${toolbar.slice(-90)}"`);
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('#patient-search').fill('Bennett 17.04.1968');
     await page.locator('tbody [data-patient="DEMO-2048"]').waitFor();
     step('UI: All patients, name with birth date shows one patient', await rows.count() === 1, flat(await rows.first().innerText()).slice(0, 80));
@@ -192,7 +192,7 @@ await r.task(1, async step => {
     step('UI: patient banner shows name, age and sex, personal code and location', /Maya Bennett/.test(banner) && /58 F/.test(banner) && /99000002048/.test(banner) && /Ward 4B/.test(banner), banner.slice(0, 120));
     const elena = await signIn('demo-eleri');
     await elena.page.locator('.workarea-nav [data-care="patients"]').click();
-    await elena.page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(elena.page.locator('[data-patient-scope="all"]'));
     await elena.page.locator(`tbody [data-patient="${otherId}"]`).first().click();
     const dialog = await elena.page.locator('dialog[open]').innerText().catch(() => '');
     step('UI: a chart outside the care relationship opens only after a reason that names the patient', /Maya Bennett/.test(dialog) && /reason/i.test(dialog), flat(dialog).slice(0, 110));
@@ -696,7 +696,7 @@ await r.task(18, async step => {
   response = await toomas(edRoute(entry, 'triage'), 'POST', { ...triage, wristband: id });
   entry = edEntry(response.data, id);
   const vitals = rec(response.data, id)?.vitals.find(item => item.id === entry?.visit.triage?.vitalsId);
-  step('Manchester triage category with the assessment and vitals is saved (observation set with NEWS2)', ok(response) && entry.visit.triage.level === 3 && Boolean(vitals), ok(response) ? `MTS level 3, NEWS2 ${entry.visit.triage.news2}, HR ${vitals?.values.heartRate}, status ${entry.visit.status}, ${(performance.now() - started).toFixed(0)} ms` : ev(response));
+  step('Manchester triage category with the assessment and vitals is saved (observation set with NEWS2)', ok(response) && entry.visit.triage.level === 3 && Boolean(vitals), ok(response) ? `MTS level 3, NEWS2 ${entry.visit.triage.score?.score}, HR ${vitals?.values.heartRate}, status ${entry.visit.status}, ${(performance.now() - started).toFixed(0)} ms` : ev(response));
   response = await toomas(edRoute(entry, 'triage'), 'POST', { expectedVersion: entry.visit.version, system: 'mts', level: 2, complaint: 'Chest pain', discriminator: 'Cardiac pain', wristband: id });
   entry = edEntry(response.data, id);
   const labels = rec(response.data, id)?.events.map(item => item.label) || [];

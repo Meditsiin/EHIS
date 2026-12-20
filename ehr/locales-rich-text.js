@@ -5,7 +5,7 @@ export default {
   'Use at most {count} characters.': 'Kasuta kuni {count} märki.',
   'Visual': 'Visuaalne',
   'Visual mode': 'Visuaalne režiim',
-  'Markdown mode': 'Markdown',
+  'Markdown mode': 'Lähtetekst',
   'Markdown source': 'Markdowni lähtekood',
   'Edit Markdown': 'Muuda Markdowni',
   'Bold': 'Paks kiri',

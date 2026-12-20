@@ -2,13 +2,18 @@
 // prescription-change notices, task priority and batch completion. Hooked into server/ehr-api.mjs.
 import { isDeepStrictEqual } from 'node:util';
 import { isAdmin } from '../ehr/care-teams.js';
-import { interventionSlots, interventionById } from '../ehr/nursing.js';
+import { canAssignPatientTask, canRecordAssessment } from '../ehr/permissions.js';
+import { interventionSlots, interventionById, taskOccurrenceLimit } from '../ehr/nursing.js';
 import { findIcd10 } from '../ehr/icd10.js';
 import { findScore, scoreCatalogue, recordedScore, editableScore, validateScoreDraft, calculateScore, parseCustomScore } from '../ehr/scores.js';
-import { defaultOverview, checkOverview, ehifResponse, draftBodyMark, legacyCases } from '../ehr/patient-case.js';
+import { defaultOverview, checkOverview, ehifResponse, draftBodyMark, legacyCases, pressureCategories, woundBeds, exudateLevels } from '../ehr/patient-case.js';
+import { authoredDocumentKinds } from '../ehr/documents.js';
 
 // SIM13 4F: a clinical pharmacist records risk scores (CHA2DS2-VASc, HAS-BLED) for the anticoagulation review.
-export const canScore = user => ['doctor', 'resident', 'nurse', 'physiotherapist', 'pharmacist'].includes(user?.role);
+// SIM16: a care assistant records no scores, body markers or tasks and is not given tasks (server/ehr-support.mjs careAssistantRoute).
+export const canScore = canAssignPatientTask;
+// SIM16: the social worker (based on physiotherapist) takes and hands over work items but records no scores.
+export const recordsScores = canRecordAssessment;
 export const taskPriorities = ['High', 'Normal', 'Low'];
 
 export function createPatientCase(db, { fail, fields, text, change, currentTime, nextId, roleRequired, saveDetail, saveTask, post, people, notice }) {
@@ -65,11 +70,11 @@ export function createPatientCase(db, { fail, fields, text, change, currentTime,
         if (!canScore(user)) fail(403, 'Only clinical staff assign patient work items.');
         fields(body, ['patientId', 'assignedTo', 'label', 'body', 'dueAt', 'priority', 'repeat', 'scoreId', 'source']);
         const record = recordOf(snapshot, body.patientId), target = people().find(person => person.id === body.assignedTo);
-        if (!target || !canScore(target)) fail(400, 'Choose a clinical staff member.');
+        if (!target || !canScore(target) || (body.scoreId && !recordsScores(target))) fail(400, 'Choose a clinical staff member.');
         const label = text(body.label, 'Task', 120), detail = body.body ? text(body.body, 'Task details', 1000, true) : '';
         const due = Date.parse(body.dueAt), now = Date.parse(currentTime()), repeat = body.repeat || { count: 1, everyHours: 24 };
         if (!Number.isFinite(due) || due < now - 7 * 86400000 || due > now + 90 * 86400000) fail(400, 'Choose a task time within the last week or next 90 days.');
-        if (!['High', 'Normal', 'Low'].includes(body.priority || 'Normal') || !Number.isInteger(repeat.count) || repeat.count < 1 || repeat.count > 14 || ![1, 2, 4, 6, 8, 12, 24].includes(repeat.everyHours)) fail(400, 'Choose a priority and 1 to 14 occurrences every 1 to 24 hours.');
+        if (!['High', 'Normal', 'Low'].includes(body.priority || 'Normal') || !Number.isInteger(repeat.count) || repeat.count < 1 || ![1, 2, 4, 6, 8, 12, 24].includes(repeat.everyHours) || repeat.count > taskOccurrenceLimit(repeat.everyHours)) fail(400, 'Choose a priority, an interval of 1 to 24 hours and no more occurrences than the interval allows.');
         const definition = body.scoreId && findScore(config().scores, body.scoreId);
         if (body.scoreId && (!definition || config().scores.disabled.includes(definition.id))) fail(400, 'Choose an enabled score.');
         let source = null;
@@ -104,7 +109,7 @@ export function createPatientCase(db, { fail, fields, text, change, currentTime,
         if (current.status !== 'open' || (current.assignedTo !== user.id && current.assignedById !== user.id)) fail(403, 'Only the assignee or requester hands over an open work item.');
         versionOf(current, body, 'work item');
         const target = people().find(person => person.id === body.assignedTo);
-        if (!target || !canScore(target) || target.id === current.assignedTo || current.kind === 'nursing' && target.role !== 'nurse' || current.kind === 'review' && !['doctor', 'resident'].includes(target.role) || current.kind === 'physiotherapy' && target.role !== 'physiotherapist') fail(400, 'Choose another clinical staff member with the required role.');
+        if (!target || !canScore(target) || (current.kind === 'score' && !recordsScores(target)) || target.id === current.assignedTo || current.kind === 'nursing' && target.role !== 'nurse' || current.kind === 'review' && !['doctor', 'resident'].includes(target.role) || current.kind === 'physiotherapy' && target.role !== 'physiotherapist') fail(400, 'Choose another clinical staff member with the required role.');
         const after = { ...current, assignedTo: target.id, handover: { from: user.name, to: target.name, at: currentTime(), reason: reason(body.reason) }, version: current.version + 1 };
         saveTask.run(after.id, JSON.stringify(after));
         if (target.id !== user.id) notice(target.id, 'New task assigned', after.id);
@@ -112,8 +117,8 @@ export function createPatientCase(db, { fail, fields, text, change, currentTime,
       }
       if (method === 'POST' && route === '/scores') {
         roleRequired(role, 'clinician');
-        if (!canScore(user)) fail(403, 'Your staff role cannot record scores.');
-        fields(body, ['patientId', 'encounterId', 'scoreId', 'values', 'revision', 'correction', 'taskId']);
+        if (!recordsScores(user)) fail(403, 'Your staff role cannot record scores.');
+        fields(body, ['patientId', 'encounterId', 'scoreId', 'values', 'revision', 'correction', 'taskId', 'time']);
         const record = recordOf(snapshot, body.patientId), definition = findScore(config().scores, body.scoreId);
         if (definition && body.revision !== undefined && body.revision !== (definition.revision || 0)) fail(409, 'This score changed. Reopen it and check the answers.');
         if (!definition || config().scores.disabled.includes(definition.id)) fail(400, 'Choose an enabled score.');
@@ -127,7 +132,16 @@ export function createPatientCase(db, { fail, fields, text, change, currentTime,
           if (body.correction.total === result.total) fail(400, 'The corrected result equals the calculated one.');
           correction = { total: body.correction.total, reason: reason(body.correction.reason) };
         }
-        const item = { id: `SCORE-${String(nextId('score')).padStart(6, '0')}`, patientId: record.patient.id, encounterId: body.encounterId, scoreId: definition.id, revision: definition.revision || 0, label: definition.label, values: body.values, ...result, correction, by: user.name, byId: user.id, at: currentTime(), status: 'Recorded', version: 1 };
+        // A score may be timed when it was assessed (up to 24 h back); recordedAt keeps the save time.
+        const now = currentTime();
+        let at = now;
+        if (body.time != null) {
+          const instant = typeof body.time === 'string' ? Date.parse(body.time) : NaN;
+          if (instant > Date.parse(now) + 60000) fail(400, 'The time cannot be in the future.');
+          if (!Number.isFinite(instant) || instant < Date.parse(now) - 86400000) fail(400, 'Choose a time within the last 24 hours.');
+          at = new Date(instant).toISOString();
+        }
+        const item = { id: `SCORE-${String(nextId('score')).padStart(6, '0')}`, patientId: record.patient.id, encounterId: body.encounterId, scoreId: definition.id, revision: definition.revision || 0, label: definition.label, values: body.values, ...result, correction, by: user.name, byId: user.id, at, recordedAt: now, status: 'Recorded', version: 1 };
         const task = body.taskId && snapshot.tasks.find(task => task.id === body.taskId && task.kind === 'score' && task.patientId === item.patientId && task.scoreId === item.scoreId);
         if (body.taskId && (!task || task.assignedTo !== user.id || task.status !== 'open' || Date.parse(task.dueAt) > Date.parse(currentTime()) + 60000)) fail(409, 'Choose a due score assessment assigned to you.');
         save(writeScore, item);
@@ -150,7 +164,7 @@ export function createPatientCase(db, { fail, fields, text, change, currentTime,
       const scoreNote = route.match(/^\/scores\/([^/]+)\/note$/);
       if (method === 'POST' && scoreNote) {
         roleRequired(role, 'clinician'); fields(body, ['expectedVersion']);
-        if (!canScore(user)) fail(403, 'Your staff role cannot record scores.');
+        if (!recordsScores(user)) fail(403, 'Your staff role cannot record scores.');
         const item = rows(readScores).find(row => row.id === scoreNote[1]) || fail(404, 'The score was not found.');
         versionOf(item, body, 'score');
         if (item.status === 'Entered in error' || item.noteId) fail(409, 'This score is already in a note or marked as entered in error.');
@@ -160,7 +174,7 @@ export function createPatientCase(db, { fail, fields, text, change, currentTime,
           const answer = field.options ? field.options[value]?.[1] : value == null ? null : String(value) + (field.unit ? ' ' + field.unit : '');
           return answer == null ? '' : `${field.label}: ${answer}`;
         }).filter(Boolean).join('\n');
-        const changes = [post('/notes', { patientId: item.patientId, encounterId: item.encounterId, kind: user.role === 'nurse' ? 'nursing' : user.role === 'physiotherapist' ? 'physiotherapy' : 'clinical', body: `${item.label}: ${item.correction?.total ?? item.total}\n${item.band || ''}\n${answers}` }, user)].flat();
+        const changes = [post('/notes', { patientId: item.patientId, encounterId: item.encounterId, kind: user.role === 'nurse' ? 'nursing' : user.role === 'physiotherapist' ? authoredDocumentKinds(user.role, user.roles)[0] : 'clinical', body: `${item.label}: ${item.correction?.total ?? item.total}\n${item.band || ''}\n${answers}` }, user)].flat();
         const note = changes.find(entry => entry.entityType === 'note')?.after;
         const after = { ...item, noteId: note.id, version: item.version + 1 }; save(writeScore, after);
         return [...changes, change('score.added-to-note', 'score', item.id, item.patientId, item, after)];
@@ -257,7 +271,7 @@ export function createPatientCase(db, { fail, fields, text, change, currentTime,
       }
       if (method === 'POST' && route === '/body-marks') {
         roleRequired(role, 'clinician');
-        if (!canScore(user)) fail(403, 'Your staff role cannot add body diagram markers.');
+        if (!recordsScores(user)) fail(403, 'Your staff role cannot add body diagram markers.');
         fields(body, ['patientId', 'encounterId', 'view', 'x', 'y', 'kind', 'comment']);
         const record = recordOf(snapshot, body.patientId);
         let draft;
@@ -269,15 +283,18 @@ export function createPatientCase(db, { fail, fields, text, change, currentTime,
       const measuredMark = route.match(/^\/body-marks\/([^/]+)\/measurement$/);
       if (method === 'POST' && measuredMark) {
         roleRequired(role, 'clinician');
-        if (!canScore(user)) fail(403, 'Only clinical staff document wound measurements.');
-        fields(body, ['expectedVersion', 'lengthCm', 'widthCm', 'depthCm', 'time', 'note']);
+        if (!recordsScores(user)) fail(403, 'Only clinical staff document wound measurements.');
+        fields(body, ['expectedVersion', 'lengthCm', 'widthCm', 'depthCm', 'time', 'note', 'category', 'woundBed', 'exudate']);
         const current = rows(readMarks).find(mark => mark.id === measuredMark[1]) || fail(404, 'The marker was not found.');
         versionOf(current, body, 'marker');
         if (current.status !== 'Active' || !['Wound', 'Pressure ulcer'].includes(current.kind)) fail(409, 'Choose an active wound or pressure ulcer.');
         for (const key of ['lengthCm', 'widthCm', 'depthCm']) if (!Number.isFinite(body[key]) || body[key] < 0 || body[key] > 100) fail(400, 'Enter wound dimensions from 0 to 100 cm.');
         const at = Date.parse(body.time);
         if (!Number.isFinite(at) || at > Date.parse(currentTime()) + 60000 || at < Date.parse(currentTime()) - 7 * 86400000) fail(400, 'Choose a wound assessment time within the last week.');
-        const observation = { lengthCm: body.lengthCm, widthCm: body.widthCm, depthCm: body.depthCm, time: new Date(at).toISOString(), note: body.note ? text(body.note, 'Note', 500) : '', by: user.name, byId: user.id };
+        if (body.category != null && (current.kind !== 'Pressure ulcer' || !pressureCategories.includes(body.category))) fail(400, 'Choose a pressure injury category.');
+        if (body.woundBed != null && !woundBeds.includes(body.woundBed)) fail(400, 'Choose the wound bed from the list.');
+        if (body.exudate != null && !exudateLevels.includes(body.exudate)) fail(400, 'Choose the exudate from the list.');
+        const observation = { lengthCm: body.lengthCm, widthCm: body.widthCm, depthCm: body.depthCm, ...(body.category != null ? { category: body.category } : {}), ...(body.woundBed != null ? { woundBed: body.woundBed } : {}), ...(body.exudate != null ? { exudate: body.exudate } : {}), time: new Date(at).toISOString(), note: body.note ? text(body.note, 'Note', 500) : '', by: user.name, byId: user.id };
         const after = { ...current, measurements: [...(current.measurements || []), observation], version: current.version + 1 };
         save(writeMark, after);
         return change('body-mark.measured', 'bodyMark', after.id, after.patientId, current, after);
@@ -285,7 +302,7 @@ export function createPatientCase(db, { fail, fields, text, change, currentTime,
       match = route.match(/^\/body-marks\/([^/]+)\/remove$/);
       if (method === 'POST' && match) {
         roleRequired(role, 'clinician');
-        if (!canScore(user)) fail(403, 'Your staff role cannot remove body diagram markers.');
+        if (!recordsScores(user)) fail(403, 'Your staff role cannot remove body diagram markers.');
         fields(body, ['expectedVersion', 'reason']);
         const current = rows(readMarks).find(item => item.id === match[1]) || fail(404, 'The marker was not found.');
         versionOf(current, body, 'marker');

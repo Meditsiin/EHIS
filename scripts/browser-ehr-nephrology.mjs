@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { demoPassword } from '../server/ehr-security.mjs';
+import { clickChartControl } from './browser-ehr-controls.mjs';
 
 const repository = fileURLToPath(new URL('../', import.meta.url));
 const directory = await createTestSite(path.join(tmpdir(), 'ehr-nephrology-browser-'));
@@ -51,7 +52,7 @@ try {
       const target = page.locator('.workarea-nav [data-care="patients"]');
       if (!await target.isVisible()) await page.locator('[data-action="open-sidebar"]').click();
       await target.click();
-      await page.locator('#patient-scope').selectOption('all');
+      await clickChartControl(page.locator('[data-patient-scope="all"]'));
       await page.locator(`[data-patient="${patientId}"]`).first().click();
       await page.locator('.care-nav [data-care="specialties"]').click();
       await page.locator(`[data-spc-hub="${group}"]`).first().click();

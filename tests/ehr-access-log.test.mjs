@@ -137,6 +137,12 @@ test('a reason is needed outside the care team and the current ward', () => {
   assert.equal(needsAccessReason({ id: 'demo-andres', wardId: '3a' }, record(maya), context), false, 'Care team member');
   assert.equal(needsAccessReason({ id: 'demo-piret', wardId: '4b' }, record(maya), context), false, 'Works on the patient’s ward');
   assert.equal(needsAccessReason({ id: 'demo-piret', wardId: '4a' }, record(maya), context), true);
+  // The infection control nurse works hospital-wide without a ward, but only for patients now in hospital.
+  const signe = { id: 'demo-infection-nurse', role: 'nurse', specialty: 'Infection control' };
+  assert.equal(needsAccessReason(signe, record(maya), context), false, 'Any inpatient');
+  const outpatient = patientRecords.find(item => item.patient.location?.setting === 'Outpatient');
+  assert.equal(needsAccessReason(signe, outpatient, context), true, 'Not outpatients');
+  assert.equal(needsAccessReason({ ...signe, specialty: 'Wound care' }, record(maya), context), true, 'Other specialist nurses need a consultation or reason');
   // Doctors cover their department. Nursing responsibility follows the physical ward.
   assert.equal(needsAccessReason({ id: 'demo-piret', role: 'nurse', wardId: '4a' }, record(maya), context), true);
   for (const role of ['doctor', 'resident']) assert.equal(needsAccessReason({ id: 'demo-piret', role, wardId: '4a' }, record(maya), context), false, role);
@@ -308,7 +314,7 @@ test('a reason given during one hospital stay does not carry over to the next', 
   assert.equal(log.reasonGivenSince(maya, 'demo-eleri', 0, 'current'), false, 'The access is the person’s own');
 });
 
-test('a clinician who treated the patient opens the chart after discharge without a reason (SIM13 5C8)', async () => {
+test('a clinician who treated the patient opens the chart after discharge without a reason', async () => {
   const app = await fixture();
   try {
     const alex = await app.as(), cardiologist = await app.as('demo-peeter'), colleague = await app.as('demo-merle');
@@ -382,5 +388,108 @@ test('only administrators see the access log', async () => {
     // Without a session nothing is logged.
     const response = await fetch(`${app.origin}/api/ehr/patients/${maya}/access`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     assert.equal(response.status, 401);
+  } finally { await app.close(); }
+});
+
+test('release of information needs the export right and logs recipient, legal basis and documents; the records office opens a chart for release', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana'), office = await app.as('demo-records');
+    const record = (await doctor('/workspace')).data.records.find(item => item.patient.id === maya);
+    const scope = record.notes.filter(note => note.status !== 'Voided').slice(0, 2).map(note => note.id);
+    const recipient = 'Fictional County Police, officer J. Example';
+    const release = (user, body) => user(`/patients/${maya}/disclosure`, 'POST', { action: 'released', recipient, basis: 'Police request', scope, ...body });
+    assert.equal((await release(nurse, {})).status, 403, 'A nurse has no export right');
+    for (const body of [{ basis: 'Curiosity' }, { scope: [scope[0], scope[0]] }]) assert.equal((await release(doctor, body)).status, 400, JSON.stringify(body));
+    assert.equal((await release(doctor, {})).status, 200);
+    assert.equal((await app.open(office, maya, { kind: 'unknown' })).status, 400);
+    assert.equal((await app.open(office, maya, { kind: 'release', text: 'Police request 12/2027' })).status, 200);
+    assert.equal((await office('/tasks', 'POST', { patientId: maya, assignedTo: 'demo-katrin', label: 'Check the record', priority: 'Normal' })).status, 403, 'The records office assigns no tasks');
+    assert.equal((await office('/scores', 'POST', { patientId: maya, encounterId: 'current', scoreId: 'nrs2002', values: {} })).status, 403);
+    const entries = (await doctor(`/admin/audit?types=access&patient=${maya}`)).data.entries;
+    assert.deepEqual(entries.filter(entry => entry.action === 'record.released').map(entry => [entry.after.recipient, entry.after.basis, entry.after.scope, entry.userId]), [[recipient, 'Police request', scope, 'demo-andres']]);
+    assert.ok(entries.some(entry => entry.userId === 'demo-records' && entry.after?.reason === 'release' && entry.after.detail === 'Police request 12/2027'));
+  } finally { await app.close(); }
+});
+
+test('patient consent cannot release records to a contact the patient refused, and the release dialog lists earlier releases', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), nurse = await app.as('demo-jaana');
+    const saved = await doctor(`/patients/${maya}/details/contacts`, 'PUT', { value: [{ name: 'Kaido Example', role: 'Contact person', relation: 'Former partner', phone: '+000 5550 3302', information: 'No' }] });
+    assert.equal(saved.status, 200, saved.data.error);
+    const scope = [(await doctor('/workspace')).data.records.find(item => item.patient.id === maya).notes.find(note => note.status !== 'Voided').id];
+    const release = (recipient, basis) => doctor(`/patients/${maya}/disclosure`, 'POST', { action: 'released', recipient, basis, scope });
+    for (const recipient of ['Kaido Example', 'kaido example, former partner', 'Kaido']) assert.equal((await release(recipient, 'Patient consent')).status, 400, recipient);
+    assert.equal((await release('Kaido Example', 'Court order')).status, 200, 'A court order still allows the release');
+    assert.equal((await release('Fictional insurer', 'Patient consent')).status, 200);
+    assert.equal((await nurse(`/patients/${maya}/disclosure`)).status, 403);
+    const { releases } = (await doctor(`/patients/${maya}/disclosure`)).data;
+    assert.deepEqual(releases.map(item => [item.after.recipient, item.after.basis]), [['Fictional insurer', 'Patient consent'], ['Kaido Example', 'Court order']]);
+  } finally { await app.close(); }
+});
+
+test('release of information covers specialty records for a court application and logs a refused police request without documents', async () => {
+  const app = await fixture();
+  try {
+    const doctor = await app.as('demo-andres'), office = await app.as('demo-records');
+    assert.equal((await app.open(office, maya, { kind: 'release', text: 'Court application' })).status, 200);
+    const release = body => office(`/patients/${maya}/disclosure`, 'POST', { action: 'released', recipient: 'Fictional County Court (demo)', basis: 'Court application', scope: ['SPC-MAYA-DIET'], ...body });
+    assert.equal((await release({})).status, 200, 'a specialty record is releasable');
+    const refusal = { recipient: 'Fictional prefecture, investigator J. Example, case 0000', basis: 'Police request', scope: [], decision: 'Refused: no court order or patient consent' };
+    for (const body of [{ ...refusal, decision: undefined }, { ...refusal, basis: 'Court order' }]) assert.equal((await release(body)).status, 400, JSON.stringify(body));
+    assert.equal((await release(refusal)).status, 200);
+    const entries = (await doctor(`/admin/audit?types=access&patient=${maya}`)).data.entries.filter(entry => entry.action === 'record.released');
+    assert.ok(entries.every(entry => entry.role === 'records-office'), 'The access event must distinguish records staff from physiotherapists');
+    assert.deepEqual(entries.map(entry => [entry.after.basis, entry.after.scope, entry.after.decision]), [['Police request', [], refusal.decision], ['Court application', ['SPC-MAYA-DIET'], undefined]]);
+    // The records office cannot release a psychiatric note it may not read.
+    const written = await doctor('/notes', 'POST', { patientId: maya, encounterId: 'current', kind: 'psychiatry', body: 'Low mood, no psychotic symptoms.' });
+    assert.equal(written.status, 200, written.data.error);
+    const noteId = written.data.records.find(record => record.patient.id === maya).notes.find(note => note.kind === 'psychiatry').id;
+    assert.equal((await release({ scope: [noteId] })).status, 400);
+    const doctorRelease = basis => doctor(`/patients/${maya}/disclosure`, 'POST', { action: 'released', recipient: refusal.recipient, basis, scope: [noteId] });
+    assert.equal((await doctorRelease('Police request')).status, 403, 'A request alone cannot release an identified psychiatric record');
+    assert.equal((await doctorRelease('Court order')).status, 200);
+    const released = (await doctor(`/admin/audit?types=access&patient=${maya}`)).data.entries.filter(row => row.after?.scope?.includes(noteId));
+    assert.deepEqual(released.map(row => row.after.basis), ['Court order']);
+  } finally { await app.close(); }
+});
+
+test('a verified patient can receive a dates-only stay certificate without wider document release', async () => {
+  const app = await fixture();
+  try {
+    const office = await app.as('demo-records'), nurse = await app.as('demo-jaana');
+    const path = '/patients/' + maya, preview = path + '/stay-certificate';
+    assert.equal((await office(preview)).status, 403);
+    assert.equal((await nurse(preview)).status, 403);
+    assert.equal((await app.open(office, maya, { kind: 'release' })).status, 200);
+    const response = await office(preview);
+    assert.equal(response.status, 200, response.data.error);
+    const name = patientRecords.find(record => record.patient.id === maya).patient.name, hospital = 'Taara Regional Hospital';
+    const stay = { encounterId: 'previous', from: '2026-09-11', until: '2026-09-14' };
+    assert.deepEqual(response.data, { name, hospital, stays: [stay] });
+    const details = { action: 'stay-certificate', name, hospital, ...stay, verified: true };
+    const issue = (change = {}, user = office, id = maya) => user('/patients/' + id + '/disclosure', 'POST', { ...details, ...change });
+    assert.equal((await issue({}, nurse)).status, 403);
+    assert.equal((await issue({}, office, nora)).status, 403);
+    assert.equal((await office(preview, 'GET', undefined, { 'X-EHR-Hospital': 'lakeside' })).status, 403);
+    for (const change of [{ verified: false }, { encounterId: 'current' }, { encounterId: 'unknown' }, { recipient: 'Relative' }, { scope: ['note'] }]) {
+      assert.equal((await issue(change)).status, 400);
+    }
+    assert.equal((await issue({ until: '2026-09-15' })).status, 409);
+    assert.equal((await issue({ name: 'Different person' })).status, 409);
+    const printed = await issue();
+    assert.equal(printed.status, 200, printed.data.error);
+    assert.deepEqual(printed.data, { name, hospital, from: stay.from, until: stay.until, issued: '2026-12-04' });
+    const { releases } = (await office(path + '/disclosure')).data;
+    assert.equal(releases.length, 1);
+    const { after } = releases[0];
+    assert.deepEqual([after.recipient, after.basis, after.scope, after.verified], [name, 'Patient consent', ['stay-certificate/previous'], true]);
+    const doctor = await app.as('demo-andres');
+    const closed = await doctor(path + '/encounters/current/discharge', 'POST', { destination: 'Home', confirmWarnings: true });
+    assert.equal(closed.status, 200, closed.data.error);
+    assert.equal((await app.open(office, maya, { kind: 'release' })).status, 200);
+    const latest = (await office(preview)).data.stays.find(row => row.encounterId === 'current');
+    assert.equal(latest.until, '2026-12-04', 'Available immediately under a fixed demo clock');
   } finally { await app.close(); }
 });

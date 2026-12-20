@@ -11,7 +11,7 @@ import { chromium } from 'playwright';
 import { demoPassword } from '../server/ehr-security.mjs';
 import { PostgresDatabase } from '../server/ehr-postgres.mjs';
 import { createAi } from '../server/ehr-ai.mjs';
-import { clickChartControl } from './browser-ehr-controls.mjs';
+import { clickChartControl, openAdminView } from './browser-ehr-controls.mjs';
 
 const directory = await createTestSite(path.join(tmpdir(), 'ehr-ai-browser-'));
 const server = spawn(process.execPath, ['scripts/serve.mjs', '--port', '0'], {
@@ -63,7 +63,18 @@ try {
         failNextChat = false;
         return route.fulfill({ status: 503, json: { error: 'The AI service is busy. Wait a moment and try again.' } });
       }
-      if (text === 'Show lab results') answers.chat = { message: 'Open the lab tab.', action: 'show-view', values: [{ field: 'view', value: 'all' }] };
+      const shortcut = { 'Kuidas ühendada patsiendi topeltkirjeid?': 'admin:duplicates', 'Review duplicate': 'duplicate',
+        'Kuidas lisan residendi ravimeeskonda?': 'care-teams', 'Create team': 'new-team',
+        'Assign this patient': 'care-assignment', 'Give temporary access': 'temporary-access',
+        'Where are the scores?': 'scores', 'Open lab order': 'labs', 'Open specialty records': 'tab:specialties',
+        'Show dialysis': 'specialty:dialysis', 'Open Child-Pugh': 'score:childpugh', 'Submit merge': 'merge', 'Open duplicates': 'admin:duplicates' }[text];
+      if (shortcut) answers.chat = { message: 'Review first.', action: 'open', values: [{ field: 'target', value: shortcut }] };
+      else if (text === 'Draft imaging') answers.chat = { message: 'Review first.', action: 'order-imaging', values: [
+        { field: 'study', value: 'imaging-xr' }, { field: 'img-region', value: 'chest' }, { field: 'img-question', value: 'Example indication' }] };
+      else if (text === 'Draft referral') answers.chat = { message: 'Review first.', action: 'refer', values: [
+        { field: 'referral-target', value: 'specialty:cardiology' }, { field: 'referral-question', value: 'Example question' }] };
+      else if (text === 'Draft task') answers.chat = { message: 'Review first.', action: 'task', values: [{ field: 'pc-task-label', value: 'Example task' }] };
+      else if (text === 'Show lab results') answers.chat = { message: 'Open the lab tab.', action: 'show-view', values: [{ field: 'view', value: 'all' }] };
       else if (text === 'What changed?') answers.chat = { message: 'Example answer', sources: [{ label: 'Background', fields: { allergies: ['Penicillin'] } }], action: 'open-patient', values: [] };
       else if (text === 'Draft entry') answers.chat = { message: 'Review the note.', action: 'new-note', values: [{ field: 'note-body', value: 'Draft for review' }] };
       else if (!text.includes('transport')) answers.chat = { message: 'Example answer', action: 'open-patient', values: [] };
@@ -78,7 +89,7 @@ try {
   const administration = page.locator('[data-action="administration"]');
   if (!await administration.isVisible()) await page.locator('[data-action="open-sidebar"]').click();
   await administration.click();
-  await page.locator('[data-admin-view="settings"]').click();
+  await openAdminView(page, 'settings');
   const edit = key => page.locator(`[data-admin-edit="setting:${key}"]`);
   const picker = page.locator('#admin-field-value');
   assert.equal(await edit('aiModel').count(), 0);
@@ -127,7 +138,7 @@ try {
     assert.ok(options.every(([id, label]) => id.startsWith(family) && label.includes('EKI')));
     await page.locator('[data-action="admin-cancel"]').click();
   }
-  await page.locator('[data-admin-view="roles"]').click();
+  await openAdminView(page, 'roles');
   await page.locator('[data-role-edit="doctor"]').click();
   await page.locator('details:has(#role-chat-effort) summary').click();
   await page.locator('[name="role-chat-model"][value="claude-opus-5-5"]').check();
@@ -169,6 +180,21 @@ try {
   await threads.click();
   assert.equal(await page.locator('#chat-input').inputValue(), 'Kuidas leida analüüside tulemusi?');
   await chatPanel.screenshot({ path: 'artifacts/ehr-ai-chat-et.png' });
+  await page.locator('#chat-clear').click();
+  await page.locator('[data-chat-example]', { hasText: 'topeltkirjeid' }).click();
+  await page.locator('#chat-input').press('Enter');
+  const shortcut = page.locator('[data-chat-action="open"]');
+  await shortcut.waitFor();
+  assert.match(await shortcut.innerText(), /Haldus → Võimalikud topeltkirjed/);
+  assert.ok(await shortcut.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await shortcut.click();
+  await page.locator('[data-admin-group="safety"][aria-pressed=true]').waitFor();
+  assert.ok(await chatPanel.isVisible());
+  await page.locator('#chat-input').fill('Kuidas lisan residendi ravimeeskonda?');
+  await page.locator('#chat-input').press('Enter');
+  await shortcut.filter({ hasText: 'Patsiendiloend → Ravimeeskonnad' }).click();
+  await page.locator('.care-team-settings[open] [data-edit-team=""]').waitFor();
+  assert.ok(await chatPanel.isVisible());
   await checkChatSize(820, 1024);
   await checkChatSize(1400, 1000);
   await page.locator('#chat-tuck').click();
@@ -178,7 +204,7 @@ try {
     await page.reload();
     await page.locator('.user-menu').waitFor();
     await page.locator('.workarea-nav [data-care="patients"]').click();
-    await page.locator('#patient-scope').selectOption('all');
+    await clickChartControl(page.locator('[data-patient-scope="all"]'));
     await page.locator('[data-patient="DEMO-2048"]').first().click();
     if (await page.locator('#access-form').count()) {
       await page.locator('[name="access-reason"][value="treatment"]').check();
@@ -521,6 +547,36 @@ try {
   await threads.filter({ hasText: 'Draft entry' }).click();
   assert.equal(await page.locator('.chat-answer').count(), 6, 'The full transcript outlasts the model context');
   await page.locator('#chat-clear').click();
+  await ask('Submit merge');
+  assert.equal(await page.locator('[data-chat-action]').count(), 0, 'Unknown immediate actions are discarded');
+  await ask('Open specialty records');
+  await shortcut.click();
+  await page.locator('.care-nav [data-care="specialties"][aria-current]').waitFor();
+  assert.ok(await chatPanel.isVisible());
+  await ask('Show dialysis');
+  await shortcut.click();
+  await page.locator('#workspace h1', { hasText: 'Dialysis' }).waitFor();
+  writes.length = 0;
+  for (const [question, selector, expected] of [
+    ['Where are the scores?', '#pc-score-search'], ['Open Child-Pugh', '#pc-score-form[data-score="childpugh"]'],
+    ['Open lab order', '[data-action="confirm-order"]'],
+    ['Create team', '#team-form'], ['Assign this patient', '#care-form[data-for="DEMO-2048"]'],
+    ['Give temporary access', '#grant-access-form'],
+    ['Draft referral', '#referral-target', 'specialty:cardiology'], ['Draft imaging', '#img-region', 'chest'],
+    ['Draft task', '#pc-task-label', 'Example task'],
+  ]) {
+    await ask(question);
+    assert.equal(await page.locator('#detail-dialog[open]').count(), 0);
+    await page.locator('[data-chat-action]').click();
+    const control = page.locator('#detail-dialog ' + selector);
+    await control.waitFor({ state: 'attached' });
+    if (expected) assert.equal(await control.inputValue(), expected);
+    await page.locator('#detail-dialog .close-button').click();
+    if (await page.locator('#detail-dialog[open]').count()) await page.locator('#detail-dialog .close-button').click();
+    await launcher.click();
+  }
+  assert.deepEqual(writes.filter(path => !path.endsWith('/profile/chat-history')), [], 'Chat never submits a clinical form');
+  await page.locator('#chat-clear').click();
   await checkChatSize(1400, 1000);
   holdChat = new Promise(resolve => { release = resolve; });
   await input.fill('Background question');
@@ -551,7 +607,7 @@ try {
   assert.deepEqual(requests.at(-1).body.history, []);
   assert.equal(await page.locator('.chat-answer').count(), 1);
   assert.equal(await page.locator('[data-chat-action]').count(), 0);
-  await page.locator('#patient-scope').selectOption('all');
+  await clickChartControl(page.locator('[data-patient-scope="all"]'));
   await page.locator('[data-patient="DEMO-2048"]').first().click();
   await page.locator('.care-nav').waitFor();
   assert.ok(await input.isVisible(), 'Opening a patient keeps chat open');
@@ -570,8 +626,7 @@ try {
   assert.equal(await input.inputValue(), 'Kuidas leida analüüside tulemusi?', 'Reload keeps the Estonian draft');
   await input.fill('My unfinished question');
   await page.locator('#chat-minimise').click();
-  await page.locator('.user-menu').click();
-  await page.locator('[data-action="sign-out"]').click();
+  await page.locator('.header-actions [data-action="sign-out"]').click();
   await page.locator('.signin-page').waitFor();
   assert.equal((await page.request.post(url + '/api/ehr/session', { data: { userId: 'demo-andres', password: demoPassword } })).status(), 200);
   await page.goto(url + '/?signed-in');
@@ -587,6 +642,34 @@ try {
   await historyButton.click();
   await page.locator('#chat-history-status', { hasText: 'No chats yet.' }).waitFor();
   assert.equal(await saved.count(), 0, 'Manual clear survives reload');
+  // Set up a fictional marked record independently of Eia, then stop at the real confirmation.
+  const headers = { 'X-Demo-Role': 'clinician' };
+  const registered = await page.request.post(url + '/api/ehr/patients', { headers, data: { name: 'Maia Bennet', personalCode: '38001085718',
+    contact: { address: null, phone: null, email: null, nextOfKin: null } } });
+  assert.equal(registered.status(), 200, registered.ok() ? '' : await registered.text());
+  const duplicate = (await registered.json()).registeredPatientId;
+  const marked = await page.request.post(url + '/api/ehr/patients/' + duplicate + '/duplicate', { headers, data: { duplicateOf: 'DEMO-2048', reason: 'Fictional duplicate' } });
+  assert.equal(marked.status(), 200, marked.ok() ? '' : await marked.text());
+  await page.reload();
+  await launcher.click();
+  await ask('Open duplicates');
+  await shortcut.click();
+  await page.locator('[data-adt-open="' + duplicate + '"]').click();
+  if (await page.locator('#access-form').count()) {
+    await page.locator('[name="access-reason"][value="treatment"]').check();
+    await page.locator('button[form="access-form"]').click();
+  }
+  await page.locator('#chat-chart').waitFor();
+  writes.length = 0;
+  await ask('Review duplicate');
+  assert.equal(await page.locator('#adt-merge-form').count(), 0);
+  await shortcut.click();
+  assert.equal(await page.locator('#adt-merge-form').getAttribute('data-target'), 'DEMO-2048');
+  assert.match(await page.locator('#adt-merge-form').innerText(), /Fictional duplicate/);
+  await page.locator('[data-ai-command] summary').click();
+  assert.match(await page.locator('[data-ai-command]').innerText(), /Review first/);
+  await page.locator('#detail-dialog .close-button').click();
+  assert.deepEqual(writes.filter(path => !path.endsWith('/profile/chat-history')), []);
   assert.deepEqual(errors, []);
   console.log('AI assistant browser check passed.');
 } finally {

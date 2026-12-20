@@ -19,12 +19,12 @@ export function createTeamwork(db, { fail, fields, text, change, currentTime, ne
   const manager = (user, unitId) => { unit(unitId); if (!managesRoster(user, unitId)) fail(403, 'Only the department head or an administrator manages this schedule.'); };
   const period = body => { const start = Date.parse(body.start), end = Date.parse(body.end); if (![start, end].every(Number.isFinite) || end <= start || end - start > 31 * 86400000 || start < Date.parse(getDemoNow()) - 366 * 86400000 || end > Date.parse(getDemoNow()) + 550 * 86400000) fail(400, 'Choose a valid period within the supported calendar.'); return { start: new Date(start).toISOString(), end: new Date(end).toISOString() }; };
   const edited = (row, before, user, action, patientId = row.patientId || `staff:${row.unitId || user.id}`) => { save(row); return change(action, 'teamwork', row.id, patientId, before, row); };
-  function notice(recipientId, label, sourceId, unitId = null) { const row = { id: id(), kind: 'notice', recipientId, label, sourceId, unitId, at: currentTime(), readAt: null, version: 1 }; save(row); }
+  function notice(recipientId, label, sourceId, unitId = null, details = {}) { const row = { id: id(), kind: 'notice', recipientId, label, sourceId, unitId, ...details, at: currentTime(), readAt: null, version: 1 }; save(row); }
   // A patient message, one copy per recipient; also sent by the laboratory about a result (SIM14 4L1).
-  const message = (user, ids, patientId, content, urgent, snapshot) => ids.map(recipientId => {
+  const message = (user, ids, patientId, content, urgent, snapshot, generated = false) => ids.map(recipientId => {
     const target = person(recipientId);
     if (target.id === user.id) fail(400, 'Choose another clinical staff member.');
-    const row = { id: id(), by: user.name, byId: user.id, at: currentTime(), version: 1, kind: 'message', patientId, senderId: user.id, recipientId: target.id, text: content, ...(urgent ? { urgent: true } : {}), readAt: null };
+    const row = { id: id(), by: user.name, byId: user.id, at: currentTime(), version: 1, kind: 'message', patientId, senderId: user.id, recipientId: target.id, text: content, ...(urgent ? { urgent: true } : {}), ...(generated ? { generated: true } : {}), readAt: null };
     if (urgent) row.escalation = escalationFor(recordOf(snapshot, patientId), target.id, row.at, settings(), people());
     notice(target.id, 'New patient message', row.id); return edited(row, null, user, 'teamwork.message-sent');
   });
@@ -51,7 +51,8 @@ export function createTeamwork(db, { fail, fields, text, change, currentTime, ne
   }
   function mutate(method, route, body, role, user, snapshot) {
     if (!route.startsWith('/teamwork/') || method !== 'POST') return null;
-    if (role !== 'clinician' || !canTeamwork(user)) fail(403, 'Only clinical staff use patient teamwork.');
+    // SIM16: a radiologist marks an urgent-study notice read on the radiology worklist (recipient only, below).
+    if ((role !== 'clinician' && !/^\/teamwork\/notices\/[^/]+\/read$/.test(route)) || !canTeamwork(user)) fail(403, 'Only clinical staff use patient teamwork.');
     const rows = data(), now = currentTime(), base = { by: user.name, byId: user.id, at: now, version: 1 };
     const reminder = route.match(/^\/teamwork\/reminders(?:\/([^/]+)\/(snooze|done))?$/);
     if (reminder) {
@@ -117,7 +118,7 @@ export function createTeamwork(db, { fail, fields, text, change, currentTime, ne
       const items = body.items.map(input => {
         fields(input, ['patientId', 'identification', 'situation', 'background', 'assessment', 'recommendation', 'tasks']); recordOf(snapshot, input.patientId);
         const parts = Object.fromEntries(['identification', 'situation', 'background', 'assessment', 'recommendation'].map(key => [key, text(input[key], key, 1000, true)]));
-        if (!Array.isArray(input.tasks) || new Set(input.tasks.map(task => task.id)).size !== input.tasks.length || input.tasks.some(task => { const current = snapshot.tasks.find(row => row.id === task.id); return !current || current.patientId !== input.patientId || current.assignedTo !== user.id || current.status !== 'open' || current.version !== task.expectedVersion || !['review', 'consultation', 'deterioration', 'score'].includes(current.kind); })) fail(400, 'Choose current open tasks assigned to you for these patients.');
+        if (!Array.isArray(input.tasks) || new Set(input.tasks.map(task => task.id)).size !== input.tasks.length || input.tasks.some(task => { const current = snapshot.tasks.find(row => row.id === task.id); return !current || current.careTransitionId || current.patientId !== input.patientId || current.assignedTo !== user.id || current.status !== 'open' || current.version !== task.expectedVersion || !['review', 'consultation', 'deterioration', 'score'].includes(current.kind); })) fail(400, 'Choose current open tasks assigned to you for these patients.');
         return { patientId: input.patientId, ...parts, tasks: input.tasks };
       });
       const row = { id: id(), ...base, kind: 'handover', senderId: user.id, recipientId: target.id, items, endAt: new Date(end).toISOString(), status: 'Offered' }; save(row); notice(target.id, 'Medical duty handover offered', row.id);
@@ -130,7 +131,7 @@ export function createTeamwork(db, { fail, fields, text, change, currentTime, ne
       const transferred = [];
       for (const patient of before.items) for (const offered of patient.tasks) {
         const current = snapshot.tasks.find(task => task.id === offered.id);
-        if (!current || current.version !== offered.expectedVersion || current.status !== 'open' || current.assignedTo !== before.senderId) fail(409, 'A handed-over task changed. Ask the sender to offer a current handover.');
+        if (!current || current.careTransitionId || current.version !== offered.expectedVersion || current.status !== 'open' || current.assignedTo !== before.senderId) fail(409, 'A handed-over task changed. Ask the sender to offer a current handover.');
         const after = { ...current, assignedTo: user.id, handoverId: before.id, handover: { from: people().find(person => person.id === before.senderId)?.name, to: user.name, at: now, reason: 'Medical duty handover accepted' }, version: current.version + 1 };
         saveTask.run(after.id, JSON.stringify(after)); transferred.push(change('task.handed-over', 'task', after.id, after.patientId, current, after));
       }

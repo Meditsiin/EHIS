@@ -1,11 +1,16 @@
 @import url('./chat.css');
 @import url('./rich-text-editor.css');
 @import url('./clinical-workflow.css');
+@import url('./teamwork.css');
 
 [hidden] {display:none!important}
 /* Keep the workspace and every scroll container laid out under the privacy screen. */
 html[data-staff-screen] {overflow:hidden}
 html[data-staff-screen="gutter"] {scrollbar-gutter:stable}
+/* A scrollbar appearing on a long list must not shift the layout or rewrap the tabs. Phones keep their full width. */
+@media(min-width:781px) {
+  html {scrollbar-gutter:stable}
+}
 html[data-staff-screen] body > :not(#staff-screen),
 html[data-staff-screen] body > :not(#staff-screen) * {visibility:hidden!important}
 #staff-screen::backdrop {background:light-dark(#edf4fa,#0e1621);backdrop-filter:none}
@@ -234,6 +239,10 @@ a:hover {
   flex:1;
   min-width:0
 }
+/* A labelled field beside its button: line the button up with the input, not the label. */
+.align-end {
+  align-items:end
+}
 .icon {
   width:20px;
   height:20px
@@ -460,13 +469,36 @@ a:hover {
 }
 .feedback[data-feedback] {cursor:pointer;transition:opacity .25s ease}
 .feedback.feedback-fading {opacity:0}
+#chart-opening-status {
+  position: fixed;
+  inset: auto auto max(16px, env(safe-area-inset-bottom)) 50%;
+  transform: translateX(-50%);
+  z-index: 20;
+  max-width: calc(100vw - 32px);
+  padding: 8px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: .875rem;
+  pointer-events: none;
+}
+#chart-opening-status:empty {padding: 0; border: 0}
+@media print {#chart-opening-status {display: none}}
 @media(prefers-reduced-motion:reduce) {.feedback[data-feedback] {transition:none}}
+/* Below the top bar's page title: the page switch on the left, page actions on the right.
+   The switch starts from its narrowest size, so the actions keep the row until the tabs cannot squeeze further. */
 .workspace-heading {
-  margin-bottom:12px;
+  display:flex;
   flex-wrap:wrap;
-  align-items:flex-end
+  margin-bottom:12px;
+  align-items:center;
+  gap:8px 16px
 }
 .workspace-heading>* {min-width:0;max-width:100%}
+.workspace-heading>.view-tabs {flex:1 1 min-content;width:auto;max-width:max-content;margin-bottom:0}
+.workspace-heading-actions {flex:none;margin-left:auto;justify-content:flex-end}
+.topbar .page-title {font-size:1.375rem;line-height:1.2;letter-spacing:-.035em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .workspace-actions {display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .action-menu {position:relative}
 .action-menu>button .icon {width:1rem;height:1rem;flex:none}
@@ -477,12 +509,6 @@ a:hover {
 .action-menu-list>button:hover,.action-menu-list>button:focus-visible {background:var(--hover);color:var(--accent);text-decoration:none}
 .action-menu-list>button>.icon,.action-menu-list svg {flex:none;width:14px;height:14px}
 .action-menu-list:has(>button>.icon:first-child)>:is(button:not(:has(>.icon:first-child)),.menu-note) {padding-left:34px}
-.workspace-heading p {
-  margin-top:6px;
-  font-size:.85rem;
-  color:var(--muted);
-  line-height:1.5
-}
 .select-wrap {
   position:relative;
   display:inline-flex
@@ -537,6 +563,8 @@ a:hover {
   overflow:hidden;
   min-width:0
 }
+/* A card placed straight on the page keeps the distance cards have in a .stack, at every density. */
+#workspace:not(.support-grid)>*+.panel {margin-top:var(--record-gap,12px)}
 .panel-header {
   padding:12px 16px;
   display:flex;
@@ -607,6 +635,9 @@ a:hover {
 .secondary-button:hover {
   background:light-dark(#f6f7fb,var(--surface-alt))
 }
+/* Bedside second check (second-check.js): one row whose states keep the same height, so the dialog does not jump. */
+.second-check {display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;min-height:2.375rem}
+.second-check .secondary-button {min-height:2rem;padding:4px 10px}
 .record-action {
   min-height:2.125rem;
   padding:6px 10px;
@@ -622,6 +653,16 @@ a:hover {
 .icon-button {display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:2.375rem;height:2.375rem;padding:0;border:1px solid var(--line);border-radius:7px;background:var(--surface);color:var(--secondary)}
 .icon-button:hover {background:light-dark(#f6f7fb,var(--surface-alt))}
 .icon-button .icon {width:18px;height:18px}
+#button-tooltip {
+  position:fixed;z-index:10000;width:max-content;max-width:min(24rem,calc(100vw - 16px));margin:0;padding:6px 10px;
+  background:var(--strong);color:var(--surface);border:1px solid var(--surface);border-radius:6px;
+  font-size:.8125rem;font-weight:500;line-height:1.4;text-align:left;white-space:normal;overflow-wrap:anywhere;
+  box-shadow:var(--shadow)
+}
+/* Bridge the gap so the pointer can reach the label at any speed. */
+#button-tooltip::before {content:"";position:absolute;inset:-7px 0 100%}
+#button-tooltip.above::before {inset:100% 0 -7px}
+@media print {#button-tooltip {display:none}}
 .segmented {
   display:flex;
   flex-wrap:wrap;
@@ -650,6 +691,74 @@ a:hover {
 @media(max-width:780px) {
   .segmented {flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
   .segmented>button {flex-shrink:0;white-space:nowrap;max-width:none}
+}
+/* Page tabs: always one row with every tab visible. Short of space, the tabs squeeze evenly and their labels
+   wrap onto two lines; if even that doesn't fit (a phone), the row scrolls sideways like the patient tabs. */
+.view-tabs {
+  position:relative;
+  display:flex;
+  width:fit-content;
+  max-width:100%;
+  gap:4px;
+  margin-bottom:12px;
+  padding:5px;
+  overflow-x:auto;
+  scrollbar-width:thin;
+  background:var(--surface);
+  border:1px solid var(--line);
+  border-radius:12px;
+  box-shadow:var(--shadow)
+}
+.view-tabs button {
+  display:flex;
+  flex:0 1 auto;
+  align-items:center;
+  justify-content:center;
+  min-height:38px;
+  padding:5px 14px;
+  gap:6px;
+  border-radius:8px;
+  color:var(--secondary);
+  font-size:.875rem;
+  font-weight:550;
+  line-height:1.2;
+  text-align:center;
+  text-wrap:balance;
+  white-space:normal
+}
+.view-tabs button:hover {background:var(--hover);color:var(--accent)}
+.view-tabs button[aria-pressed=true] {background:var(--accent-soft);color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent-border)}
+.view-tabs .icon {flex:none;width:1rem;height:1rem}
+/* A squeezed label keeps its box width: centred, it would drift away from its icon. */
+.view-tabs .icon+span {text-align:start}
+.stack>.view-tabs {margin-bottom:0}
+.view-tabs .badge {flex:none;padding:2px 6px;background:var(--accent);color:var(--on-accent)}
+@media(max-width:1100px) {
+  .view-tabs button {padding-inline:10px}
+  /* A tablet or phone has no room for tab icons: the row would scroll. */
+  .view-tabs .icon {display:none}
+}
+@media(max-width:780px) {
+  .view-tabs button {font-size:.8125rem}
+}
+/* A tab or filter row that scrolls sideways fades out on each side that hides more. Each fade grows with the hidden
+   width up to 36px, driven by the scroll position; a row that fits has no scroll range, so both stay 0.
+   The fade replaces the scrollbar; browsers without scroll timelines show no fade and keep the scrollbar. */
+@property --tabs-fade-start {syntax:'<length>';inherits:false;initial-value:0px}
+@property --tabs-fade-end {syntax:'<length>';inherits:false;initial-value:0px}
+@keyframes tabs-fade-start {from {--tabs-fade-start:0px} to {--tabs-fade-start:36px}}
+@keyframes tabs-fade-end {from {--tabs-fade-end:36px} to {--tabs-fade-end:0px}}
+@supports (animation-timeline:scroll()) and (animation-range:0 36px) {
+  .view-tabs,.care-nav-views,.segmented,.or-case-tabs,.care-locations {
+    mask-image:linear-gradient(to right,transparent,#000 var(--tabs-fade-start),#000 calc(100% - var(--tabs-fade-end)),transparent);
+    mask-clip:no-clip;
+    animation:tabs-fade-start linear both,tabs-fade-end linear both;
+    animation-timeline:scroll(self inline);
+    animation-range:0 36px,calc(100% - 36px) 100%;
+    scrollbar-width:none
+  }
+  /* The patient tabs set their own scrollbar further down. */
+  .care-nav .care-nav-views {scrollbar-width:none}
 }
 .range-button {
   display:flex;
@@ -1485,16 +1594,8 @@ body:has(.camera-dialog[open]) {overflow:hidden}
 .patient-name {
     font-size:1.6rem
   }
-  .workspace-heading {
-    flex-wrap:wrap;
-    align-items:center;
-    gap:14px
-  }
   h1 {
     font-size:1.55rem
-  }
-  .workspace-heading p {
-    font-size:.8rem
   }
   .workspace-grid {
     gap:16px
@@ -2341,7 +2442,7 @@ dialog:has(.note-sections) {width:min(800px,calc(100vw - 32px))}
 .header-patient {display:grid;gap:2px;min-width:0}
 .header-patient-line {display:flex;align-items:center;gap:4px 10px;flex-wrap:nowrap;min-width:0;max-width:100%;overflow-x:hidden}
 .header-patient-line>* {flex-shrink:0}
-.header-patient .patient-name {margin:0;min-width:0;max-width:calc(100% - 2rem - 10px);font-size:1rem;font-weight:600;line-height:1.4;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.header-patient .patient-name {margin:0;min-width:0;max-width:calc(100% - var(--star-width,2rem) - 10px);font-size:1rem;font-weight:600;line-height:1.4;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .header-patient .favourite-toggle {width:2rem;height:2rem;border-color:transparent;background:transparent;font-size:1.125rem}
 .header-patient .favourite-toggle:hover,.header-patient .favourite-toggle[aria-pressed=true] {background:var(--accent-soft);color:var(--accent)}
 .header-patient-meta {font-size:.75rem;line-height:1.5;color:var(--muted);white-space:nowrap}
@@ -2397,6 +2498,11 @@ dialog:has(.note-sections) {width:min(800px,calc(100vw - 32px))}
 @media(min-width:481px) and (max-width:900px) {
   .topbar:has(.header-patient) .user-menu span:not(.avatar) {display:none}
   .topbar:has(.header-patient) .user-menu {padding:3px}
+}
+@media(max-width:480px) {
+  .workarea-shell .topbar:has(.header-patient) {column-gap:6px}
+  .header-patient-line {column-gap:4px}
+  .header-patient .patient-name {max-width:calc(100% - var(--star-width,2rem) - 4px)}
 }
 .main>.feedback {margin:0 0 14px;padding:8px 12px;font-size:.8125rem}
 @media(max-width:1100px) {.topbar:has(.header-patient) .clock{display:none}}
@@ -2468,6 +2574,22 @@ button.document-row:hover {background:var(--hover)}
 .reversal-preview .eyebrow {margin-bottom:10px}
 dialog:has(.note-form),dialog:has(.revision-list) {width:min(720px,calc(100vw - 32px))}
 dialog[aria-busy=true] {cursor:progress}
+.dialog-save-status {
+  position:absolute;
+  inset-inline-end:12px;
+  inset-block-end:0;
+  transform:translateY(50%);
+  pointer-events:none
+}
+.dialog-save-status:not(:empty) {
+  padding:4px 10px;
+  border:1px solid var(--accent-border);
+  border-radius:999px;
+  background:var(--accent-soft);
+  color:var(--text);
+  font-size:.8rem;
+  font-weight:600
+}
 @media(max-width:480px) {.dialog-footer>*{flex:1 1 auto}.revision-item .spread{flex-wrap:wrap}}
 .field input:not([type=checkbox],[type=radio]),.field textarea,.list-row-input input {
   width:100%;
@@ -2596,7 +2718,8 @@ dialog:has(.adt-registration) {
   text-align:left;
   gap:7px;
 }
-.role-options button:hover {
+.role-options button:hover,
+.role-options button[aria-pressed="true"] {
   background:var(--accent-soft);
   border-color:var(--accent-border);
 }
@@ -2615,12 +2738,8 @@ dialog:has(.adt-registration) {
 .ward-filters label {
   min-width:180px;
 }
-.workspace-heading.ward-heading {container-type:inline-size;align-items:flex-start;gap:8px 14px}
-.ward-heading>.row:first-child {gap:8px 14px}
-@container (min-width:33rem) {
-  .ward-heading h1 {display:flex;align-items:center;gap:14px;translate:0 -2px}
-  .ward-heading h1::after {content:"";height:1.5rem;border-inline-end:1px solid light-dark(#bdcbd9,var(--control-border));translate:0 2px}
-}
+/* Top-aligned, so the ward picker stays put when a unit (the emergency department) adds taller heading actions. */
+.ward-heading {gap:8px 14px;align-self:flex-start}
 .ward-heading .ward-switch {flex-shrink:0}
 .ward-occupancy {font-size:.875rem;color:var(--muted);font-variant-numeric:tabular-nums}
 .ward-occupancy span {white-space:nowrap}
@@ -2748,6 +2867,8 @@ dialog:has(.adt-registration) {
 @media (max-width:480px) {.topbar>.row {gap:8px}.topbar .eyebrow {font-size:.625rem}}
 .note-form fieldset, #adt-discharge-form fieldset {border:0;padding:0;margin:0;display:grid;gap:8px}
 .note-form legend, #adt-discharge-form legend {font-size:.8rem;font-weight:550;margin-bottom:8px}
+/* Ward and bed sit side by side; long Estonian ward names ("Suletud psühhiaatriaosakond") need the room. */
+dialog:has(#adt-transfer-form, #adt-admit-form, #adt-convert-form) {width:min(660px,calc(100vw - 32px))}
 .choice-list {display:grid;gap:6px}
 .choice-list label {display:flex;align-items:flex-start;gap:10px;border:1px solid var(--line);border-radius:9px;padding:10px 12px;font-size:.875rem;line-height:1.5;cursor:pointer}
 .choice-list label:has(input:checked) {background:var(--accent-soft);border-color:var(--accent-border)}
@@ -2766,10 +2887,42 @@ button.dose-chip:hover {border-color:var(--accent)}
 .dose-chip.skipped {background:light-dark(#f2f4f8,#2b3b50);color:light-dark(#8a94a6,var(--muted));text-decoration:line-through}
 .dose-chip.missed {background:var(--warning-soft);border-color:light-dark(#efcdbd,var(--warning-border));color:var(--warning)}
 .dose-chip.moved {border-style:dashed;border-color:var(--accent);color:var(--accent)}
+/* Overdue: can still be given. The thick left edge tells it from "Not recorded" without relying on colour. */
+.dose-chip.overdue {background:var(--danger-soft);border-color:var(--danger-border);border-left:4px solid var(--danger);color:var(--danger)}
 .mar-legend {display:flex;flex-wrap:wrap;gap:6px;padding:14px 22px;border-top:1px solid var(--line-soft)}
 .mar-legend .dose-chip {font-weight:500}
 .user-menu {display:inline-flex;align-items:center;gap:8px;min-height:32px;padding:3px 10px 3px 3px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--strong);font-size:.8125rem;font-weight:550;white-space:nowrap}
 .user-menu:hover {background:var(--hover);border-color:var(--accent-border)}
+.header-sign-out {display:inline-grid;place-items:center;width:36px;height:36px;padding:0;border-radius:7px;color:var(--secondary)}
+.header-sign-out:hover {color:var(--strong);background:var(--hover)}
+.header-sign-out .icon {width:18px;height:18px}
+@media (max-width:1100px) {
+  .topbar .header-actions {gap:6px}
+}
+/* Larger touch targets without changing the icon size or the desktop density. */
+@media (any-pointer:coarse) {
+  button:is(.icon-button,.dialog-back,.close-button,.row-remove,.fs-step,.sidebar-mobile-close,
+    [data-rich-command],[data-editor-tool],[data-remove-test],[data-delete-favorite],[data-resp-step],
+    [data-epi-move],[data-choice-remove],[popovertarget="pc-pop-context"]),
+  .staff-search-chip button[data-staff-remove],
+  .rich-text-editor .rich-text-toolbar button, .feedback [data-action="dismiss"], #chat-send, #chat-launcher {
+    min-width:44px;min-height:44px
+  }
+  .workarea-shell :is(.workspace-switch,.unit-switch,.workarea-nav button,.sidebar-collapse) {min-height:44px}
+  .workarea-shell .topbar:has(.header-patient) {--star-width:44px}
+  .topbar :is(.sidebar-open-button,.header-actions button,.favourite-toggle) {min-width:44px;min-height:44px}
+  @media (max-width:780px) {
+    .workarea-shell .topbar:has(.header-patient) {grid-template-columns:44px minmax(0,1fr) auto}
+  }
+  @media (max-width:430px) {
+    /* Keep patient identity readable alongside the six controls on narrow phones. */
+    .workarea-shell .topbar:has(.header-patient) {--star-width:36px;column-gap:4px;margin-inline:-5px}
+    .topbar .header-actions {gap:2px}
+    .topbar button:is(.favourite-toggle,.pc-window,.pc-message) {min-width:36px}
+    .chat-header {gap:2px;padding-inline:6px}
+    #chat-title span {display:none}
+  }
+}
 .avatar {display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;object-fit:cover;background:var(--accent-soft);color:var(--accent);font-size:.6875rem;font-weight:650;flex-shrink:0}
 .profile-photo {display:flex;align-items:center;gap:14px}
 .profile-photo .stack {align-items:flex-start;gap:6px}
@@ -2809,7 +2962,18 @@ button.dose-chip:hover {border-color:var(--accent)}
 .task-section ul {list-style:none;padding:0;display:grid;gap:6px}
 .task-section li {display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:.85rem;color:var(--secondary)}
 .task-section li .dose-chip {min-width:96px;justify-content:center}
-.vitals-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}
+.vitals-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;align-items:end}
+.vitals-round-bar {display:grid;gap:6px;padding-bottom:10px;border-bottom:1px solid var(--line-soft)}
+.vitals-round-bar p {margin:0}
+.vitals-round-bar p:empty, .vitals-voice p:empty {display:none}
+.vitals-voice {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:4px 8px}
+.vitals-voice [data-dictation] {display:contents}
+.vitals-voice [data-dictation-status], .vitals-voice p {grid-column:1/-1;margin:0}
+.vitals-voice [data-dictation-status]:empty {display:none}
+.vitals-voice .icon-button {height:2.5rem;width:2.5rem}
+.vitals-voice .icon-button[aria-pressed="true"] {background:var(--accent);color:#fff}
+input.spoken-value, select.spoken-value {background:var(--accent-soft)}
+.bed-tag code {overflow-wrap:anywhere}
 .vital-flag {color:var(--warning);font-weight:600}
 .inline-edit {display:inline-flex;align-items:center;gap:6px;margin:-3px -6px;padding:3px 6px;border:1px solid transparent;border-radius:6px;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer}
 .inline-edit .icon {width:14px;height:14px;color:var(--muted);opacity:.45}
@@ -3124,8 +3288,6 @@ button.admin-user:hover strong,button.admin-user:focus-visible strong {color:var
 .op-call strong { font-size:1.4rem; margin-right:8px }
 .op-referral { gap:12px }
 .workspace-grid.op-workspace {grid-template-columns:minmax(0,1fr)}
-.workspace-heading.schedule-heading {align-items:center;gap:10px 16px}
-.schedule-heading>.row {margin-left:auto}
 dialog:has(#op-template-form) {width:min(760px,calc(100vw - 24px))}
 #op-periods {gap:10px;counter-reset:period}
 #op-periods .op-period {display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0;padding:12px;margin:0;border:1px solid var(--line);border-radius:8px;counter-increment:period}
@@ -3149,14 +3311,10 @@ dialog:has(#op-template-form) {width:min(760px,calc(100vw - 24px))}
 .dialog-body:has(#op-wait-entries)>.stack>.row {align-items:end;justify-content:space-between}
 .dialog-body:has(#op-wait-entries) .field {flex:1 1 16rem}
 @media(max-width:600px) {
-  .schedule-heading>.row {margin-left:0}
   .op-period-hours {grid-template-columns:repeat(2,minmax(0,1fr))}
   .op-period-hours>.field:last-child {grid-column:1/-1}
   .op-period-dates {grid-template-columns:minmax(0,1fr)}
   .op-period .op-weekdays label {flex:1 0 21%}
-}
-@media(max-width:480px) {
-  .segmented.schedule-modes button {font-size:.8125rem;padding-inline:6px}
 }
 .op-workspace>.context-rail {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start}
 .op-filters {margin-bottom:12px}
@@ -3403,7 +3561,7 @@ dialog.interpreter {width:min(720px,calc(100vw - 32px))}
 .interpreter-original {font-size:.875rem;color:var(--muted, #57606a)}
 
 /* Keep the date and consultant role together while moving across the monthly roster. */
-.consultant-roster {min-width:0;max-width:100%;overflow:hidden}
+.consultant-roster {min-width:0;max-width:100%;overflow:clip}
 .consult-coverage-actions {align-items:flex-end}
 .consult-coverage-actions>.record-action {min-height:2.375rem}
 @media(min-width:621px){
@@ -3414,11 +3572,10 @@ dialog.interpreter {width:min(720px,calc(100vw - 32px))}
 .consult-filters>.field {flex:1 1 190px;max-width:300px;min-width:0}
 .consult-filters .segmented {flex-wrap:nowrap}
 .consult-filters [data-roster-scope="ed"] {flex-shrink:1;white-space:normal}
-.consult-grid {max-height:calc(100dvh - 225px);min-height:290px;overflow:auto;overscroll-behavior:contain}
 .consult-grid table {border-collapse:separate;border-spacing:0;min-width:100%;width:max-content}
 .consult-grid th,.consult-grid td {padding:0;text-align:left;white-space:normal;vertical-align:top;border-right:1px solid var(--line);border-bottom:1px solid var(--line);width:12.4rem;max-width:15rem;overflow-wrap:anywhere}
 .consult-grid th {padding:8px;position:sticky;z-index:1;background:var(--page);text-transform:none;letter-spacing:normal;color:var(--text)}
-.consult-grid thead th {top:0;z-index:2;background:var(--accent-soft)}
+.consult-grid thead th {top:var(--consult-head-top,0px);z-index:2;background:var(--accent-soft)}
 .consult-grid th:first-child {left:0;width:6rem;max-width:6rem}
 .consult-grid thead th:first-child {z-index:3}
 .consult-grid .consult-weekend>* {background:light-dark(#f4f6fa,var(--surface-alt))}
@@ -3448,12 +3605,28 @@ dialog.interpreter {width:min(720px,calc(100vw - 32px))}
 @container (max-width:31rem) {
   .consult-live tbody tr {grid-template-columns:1fr 6rem;grid-template-areas:"duty phone" "person hours" "source source"}
 }
+.consult-facts {display:flex;flex-wrap:wrap;gap:10px 32px;margin:0}
+.consult-facts>div {min-width:0}
+.consult-facts dt {font-size:.75rem;color:var(--muted)}
+.consult-facts dd {margin:2px 0 0;font-size:.875rem;font-weight:550;overflow-wrap:anywhere}
+.consult-facts dd>span {display:block}
+.consult-facts .text-button,.consult-duties .consult-person .text-button {display:inline-flex;margin:0 0 0 6px;vertical-align:baseline}
+.panel-body>.consult-duties {margin:0 -16px -16px;max-width:none;border-top:1px solid var(--line)}
+.consult-duties .consult-actions>div {display:flex;gap:6px 12px;align-items:center;justify-content:flex-end;flex-wrap:wrap}
+.consult-duties .consult-actions .text-button {display:inline-flex;margin:0}
+.consult-duties .badge {margin-left:6px}
+@container (max-width:46rem) {
+  .consult-duties tbody tr {grid-template-areas:"duty person phone" "source person hours" "actions actions actions"}
+  .consult-duties .consult-actions {grid-area:actions}
+}
+@container (max-width:31rem) {
+  .consult-duties tbody tr {grid-template-areas:"duty phone" "person hours" "source source" "actions actions"}
+}
 .consult-grid button.consult-cell:hover,.consult-grid button.consult-cell:focus-visible {background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent)}
-.consultant-roster small {display:block;color:var(--muted);font-size:.78rem;margin-top:3px;font-weight:400}
+:is(.consultant-roster,.consult-duties,.consult-facts) small {display:block;color:var(--muted);font-size:.78rem;margin-top:3px;font-weight:400}
 .consult-phone {color:var(--accent);font-variant-numeric:tabular-nums;margin-right:5px}
 @media(max-width:620px){
   .consult-coverage-actions>* {width:100%}
-  .consult-grid {max-height:calc(100dvh - 320px)}
   .consult-grid th:first-child {width:4.7rem;max-width:4.7rem}
   .consult-grid td,.consult-grid th {width:10rem}
 }
